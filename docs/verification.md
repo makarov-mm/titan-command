@@ -1,13 +1,14 @@
-# Release verification · 0.13.0
+# Release verification · 0.13.1
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
-Release passed **23/23** CPU tests in 142.49 seconds with `tests.bat`. The expanded configuration passed the same 23 CPU tests in 60.69 seconds with three parallel workers and **25/25** additional presentation and capture tests in 150.27 seconds. All eight shader modules passed `spirv-val` for Vulkan 1.3. Presentation checks enabled Khronos validation and synchronization validation. The unpacked ZIP matched all 20 packaged files. It presented a frame and exited cleanly on Vulkan RT, DX11 Lite and the forced WARP fallback. See [weather checks](weather.md) and [renderer compatibility](GPU_COMPATIBILITY.md).
+Release passed **24/24** CPU tests in 128.71 seconds with `tests.bat`. The expanded configuration passed the same 24 CPU tests in 58.21 seconds with three parallel workers and **25/25** additional presentation and capture tests in 157.41 seconds. All eight shader modules passed `spirv-val` for Vulkan 1.3. Presentation checks enabled Khronos validation and synchronization validation. The unpacked ZIP matched all 20 packaged files. It presented a frame and exited cleanly on Vulkan RT, DX11 Lite and the forced WARP fallback. See [weather checks](weather.md) and [renderer compatibility](GPU_COMPATIBILITY.md).
 
 | Test group | Tests | Coverage |
 |---|---:|---|
 | Battle | 1 | Construction health for 13 base buildings and four defenses, production of 96 combat designs, modular ships and aircraft, bomber returns, loss and restoration of technology, a 60-order infantry queue, construction near controlled and contested drills, power, repairs, mining, long-distance attacks and headquarters victories. Both AI players deployed boats on every map. All four defenses fired at normal and reduced power. Tests cover damage, tracking, blocked shots, range limits, target priorities, fitted anti-air weapons, rejection of airborne targets by ineligible weapons and mixed-group attack orders. |
 | Frontier | 1 | Atomic seven-segment walls, site rejection, breached lanes, replacing the main Headquarters, Medic pursuit and mine timing. |
+| Rally points | 1 | Independent launches, late changes, interrupted travel, different chassis, land and sea validation, air travel, included and paid Harvesters, map and world input and clearing a flag. |
 | New orders | 1 | Production cards, wall anchoring, order cancellation, mines, remote deployment and control groups at 960 × 540, 1920 × 1080 and 3440 × 1440. |
 | Veterancy | 1 | Actual hostile damage, proportional credit, weapons, wall armor, refits and delayed hits after boarding. |
 | Weather | 1 | Ten simulated minutes per sector, wind, wet ground, tracks, fog and pause. |
@@ -23,8 +24,8 @@ Release passed **23/23** CPU tests in 142.49 seconds with `tests.bat`. The expan
 | Effects | 1 | Dust vertex and history bounds, retirement of wrecks and casualties, tread transfer, impacts and reset. |
 | Navigation | 1 | Both starting ports on every map, off-map orders, valid and invalid yards, ship orientation, blocked exits, fleet routing, island detours, shore attacks and hovercraft crossings. |
 | Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
-| Input | 1 | Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work and demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
-| Translations | 1 | 359 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Input | 1 | Single and multiple Harvesters across four chassis, reversed and mixed boxes, support units, Shift, control groups, Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work and demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
+| Translations | 1 | 365 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
 | Models | 1 | 18 structure previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
 | Menu | 1 | Main menu, Workshop, controls, 12 settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
 | Audio | 1 | All 26 cues, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
@@ -33,6 +34,12 @@ Release passed **23/23** CPU tests in 142.49 seconds with `tests.bat`. The expan
 | Interface and fleet | 7 | English title, Russian settings, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
 | Match setup | 4 | Eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
 | Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
+
+## Rally points and selection in 0.13.1
+
+The additional navigation check placed 72 flags using the minimap across all six maps, four camera rotations and three movement classes. A Line tank, Gunboat and Warden reached their respective destinations on each map. The rally input tests cover 960 × 540, 1920 × 1080 and 3440 × 1440. The selection suite runs at 960 × 540, 1600 × 900 and 2560 × 1080. A separate 3440 × 1440 run in Russian selected three Harvesters alone and six armed units in a larger mixed rectangle.
+
+The [Factory order](../preview/Rally.png) and [arrival](../preview/RallyArrival.png) show the same flag with successive orders on Pier 07. The [Harvester selection](../preview/Harvesters.png) shows the result of a drag around three different chassis. A scripted match used additional credits to order the two extra trucks. All captures use the fixed gameplay camera.
 
 ## Screenshots in 0.13.0
 

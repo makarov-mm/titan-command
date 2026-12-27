@@ -63,7 +63,7 @@ The Repair, Sell and Power controls operate on completed structures owned by pla
 
 `Battle::techIssue` checks completed, enabled prerequisites by owner, including the producer for unit orders. `partIssue` checks the whole design. The Technology Center also requires Radar, so removing Radar affects both tiers. The sidebar, Workshop, AI and production queues consult the simulation rules. A queued design waits while the owner lacks a required building. Blueprint data survives the loss.
 
-Control groups store unit IDs for keys 0–9. The client clears groups at deployment and removes lost IDs during play. A group portrait and its number key recall the same list. Double-click selection uses the visible battlefield and `unitClass`. All Harvesters share a class. A modular boat or aircraft uses its payload, and a custom ground unit uses its roof and arm loadout. Box selection still excludes Harvesters.
+Control groups store unit IDs for keys 0–9. The client clears groups at deployment and removes lost IDs during play. A group portrait and its number key recall the same list. Double-click selection uses the visible battlefield and `unitClass`. All Harvesters share a class. A modular boat or aircraft uses its payload, and a custom ground unit uses its roof and arm loadout. A fresh selection box chooses armed units, support units or Harvesters in that priority order. Shift keeps deliberate escorts. The client also separates Harvesters on clicks and group recall. Automatic Carriers never participate.
 
 Production cards count matching work across all owned producers. Shift orders up to five units, Ctrl removes the most recent matching job, and both modifiers together remove up to five. A refit snapshots a compatible loadout and locks one vehicle to a pad. The bay accepts one arrived refit at a time. See [refit behavior](simulation.md#ground-vehicle-refits).
 
@@ -198,7 +198,7 @@ Each plan line contains five part indices and a quoted design name. A Harvester 
 
 ## Build and test
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 23 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 24 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -213,6 +213,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 120
 | CPU suites | Selected checks |
 |---|---|
 | [battle](../tests/battle_tests.cpp), [logistics](../tests/logistics_tests.cpp) and [navigation](../tests/navigation_tests.cpp) | Combat, resource delivery, service orders and traversable routes |
+| [rally](../tests/rally_tests.cpp) | Per-building destinations and launch orders, validation, control at three sizes, mixed production, ship clearance, aircraft and Harvester behavior |
 | [frontier](../tests/frontier_tests.cpp) and [new orders](../tests/new_orders_tests.cpp) | Remote headquarters, medic treatment and pursuit, mine arming and veterancy, wall lines and breaches, three screen sizes, command buttons, hotkeys and groups |
 | [veterancy](../tests/veterancy_tests.cpp) | Shared damage credit, hostile depots, armor, indirect fire, unit recovery, transport and refit continuity |
 | [weather](../tests/weather_tests.cpp) | Map climates, track lifetime, wet soil, road traction, fog and deterministic transitions |
@@ -226,7 +227,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 120
 | [models](../tests/model_tests.cpp) | Culling, transformed normals, elevated geometry, animated muzzles and wreck fragments |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-`TC_GPU_TESTS=ON` adds **25 tests** for a total of 48. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 17 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Eleven cover title, settings, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+`TC_GPU_TESTS=ON` adds **25 tests** for a total of 49. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 17 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Eleven cover title, settings, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 

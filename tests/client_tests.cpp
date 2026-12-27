@@ -271,6 +271,71 @@ void checkControls(Client& c,Arena map) {
     click(c,buttonCenter(c,StartMatch));
     require(c.battle.arena!=map && c.battle.ticks==0 && c.staging,"switch arena");
 }
+void harvesterRectangles(Client& c) {
+    c.reset(Arena::Pier);
+    c.staging=false;
+    c.battle.autoplay={};
+    auto& units=c.battle.units;
+    units.clear();
+    const auto middle=c.battle.bases[0]-Vec3{0,0,45};
+    c.camera.center(middle);
+    auto add=[&](Role role,int id,float offset) -> Unit& {
+        auto& u=units.emplace_back();
+        u.id=id;
+        u.role=role;
+        u.pos=middle+c.camera.right()*offset;
+        u.design=spec(role).design;
+        u.range=spec(role).range;
+        u.hp=u.maxHp=spec(role).hp;
+        return u;
+    };
+    for(int drive=0;drive<4;++drive)
+        add(Role::Harvester,301+drive,-60.f+15.f*drive).design={drive,drive%2,0,0,0,true};
+    add(Role::Carrier,305,-37).pos.y=24;
+    add(Role::Tank,306,-21).team=1;
+    add(Role::Medic,307,5);
+    add(Role::Engineer,308,20);
+    add(Role::Tank,309,40);
+    add(Role::Rifleman,310,55);
+    c.battle.updateSight();
+    auto box=[&](float from,float to,bool shift=false) {
+        const auto center=c.camera.origin();
+        c.pointer(center+Vec2{from,-38}*c.camera.ppm());
+        c.press(0,shift);
+        c.pointer(center+Vec2{to,21}*c.camera.ppm());
+        c.release(0,shift);
+    };
+    const std::vector<int> trucks{301,302,303,304},support{307,308},fighters{309,310};
+    box(-68,-52);
+    require(c.selected==std::vector<int>{301},"rectangle around a single harvester");
+    box(-52,-8,true);
+    box(-68,-8,true);
+    require(c.selected==trucks,"Shift extends industrial selection without duplicates");
+    box(-8,-68);
+    require(c.selected==trucks,"all harvester drives selected despite enemy tank and friendly Carrier");
+    c.key('8',true,false);
+    box(-68,64);
+    require(c.selected==fighters,"combat takes priority in a mixed rectangle");
+    box(-68,-8,true);
+    c.key('8',false,true);
+    require(c.selected==fighters,"Shift rectangle and group recall cannot add trucks to combat");
+    box(0,27,true);
+    require(c.selected==std::vector<int>{309,310,307,308},"Shift adds an intentional support escort");
+    box(0,27);
+    require(c.selected==support,"support-only selection is preserved");
+    box(-68,27);
+    require(c.selected==support,"support units do not divert harvesters");
+    c.key('8',false,false);
+    require(c.selected==trucks,"recall harvesters saved from a rectangle");
+    box(33,64,true);
+    require(c.selected==fighters,"adding fighters removes previously selected harvesters");
+    units.resize(6);
+    c.key('G',false,false);
+    require(c.selected==trucks,"army shortcut falls back to the remaining harvesters");
+    c.selected.clear();
+    c.key('A',true,false);
+    require(c.selected==trucks,"Ctrl+A uses the same industrial fallback");
+}
 void typeAndGroupSelection(Client& c) {
     yard(c);
     c.staging=false;
@@ -910,6 +975,7 @@ int main() {
         garageOrders(c);
         urbanOrders(c);
         commandDeck(c);
+        harvesterRectangles(c);
         typeAndGroupSelection(c);
         serviceOrders(c);
         for(int i=0;i<arenaCount;++i) {

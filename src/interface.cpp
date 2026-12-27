@@ -197,6 +197,15 @@ void minimapContent(Client& c, HudPaint& ui) {
             prev=p;
         }
     }
+    if(const auto* site=c.rallyProducer();site && site->rallySet) {
+        const auto start=radar.project(site->pos),end=radar.project(site->rally);
+        const auto ink=site->rallyBlocked?red:gold;
+        h.line(start,end,2.4f*s,shade);
+        h.line(start,end,s,ink);
+        ui.diamond(end/s,6,bg);
+        ui.diamond(end/s,4.5f,ink);
+        ui.diamond(end/s,2,bg);
+    }
     h.outline(map,line);
     for(float dx:{-1.f,1.f}) for(float dy:{-1.f,1.f}) {
         const Vec2 p{map.x+(dx<0?map.w:0),map.y+(dy<0?map.h:0)};
@@ -354,10 +363,64 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
     }
 }
 
+void orderLeg(Client& c,HudPaint& ui,Vec3 from,Vec3 point,Ink color,bool flag=false) {
+    Vec2 a,p;
+    if(!c.camera.segment(from,point,a,p)) return;
+    const auto s=ui.s;
+    const int n=std::max(1,int(length(p-a)/(13*s)));
+    // A long route can be thousands of dashes beyond the screen.
+    // Emit only its visible interval, preserving dash phase.
+    float begin=0.f,end=1.f;
+    auto clip=[&](float start,float delta,float upper) {
+        if(std::abs(delta)<.001f) {
+            if(start<0 || start>upper) end=-1;
+            return;
+        }
+        const float t0=-start/delta,t1=(upper-start)/delta;
+        begin=std::max(begin,std::min(t0,t1));
+        end=std::min(end,std::max(t0,t1));
+    };
+    clip(a.x,p.x-a.x,ui.side*s);
+    clip(a.y,p.y-a.y,ui.h*s);
+    if(begin>=end) return;
+    for(int j=int(begin*n);j<int(std::ceil(end*n));++j) {
+        if(!flag && !c.battle.explored(0,lerp(from,point,float(j)/n))) continue;
+        const Vec2 head=lerp(a,p,float(j)/n), tail=lerp(a,p,(j+.51f)/n);
+        if(flag) ui.g.line(head,tail,3.8f*s,shade);
+        ui.g.line(head,tail,(flag?1.8f:1.25f)*s,alpha(color,flag?.94f:.6f));
+    }
+}
+
+void rallyFlag(Client& c,HudPaint& ui,const Building& site) {
+    const auto ink=site.rallyBlocked?red:gold;
+    orderLeg(c,ui,site.pos,site.rally,ink,true);
+    if(c.camera.clipW(site.rally)<Camera::minW) return;
+    const Vec2 p=c.camera.screen(site.rally)/ui.s;
+    if(p.x<-30 || p.x>ui.side || p.y<0 || p.y>ui.h+44) return;
+    // A notched pennant stays legible above bright snow and in unexplored fog.
+    auto point=[&](float x,float y){return (p+Vec2{x,y})*ui.s;};
+    ui.diamond(p,9,shade);
+    ui.diamond(p,6,ink);
+    ui.diamond(p,3,bg);
+    ui.stroke(p,p+Vec2{0,-38},4.6f,bg);
+    ui.stroke(p,p+Vec2{0,-38},1.9f,white);
+    auto cloth=[&](float width,float top,float bottom,Ink color) {
+        const auto notch=point(width-6,-27);
+        ui.g.tri(point(0,top),point(width,top),notch,color);
+        ui.g.tri(point(0,top),notch,point(0,bottom),color);
+        ui.g.tri(point(0,bottom),notch,point(width,bottom),color);
+    };
+    cloth(27,-37,-17,bg);
+    cloth(23,-35,-19,ink);
+    ui.stroke(p+Vec2{4,-34},p+Vec2{4,-20},2.1f,bg);
+}
+
 void selection(Client& c,HudPaint& ui) {
     auto& hud=c.hud;
     const float s=ui.s, mid=ui.mid;
     const int hover=c.action(c.cursor);
+    const auto* producer=c.rallyProducer();
+    if(producer && producer->rallySet && !c.tool && !c.buildingMode()) rallyFlag(c,ui,*producer);
     for(const auto& mine:c.battle.mines) if(c.battle.allied(0,mine.team)) {
         const auto m=c.camera.screen(mine.pos);
         if(m.x<0 || m.x>ui.side*s || m.y<0 || m.y>ui.h*s) continue;
@@ -371,30 +434,8 @@ void selection(Client& c,HudPaint& ui) {
         if(chosen && !u.path.empty()) {
             Vec3 previous=u.pos;
             for(auto& point:u.path) {
-                Vec2 a,p;
-                const Vec3 from=previous;
-                const bool valid=c.camera.segment(previous,point,a,p);
+                orderLeg(c,ui,previous,point,u.attackMove?gold:ice);
                 previous=point;
-                if(!valid) continue;
-                const int n=std::max(1,int(length(p-a)/(13*s)));
-                // A long route can be thousands of dashes beyond the screen.
-                // Emit only its visible interval, preserving dash phase.
-                float begin=0.f,end=1.f;
-                auto clip=[&](float start,float delta,float upper) {
-                    if(std::abs(delta)<.001f) {
-                        if(start<0 || start>upper) end=-1;
-                        return;
-                    }
-                    const float t0=-start/delta,t1=(upper-start)/delta;
-                    begin=std::max(begin,std::min(t0,t1));
-                    end=std::min(end,std::max(t0,t1));
-                };
-                clip(a.x,p.x-a.x,ui.side*s);
-                clip(a.y,p.y-a.y,ui.h*s);
-                Ink col=u.attackMove?gold:ice;
-                if(begin<end) for(int j=int(begin*n);j<int(std::ceil(end*n));++j)
-                    if(c.battle.explored(0,lerp(from,point,float(j)/n)))
-                        hud.line(lerp(a,p,float(j)/n),lerp(a,p,(j+.51f)/n),1.25f*s,alpha(col,.6f));
             }
             if(c.battle.explored(0,previous)) hud.ring(c.camera.screen(previous),4*s,1.5f*s,ice);
         }
@@ -502,6 +543,13 @@ void selection(Client& c,HudPaint& ui) {
         if(!focus && !creating && !waiting && !status && b.hp==b.maxHp && b.type!=Structure::HQ) continue;
         auto p=c.camera.screen(b.pos+Vec3{0,2*spec(b.type).half.y+1,0})/s;
         Ink col=creating?gold:ui.team(b.team);
+        if(&b==producer && !c.tool && !c.buildingMode() && !c.attackMode) {
+            const auto ink=b.rallyBlocked?red:b.rallySet?gold:ice;
+            const auto hint=b.rallyBlocked?"Rally point blocked":b.rallySet?
+                "Right-click to move   /   B to clear":"Right-click to set a rally point";
+            ui.rect({p.x-120,p.y-58,240,24},bg);
+            ui.fit({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
+        }
         ui.rect({p.x-41,p.y-4,82,8},shade);
         ui.rect({p.x-39,p.y-2,78*(creating?b.progress:saturate(b.hp/b.maxHp)),4},col);
         if(status) {
@@ -1307,7 +1355,8 @@ void Client::drawPanel() {
             {"Production","Shift + click for five"},{"Production","Ctrl + click to cancel"},
             {"Repair pad","Repair queue"},{"Ctrl + RMB","Refit"},{"Engineer","Rebuild crossing"},
             {"Transport","Right-click to board"},{"U","Unload"},{"R","Siege mode"},{"N","Lay mine"},{"J","Deploy HQ"},
-            {"Repair depot","Right-click to capture"},{"Repair depot","T + click to demolish"}};
+            {"Repair depot","Right-click to capture"},{"Repair depot","T + click to demolish"},
+            {"Production","Right-click to set a rally point"},{"B","Clear rally point"}};
         constexpr int rows=(int(std::size(entries))+1)/2;
         for(int i=0;i<int(std::size(entries));i++) {
             float xx=x-439+(i/rows)*453.f,yy=y-56+(i%rows)*(310.f/rows);

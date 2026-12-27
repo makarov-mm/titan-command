@@ -265,6 +265,8 @@ void service() {
     const auto id=tech.id;
     auto& factory=b.buildings[6];
     check(factory.type==Structure::Factory && factory.team==1,"capture test setup");
+    factory.rallySet=true;
+    factory.rally=factory.pos+Vec3{0,0,55};
     tech.pos=factory.pos+Vec3{0,0,20};
     check(b.produce(Role::FlameTank,1) && b.repair({id},factory.id),"engineer takeover order");
     run(b,2*tickRate);
@@ -279,6 +281,7 @@ void service() {
     interrupted.step();
     check(interrupted.building(factory.id)->team==1 && !interrupted.find(id),"last tick lethal hit interrupts capture");
     b.step();
+    check(!factory.rallySet && factory.rally==Vec3{},"capture clears the former owner's rally point");
     check(!b.find(id) && factory.team==0 && factory.queue.empty() && b.queue[1].empty() &&
           b.demand[0]==85 && b.demand[1]==25,"transfer ownership, queue and power");
     b=idle();

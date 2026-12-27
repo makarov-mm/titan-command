@@ -221,7 +221,7 @@ void Client::drawFront() {
                 fit({r.x+r.w-73,r.y,52,r.h},14,shortcut[i],dim,1);
             }
         }
-        fit({left,h-66,400,32},14,"0.13.0     /     "+std::string(languageName(profile.language)),dim,0,1);
+        fit({left,h-66,400,32},14,"0.13.1     /     "+std::string(languageName(profile.language)),dim,0,1);
         if(noticeTime>0) fit({left,y+294,415,36},18,t(notice),ice);
         if((reportFPS || software) && renderer && fps>0) {
             face({w-536,16,520,36},panelColor,panelColor);

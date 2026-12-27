@@ -768,7 +768,10 @@ void Client::focusSquad() {
 void Client::selectAll() {
     selected.clear();
     selectedBuilding=-1;
-    for(auto& u:battle.units) if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester) selected.push_back(u.id);
+    for(const auto& u:battle.units)
+        if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester) selected.push_back(u.id);
+    if(selected.empty()) for(const auto& u:battle.units)
+        if(!u.team && u.role==Role::Harvester) selected.push_back(u.id);
     audio.play(Cue::Select);
 }
 void Client::prepareSetup() {
@@ -922,7 +925,12 @@ bool Client::activate(int a) {
         case Home:camera.center(battle.bases[0]);break;
         case Center:focusSquad();break;
         case AttackMove:placing=Structure::Count;attackMode=!attackMode;break;
-        case Stop:battle.stop(selected);attackMode=false;audio.play(Cue::Order);break;
+        case Stop:
+            if(rallyProducer() && battle.clearRally(selectedBuilding)) commandMessage("Rally point cleared");
+            else battle.stop(selected);
+            attackMode=false;
+            audio.play(Cue::Order);
+            break;
         case All:selectAll();break;
         case Workshop:openWorkshop();break;
         case CombatPlan:case HarvesterPlan:case ShipPlan:case AirPlan:
@@ -1049,11 +1057,34 @@ bool Client::attackCursor() const {
         return u && u->range>0 && (!airborne || canAttackAir(*u));
     });
 }
+const Building* Client::rallyProducer() const {
+    if(!selected.empty() || battle.autoplay[0] || battle.defeated[0]) return nullptr;
+    const auto* site=battle.building(selectedBuilding);
+    return site && !site->team && canRally(site->type)?site:nullptr;
+}
 void Client::order(Vec2 p,bool engage,bool ctrl) {
     attackMode=false;
     if(battle.autoplay[0]) { commandMessage("Press Tab to take command");return; }
-    if(selected.empty()) {commandMessage("Select a unit first",true);return;}
     const bool map=onMap(p);
+    if(const auto* site=rallyProducer()) {
+        // Use the terrain under the pointer. Radar icons should never turn
+        // a future movement order into an attack on a moving target.
+        if(!map && hitBuilding(p,0)==site->id) {
+            if(battle.clearRally(site->id)) commandMessage("Rally point cleared");
+            else commandMessage("Right-click to set a rally point");
+        } else {
+            auto point=map?mapPosition(p):camera.pick(p,battle.arena);
+            if(auto why=battle.setRally(site->id,point)) {commandMessage(why,true);return;}
+            marker=site->rally;
+            markerAge=0;
+            markerTeam=0;
+            staging=false;
+            commandMessage("Rally point set");
+        }
+        audio.play(Cue::Order);
+        return;
+    }
+    if(selected.empty()) {commandMessage("Select a unit first",true);return;}
     const auto pick=aim(p,map);
     auto destination=pick.point;
     const bool hostile=pick.enemy>=0;
@@ -1303,15 +1334,14 @@ void Client::selectType(int kind,bool allVisible) {
     }
 }
 void Client::keepHarvestersSeparate() {
-    // A double-click or a saved industrial group can contain several trucks.
-    if(selected.size()<2 || std::all_of(selected.begin(),selected.end(),[&](int id) {
+    // Clicks, rectangles and saved groups can all select multiple trucks.
+    // Only a mixed selection risks diverting them from their routes.
+    auto truck=[&](int id) {
         const auto* u=battle.find(id);
         return u && u->role==Role::Harvester;
-    })) return;
-    std::erase_if(selected,[&](int id) {
-        const auto* u=battle.find(id);
-        return u && u->role==Role::Harvester;
-    });
+    };
+    if(selected.size()>1 && !std::all_of(selected.begin(),selected.end(),truck))
+        std::erase_if(selected,truck);
 }
 void Client::release(int button,bool shift) {
     if(!button && dragging && panel==Panel::None) {
@@ -1337,15 +1367,28 @@ void Client::release(int button,bool shift) {
                 selectedBuilding=hitBuilding(cursor,0);
                 if(auto b=battle.building(selectedBuilding)) {
                     if(b->type==Structure::HQ) tab=Tab::Base;
-                    else for(int i=0;i<unitCards;i++) if(producer(Role(i))==b->type) tab=Tab::Units;
+                    else if(canRally(b->type)) tab=Tab::Units;
                 }
             }
         } else {
             lastUnit=-1;
-            for(auto& u:battle.units) if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester && !includes(selected,u.id)) {
-                Vec2 p=camera.screen(centerOfUnit(u));
-                if((p.x-origin.x)*(p.x-cursor.x)<=0 && (p.y-origin.y)*(p.y-cursor.y)<=0)
-                    selected.push_back(u.id);
+            // Rank only the new rectangle. Shift keeps deliberate additions
+            // such as a Medic escorting a group of infantry.
+            const auto retained=selected.size();
+            int best=0;
+            for(const auto& u:battle.units) {
+                if(u.team || u.role==Role::Carrier) continue;
+                const auto center=centerOfUnit(u);
+                if(camera.clipW(center)<Camera::minW) continue;
+                const auto p=camera.screen(center);
+                if((p.x-origin.x)*(p.x-cursor.x)>0 || (p.y-origin.y)*(p.y-cursor.y)>0) continue;
+                const int priority=u.role==Role::Harvester?1:u.range>0?3:2;
+                if(priority<best) continue;
+                if(priority>best) {
+                    selected.resize(retained);
+                    best=priority;
+                }
+                if(!retained || !includes(selected,u.id)) selected.push_back(u.id);
             }
         }
         keepHarvestersSeparate();

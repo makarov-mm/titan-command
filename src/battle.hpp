@@ -98,6 +98,10 @@ const StructureSpec& spec(Structure type);
 const Blueprint& spec(Role role);
 Blueprint spec(Design design);
 Structure producer(Role role);
+constexpr bool canRally(Structure type) {
+    return type==Structure::Barracks || type==Structure::Factory || type==Structure::Helipad ||
+           type==Structure::Refinery || type==Structure::Shipyard;
+}
 inline bool isVehicle(Role role) {
     return role<=Role::Artillery || role==Role::Custom || role==Role::Strider;
 }
@@ -119,6 +123,8 @@ struct Building {
     int target{-1}, nextScan{};
     bool repairing{}, disabled{};
     bool harvesterPending{}; // Included with a new Refinery, separate from paid orders.
+    Vec3 rally{};
+    bool rallySet{}, rallyBlocked{};
 };
 inline constexpr Vec3 gemColors[]={{.64f,.095f,.075f},{.08f,.245f,.64f},{.81f,.48f,.021f}};
 struct Mine {
@@ -364,6 +370,8 @@ public:
     const char* partIssue(Design design,int team=0) const;
     const char* techIssue(Structure type,int team=0) const;
     const char* techIssue(Role role,int team=0,Design design={}) const;
+    const char* setRally(int buildingId,Vec3 point);
+    bool clearRally(int buildingId);
     const char* canProduce(Role role, int team = 0, Design design = {}) const;
     bool cancel(int buildingId);
     int pending(Role role,Design d={},std::string_view name={}) const;
@@ -430,6 +438,7 @@ private:
     bool clearFire(Vec3 a, Vec3 b, int source, int target) const;
     std::vector<Vec3> route(Vec3 from, Vec3 dest, Mobility m=Mobility::Land) const;
     std::vector<Vec3> firingPosition(const Unit& u, Vec3 hit, int target, float reach) const;
+    bool dispatchToRally(Building& site,Unit& unit);
     bool launch(Building& b, Job& job);
     Vec3 slot(Vec3 desired, const std::vector<Vec3>& taken, Mobility m=Mobility::Land) const;
     void deploy(Role role, int team, Vec3 position, Design d={}, std::string planName={});

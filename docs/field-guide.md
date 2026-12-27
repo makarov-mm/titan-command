@@ -95,7 +95,9 @@ In a duel, both players start on the coast. In 2v2, each team has one coastal ba
 
 ## Selecting and commanding units
 
-Click a unit or drag around several. **Shift + click** toggles a unit. **G** or **Ctrl + A** selects the army. Rectangle selection and the army shortcut leave Harvesters at work and exclude automatic Carriers. Press **B** to stop or **T** and then click a destination for attack-move. **F1** opens the controls in battle.
+Click a unit or drag a box around a group. A box selects your armed units first. Without armed units, it selects support units such as Medics or Engineers. If your only selectable units in the box are Harvesters, it selects all of them across all drives and hulls. Enemy units and automatic Carriers do not count.
+
+**Shift + click** toggles a unit. Use Shift to add a support escort to a combat group. Harvesters always stay separate from other types. **G** or **Ctrl + A** selects the army, including support units, and falls back to Harvesters when no other controllable units remain. Press **B** to stop or **T** and then click a destination for attack-move. **F1** opens the controls in battle.
 
 - **Double-click** one of your units to select all of that type in the current view. Harvesters count as one type across all drives and hulls. Ships and aircraft match others of the same family and weapon or mission module, regardless of deck or airframe. Custom land combat units match by roof module and number of lasers, even if the left and right weapons swap sides. Each standard land role has its own type.
 - The portraits at the bottom center count the units of each selected type. Click one to keep only those units selected. Hover to check combined health. A single unit also shows details such as range, terrain speed, cargo or remaining bombs.
@@ -206,6 +208,23 @@ Choose a tool above the **Base** and **Defense** tabs, hover over one of your co
 You can also click a damaged vehicle with the wrench. It goes to a reachable powered Repair pad or an allied forward repair post. If no suitable site is available, an idle Engineer or Repair truck can come to the vehicle. Infantry cannot use this service. A Harvester sent for service waits for a new mining order afterward.
 
 For example, if you lose a Power plant, turn off an idle Factory to free 30 power. Switch it back on after replacing the plant.
+
+### Rally points
+
+1. Select an owned production building. You can set its destination during construction or while a queue is running.
+2. **Right-click** a clear position in the world or on the minimap. The gold flag and dashed line appear while you have that building selected. The line shows the destination. Units follow a navigable route around obstacles.
+3. Right-click a new position to move the flag. Press **B** or right-click the selected building itself to remove it. An invalid destination leaves the previous flag in place.
+
+| Producer | Valid rally point | Behavior |
+|---|---|---|
+| Barracks and Factory | Open land | Troops and vehicles gather near the flag. A Factory needs a common destination reachable by both land and hover chassis. |
+| Refinery | Open land, including mineral fields | The included Harvester and paid orders visit the flag before choosing nearby ore. Without a flag they start gathering immediately. |
+| Shipyard | Navigable water at least 12 m from the launch point | Vessels leave the slip and gather offshore. |
+| Helipad | Land or water | Aircraft fly to the point. Rescue Carriers stay in reserve for emergencies. |
+
+Every line uses its own destination at launch, even for an order transferred from another building. Changing a flag leaves deployed units alone. A direct order overrides their trip. Capture clears the former owner's flag. If later construction cuts off the route, a red marker signals a failed dispatch. Set a reachable point for future launches.
+
+![Two successive Factory orders arriving on Pier 07](../preview/RallyArrival.png)
 
 ## Fixed defenses
 
@@ -379,7 +398,7 @@ All six sectors have a navigable coast connecting the coastal bases. An inland p
 
 **Build a port.** Choose **Base → Shipyard**. Green icons suggest valid sites near your completed structures. The camera brings a site into view if needed. The yard faces the water automatically. Its center must be within 5.1 m of the bank. Both ends of the landward platform must be dry and both ends of the slip must reach water. A site still needs the ordinary 54 m build radius, room for its 20 × 20 m footprint and a clear launch point 17 m in front of its center. The shipyard and the arrow turn together as you move the preview.
 
-**Launch.** Choose **Units → Gunboat**, **Units → Corvette** or the picture of a saved naval design. A blocked exit holds the paid vessel at 100% and pauses the next job in that yard. Move the obstruction away or destroy a blockading enemy. The vessel launches automatically and tries to clear the slip. In a crowded port, send the first boats to a rally position offshore.
+**Launch.** Choose **Units → Gunboat**, **Units → Corvette** or the picture of a saved naval design. A blocked exit holds the paid vessel at 100% and pauses the next job in that yard. Move the obstruction away or destroy a blockading enemy. The vessel launches automatically and tries to clear the slip. Set a [rally point](#rally-points) offshore to keep the launch channel clear.
 
 **Command a fleet.** Right-click water to sail, or use Shift + right-click to engage on the way. The foredeck gun tracks its target independently as the hull turns and rolls. The rotating scanner is part of the ship model. Build a Radar on land for the range and minimap bonuses. A Gunboat needs about 5.8 m of clearance around its center. It cannot sail across a strip of land even if both endpoints are in water. Right-click a hostile building or unit to seek a firing position. Terrain, structures, range and the shoreline can put a target out of reach. A boat cannot occupy a drill. Use hovercraft to take it and screen them with the boat.
 

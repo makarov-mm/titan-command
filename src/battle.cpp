@@ -21,6 +21,10 @@ Vec3 flat(Vec3 v) { return {v.x,0,v.z}; }
 float range(Vec3 a, Vec3 b) { return length(flat(b-a)); }
 float heading(Vec3 v) { return std::atan2(v.x,-v.z); }
 Vec3 forward(float a) { return {std::sin(a),0,-std::cos(a)}; }
+Vec3 productionExit(const Building& b) {
+    const float gap=footprint(b.type)*buildCell*.5f+6.f;
+    return b.pos+Vec3{0,0,b.yaw>tau*.25f?gap:-gap};
+}
 void turn(float& angle, float goal, float rate) {
     angle += std::clamp(titan::wrapAngle(goal-angle), -rate*dt, rate*dt);
 }
@@ -619,8 +623,7 @@ void Battle::refresh() {
     // attached to the original owner. Suspended plants retain their jobs.
     for(auto& idle:buildings) {
         if(idle.disabled || idle.hp<=0 || idle.progress<1 || !idle.queue.empty()) continue;
-        if(idle.type!=Structure::Barracks && idle.type!=Structure::Factory && idle.type!=Structure::Shipyard &&
-           idle.type!=Structure::Helipad && idle.type!=Structure::Refinery) continue;
+        if(!canRally(idle.type)) continue;
         Building* source=nullptr;
         for(auto& line:buildings) {
             if(line.type!=idle.type || line.team!=idle.team || line.disabled || line.hp<=0 ||
@@ -647,6 +650,64 @@ void Battle::refresh() {
     for (int t=0;t<settings.players;++t) if (demand[t]>power[t]) radar[t]=false;
 }
 
+const char* Battle::setRally(int id,Vec3 point) {
+    if(winner>=0 || defeated[0]) return "Game over";
+    const auto* site=building(id);
+    if(!site || site->team || autoplay[0] || !canRally(site->type) ||
+       !std::isfinite(point.x) || !std::isfinite(point.z)) return "Invalid order";
+    // A ground factory or refinery can produce mixed chassis. Its flag
+    // must work for a tracked vehicle as well as an amphibious one.
+    const auto mode=site->type==Structure::Shipyard?Mobility::Water:
+                    site->type==Structure::Helipad?Mobility::Air:Mobility::Land;
+    if(std::abs(point.x)>edge || std::abs(point.z)>edge) return "Outside map";
+    if(mode==Mobility::Water && waterDepth(arena,point)<=0) return "Water route only";
+    if(mode==Mobility::Land && waterDepth(arena,point)>0) return "Land route only";
+    if(!passable(point,mode)) return "Site blocked";
+    const auto start=mode==Mobility::Water?launchPoint(site->pos):slot(productionExit(*site),{},mode);
+    if(mode==Mobility::Water && range(start,point)<12.f) return "Keep the launch channel clear";
+    if(route(start,point,mode).empty()) return "No route";
+    if(site->type==Structure::Refinery && site->harvesterPending &&
+       route(unloadPoint(*site),point,mode).empty()) return "No route";
+    auto& owner=buildings[site-buildings.data()];
+    owner.rally=onGround(arena,point);
+    owner.rallySet=true;
+    owner.rallyBlocked=false;
+    return nullptr;
+}
+
+bool Battle::clearRally(int id) {
+    const auto* site=building(id);
+    if(winner>=0 || defeated[0] || autoplay[0] || !site || site->team ||
+       !canRally(site->type) || !site->rallySet) return false;
+    auto& owner=buildings[site-buildings.data()];
+    owner.rallySet=owner.rallyBlocked=false;
+    owner.rally={};
+    return true;
+}
+
+bool Battle::dispatchToRally(Building& site,Unit& u) {
+    if(!site.rallySet) return false;
+    const auto mode=mobility(u);
+    // Read the launching site's current flag, even for a job transferred
+    // to an idle line. Reserve space around it for consecutive arrivals.
+    std::vector<Vec3> taken;
+    for(const auto& v:units) {
+        if(v.id==u.id || !allied(u.team,v.team) || air(u)!=air(v)) continue;
+        const auto dest=v.path.empty()?v.pos:v.path.back();
+        if(range(dest,site.rally)<48.f) taken.push_back(dest);
+    }
+    if(mode==Mobility::Water) taken.push_back(launchPoint(site.pos));
+    const auto dest=slot(site.rally,taken,mode);
+    // A new blockade must not send a unit to a remote substitute or
+    // silently cancel a completed order. Fall back to the usual exit.
+    if(range(dest,site.rally)<=32.f) u.path=route(u.pos,dest,mode);
+    if(u.path.empty() && passable(site.rally,mode)) u.path=route(u.pos,site.rally,mode);
+    site.rallyBlocked=u.path.empty();
+    if(site.rallyBlocked) return false;
+    if(u.role==Role::Harvester) u.manualTravel=true;
+    return true;
+}
+
 bool Battle::launch(Building& b,Job& job) {
     if(job.role==Role::Carrier) {
         ++reserveCarriers[b.team];
@@ -664,14 +725,13 @@ bool Battle::launch(Building& b,Job& job) {
         for(const auto& u:units) if(air(u)==(b.type==Structure::Helipad)) taken.push_back(u.pos);
         const auto m=b.type==Structure::Helipad?Mobility::Air:
             (job.role==Role::Custom || job.role==Role::Harvester) && job.design.drive==3?Mobility::Hover:Mobility::Land;
-        const float gap=footprint(b.type)*buildCell*.5f+6.f;
-        dest=slot(b.pos+Vec3{0,0,b.yaw>tau*.25f?gap:-gap},taken,m);
+        dest=slot(productionExit(b),taken,m);
         if(!passable(dest,m)) return false;
     }
     deploy(job.role,b.team,dest,job.design,std::move(job.planName));
-    if(boat) {
-        auto& u=units.back();
-        u.baseYaw=u.yaw=b.yaw;
+    auto& u=units.back();
+    if(boat) u.baseYaw=u.yaw=b.yaw;
+    if(!dispatchToRally(b,u) && boat) {
         for(float turnBy:{0.f,1.57f,-1.57f,.78f,-.78f}) {
             Vec3 beyond=dest+forward(b.yaw+turnBy)*13.f;
             if(traversable(dest,beyond,Mobility::Water)) {u.path={beyond}; break;}

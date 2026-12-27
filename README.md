@@ -1,12 +1,14 @@
 # Titan Command
 
-**0.13.0 · Windows x64 · C++20 · Vulkan · Direct3D 11 / 12 · OpenGL**
+**0.13.1 · Windows x64 · C++20 · Vulkan · Direct3D 11 / 12 · OpenGL**
 
 Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS for one local commander and up to seven computer players. The last alliance with a completed Headquarters wins. Everyone uses the same catalog. Income and production capacity determine army size.
 
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [AI playtests](docs/tactics.md) · [Audit follow-up](docs/verification.md#audit-follow-up)
 
-**New in 0.13.0** — Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
+**New in 0.13.1** — Drag a box around a mining convoy to select its Harvesters together. A mixed box prioritizes combat units. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
+
+Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
 ![Titan Command main menu](preview/Title.png)
 
@@ -36,7 +38,7 @@ From pause, **Main menu** keeps the current match in memory. **Resume** returns 
 
 Use **Windows 10 or 11 x64** with a working graphics driver. The hardware compatibility path requires Direct3D 11 feature level 11_0 and Shader Model 5.0. No SDK or shader compiler is needed to play.
 
-**One download for all GPUs.** Extract `TitanCommand-0.13.0-Universal-Win64.zip` and double-click `TitanCommand.exe`. With default settings on a performance GPU, the game tries Vulkan 1.3 with ray tracing. On integrated or low-memory adapters, Automatic starts with hardware DX11 to protect older systems. If Vulkan fails to start, Automatic tries DX11 and finally the Windows software driver (WARP).
+**One download for all GPUs.** Extract `TitanCommand-0.13.1-Universal-Win64.zip` and double-click `TitanCommand.exe`. With default settings on a performance GPU, the game tries Vulkan 1.3 with ray tracing. On integrated or low-memory adapters, Automatic starts with hardware DX11 to protect older systems. If Vulkan fails to start, Automatic tries DX11 and finally the Windows software driver (WARP).
 
 Choose **Settings → Graphics on restart** to switch directly between Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL and WARP. You can select Vulkan even when DX11 Lite is running. **Ray tracing** is on by default. Change it in the same panel and relaunch the game to apply either graphics setting. Vulkan and DX12 fall back to raster lighting on the same API when ray queries are unavailable. Ray tracing adds contact shadows, local occlusion and reflections on water, wet terrain and polished metal.
 
@@ -121,6 +123,14 @@ The same view shows snow settling, a thaw and dry pavement later in the match. S
 
 The sidebar uses pictures rendered from the game models. Hover over a square for its name, build time, statistics and any missing requirement. A gray padlock means a building or technology is missing. A red price means you need more credits. Click **Repair** above the tabs. The cursor becomes a wrench until the next click. Click a damaged building to toggle paid repairs or a damaged vehicle to send it for service. If no suitable repair site is reachable, an idle Engineer or repair truck can come to the vehicle. Right-click or **Esc** cancels targeting. **Sell** and **Power** manage existing buildings.
 
+### Rally points
+
+Select an owned Barracks, Factory, Refinery, Helipad or Shipyard and **right-click the battlefield or minimap**. A gold flag marks the destination. Each building has its own point. Right-click somewhere else to move the flag. **B** or right-clicking the selected building clears it.
+
+New units travel to the current flag of the building that finishes the order. Units already in the field keep their orders. Choose dry land for ground production and open water for ships. Aircraft can gather over either. Both included and purchased Harvesters visit the flag and then start mining. Automatic rescue Carriers stay in reserve.
+
+![A Factory sends a new Line tank to the gold flag on Pier 07](preview/Rally.png)
+
 ### Mixed production queues
 
 Each operational Barracks, Factory, Shipyard, Helipad and Refinery can run one order at a time. Two Barracks can train two infantry at once. Idle compatible producers can take the oldest waiting job from a busy line. The sidebar splits the production meter into one segment per busy line.
@@ -128,6 +138,10 @@ Each operational Barracks, Factory, Shipyard, Helipad and Refinery can run one o
 Click any **Units** or **Designs** portrait to order one. **Shift + click** orders up to five. Alternate cards to mix different types. Each badge includes work in progress across compatible producers. **Ctrl + click** refunds the newest matching job. **Ctrl + Shift + click** cancels up to five matching orders. Other orders keep their position.
 
 ![Wet streets and the expanded production catalog on Pier 07](preview/Industry.png)
+
+Drag around one or more Harvesters to select them together. If the box includes combat units, only those combat units are selected. If it contains only support units and Harvesters, the support units take priority. Automatic Carriers never affect the result.
+
+![Three Harvesters selected together by a rectangle](preview/Harvesters.png)
 
 Double-click a unit to select other units of its type in the current view. Harvesters across every drive and hull form one type. Aircraft and ships match by mission module. Click a selection portrait at the bottom to isolate its type. **Ctrl + 0–9** stores a group, and its portrait shows how many members survive. Press its number or click its portrait to recall it. Repeat to center. **F1** shows the command list.
 
@@ -217,14 +231,15 @@ Right-click an apartment block with armed units to cut a lane through cover. As 
 
 | Input | Action |
 |---|---|
-| Left-click or drag | Select a unit, building or group. Shift extends a selection. Select Harvesters individually or by double-click. |
+| Left-click or drag | Select a unit, building or group. Shift extends a selection. Drag around Harvesters alone to select the convoy. |
 | Right-click | Move, attack a target, assign a Harvester, repair a vehicle, or send an Engineer to repair or take a building. |
+| Right-click with a production building selected / B | Place or move its rally point / clear the flag. |
 | Right-click a transport with infantry / U | Board / unload into free space. |
 | Right-click a Repair pad / Ctrl + right-click | Queue damaged vehicles / refit one compatible vehicle. |
 | J / N | Deploy a mobile Headquarters / lay mines at the selected vehicles. |
 | R in battle | Deploy or pack up selected Bastions. |
 | Shift + right-click or T then click | Attack-move on terrain. Force an attack when an Engineer is selected with armed units. |
-| B / G or Ctrl + A / F | Stop, select the army except Harvesters and automatic Carriers, or center the selection. |
+| B / G or Ctrl + A / F | Stop, select the army, or center the selection. The army shortcut selects Harvesters only if no other controllable units remain. |
 | Ctrl + 0–9 / 0–9 | Save or recall a group. Recall again to center it. |
 | Z / X / C / V | Queue Brawler, Flanker, Marksman or Artillery. |
 | Shift + click / Ctrl + click a unit or plan | Order up to five or cancel the latest matching order. Hold both to cancel up to five. |
@@ -278,7 +293,7 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 `--players N` creates a free-for-all. Each digit of `--teams` sets a slot’s team from 1 to 8. `--colors` accepts one unique digit per active slot in palette order. Specify the roster before its colors.
 
-`tests.bat` builds Release and runs 23 test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional graphics checks and command-line captures. Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`.
+`tests.bat` builds Release and runs 24 test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional graphics checks and command-line captures. Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`.
 
 
 ## Current scope

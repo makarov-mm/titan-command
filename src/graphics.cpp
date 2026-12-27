@@ -78,7 +78,7 @@ void startLog(const fs::path& root,const fs::path& local,bool interactive) {
     bytes=sizeof(number);
     if(RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",L"CurrentBuildNumber",
         RRF_RT_REG_SZ,nullptr,number,&bytes)==ERROR_SUCCESS) build=_wtoi(number);
-    gpuLog(std::format("Titan Command 0.13.0 Win64 | {}-{:02}-{:02} {:02}:{:02}:{:02} UTC | Windows build {} | MSVC {} | {}",
+    gpuLog(std::format("Titan Command 0.13.1 Win64 | {}-{:02}-{:02} {:02}:{:02}:{:02} UTC | Windows build {} | MSVC {} | {}",
         now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond,build,_MSC_FULL_VER,
         "Universal Vulkan 1.3, D3D11, D3D12, OpenGL 4.3"
     ));

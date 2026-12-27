@@ -54,6 +54,7 @@ void Battle::launchHarvesters() {
             return mobility(u)!=Mobility::Air && distanceXZ(u.pos,exit)<unitRadius+unitSize(u);
         })) continue;
         deploy(Role::Harvester,site.team,exit);
+        dispatchToRally(site,units.back());
         site.harvesterPending=false;
     }
 }
@@ -310,6 +311,8 @@ bool Battle::finishService(Unit& u) {
     auto& site=buildings[b-buildings.data()];
     if (u.capturing) {
         site.team=u.team;
+        site.rallySet=site.rallyBlocked=false;
+        site.rally={};
         site.queue.clear();
         site.harvesterPending=false;
         site.disabled=site.repairing=false;

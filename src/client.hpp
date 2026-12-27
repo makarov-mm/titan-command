@@ -115,6 +115,7 @@ struct Client {
     const Mineral* oreAt(Vec3 point) const;
     bool canCommand() const;
     bool attackCursor() const;
+    const Building* rallyProducer() const;
     void order(Vec2 p,bool engage,bool ctrl=false);
     void keepHarvestersSeparate();
     void focusSquad();
