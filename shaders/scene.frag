@@ -34,7 +34,24 @@ vec3 team(float owner) {
 float band(float r,float width) {
     return 1.-smoothstep(width,width+scene.viewport.z,abs(r));
 }
-void markings(inout vec3 albedo, inout vec3 glow, inout float ao) {
+// Wake marks carry a heading in radians. A +12 bias tags the twin curtains
+// of spray from a hover drive, outside the range of wrapped hull headings.
+float wake(vec2 off,float heading) {
+    bool hover=heading>6.;
+    float angle=heading-(hover?12.:0.);
+    vec2 side=vec2(cos(angle),sin(angle));
+    float x=abs(dot(off,side)), z=dot(off,vec2(-side.y,side.x));
+    if(z< -5. || z>20. || x>11.) return 0.;
+    float froth=noise(vec2(1.7*x,z*.56-scene.eye.w*3.1)+noise(world.xz*1.72));
+    float v=x-(hover?3.9+.3*z:3.3+.39*z)-(1.+.04*z)*(froth-.5);
+    float bow=(band(v,.29)+.46*band(v+.86,.15))*
+              smoothstep(-5.,-1.,z)*(1.-smoothstep(3.,16.,z));
+    float prop=abs(x-(hover?3.23:1.55));
+    float churn=(1.-smoothstep(.15,.55+.13*max(0.,z),prop))*
+                smoothstep(hover?-3.:3.,5.,z)*(1.-smoothstep(6.,20.,z));
+    return (bow+churn)*(.066+1.23*froth*froth);
+}
+void markings(inout vec3 albedo, inout vec3 glow, inout float ao, bool wet) {
     vec2 p=world.xz;
     float px=scene.viewport.z;
     ivec2 tile=clamp(ivec2((p+120.)/15.),ivec2(0),ivec2(15));
@@ -51,6 +68,10 @@ void markings(inout vec3 albedo, inout vec3 glow, inout float ao) {
     for(int i=span.x;i<span.y;i++) {
         vec4 v=mark[i];
         vec2 off=p-v.xy;
+        if(v.z==0.) {
+            if(wet) albedo+=vec3(.68,.92,1.)*wake(off,v.w);
+            continue;
+        }
         if(v.z<0.) {
             vec2 delta=abs(off)-vec2(-v.z,abs(v.w));
             float d=length(max(delta,vec2(0)));
@@ -72,6 +93,57 @@ void markings(inout vec3 albedo, inout vec3 glow, inout float ao) {
         vec2 cell=abs(fract(p*.5)-.5);
         glow+=vec3(.035,.12,.15)*band(.5-max(cell.x,cell.y),.004)*.54;
     }
+}
+// Distance to the zero contour is packed in metres/32 in the shore mesh.
+// The open sea below the Pier backdrop uses the separate sea pass.
+vec3 channel(vec2 p,float d,int arena,float cloud,out vec3 normal) {
+    bool quay=arena==0 || arena==4;
+    float px=scene.viewport.z;
+    float t=scene.eye.w;
+    float grit=noise(p*.61)+.26*noise(p*2.7)-.63;
+    float bank=d+(quay?0.:.87*grit);
+    normal=vec3(0,1,0);
+    if(bank<0.) {
+        if(quay) {
+            float s=p.x+p.y;
+            float hatch=smoothstep(.43,.58,fract(s*.59));
+            float rail=1.-smoothstep(.31,.41,abs(bank+.75));
+            vec3 paint=mix(vec3(.032,.043,.053),vec3(.91,.48,.042),hatch);
+            return mix(vec3(.081,.11,.14),paint,rail)*(.83+.32*grit);
+        }
+        vec3 stone=arena==2?vec3(.54,.79,.98):arena==3?vec3(.4,.31,.14):vec3(.84,.49,.21);
+        return stone*(.51+.34*smoothstep(.05,1.52,-bank)+.29*grit);
+    }
+
+    // Swells and oblique cat's paws move at different speeds. Modulate
+    // the specular normal rather than displacing the navigable surface.
+    vec2 flow=vec2(.35,-.23)*t;
+    float swell=noise(p*vec2(.12,.42)+flow);
+    float ripple=noise(p*vec2(.32,1.07)+1.62*swell-flow*1.71);
+    float fleck=noise(p*vec2(.62,2.13)+swell+flow*2.2);
+    normal=normalize(vec3(.16*(ripple-.5),1.,.22*(fleck-.5)+.18*(swell-.5)));
+    vec3 deep=vec3(.012,.121,.235), shallow=vec3(.048,.48,.55);
+    if(arena==1) {deep=vec3(.016,.14,.208); shallow=vec3(.145,.53,.42);}
+    if(arena==2) {deep=vec3(.024,.121,.286); shallow=vec3(.16,.52,.73);}
+    if(arena==3) {deep=vec3(.006,.137,.15); shallow=vec3(.033,.5,.317);}
+    if(arena==4) {deep=vec3(.017,.113,.242); shallow=vec3(.042,.37,.45);}
+    if(arena==5) {deep=vec3(.005,.151,.233); shallow=vec3(.114,.54,.426);}
+    float shoal=1.-smoothstep(.5,16.,bank+3.*(cloud-.5));
+    vec3 water=mix(deep,shallow,shoal*shoal);
+    water*=.61+.47*cloud+.29*swell+.19*ripple;
+    float glint=smoothstep(.68,.96,.53*ripple+.47*fleck);
+    water+=vec3(.44,.62,.74)*glint*glint;
+    float lace=max(0.,1.-abs(ripple-.51)*8.);
+    water+=vec3(.065,.13,.115)*shoal*lace*lace;
+    float wash=bank-.33-.56*swell-.23*sin(1.72*t+p.x*.39+p.y*.41);
+    float surf=band(wash,.074+px*.21)+.53*band(wash-1.11-fleck*.65,.042);
+    water*=.62+.38*smoothstep(0.,1.4,bank);
+    water+=vec3(.58,.8,.86)*(surf*(.21+fleck*fleck)+.56*exp(-bank*2.9));
+    // The playing square ends at the line of buoys.
+    float rim=max(abs(p.x),abs(p.y));
+    water*=1.-.52*smoothstep(116.,120.,rim);
+    water+=vec3(.66,.38,.07)*band(rim-118.4,.11)*step(.68,fract((p.x+p.y)*.25));
+    return water;
 }
 void main() {
     int m=int(tint.a+.5);
@@ -113,6 +185,12 @@ void main() {
         if(m==21) {emission=base*.36; spec=.65;}
         base*=1.24;
         emission+=params.y*vec3(.4,.13,.04);
+    } else if(m==254 && params.x==0.) {
+        base=channel(p,32.*n.w,arena,stains,N);
+        spec=.11;
+        gloss=41.;
+        ao=1.;
+        markings(base,emission,ao,n.w>0.);
     } else if(sea) {
         vec2 drift=vec2(.65,.12)*scene.eye.w;
         float ripples=noise(vec2(p.x*.25,p.y*1.2)+noise(q*.33)+drift);
@@ -155,7 +233,7 @@ void main() {
         if(deck && arena==3) base*=vec3(.69,.61,.8);
         if(deck && arena==5) base*=vec3(.84,.80,.71);
         base*=.85+.29*stains+.097*grain;
-        if(deck) markings(base,emission,ao);
+        if(deck) markings(base,emission,ao,false);
     }
     float light=lightSample(N);
     float lambert=max(0.,dot(N,L));

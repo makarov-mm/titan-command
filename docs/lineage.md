@@ -5,10 +5,10 @@
 Titan Command builds a local snapshot of **Titan Rivals** as the `titan` library. The source tree is self-contained. Building the game requires no checkout of a sibling project.
 
 - The [mech code](../titan/mech/) builds the armor, legs, tracks, weapons and articulated rig, and animates each chassis. [Module definitions](../titan/modules.hpp) describe the mounts. The RTS keeps four preset loadouts and adds a [Workshop](../src/models.cpp) with independent hull, drive and weapon choices. Wheeled and hover chassis share the articulated gun mounts with the walkers.
-- [Arena builders](../titan/arena/) and [cover layouts](../titan/layout.hpp) supply Pier 07, Red Canyon, Polar Station, Jungle Ruins, Wind Cape and Sahara. The [arena preview sheet](../assets/arenas.bmp) comes from the same project. The playable scenery is generated in C++.
+- [Arena builders](../titan/arena/) and [cover layouts](../titan/layout.hpp) supply Pier 07, Red Canyon, Polar Station, Jungle Ruins, Wind Cape and Sahara. The [arena preview sheet](../assets/arenas.bmp) comes from the same project. The playable scenery is generated in C++. Titan Command repositions cover, mineral fields and drills to accommodate a connected waterway in every sector. [Coast definitions](../titan/water.hpp) and the [water mesh](../titan/arena/water.inc) are local additions.
 - [Core](../titan/core/) supplies the math and random number utilities. [World](../titan/world/) supplies mesh construction, material definitions and shared world and daylight types.
 
-The local [terrain code](../titan/arena/terrain.hpp) grades the ground beneath the starting bases and their deployment areas. [Audio](../src/audio.cpp) adapts the WinMM buffer lifecycle and the combination of filtered noise and chassis resonance used for Titan Rivals weapons. It adds stereo command feedback and limits repeated shots from simultaneous volleys.
+The local [terrain code](../titan/arena/terrain.hpp) grades the ground beneath the starting bases and their deployment areas and tapers the hills into the water. [Audio](../src/audio.cpp) adapts the WinMM buffer lifecycle and the combination of filtered noise and chassis resonance used for Titan Rivals weapons. It adds stereo command feedback and limits repeated shots from simultaneous volleys.
 
 ## Design references
 

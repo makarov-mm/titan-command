@@ -12,6 +12,7 @@ using titan::Arena;
 using titan::Vec3;
 inline constexpr int tickRate = 60, cargoCapacity = 220;
 inline constexpr float relayRadius = 18.f, unitRadius = 4.35f, buildRadius = 54.f;
+enum class Mobility { Land, Water, Hover, Air };
 enum class Structure { HQ, Power, Refinery, Barracks, Factory, Silo, Radar, Repair,
                        Shipyard, Helipad, Turret, Cannon, Missile, Count };
 enum class Role { Brawler, Flanker, Marksman, Artillery, Rifleman, Rocketeer, Engineer,
@@ -76,6 +77,7 @@ struct Unit {
     bool returning{}, gathering{}, manualTravel{};
     std::string planName;
 };
+Mobility mobility(const Unit& u);
 float unitSize(const Unit& u);
 Vec3 centerOfUnit(const Unit& u);
 
@@ -115,7 +117,7 @@ public:
 
     void reset(Arena location);
     void step();
-    void move(const std::vector<int>& ids, Vec3 dest, bool attackMove = false);
+    const char* move(const std::vector<int>& ids, Vec3 dest, bool attackMove = false);
     void attack(const std::vector<int>& ids, int target);
     void stop(const std::vector<int>& ids);
     bool harvest(const std::vector<int>& ids, Vec3 fieldPos);
@@ -129,25 +131,32 @@ public:
     int count(int team) const;
     const Unit* find(int id) const;
     const Building* building(int id) const;
-    bool passable(Vec3 p) const;
+    bool passable(Vec3 p, Mobility m=Mobility::Land) const;
+    bool traversable(Vec3 a, Vec3 b, Mobility m=Mobility::Land) const;
+    std::vector<Vec3> berths(int team=0) const;
+    float shipyardYaw(Vec3 pos) const;
+    Vec3 launchPoint(Vec3 pos) const;
     bool visible(Vec3 from, Vec3 to) const;
 
 private:
-    struct Corner { Vec3 pos; std::vector<int> neighbors; };
-    std::vector<Corner> graph;
+    // Bits for each mode at the two-metre grid vertices. Edges are checked
+    // against continuous shore distances and the actual obstacle footprints.
+    std::vector<unsigned char> navigation;
+    std::vector<std::array<unsigned short,3>> regions;
     std::vector<titan::Cover> obstacles;
     std::array<int,2> productionCycle{}, nextRaid{};
     std::array<std::vector<int>,16*16> cells;
     int nextId{1};
 
     void buildGraph();
-    bool traversable(Vec3 a, Vec3 b) const;
     bool clearFire(Vec3 a, Vec3 b, int source, int target) const;
-    std::vector<Vec3> route(Vec3 from, Vec3 dest) const;
-    Vec3 slot(Vec3 desired, const std::vector<Vec3>& taken) const;
+    std::vector<Vec3> route(Vec3 from, Vec3 dest, Mobility m=Mobility::Land) const;
+    std::vector<Vec3> firingPosition(const Unit& u, Vec3 hit, int target, float reach) const;
+    bool launch(Building& b, Job& job);
+    Vec3 slot(Vec3 desired, const std::vector<Vec3>& taken, Mobility m=Mobility::Land) const;
     void deploy(Role role, int team, Vec3 position, Design d={}, std::string planName={});
     void place(Structure type, int team, Vec3 position, bool complete);
-    void formation(std::vector<Unit*> squad, Vec3 dest, bool engage);
+    bool formation(std::vector<Unit*> squad, Vec3 dest, bool engage);
     void think(int team);
     void advance(Unit& u);
     void separate();

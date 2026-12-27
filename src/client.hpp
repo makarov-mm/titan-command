@@ -27,6 +27,8 @@ struct Client {
     Structure placing=Structure::Count;
     std::array<std::vector<Vec4>,256> tiles;
     std::vector<int> selected;
+    std::vector<Vec3> berths;
+    int nextBerthCheck{};
     std::array<std::vector<int>,10> groups;
     Panel panel = Panel::None, previous = Panel::None;
     Vec2 cursor{-1,-1}, origin{}, last{};

@@ -34,21 +34,31 @@ struct Camera {
     }
     Vec3 pick(Vec2 screenPoint, Arena arena) const {
         if (!hasTerrain(arena)) return atHeight(screenPoint,0);
-        // Trace the near side first so an occluded slope cannot steal the click.
-        float hi = terrainFor(arena).peak + .1f;
-        for (float lo = hi-1; lo >= -1; --lo) {
-            if (lo > groundHeight(arena,atHeight(screenPoint,lo))) {
-                hi = lo;
-                continue;
-            }
-            for (int i=0; i<14; ++i) {
-                float y = (hi+lo)/2;
-                if (y > groundHeight(arena,atHeight(screenPoint,y))) hi=y;
-                else lo=y;
-            }
-            return atHeight(screenPoint,hi);
+        // Follow the ray through the exact triangular heightfield. Near a
+        // steep riverbank a fixed vertical step can skip the visible slope.
+        const auto base=atHeight(screenPoint,0);
+        const auto direction=eyeDir()/eyeDir().y;
+        auto at=[&](float y){return base+direction*y;};
+        auto nextBoundary=[](float pos,float speed) {
+            if(std::abs(speed)<.0001f) return 1.e6f;
+            float cell=pos/Terrain::step;
+            float edge=speed>0?std::ceil(cell-.00001f)-1:std::floor(cell+.00001f)+1;
+            return (pos-edge*Terrain::step)/speed;
+        };
+        float hi=terrainFor(arena).peak+.1f;
+        float above=hi-groundHeight(arena,at(hi));
+        while(hi>0) {
+            Vec3 p=at(hi);
+            float step=std::min({nextBoundary(p.x,direction.x),nextBoundary(p.z,direction.z),
+                nextBoundary(p.x+p.z,direction.x+direction.z)});
+            const float lo=std::max(0.f,hi-std::max(step,.0001f));
+            const float below=lo-groundHeight(arena,at(lo));
+            // Height is linear between successive triangle boundaries.
+            if(below<=.00005f) return at(below>0?lo:lerp(hi,lo,above/(above-below)));
+            hi=lo;
+            above=below;
         }
-        return atHeight(screenPoint,0);
+        return base;
     }
     void center(Vec3 p) {
         // Store the intersection of the central ray with the zero-height plane.

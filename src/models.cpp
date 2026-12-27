@@ -198,17 +198,18 @@ MeshRange load(WorldData& world,int team) {
 Assembly patrolBoat(WorldData& world, int team) {
     Kit b(team), gun(team);
     const auto [hull,stripe,lamp]=b.paint;
-    shell(b,navy,{{.04f,.45f,1.87f,3.98f},{.93f,-.21f,3.14f,5.08f},{1.63f,-.28f,3.34f,5.38f}});
-    shell(b,hull,{{1.63f,-.28f,3.34f,5.38f},{2.09f,-.36f,3.42f,5.49f}});
+    shell(b,navy,{{-.57f,.45f,1.87f,3.98f},{.93f,-.21f,3.14f,5.08f},{1.46f,-.28f,3.34f,5.38f}});
+    shell(b,stripe,{{1.46f,-.28f,3.34f,5.38f},{1.67f,-.31f,3.37f,5.41f}});
+    shell(b,hull,{{1.67f,-.31f,3.37f,5.41f},{2.09f,-.36f,3.42f,5.49f}});
     shell(b,steel,{{2.09f,-.36f,3.42f,5.49f},{2.2f,-.36f,3.34f,5.36f}});
-    // Sealed paddle treads drive the boat onto the quay.
+    // Paired transom jets, fender rails and port/starboard navigation lights.
     for (float s:sides) {
-        b.plate(black,{s*3.13f,.72f,.55f},{.84f,.72f,3.77f},.47f);
-        for (int i=0;i<11;++i)
-            b.plate(steel,{s*3.94f,.7f,-2.36f+.57f*i},{.14f,.5f,.107f});
-        b.plate(hull,{s*3.12f,1.65f,.73f},{.93f,.34f,3.48f},.19f);
-        b.pipe(navy,{s*1.52f,1.18f,4.41f},{s*1.52f,1.18f,5.33f},.66f);
-        b.pipe(lamp,{s*1.52f,1.18f,5.33f},{s*1.52f,1.18f,5.46f},.43f);
+        b.pipe(black,{s*3.29f,1.25f,-2.94f},{s*3.29f,1.25f,3.18f},.21f);
+        b.pipe(steel,{s*1.52f,.62f,4.41f},{s*1.52f,.62f,5.45f},.66f,12);
+        b.pipe(black,{s*1.52f,.62f,5.45f},{s*1.52f,.62f,5.51f},.51f,12);
+        for(int i=0;i<4;i++) b.stack(navy,{s*3.08f,2.2f,-2.5f+i*1.84f},.57f,.062f,.062f,5);
+        b.pipe(silver,{s*3.08f,2.77f,-2.5f},{s*3.08f,2.77f,3.02f},.071f);
+        b.stack(tinted(s<0?Material::SignalRed:Material::SignalGreen),{s*2.88f,2.2f,-2.66f},.32f,.22f,.17f);
         b.plate(stripe,{s*2.39f,2.24f,.15f},{.13f,.049f,2.17f});
     }
     shell(b,hull,{{2.18f,1.34f,2.03f,2.17f},{3.29f,1.53f,1.67f,1.82f}});
@@ -217,6 +218,12 @@ Assembly patrolBoat(WorldData& world, int team) {
     b.plate(stripe,{0,4.33f,1.67f},{1.53f,.21f,1.81f},.14f);
     b.pipe(steel,{0,4.5f,2.51f},{0,6.14f,2.51f},.14f);
     b.plate(hull,{0,6.09f,2.51f},{1.09f,.16f,.23f});
+    b.stack(lamp,{0,6.24f,2.51f},.34f,.15f,.12f);
+    for (float s:sides) {
+        b.plate(navy,{s*.89f,4.63f,1.43f},{.38f,.135f,.62f},.07f);
+        b.pipe(black,{s*.89f,4.72f,1.71f},{s*.92f,6.15f,1.88f},.055f);
+        b.plate(lamp,{s*1.61f,3.77f,1.51f},{.076f,.18f,.89f});
+    }
     b.stack(navy,{0,2.18f,-2.55f},.44f,1.18f,1.02f);
     gun.plate(hull,{0,.48f,0},{.97f,.59f,1.02f},.19f);
     for (float s:sides) gun.pipe(steel,{.51f*s,.54f,-.93f},{.51f*s,.54f,-3.47f},.193f);
@@ -358,7 +365,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         emit(frame,f.helicopter.moving,craft*T(up*4.31f)*ry(clock*19.7f),tint,false);
         emit(frame,f.tailRotor,craft*T({0,3.54f,6.52f})*rx(-clock*38.f),tint,false);
     } else if (u.role==Role::Gunboat) {
-        const auto hull=groundFrame(u.pos,u.baseYaw,arena);
+        const auto hull=T(u.pos+up*(.095f*std::sin(clock*2.5f)-.16f))*ry(-u.baseYaw)*
+                        rx(.035f*gait+.018f*std::sin(clock*2.15f))*rz(.035f*std::sin(clock*1.73f));
         emit(frame,f.boat.body,hull,tint);
         const auto bearing=transformPoint(hull,{0,2.59f,-2.55f});
         emit(frame,f.boat.moving,T(bearing)*ry(-u.yaw)*rx(u.pitch)*T(back*(u.recoil*.19f)),tint);
@@ -403,7 +411,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         const auto h=spec(building.type).half;
         const Vec3 p=building.pos;
         const bool complete=building.progress>=1.f;
-        const Mat4 origin=T(p)*ry(team?pi:0.f);
+        const Mat4 origin=T(p)*ry(building.type==Structure::Shipyard?-building.yaw:team?pi:0.f);
         // As each floor clears the site, the lattice gantry rises with it.
         const Mat4 base=origin*T(-up*((1-building.progress)*1.95f*h.y));
         if (!complete) {
@@ -450,12 +458,13 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
     }
 }
 
-void Models::preview(Frame& frame, Structure type, Vec3 pos, bool valid) const {
+void Models::preview(Frame& frame, Structure type, Vec3 pos, bool valid, float yaw) const {
     if (int(type)<0 || type>=Structure::Count) return;
     const auto& model=outpost.structures[0][int(type)];
     const Vec4 tint{4,valid?1.f:0.f,0,0};
-    emit(frame,model.body,T(pos),tint,false);
-    emit(frame,model.moving,T(pos),tint,false);
+    const Mat4 transform=T(pos)*ry(-yaw);
+    emit(frame,model.body,transform,tint,false);
+    emit(frame,model.moving,transform,tint,false);
 }
 } // namespace tc
 

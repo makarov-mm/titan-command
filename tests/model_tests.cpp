@@ -144,6 +144,33 @@ void structures(const Fixture& f) {
     }
 }
 
+void shipyardFacing(const Fixture& f) {
+    Battle b;
+    auto& yard=b.buildings.emplace_back();
+    yard.type=Structure::Shipyard;
+    yard.progress=1;
+    yard.pos={64,0,81};
+    for (float yaw:{0.f,1.57079633f,-1.57079633f,3.14159265f,.68f}) {
+        yard.yaw=yaw;
+        const Vec3 exit{std::sin(yaw),0,-std::cos(yaw)};
+        const auto checkPose=[&](const Frame& frame) {
+            f.validate(frame);
+            const auto& base=frame.draws.front().model;
+            check(length(transformPoint(base,{0,0,-8})-(yard.pos+exit*8))<.001f,
+                  "Shipyard slipway does not face the launch point");
+        };
+        Frame preview;
+        f.models.preview(preview,yard.type,yard.pos,true,yard.yaw);
+        checkPose(preview);
+        for (int team:{0,1}) {
+            yard.team=team;
+            Frame built;
+            f.models.draw(built,f.world,b,Camera{});
+            checkPose(built);
+        }
+    }
+}
+
 void largeArmy(const Fixture& f) {
     Battle b;
     Camera camera;
@@ -170,6 +197,7 @@ int main() try {
     // Match the desktop client's post-upload lifetime.
     f.world.mesh={};
     units(f);
+    shipyardFacing(f);
     largeArmy(f);
     std::cout << "All structure previews, unit roles and 64 designs passed on both teams.\n";
 } catch (const std::exception& e) {

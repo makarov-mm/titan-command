@@ -1,6 +1,7 @@
 #include "battle.hpp"
 #include "hud.hpp"
 #include "i18n.hpp"
+#include "water.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -41,8 +42,34 @@ void checkDictionary() {
     requireKey(spec(Design{}).name);
     for (auto key : {"Game over", "Invalid order", "Insufficient credits", "Outside map", "Site blocked",
                      "Build near your base", "Mineral field", "Drill site", "Requires barracks",
-                     "Requires factory", "Requires refinery", "Requires shipyard", "Requires helipad"})
+                     "Requires factory", "Requires refinery", "Requires shipyard", "Requires helipad",
+                     "Build on land", "Place on the shoreline", "Keep the launch channel clear",
+                     "Waiting for clear water", "Water route only", "Land route only", "No route",
+                     "Land and water", "Build shipyards on the coast. Green markers show available sites.",
+                     "Gunboats stay on water. Hovercraft can cross the shoreline."})
         requireKey(key);
+}
+
+void checkRadar(const Atlas& atlas) {
+    for (int i=0;i<arenaCount;++i) {
+        const auto uv=Hud::radarUV(Arena(i));
+        check(uv.x>=0 && uv.x+uv.w<Atlas::width && uv.y>=0 && uv.y+uv.h<Atlas::height,
+              "Out-of-bounds radar texture");
+        int wet=0,dry=0;
+        // A six-metre grid lands exactly on texel centers in both axes.
+        for(int z=0;z<=40;++z) for(int x=0;x<=40;++x) {
+            const int u=int(uv.x+x*uv.w/40.f),v=int(uv.y+z*uv.h/40.f);
+            const auto ink=atlas.pixels[v*Atlas::width+u];
+            const float depth=titan::waterDepth(Arena(i),{6.f*x-kLimit,0,6.f*z-kLimit});
+            check((ink>>24)==255,"Blank radar texel");
+            if(std::abs(depth)<2.f) continue;
+            const bool water=ink!=rgb(0x172b33);
+            check(water==(depth>0),"Radar and shore disagree",arenaCodes[i]);
+            if(water) ++wet;
+            else ++dry;
+        }
+        check(wet && dry,"Missing coast",arenaCodes[i]);
+    }
 }
 
 void checkText() {
@@ -57,6 +84,7 @@ void checkText() {
     // Test the generated atlas in memory without a window or Vulkan device.
     Hud hud;
     const auto atlas = hud.makeAtlas(std::filesystem::exists("assets/arenas.bmp") ? "." : "bin");
+    checkRadar(atlas);
     check(atlas.pixels.front() == 0xffffffffu, "Solid texel");
     for (const int x : {0, 416, 832, 1247})
         for (const int y : {608, 816, 1023})

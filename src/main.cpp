@@ -5,7 +5,7 @@
 #include <chrono>
 #include <fstream>
 #include <optional>
-#include "client.hpp"
+#include "layout_ui.hpp"
 
 namespace {
 using namespace tc;
@@ -18,6 +18,8 @@ struct Options {
     bool demo=false, clean=false, maps=false, help=false, workshop=false;
     std::optional<Language> language;
     Tab tab=Tab::Base;
+    std::optional<Vec3> focus;
+    bool shipyard=false;
 };
 Options arguments() {
     int count{};
@@ -33,6 +35,12 @@ Options arguments() {
         else if(arg==L"--demo") options.demo=true;
         else if(arg==L"--clean") options.clean=true;
         else if(arg==L"--workshop") options.workshop=true;
+        else if(arg==L"--shipyard") options.shipyard=true;
+        else if(arg==L"--focus") {
+            const float x=std::stof(next()),z=std::stof(next());
+            if(!std::isfinite(x) || !std::isfinite(z)) throw std::runtime_error("Invalid map coordinates.");
+            options.focus=Vec3{x,0,z};
+        }
         else if(arg==L"--units") options.tab=Tab::Units;
         else if(arg==L"--defense") options.tab=Tab::Defense;
         else if(arg==L"--designs") options.tab=Tab::Designs;
@@ -150,6 +158,13 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         for(int i=0;i<opts.ticks && c.battle.winner<0;++i) c.battle.step();
         if(c.battle.winner>=0) c.panel=Panel::Result;
     }
+    if(opts.shipyard && c.panel==Panel::None) {
+        c.tab=Tab::Base;
+        c.activate(Card+int(Structure::Shipyard));
+    }
+    if(opts.focus) c.camera.center(onGround(opts.arena,*opts.focus));
+    if(offscreen && opts.shipyard && !c.berths.empty())
+        c.pointer(c.camera.screen(c.berths.front()));
     if(opts.workshop) c.openWorkshop();
     if(opts.maps) c.panel=Panel::Maps;
     if(opts.help) c.panel=Panel::Help;

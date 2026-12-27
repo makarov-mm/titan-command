@@ -21,7 +21,7 @@ void valid(const Battle& b) {
     for (const Unit& u:b.units) {
         check(u.id>last && u.hp>0 && u.hp<=u.maxHp,"unique live IDs and health");
         if (u.role!=Role::Helicopter) {
-            check(b.passable(u.pos),"units clear of cover");
+            check(b.passable(u.pos,mobility(u)),"units clear of cover");
             check(std::abs(titan::groundHeight(b.arena,u.pos)-u.pos.y)<.001f,"ground contact");
         } else check(u.pos.y==24,"helicopter altitude");
         check(std::isfinite(u.phase) && std::isfinite(u.yaw),"finite animation");
@@ -40,6 +40,10 @@ void idle(Battle& b,Arena arena=Arena::Pier) {
     b.autoplay={false,false};
 }
 int construct(Battle& b,Structure type) {
+    if(type==Structure::Shipyard) {
+        for(auto p:b.berths()) if(b.build(type,p)) return b.buildings.back().id;
+        return -1;
+    }
     for (int z=60;z<=114;z+=2) for (int x=-95;x<=95;x+=2) {
         Vec3 pos{float(x),0,float(z)};
         if (b.build(type,pos)) return b.buildings.back().id;
@@ -77,10 +81,15 @@ void openings(Arena arena) {
     valid(b);
     b.reset(arena);
     b.autoplay[0]=true;
+    bool sailed[2]{};
     for (int i=0;i<360*tickRate && b.winner<0;++i) {
         b.step();
-        if (i%60==0) valid(b);
+        if (i%60==0) {
+            valid(b);
+            for(const auto& u:b.units) if(u.role==Role::Gunboat) sailed[u.team]=true;
+        }
     }
+    check(sailed[0] && sailed[1],"both AI commanders deployed their fleets");
     check(b.winner>=0,"autonomous match completes");
     std::printf("  Auto: %.1f s winner %d, survivors %d / %d\n",b.time,b.winner,b.count(0),b.count(1));
 }

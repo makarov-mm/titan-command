@@ -6,7 +6,8 @@
 |---|---|
 | Win32 window, launch options and fixed-step loop | [main.cpp](../src/main.cpp) |
 | Commands, selection and frame composition | [client.cpp](../src/client.cpp) |
-| Economy, combat and navigation | [battle.hpp](../src/battle.hpp) and [battle.cpp](../src/battle.cpp) |
+| Economy, combat and movement | [battle.hpp](../src/battle.hpp) and [battle.cpp](../src/battle.cpp) |
+| Route search, mobility, shore geometry and surface mesh | [navigation.cpp](../src/navigation.cpp), [water.hpp](../titan/water.hpp) and [water.inc](../titan/arena/water.inc) |
 | Orthographic projection and cursor ray | [camera.hpp](../src/camera.hpp) |
 | Vulkan resources, draws and PNG readback | [renderer.cpp](../src/renderer.cpp) |
 | Lighting, team rings, water and materials | [scene.frag](../shaders/scene.frag) |
@@ -17,7 +18,7 @@
 
 ## Rendering contract
 
-Coordinates use metres, Y up, X east and Z south. Each camera orientation looks along a cube diagonal, giving all three axes equal projected length. Projection, panning, selection and the minimap footprint use the battlefield width left after the sidebar. Terrain picking traces the visible side of the height field and refines the first crossing. The north-up minimap uses world XZ.
+Coordinates use metres, Y up, X east and Z south. Each camera orientation looks along a cube diagonal, giving all three axes equal projected length. Projection, panning, selection and the minimap footprint use the battlefield width left after the sidebar. Terrain picking traces the visible side of the height field and refines the first crossing. The ray advances through the triangle boundaries of the height field so steep banks cannot be skipped. The north-up minimap uses world XZ. The HUD atlas caches a water mask for each sector.
 
 Changing sector regenerates the arena and the model library. One upload moves the vertex and index data to device-local buffers. The client discards the CPU mesh and keeps draw ranges. Each frame, the articulated rig sets part transforms from movement, turret angle, recoil and weapon configuration. The Workshop calls the same vehicle renderer with a studio camera. Vertex color holds square-root RGB plus a material index.
 
@@ -27,7 +28,7 @@ The client prefers a discrete Vulkan 1.3 adapter. It renders a 3072-square rever
 
 `Client::groundMarks` divides the battlefield into 16 × 16 tiles. Each tile records a range of ground marks for nearby cover, structures, contact shadows and selection rings. A mark crossing a tile boundary is present in every affected tile. The first 256 entries of the storage buffer contain the ranges. The fragment shader reads only the current tile's entries.
 
-The renderer grows the storage and overlay buffers after waiting for the frame fence. It updates the storage descriptor after reallocation. The three drill positions remain in [common.glsl](../shaders/common.glsl). Unit and building counts are dynamic. Large armies still increase draw calls, targeting work and memory use.
+The renderer grows the storage and overlay buffers after waiting for the frame fence. It updates the storage descriptor after reallocation. Moving boats and hovercraft add oriented wake marks to the same tiles. The navigation surface is at Y = 0. The water mesh sits four centimetres higher to cover painted deck markings. A signed shore value in the mesh controls foam and the transition to deep water. The three drill positions remain in [common.glsl](../shaders/common.glsl). Unit and building counts are dynamic. Large armies still increase draw calls, targeting work and memory use.
 
 ## Profiles and translation
 
@@ -45,25 +46,30 @@ cmake --build build/gpu --parallel 8
 ctest --test-dir build/gpu --output-on-failure --timeout 100
 ```
 
-Five CPU test targets cover the simulation, camera, inputs, translations and models. The graphics option adds a hidden Win32 presentation test with a resize, two localized interface captures and six arena captures. Inspect the PNGs in the build directory for visual regressions. CTest checks process completion. It does not compare pixels against reference images.
+Six CPU test targets cover the simulation, navigation, camera, inputs, translations and models. The graphics option adds a hidden Win32 presentation test with a resize, four interface and fleet captures and six arena captures. Inspect the PNGs in the build directory for visual regressions. CTest checks process completion. It does not compare pixels against reference images.
 
 For synchronization validation, install the Vulkan SDK validation layer and set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` and `VK_LAYER_VALIDATE_SYNC=1` for the process. Inspect layer output separately. Startup errors go to `TitanCommand-error.log` beside the executable.
 
-## Reproduce the README images
+## Reproduce the gameplay images
 
 Run from the root of a Release source build. The default resolution is 1600 × 900.
 
 ```powershell
 .\run.bat --capture Pier07.png
 .\run.bat --workshop --capture Workshop.png
-.\run.bat --demo --ticks 620 --turn 1 --span 167 --clean --capture Clash.png
-.\run.bat --arena jungle --demo --ticks 740 --span 190 --clean --capture Jungle.png
+.\run.bat --shipyard --focus 64 88 --span 175 --capture Placement.png
+.\run.bat --demo --ticks 2290 --focus 74 9 --turn 1 --span 192 --clean --capture Clash.png
+.\run.bat --arena jungle --demo --ticks 2275 --focus 71 38 --turn 1 --span 152 --clean --capture Jungle.png
+.\run.bat --arena desert --demo --ticks 2290 --focus -75 19 --turn 3 --span 147 --clean --capture Sahara.png
 ```
+
+The harbor close-up is a separate staged skirmish using actual production and movement orders. Build a Shipyard on Pier 07 at X = 64, Z = 88. Produce the Skipper design at the Factory and a Gunboat at the new port. Send both into the southern basin, then hide the HUD with F5 to capture wakes.
 
 | Argument | Behavior |
 |---|---|
 | `--arena pier` | Select a [sector code](../README.md#battlefields). |
 | `--demo` / `--ticks N` | Enable both AI players or simulate N ticks before the first frame. |
+| `--focus X Z` / `--shipyard` | Center on a world position or start in Shipyard placement mode. |
 | `--turn N` / `--span N` | Set a camera quarter-turn from 0 to 3 or horizontal span from 38 to 380 m. |
 | `--width W --height H` | Set dimensions from 960 × 540 to 4096 × 2160. |
 | `--lang CODE` | Use `en`, `de`, `fr`, `es`, `it`, `ru` or `uk`. |

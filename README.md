@@ -1,12 +1,12 @@
 # Titan Command
 
-Build a base, design combat vehicles and fight over mineral routes in a single-player isometric RTS. Destroy the opponent's last completed Headquarters to win. Both armies have the same roster, with every part available from the start. There are no factions, research prerequisites, population caps or production queue limits.
+Build a base, design combat vehicles and fight over mineral routes by land and water in a single-player isometric RTS. Destroy the opponent's last completed Headquarters to win. Both armies have the same roster, with every part available from the start. There are no factions, research prerequisites, population caps or production queue limits.
 
-**0.2.0 · Windows x64 · C++20 · Vulkan 1.3**
+**0.3.0 · Windows x64 · C++20 · Vulkan 1.3**
 
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md)
 
-![Opening deployment, mineral fields and construction sidebar on Pier 07](preview/Pier07.png)
+![A Gunboat and a custom hovercraft departing Pier 07](preview/Harbor.png)
 
 ## Play
 
@@ -16,6 +16,19 @@ Build a base, design combat vehicles and fight over mineral routes in a single-p
 
 **Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice and your designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Documentation is in English.
 
+## Take to the water
+
+1. Choose **Base → Shipyard**. Green markers show open shoreline sites on the battlefield and minimap. Move the preview onto a bank. The arrow shows the launch direction. Click to build for **360 credits**.
+2. After 11 seconds, choose **Units → Gunboat**. The first boat costs 160 credits and takes nine seconds with full power. If the queue shows **Waiting for clear water**, move vessels away from the slip. The paid order launches automatically.
+3. Select the Gunboat and right-click water or a blue part of the minimap. It steers around islands, headlands and docks. Right-click a hostile coastal target to approach a firing position without beaching the hull.
+4. For a landing party, open **F4 → Hover**, choose the other parts and save a design. Order it from **Designs**. A Factory builds it. Right-click across the bank to cross in either direction. A hovercraft can capture the shore drill while the boat provides cover.
+
+In a mixed selection, only units that can travel to the requested surface take the move order. Other units retain their orders. Infantry, trucks, wheels, tracks and walkers stay on dry ground. Gunboats stay afloat. Hovercraft use both surfaces, and helicopters fly above them.
+
+| Place a Shipyard | Support the landing |
+|---|---|
+| ![Valid shore placement with launch arrow and minimap](preview/Placement.png) | ![Gunboat engaging a position across the channel](preview/Clash.png) |
+
 ## Your first minute
 
 1. **Secure a drill.** You start with six combat vehicles selected, a working Harvester and 1,400 credits. Right-click drill **B** on the minimap to send the squad and start the clock. Hold the ring uncontested for five seconds to earn five credits per second until the enemy takes it.
@@ -24,6 +37,8 @@ Build a base, design combat vehicles and fight over mineral routes in a single-p
 4. **Train and attack.** Order Riflemen to guard the drill. Select the main force and Shift + right-click to advance while engaging enemies. Right-click a specific enemy unit or structure to focus fire. A raid on the enemy power grid can clear a path through the defenses.
 
 The right sidebar combines a north-up minimap, storage and power meters, four production tabs, the active queue and the Workshop. An operational Radar reveals enemy units and secondary structures on the minimap. Enemy headquarters remain marked even when radar is offline.
+
+![Opening deployment and construction sidebar on Pier 07](preview/Pier07.png)
 
 ## Design a vehicle
 
@@ -62,16 +77,16 @@ See the [field guide](docs/field-guide.md) for all ten base structures, three de
 
 | Sector | Tactical feature | Launch code |
 |---|---|---|
-| Pier 07 | Warehouses, container stacks and a clear central roadway | `pier` |
-| Red Canyon | Staggered sandstone walls break long firing lanes | `canyon` |
-| Polar Station | The laboratories force a choice of approaches | `polar` |
-| Jungle Ruins | Palm-covered courtyards and rolling hills obstruct shots | `jungle` |
-| Wind Cape | Low battery banks leave the flanks exposed | `wind` |
-| Sahara | Dunes shelter moving units between sandstone ruins | `desert` |
+| Pier 07 | Eastern dock basins, a projecting quay and a container island | `pier` |
+| Red Canyon | A western reservoir winds around sandstone spurs | `canyon` |
+| Polar Station | An eastern sound splits around an icebound laboratory | `polar` |
+| Jungle Ruins | Two headlands enclose an eastern lagoon and a temple island | `jungle` |
+| Wind Cape | The western cape shelters a drill between battery banks | `wind` |
+| Sahara | A flooded wadi bends around the western ruins and a sandbar | `desert` |
 
-| Pier 07 | Jungle Ruins |
+| Sahara | Jungle Ruins |
 |---|---|
-| ![A firefight at the central drill](preview/Clash.png) | ![Walkers approaching the ruins](preview/Jungle.png) |
+| ![Gunboats passing the ruins of the wadi](preview/Sahara.png) | ![A fight in the eastern lagoon](preview/Jungle.png) |
 
 ## Build from source
 
@@ -81,11 +96,13 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 .\tests.bat
 .\run.bat
 .\run.bat --arena jungle --demo
+.\run.bat --shipyard
+.\run.bat --demo --ticks 2010 --turn 1 --focus 78 87 --span 120 --units
 .\run.bat --lang uk --workshop
 ```
 
-`tests.bat` builds Release and runs five test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional Vulkan checks and command-line captures. The portable copy in the archive stays separate from developer builds.
+`tests.bat` builds Release and runs six test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional Vulkan checks and command-line captures. The portable copy in the archive stays separate from developer builds.
 
 ## Current scope
 
-Skirmishes are local against the computer. The main battlefield is fully visible. The Shipyard builds amphibious Gunboats that follow ground routes on the six current maps. Separate water navigation, multiplayer, campaigns and in-progress match saves are outside this build. Large formations can congest narrow routes. Army size depends on income and production capacity in play, with practical performance limits determined by the machine.
+Skirmishes are local against the computer. The main battlefield is fully visible. Each map has a connected coastal route with fixed banks. The Gunboat is the first dedicated naval unit. The game has no troop transports, multiplayer, campaigns or in-progress match saves. Large formations can congest narrow routes. Army size depends on income and production capacity in play, with practical performance limits determined by the machine.

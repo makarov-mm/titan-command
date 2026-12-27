@@ -17,7 +17,7 @@ Each arena contains eight finite mineral fields of **4,800 credits** each. One H
 
 Select a Harvester and right-click a live field to set its source. A truck seeks another reachable field when its current field runs dry. **B** parks it. A move order sends it to the destination and resumes mining afterward. **G** selects the army and leaves harvesters working.
 
-Hold a drill with a ground unit within **18 m** for **five unopposed seconds**. Any number of defenders can contest it. A contest freezes capture progress while the current owner keeps earning **five credits per second**. Once captured, a drill stays yours until the opponent takes it. All three together pay for a Flanker every six seconds. Drill income continues after the mineral fields run dry.
+Hold a drill with a ground unit or hovercraft within **18 m** for **five unopposed seconds**. Any number of defenders can contest it. A contest freezes capture progress while the current owner keeps earning **five credits per second**. Once captured, a drill stays yours until the opponent takes it. All three together pay for a Flanker every six seconds. Drill income continues after the mineral fields run dry.
 
 Base storage holds 3,000 credits. When full, trucks retain the surplus and drills stop adding credits. Spend credits or finish another Silo to resume income.
 
@@ -37,7 +37,7 @@ Power values below show output as positive and demand as negative. A shortage cu
 | Silo | 100 | 0 | 5 s | 1,250 | Adds 2,500 credits of storage. Losing one leaves existing funds intact but may prevent further deposits. |
 | Radar | 210 | −15 | 8 s | 1,300 | Enables enemy tracking on the minimap and adds 8 m of engagement range to armed units and defenses. Multiple radars provide redundancy. |
 | Repair pad | 230 | −15 | 8 s | 1,750 | Restores 85 HP per second to each friendly vehicle, truck, boat or helicopter within 14 m of the footprint. |
-| Shipyard | 360 | −20 | 11 s | 2,450 | Builds amphibious Gunboats. Dry sites are valid in every arena. |
+| Shipyard | 360 | −20 | 11 s | 2,450 | A coastal production building. The landward platform needs dry ground and the slip must point into open water. Produces Gunboats. |
 | Helipad | 360 | −20 | 11 s | 1,900 | Launches Scout helicopters, useful for crossing walls and locating exposed buildings. |
 
 ## Fixed defenses
@@ -64,8 +64,22 @@ Choose a card in **Units** or a saved plan in **Designs**. Credits are charged a
 | Rocketeer | Barracks | 60 | 4 s | 360 | 9 m/s | 52 m | Fires a 108-damage rocket every 1.33 s. Keep behind armored units. |
 | Engineer | Barracks | 60 | 5 s | 320 | 10 m/s | 13 m | Unarmed. Repairs one completed friendly structure at 55 HP/s. Right-click a damaged building to approach it, or stand nearby for automatic repairs. |
 | Harvester | Refinery | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
-| Gunboat | Shipyard | 160 | 9 s | 1,100 | 17 m/s | 58 m | Amphibious surface vehicle with an 83-damage gun firing every 0.75 s. Uses land routes across the playable arena. |
+| Gunboat | Shipyard | 160 | 9 s | 1,100 | 17 m/s | 58 m | Water only. Deals 83 damage every 0.75 s. Covers a landing or shells coastal structures. Cannot capture drills. |
 | Scout helicopter | Helipad | 155 | 9 s | 670 | 23 m/s | 50 m | Flies at 24 m above map datum and fires 57-damage rockets every 0.83 s. Crosses ground obstacles and cannot capture drills. |
+
+## Coastal operations
+
+All six sectors have a navigable coast connecting the starting bases. The shoreline is on the **east** of Pier 07, Polar Station and Jungle Ruins and on the **west** of Red Canyon, Wind Cape and Sahara. The minimap stays north-up as the camera turns. Blue water, pale shallows and triangular vessel markers help you plot an approach.
+
+**Build a port.** Choose **Base → Shipyard**. Green icons suggest valid sites near your completed structures. The camera brings a site into view if needed. The yard faces the water automatically. Its center must be within 3 m of the bank. Both ends of the landward platform must be dry and both ends of the slip must reach water. A site still needs the ordinary 54 m build radius, room for its 18 × 18 m footprint and a clear launch point 17 m in front of its center. The shipyard and the arrow turn together as you move the preview.
+
+**Launch.** Choose **Units → Gunboat**. A blocked exit holds the paid vessel at 100% and pauses the next job in that yard. Move the obstruction away or destroy a blockading enemy. The vessel launches automatically and tries to clear the slip. In a crowded port, send the first boats to a rally position offshore.
+
+**Command a fleet.** Right-click water to sail, or use Shift + right-click to engage on the way. A Gunboat needs about 5.8 m of clearance around its center. It cannot sail across a strip of land even if both endpoints are in water. Right-click a hostile building or unit to seek a firing position. Terrain, structures, range and the shoreline can put a target out of reach. A boat cannot occupy a drill. Use hovercraft to take it and screen them with the boat.
+
+**Cross the bank.** Select **Hover** in the Workshop, save the design and order it from a Factory. Both hulls and all weapons can cross. A hovercraft can take a shortcut over a peninsula, return to a Repair pad on land or cut across the water to the other bank. Buildings and solid cover still block it. Conventional ground vehicles cannot follow a water order. A helicopter ignores both surfaces.
+
+![A custom hovercraft and a gunboat leaving the slip](../preview/Harbor.png)
 
 ## Workshop and blueprints
 
@@ -78,7 +92,7 @@ The four drives, two hulls and three binary weapon slots yield **64 combinations
 | Wheels | 80 | 820 | 19 m/s | Fast reconnaissance and inexpensive raids |
 | Tracks | 95 | 1,000 | 15 m/s | Durable line vehicles |
 | Legs | 100 | 1,150 | 11 m/s | Holding positions and absorbing fire |
-| Hover | 125 | 940 | 18 m/s | Mobile fire support with more armor than wheels |
+| Hover | 125 | 940 | 18 m/s | Cross water, land behind a defensive line and capture a coastal drill |
 
 - A **heavy hull** adds 40 credits and 400 HP, and multiplies speed by 0.78. A light hull keeps the drive's base values.
 - Each **rotary gun** deals six damage every eight ticks. Each **laser** costs 20 extra and deals 20 damage every 25 ticks. With rockets, zero, one or two lasers set engagement range to 40, 48 or 69 m.

@@ -13,7 +13,7 @@ public:
     void draw(Frame& frame, const titan::WorldData& world, const Battle& battle, const Camera& camera) const;
     void drawUnit(Frame& frame, const titan::WorldData& world, const Unit& unit,
                   Arena arena, float time, bool fine=true) const;
-    void preview(Frame& frame, Structure type, Vec3 pos, bool valid) const;
+    void preview(Frame& frame, Structure type, Vec3 pos, bool valid, float yaw=0.f) const;
 
 private:
     art::Outpost outpost;

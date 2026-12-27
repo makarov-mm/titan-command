@@ -316,7 +316,8 @@ void perimeter(WorldData& w) {
                 b.quad({x,0.017f,0.88f},{x+0.075f,0.017f,0.88f},{x+0.075f,0.017f,0.52f},{x,0.017f,0.52f});
             }
             // Banks of four sodium / arc lamps give the pier a human scale.
-            b.transform = b.transform * Mat4::translation({mastOffset(n),0,-mastDepth});
+            b.transform = b.transform * Mat4::translation({mastOffset(n),0,-mastDepth}) *
+                          Mat4::scale({.82f,.42f,.82f});
             b.use(M::Concrete);
             b.box({0,1.8f,0},{0.56f,1.8f,0.56f});
             b.paint(steel);
@@ -1194,6 +1195,7 @@ void bluff(WorldData& w, Vec3 base, float facing, float width, float depth, floa
 }
 
 #include "nature.inc"
+#include "water.inc"
 
 constexpr Vec3 sand{.86f,.36f,.13f}, mint{.07f,.88f,.58f};
 
@@ -1291,7 +1293,7 @@ void installation(Yard& b,Arena arena,const Cover& c,int id,bool detail) {
 
 void quarry(Yard& b,Rng& rng) {
     for (int row=0;row<2;++row) for (int i=-4;i<=4;++i) {
-        const float x=i*48.f+rng.range(-15,15), z=-rng.range(82,121)-row*114;
+        const float x=i*48.f+rng.range(-15,15), z=-rng.range(149,184)-row*114;
         float radius=rng.range(22,43), y=-13;
         const float height=rng.range(34,107)+row*48;
         for (int j=0;j<10;++j) {
@@ -1322,7 +1324,7 @@ void quarry(Yard& b,Rng& rng) {
 void observatory(Yard& b,int side) {
     const Mat4 root=b.transform;
     for (int i=-1;i<=1;++i) {
-        b.transform=root*yaw({i*101.f,0,-66.f-22*std::abs(i)},i*-.42f+side*.12f);
+        b.transform=root*yaw({i*101.f,0,-108.f-22*std::abs(i)},i*-.42f+side*.12f);
         b.paint(steel);
         b.cylinder({0,-9,0},{0,33,0},10,5,16);
         b.paint(orange);
@@ -1366,7 +1368,8 @@ void turbines(Yard& b,Rng& rng) {
     const auto root=b.transform;
     for (int i=-2;i<=2;++i) {
         const float height=rng.range(68,104);
-        b.transform=root*yaw({i*92.f,0,i%2?-135.f:-71.f},rng.range(-.65f,.65f));
+        // Keep rotor tips clear of the playable water at all camera turns.
+        b.transform=root*yaw({i*92.f,0,i%2?-210.f:-170.f},rng.range(-.65f,.65f));
         b.paint(enamel);
         b.cylinder({0,-16,0},{0,height,0},4.4f,1.85f,18);
         b.beveledBox({0,height,0},{3.3f,3.8f,8.5f},1.1f);
@@ -1474,6 +1477,8 @@ float arenaCameraLimit(Vec3 root, Vec3 offset, Arena arena) {
 }
 
 void buildArena(WorldData& world,Arena arena) {
+    channelSurface(world,arena);
+    foreshore(world,arena);
     if (hasTerrain(arena)) {
         landscape(world,arena);
         shelters(world,arena);
@@ -1486,9 +1491,9 @@ void buildArena(WorldData& world,Arena arena) {
         surroundings(world,arena);
         return;
     }
-    crane(world,{-73,0,-141},pi,radians(28.f),7,vermilion);
-    crane(world,{83,0,-141},0,0,9,vermilion);
-    crane(world,{-144,0,32},pi/2,0,11,ochre);
+    crane(world,{-73,0,-200},pi,radians(28.f),7,vermilion);
+    crane(world,{83,0,-200},0,0,9,vermilion);
+    crane(world,{-200,0,32},pi/2,0,11,ochre);
     carrier(world);
     coast(world);
     processingPlant(world);

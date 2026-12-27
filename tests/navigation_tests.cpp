@@ -1,0 +1,230 @@
+#include "battle.hpp"
+#include "water.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+using namespace tc;
+
+void check(bool ok, const char* message) {
+    if (!ok) {
+        std::fprintf(stderr,"Navigation failure: %s\n",message);
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+void movementClasses() {
+    Unit u;
+    for (int r=0;r<int(Role::Custom);++r) {
+        u.role=Role(r);
+        u.design=spec(u.role).design;
+        const auto expected=u.role==Role::Helicopter ? Mobility::Air :
+                            u.role==Role::Gunboat ? Mobility::Water : Mobility::Land;
+        check(mobility(u)==expected,"wrong movement class for standard unit");
+    }
+    u.role=Role::Custom;
+    for (int i=0;i<64;++i) {
+        u.design={i%4,i/4%2,i/8%2,i/16%2,i/32%2};
+        u.kit=spec(u.design).kit;
+        check(mobility(u)==(u.design.drive==3?Mobility::Hover:Mobility::Land),
+              "only hover designs can cross a shoreline");
+    }
+}
+
+void advance(Battle& b, int ticks) {
+    for (int i=0;i<ticks;++i) {
+        b.step();
+        for (const auto& u:b.units) {
+            const auto m=mobility(u);
+            check(b.passable(u.pos,m),"a moving unit left its navigation surface");
+            const float depth=titan::waterDepth(b.arena,u.pos);
+            if (m==Mobility::Water) check(depth>0,"gunboat on land");
+            if (m==Mobility::Land) check(depth<0,"ground unit in water");
+            if (depth>0 && m!=Mobility::Air) check(std::abs(u.pos.y)<.001f,"waterline height");
+        }
+    }
+}
+
+struct Ports {
+    std::array<int,2> yard{}, boat{};
+    std::array<Vec3,2> exit{};
+};
+
+Ports commission(Battle& b) {
+    const float seaSide=titan::coasts[std::size_t(b.arena)].side;
+    const Vec3 offshore{seaSide*(titan::kLimit+10),0,0};
+    check(!b.passable(offshore,Mobility::Water) && !b.passable(offshore,Mobility::Hover),
+          "water paths must stay inside the playable map");
+    if(b.arena==Arena::Desert) {
+        const Vec3 a{-86.0836f,0,-32.2261f},beyond{-60,0,12};
+        check(b.passable(a,Mobility::Water) && b.passable(beyond,Mobility::Water) &&
+              !b.traversable(a,beyond,Mobility::Water),"a grazing hull clips the bend in the wadi");
+    }
+    if (b.arena==Arena::Pier) {
+        // The quay intrudes between two wet points. There is no intervening
+        // building, so only a continuous shoreline test rejects this shortcut.
+        const Vec3 north{72,0,-68}, south{72,0,-14};
+        check(b.passable(north,Mobility::Water) && b.passable(south,Mobility::Water),
+              "both ends of the quay shortcut must be navigable water");
+        check(b.traversable(north,south,Mobility::Hover) &&
+              !b.traversable(north,south,Mobility::Water),"only hovercraft can cross the quay");
+    }
+    for (const auto& f:b.fields) check(titan::waterDepth(b.arena,f.pos)<0,"submerged minerals");
+    for (const auto& r:b.relays) check(titan::waterDepth(b.arena,r.pos)<0,"submerged drilling rig");
+    Ports p;
+    for (int t:{0,1}) {
+        bool inland=false;
+        for (int z=-105;z<=105 && !inland;z+=5) for (int x=-105;x<=105 && !inland;x+=5) {
+            const Vec3 v{float(x),0,float(z)};
+            if (titan::waterDepth(b.arena,v)>-20 || b.canBuild(Structure::Factory,v,t)) continue;
+            check(!b.build(Structure::Shipyard,v,t),"shipyard on open inland ground");
+            inland=true;
+        }
+        check(inland,"no inland construction site");
+        const auto berths=b.berths(t);
+        check(!berths.empty(),"missing opening berth");
+        for (auto v:berths) check(!b.canBuild(Structure::Shipyard,v,t),"invalid suggested berth");
+        const Vec3 point=*std::min_element(berths.begin(),berths.end(),[&](Vec3 a,Vec3 c){
+            return length(a-b.bases[t])<length(c-b.bases[t]);
+        });
+        const Vec3 exit=b.launchPoint(point);
+        check(titan::waterDepth(b.arena,exit)>0,"exit faces inland");
+        const int before=b.credits[t];
+        check(!b.build(Structure::Shipyard,exit,t),"shipyard entirely offshore");
+        check(!b.build(Structure::Silo,exit,t),"ordinary building in water");
+        check(b.credits[t]==before,"invalid placement charged credits");
+        check(b.build(Structure::Shipyard,point,t),"shore construction");
+        const auto& yard=b.buildings.back();
+        const Vec3 bow{std::sin(yard.yaw),0,-std::cos(yard.yaw)};
+        check(titan::waterDepth(b.arena,point-bow*9)<0 &&
+              titan::waterDepth(b.arena,point+bow*9)>0,"yard orientation must straddle the shore");
+        check(b.passable(exit,Mobility::Water) && !b.passable(exit),"usable launch lane");
+        check(!b.produce(Role::Gunboat,t),"launch from incomplete shipyard");
+        p.yard[t]=yard.id;
+        p.exit[t]=exit;
+    }
+    // Keep both bases and their obstacles but isolate the fleet from unrelated combat.
+    b.units.clear();
+    advance(b,int(spec(Structure::Shipyard).buildTime*tickRate));
+    for (int t:{0,1}) check(b.produce(Role::Gunboat,t),"gunboat production");
+    advance(b,int(spec(Role::Gunboat).buildTime*tickRate));
+    check(b.units.size()==2,"both teams must launch");
+    for (const auto& u:b.units) {
+        check(u.role==Role::Gunboat && mobility(u)==Mobility::Water,"wrong sea unit");
+        check(length(u.pos-p.exit[u.team])<1,"launch must use the yard's own exit");
+        p.boat[u.team]=u.id;
+    }
+    check(p.boat[0]!=p.boat[1] && length(p.exit[0]-p.exit[1])>90,"two distinct ports");
+    std::erase_if(b.units,[](const Unit& u){return u.team==1;});
+    return p;
+}
+
+void cruise(Battle b, const Ports& p) {
+    const int ship=p.boat[0];
+    b.stop({ship});
+    check(b.move({ship},b.fields.front().pos)!=nullptr,"ship accepted land destination");
+    check(b.find(ship)->path.empty(),"invalid order moved a stationary gunboat");
+    for (int port:{1,0}) {
+        check(!b.move({ship},p.exit[port]),"no route to opposite port");
+        const auto& boat=*b.find(ship);
+        check(!boat.path.empty(),"empty sailing route");
+        Vec3 last=boat.pos;
+        for (auto v:boat.path) {
+            check(b.traversable(last,v,Mobility::Water),"ship route cuts through a bank");
+            last=v;
+        }
+        advance(b,24*tickRate);
+        check(length(b.find(ship)->pos-p.exit[port])<1,"ship missed its destination");
+    }
+}
+
+void coastalFire(Battle b, const Ports& p) {
+    b.attack({p.boat[0]},p.yard[1]);
+    advance(b,22*tickRate);
+    const auto* target=b.building(p.yard[1]);
+    check(!target || target->hp<target->maxHp,"gunboat did not engage the enemy port");
+}
+
+void islandDetour(Battle b, const Ports& p) {
+    // Both endpoints are wet. A test of only the destination would allow
+    // a shortcut through the island and a direct smoothing step over land.
+    const auto& coast=titan::coasts[std::size_t(b.arena)];
+    const auto island=coast.islands[0];
+    const Vec3 center{coast.side*island.x,0,island.z}, offset{island.y+7,0,0};
+    const auto start=center-offset, end=center+offset;
+    check(b.passable(start,Mobility::Water) && b.passable(end,Mobility::Water),"island approaches");
+    check(!b.traversable(start,end,Mobility::Water),"navigation segment crosses an island");
+    const int id=p.boat[0];
+    b.stop({id});
+    b.units.front().pos=start;
+    check(!b.move({id},end) && b.find(id)->path.size()>1,"no detour around island");
+    advance(b,8*tickRate);
+    check(length(b.find(id)->pos-end)<1,"island detour never completed");
+}
+
+void blockedExit(Battle b, const Ports& p) {
+    const int first=p.boat[0];
+    b.stop({first});
+    check(b.produce(Role::Gunboat),"second gunboat order");
+    advance(b,int(spec(Role::Gunboat).buildTime*tickRate)+tickRate);
+    const auto* yard=b.building(p.yard[0]);
+    check(b.units.size()==1 && yard->queue.size()==1 && yard->queue.front().progress>=1,
+          "blocked boat must wait fully built without stacking or teleporting");
+    const int balance=b.credits[0];
+    check(!b.move({first},p.exit[1]),"order to clear launch lane");
+    advance(b,2*tickRate);
+    check(b.units.size()==2 && b.queue[0].empty() && b.credits[0]==balance,
+          "launch must resume without reordering or charging twice");
+    const int second=b.units.back().id;
+    check(length(b.find(second)->pos-p.exit[0])>8,"automatic departure did not clear the launch lane");
+    check(!b.move({first,second},p.exit[1]),"fleet order");
+    for (int id:{first,second}) check(!b.find(id)->path.empty(),"missing formation order");
+    advance(b,20*tickRate);
+    for (int id:{first,second}) check(length(b.find(id)->pos-p.exit[1])<24,"fleet did not reach far port");
+}
+
+void amphibious(Battle b, const Ports& p) {
+    b.units.clear();
+    constexpr Design hover{3,0,1,0,0};
+    check(b.produce(Role::Custom,0,hover,"Skimmer") && b.produce(Role::Flanker),"factory orders");
+    advance(b,int((spec(hover).buildTime+spec(Role::Flanker).buildTime)*tickRate));
+    check(b.units.size()==2,"factory did not complete both jobs");
+    const int skimmer=b.units[0].id, tank=b.units[1].id;
+    const Vec3 home=b.find(skimmer)->pos;
+    check(mobility(*b.find(skimmer))==Mobility::Hover && mobility(*b.find(tank))==Mobility::Land,
+          "drive assignment");
+    check(titan::waterDepth(b.arena,home)<0 && b.passable(p.exit[0],Mobility::Hover),
+          "hover must have a land start and an open water destination");
+    check(b.move({tank},p.exit[0])!=nullptr,"tracked vehicle accepted water destination");
+    check(!b.move({tank,skimmer},p.exit[0]),"mixed order rejected the hovercraft");
+    check(b.find(tank)->path.empty() && !b.find(skimmer)->path.empty(),"mixed formation filtering");
+    advance(b,18*tickRate);
+    // Local separation can nudge a stationary tank as the skimmer passes.
+    check(length(b.find(skimmer)->pos-p.exit[0])<1 && titan::waterDepth(b.arena,b.find(tank)->pos)<0,
+          "land-to-water crossing");
+    check(!b.move({skimmer},home,true),"hover return order");
+    advance(b,18*tickRate);
+    check(length(b.find(skimmer)->pos-home)<1,"water-to-land crossing");
+}
+} // namespace
+
+int main() {
+    movementClasses();
+    for (int i=0;i<titan::arenaCount;++i) {
+        std::printf("Testing %s\n",titan::arenaCodes[i].data());
+        Battle b;
+        b.reset(Arena(i));
+        b.autoplay={false,false};
+        const auto ports=commission(b);
+        cruise(b,ports);
+        coastalFire(b,ports);
+        islandDetour(b,ports);
+        blockedExit(b,ports);
+        amphibious(b,ports);
+    }
+    std::puts("Shore placement, launches, fleet movement, coastal fire and hover crossings passed.");
+}

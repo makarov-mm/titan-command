@@ -336,16 +336,29 @@ void pad(Kit& b, bool medical) {
     }
 }
 
-void dryDock(Kit& b, Kit& hook) {
-    b.plate(black,{0,.77f,0},{5.11f,.07f,6.81f});
-    for (int i=-3;i<=3;i++)
-        b.plate(steel,{0,.97f,i*1.85f},{5.24f,.15f,.24f});
+void shipyard(Kit& b, Kit& hook) {
+    // The foundation ends at the slipway so the water between the piers
+    // reaches the sloped ramp. Local -Z always faces the launch channel.
+    b.at(T(back*5.61f),[&]{foundation(b,8.91f,3.27f,.92f,.27f);});
+    b.plate(steel,{0,1.01f,5.64f},{8.76f,.145f,3.12f});
+    b.at(T(back*2.12f+up*.48f)*rx(-.235f),[&]{
+        b.plate(navy,{0,0,0},{5.21f,.31f,3.91f});
+        for (int i=-3;i<=3;i++)
+            b.plate(steel,{0,.36f,i*1.06f},{5.17f,.07f,.17f});
+    });
     for (float side:sides) {
         const float x=6.83f*side;
-        b.plate(b.paint.hull,{x,1.69f,0},{1.93f,1.1f,6.81f},.51f);
-        b.plate(steel,{x,2.77f,0},{1.78f,.24f,6.42f},.17f);
-        for (int i=-3;i<=3;i++)
+        b.at(T(right*x),[&]{foundation(b,1.93f,8.89f,1.03f,.25f);});
+        b.plate(b.paint.hull,{x,1.69f,0},{1.93f,1.1f,8.86f},.51f);
+        b.plate(steel,{x,2.77f,0},{1.78f,.24f,8.49f},.17f);
+        for (int i=-4;i<=4;i++) {
             b.plate(hazard,{x-1.54f*side,3.04f,i*1.82f},{.16f,.06f,.48f});
+            b.pipe(black,{x-1.96f*side,1.45f,i*1.82f},{x-2.37f*side,1.45f,i*1.82f},.53f,10);
+        }
+        b.stack(navy,{x,3.01f,-7.42f},1.21f,.34f,.28f);
+        b.stack(tinted(side<0?Material::SignalRed:Material::SignalGreen),{x,4.22f,-7.42f},.52f,.33f,.29f);
+        b.pipe(ivory,{x,3.035f,-7.5f},{x-side*.81f,3.035f,-6.14f},.12f);
+        b.pipe(ivory,{x,3.035f,-7.5f},{x+side*.81f,3.035f,-6.14f},.12f);
         for (float end:sides) {
             b.stack(navy,{x,2.91f,end*5.58f},.81f,.56f,.59f);
             b.stack(b.paint.lamp,{x,3.72f,end*5.58f},.14f,.61f,.61f);
@@ -355,6 +368,10 @@ void dryDock(Kit& b, Kit& hook) {
     }
     b.plate(hazard,{0,8.35f,2.3f},{8.9f,.73f,.98f},.18f);
     b.plate(navy,{0,8.17f,2.3f},{7.55f,.13f,1.01f});
+    for(int i=-4;i<=4;++i)
+        b.at(T({1.66f*i,9.095f,2.3f})*ry(.49f),[&]{
+            b.plate(navy,{},{.38f,.03f,.87f});
+        });
     hook.plate(b.paint.hull,{0,8.02f,2.3f},{1.38f,1.19f,1.32f},.33f);
     for (float s:sides) hook.pipe(black,{s*.81f,7,2.3f},{0,4.27f,2.3f},.08f);
     hook.cable(silver,{{0,4.36f,2.3f},{0,3.47f,2.3f},{.74f,3.35f,2.3f},{1,3.8f,2.3f}},.14f);
@@ -402,7 +419,7 @@ void battery(Kit& b, Kit& mount, Structure type) {
 Assembly structure(WorldData& world, int team, Structure type) {
     Kit b(team),moving(team);
     if(type==Structure::HQ) return {headquarters(world,team),{}};
-    if (type<Structure::Turret) footing(b,spec(type).half);
+    if (type<Structure::Turret && type!=Structure::Shipyard) footing(b,spec(type).half);
     switch (type) {
         case Structure::Power: reactor(b,moving); break;
         case Structure::Refinery: refinery(b); break;
@@ -411,7 +428,7 @@ Assembly structure(WorldData& world, int team, Structure type) {
         case Structure::Silo: silo(b); break;
         case Structure::Radar: scanner(b,moving); break;
         case Structure::Repair: pad(b,true); break;
-        case Structure::Shipyard: dryDock(b,moving); break;
+        case Structure::Shipyard: shipyard(b,moving); break;
         case Structure::Helipad: pad(b,false); break;
         case Structure::Turret: case Structure::Cannon: case Structure::Missile:
             battery(b,moving,type);

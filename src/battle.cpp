@@ -100,7 +100,7 @@ const StructureSpec& spec(Structure type) {
         {"Silo",               100,   0, 5,1250,{ 4,5,4}, 0},
         {"Radar",              210, -15, 8,1300,{ 5,7,5}, 0},
         {"Repair pad",         230, -15, 8,1750,{ 7,2,6}, 0},
-        {"Shipyard",           360, -20,11,2450,{ 9,4,7}, 0},
+        {"Shipyard",           360, -20,11,2450,{ 9,5,9}, 0},
         {"Helipad",            360, -20,11,1900,{ 7,2,7}, 0},
         {"Machine gun turret", 140, -10, 6,1350,{ 3,3,3},46},
         {"Cannon",             230, -15, 9,1750,{ 4,3,4},63},
@@ -143,7 +143,8 @@ Structure producer(Role role) {
 }
 float unitSize(const Unit& u) {
     if (u.role>=Role::Rifleman && u.role<=Role::Engineer) return 1.5f;
-    if (air(u) || u.role==Role::Gunboat) return 4.f;
+    if (u.role==Role::Gunboat) return 5.8f;
+    if (air(u)) return 4.f;
     return unitRadius;
 }
 Vec3 centerOfUnit(const Unit& u) {
@@ -162,6 +163,11 @@ void Battle::reset(Arena location) {
     relays[0].pos = onGround(arena,{-59,0,-4});
     relays[1].pos = onGround(arena,{-3,0,-8});
     relays[2].pos = onGround(arena,{57,0,10});
+    // The shore drill faces the navigable approach, within naval gun range.
+    constexpr Vec3 shoreDrill[]={{40,0,-12},{-39,0,-18},{34,0,9},
+                                 {39,0,4},{-39,0,-12},{-45,0,-26}};
+    const bool east=titan::coasts[int(arena)].side>0;
+    relays[east?2:0].pos=onGround(arena,shoreDrill[int(arena)]);
     for (int t : {0,1}) place(Structure::HQ,t,bases[t],true);
     for (int t : {0,1}) {
         auto initial=[&](Structure type,Vec3 offset) {
@@ -173,15 +179,26 @@ void Battle::reset(Arena location) {
                 }
             }
         };
-        initial(Structure::Refinery,{32,0,0});
-        initial(Structure::Factory,{-32,0,0});
-        initial(Structure::Power,{t?-53.f:50.f,0,0});
+        if(t && east) {
+            initial(Structure::Refinery,{-32,0,0});
+            initial(Structure::Factory,{-62,0,0});
+            initial(Structure::Power,{-42,0,-10});
+        } else {
+            initial(Structure::Refinery,{32,0,0});
+            initial(Structure::Factory,{-32,0,0});
+            initial(Structure::Power,{t?49.f:50.f,0,0});
+        }
     }
     buildGraph();
     refresh();
     std::vector<Vec3> taken;
-    for (Vec3 p : {Vec3{61,0,86}, {96,0,-70}, {-72,0,66},{-26,0,-83},
-                   {-87,0,-17},{85,0,1},{5,0,34},{-13,0,-44}}) {
+    const float coast=east?1.f:-1.f;
+    // Place the north field on the same side of each warehouse or ridge
+    // as the refinery exit. Short opening hauls keep both economies viable.
+    constexpr Vec3 northMine[]={{-20,0,-90},{60,0,-81},{13,0,-86},
+                                {-18,0,-85},{72,0,-78},{62,0,-75}};
+    for (Vec3 p : {Vec3{39,0,79}, northMine[int(arena)], {-32,0,76},{east?-56.f:20.f,0,-66},
+                   {-85*coast,0,-17},{36*coast,0,30},{5,0,34},{-13,0,-44}}) {
         const Vec3 site=slot(p,taken);
         fields.push_back({site,4800,4800});
         taken.push_back(site);
@@ -246,90 +263,32 @@ bool Battle::clearFire(Vec3 a,Vec3 b,int source,int target) const {
     }
     return terrainClear(arena,a,b);
 }
-bool Battle::passable(Vec3 p) const {
-    if (!(std::abs(p.x)<=edge && std::abs(p.z)<=edge)) return false;
-    for (const auto& b : obstacles)
-        if (std::abs(b.center.x-p.x)<=b.half.x+unitRadius &&
-            std::abs(b.center.z-p.z)<=b.half.z+unitRadius) return false;
+bool Battle::passable(Vec3 p,Mobility m) const {
+    const float radius=m==Mobility::Water?5.8f:unitRadius;
+    const float limit=titan::kLimit-radius;
+    if(!(std::abs(p.x)<=limit && std::abs(p.z)<=limit)) return false;
+    if(m==Mobility::Air) return true;
+    if(m==Mobility::Land && waterDepth(arena,p)>-radius) return false;
+    if(m==Mobility::Water && waterDepth(arena,p)<radius) return false;
+    for(const auto& b:obstacles)
+        if(std::abs(b.center.x-p.x)<=b.half.x+radius &&
+           std::abs(b.center.z-p.z)<=b.half.z+radius) return false;
     return true;
 }
-bool Battle::traversable(Vec3 a, Vec3 b) const {
-    if (!passable(b)) return false;
-    for (const auto& box : obstacles) if (intersects(a,b,box,unitRadius)) return false;
-    return true;
+
+bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
+    if(!passable(a,m) || !passable(b,m)) return false;
+    if(m==Mobility::Air) return true;
+    const float radius=m==Mobility::Water?5.8f:unitRadius;
+    for(const auto& box:obstacles) if(intersects(a,b,box,radius)) return false;
+    if(m==Mobility::Hover) return true;
+    return titan::clearsShore(arena,a,b,m==Mobility::Water?1.f:-1.f,radius);
 }
 
-// A visibility graph around expanded footprints gives an unobstructed segment
-// between each pair of waypoints. Rebuild after a structure appears or falls.
-void Battle::buildGraph() {
-    graph.clear();
-    const auto& cover=titan::coverFor(arena);
-    obstacles.assign(cover.begin(),cover.end());
-    for (const Relay& r:relays) obstacles.push_back({r.pos+up*3.f,{2,3,2}});
-    for (const auto& b:buildings) obstacles.push_back({center(b),spec(b.type).half});
-    for (const auto& box : obstacles) {
-        for (float x : {-1.f,1.f}) for (float z : {-1.f,1.f}) {
-            const Vec3 p = box.center + Vec3{x*(box.half.x+unitRadius+.35f),0,
-                                             z*(box.half.z+unitRadius+.35f)};
-            if (passable(p)) graph.push_back({onGround(arena,p),{}});
-        }
-    }
-    for (int i=0; i<int(graph.size()); ++i) for (int j=0; j<i; ++j) {
-        if (!traversable(graph[i].pos,graph[j].pos)) continue;
-        graph[i].neighbors.push_back(j);
-        graph[j].neighbors.push_back(i);
-    }
-}
-
-std::vector<Vec3> Battle::route(Vec3 from, Vec3 dest) const {
-    if (traversable(from,dest)) return {dest};
-    // A* with straight-line distance as the lower bound. Stop at the first
-    // corner with a direct route to the destination.
-    using Node = std::pair<float,int>;
-    std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
-    std::vector<float> cost(graph.size(),std::numeric_limits<float>::max());
-    std::vector<int> parent(graph.size(),-1);
-    auto visit = [&](int i, int source, float distance) {
-        if (distance >= cost[i]) return;
-        cost[i] = distance;
-        parent[i] = source;
-        open.emplace(distance+range(graph[i].pos,dest),i);
-    };
-    for (int i=0; i<int(graph.size()); ++i)
-        if (traversable(from,graph[i].pos)) visit(i,-1,range(from,graph[i].pos));
-    while (!open.empty()) {
-        auto [estimate,i] = open.top();
-        open.pop();
-        const Vec3 p = graph[i].pos;
-        if (estimate > cost[i]+range(p,dest)) continue;
-        if (traversable(p,dest)) {
-            std::vector<Vec3> path{dest};
-            for (;i>=0;i=parent[i]) path.push_back(graph[i].pos);
-            std::reverse(path.begin(),path.end());
-            return path;
-        }
-        for (int j : graph[i].neighbors) visit(j,i,cost[i]+range(p,graph[j].pos));
-    }
-    return {};
-}
-
-Vec3 Battle::slot(Vec3 desired, const std::vector<Vec3>& taken) const {
-    desired.x = std::clamp(desired.x,-edge,edge);
-    desired.z = std::clamp(desired.z,-edge,edge);
-    for (int ring=0; ring<=60; ++ring) {
-        const int n = std::max(1,ring*6);
-        for (int i=0; i<n; ++i) {
-            const Vec3 p = desired + (ring*2.f)*forward(tau*float(i)/float(n));
-            if (!passable(p)) continue;
-            if (std::none_of(taken.begin(),taken.end(),[&](Vec3 q){return range(p,q)<10.f;}))
-                return onGround(arena,p);
-        }
-    }
-    return graph.front().pos;
-}
-
-void Battle::formation(std::vector<Unit*> squad, Vec3 dest, bool engage) {
-    if (squad.empty()) return;
+bool Battle::formation(std::vector<Unit*> squad, Vec3 dest, bool engage) {
+    if (squad.empty()) return false;
+    const auto m=mobility(*squad.front());
+    bool assigned=false;
     const int size = int(squad.size());
     const int columns = int(std::ceil(std::sqrt(float(size))));
     const int rows = (size+columns-1)/columns;
@@ -341,28 +300,41 @@ void Battle::formation(std::vector<Unit*> squad, Vec3 dest, bool engage) {
     for (int i=0; i<size; ++i) {
         const int row = i/columns, width = std::min(columns,size-row*columns);
         const Vec3 offset = (i%columns-(width-1)*.5f)*side + ((rows-1)*.5f-row)*face;
-        const Vec3 p = slot(dest+offset*11.f,taken);
+        const Vec3 p = slot(dest+offset*(m==Mobility::Water?13.f:11.f),taken,m);
         taken.push_back(p);
         auto nearest = std::min_element(squad.begin(),squad.end(),[&](Unit* a, Unit* b) {
             return range(a->pos,p)<range(b->pos,p);
         });
         Unit& u = **nearest;
         squad.erase(nearest);
-        u.path = air(u)?std::vector<Vec3>{surface(arena,u,p)}:route(u.pos,p);
+        auto path=route(u.pos,p,m);
+        if(path.empty()) continue;
+        assigned=true;
+        u.path=std::move(path);
         u.repairId=-1;
         if (u.role==Role::Harvester) { u.gathering=true; u.manualTravel=true; u.retry=ticks; }
         u.focus = u.target = -1;
         u.attackMove = engage;
         u.nextScan = ticks;
     }
+    return assigned;
 }
 
-void Battle::move(const std::vector<int>& ids, Vec3 dest, bool attackMove) {
-    if (winner>=0 || !std::isfinite(dest.x) || !std::isfinite(dest.z)) return;
-    std::vector<Unit*> selected;
-    for (Unit& u : units)
-        if (!u.team && std::find(ids.begin(),ids.end(),u.id)!=ids.end()) selected.push_back(&u);
-    formation(std::move(selected),dest,attackMove);
+const char* Battle::move(const std::vector<int>& ids,Vec3 dest,bool attackMove) {
+    if(winner>=0 || !std::isfinite(dest.x) || !std::isfinite(dest.z)) return "Invalid order";
+    std::array<std::vector<Unit*>,4> groups;
+    const bool wet=waterDepth(arena,dest)>0;
+    bool accepted=false,compatible=false;
+    for(auto& u:units) if(selected(ids,u)) {
+        const auto m=mobility(u);
+        if((m==Mobility::Water && !wet) || (m==Mobility::Land && wet)) continue;
+        compatible=true;
+        groups[int(m)].push_back(&u);
+    }
+    if(!compatible) return wet?"Land route only":"Water route only";
+    for(auto& group:groups) if(!group.empty() && formation(std::move(group),dest,attackMove))
+        accepted=true;
+    return accepted?nullptr:"No route";
 }
 void Battle::stop(const std::vector<int>& ids) {
     if (winner>=0) return;
@@ -428,6 +400,28 @@ const char* Battle::canBuild(Structure type,Vec3 p,int team) const {
     const Vec3 h=bp.half;
     if (credits[team]<bp.cost) return "Insufficient credits";
     if (std::abs(p.x)+h.x>119 || std::abs(p.z)+h.z>119) return "Outside map";
+    if(type==Structure::Shipyard) {
+        if(std::abs(waterDepth(arena,p))>3.f) return "Place on the shoreline";
+        const Vec3 f=forward(shipyardYaw(p)),side{-f.z,0,f.x};
+        // Both outer corners of the back platform need solid ground and
+        // both ends of the seaward face must be over water.
+        for(float offset:{-6.f,0.f,6.f}) {
+            if(waterDepth(arena,p+side*offset-f*8)<-1.f &&
+               waterDepth(arena,p+side*offset+f*8)>1.f) continue;
+            return "Place on the shoreline";
+        }
+        auto exit=launchPoint(p);
+        if(!passable(exit,Mobility::Water)) return "Keep the launch channel clear";
+        for(const auto& u:units) if(!air(u) && range(u.pos,exit)<5.8f+unitSize(u))
+            return "Keep the launch channel clear";
+    } else {
+        // Check the whole footprint, including narrow cuts and curved banks.
+        const float reach=length(Vec3{h.x,0,h.z});
+        if(waterDepth(arena,p)>=-reach-2) {
+            for(float x=-h.x;x<=h.x;x+=1) for(float z=-h.z;z<=h.z;z+=1)
+                if(waterDepth(arena,p+Vec3{x,0,z})>=-.5f) return "Build on land";
+        }
+    }
     auto overlap=[&](Vec3 center,Vec3 half,float gap) {
         return std::abs(center.x-p.x)<h.x+half.x+gap && std::abs(center.z-p.z)<h.z+half.z+gap;
     };
@@ -435,12 +429,15 @@ const char* Battle::canBuild(Structure type,Vec3 p,int team) const {
     for (const auto& b:buildings) {
         if (b.team==team && b.progress==1 && range(b.pos,p)<=buildRadius) nearby=true;
         if (overlap(b.pos,spec(b.type).half,2.f)) return "Site blocked";
+        if (b.type==Structure::Shipyard && overlap(launchPoint(b.pos),{},6.f))
+            return "Keep the launch channel clear";
     }
     if (!nearby) return "Build near your base";
     for (const auto& f:fields) if (f.amount && overlap(f.pos,{},6.f)) return "Mineral field";
     for (const auto& r:relays) if (overlap(r.pos,{},5.f)) return "Drill site";
     for (const auto& c:titan::coverFor(arena)) if (overlap(c.center,c.half,1.f)) return "Site blocked";
-    for (const auto& u:units) if (!air(u) && overlap(u.pos,{},unitRadius+.1f)) return "Site blocked";
+    for (const auto& u:units)
+        if (!air(u) && overlap(u.pos,{},std::max(unitRadius,unitSize(u))+.1f)) return "Site blocked";
     return nullptr;
 }
 void Battle::place(Structure type,int team,Vec3 p,bool complete) {
@@ -452,7 +449,7 @@ void Battle::place(Structure type,int team,Vec3 p,bool complete) {
     b.maxHp=spec(type).hp;
     b.hp=complete ? b.maxHp : .2f*b.maxHp;
     b.progress=complete ? 1.f : 0.f;
-    b.yaw=team?tau*.5f:0;
+    b.yaw=type==Structure::Shipyard?shipyardYaw(p):(team?tau*.5f:0);
 }
 bool Battle::build(Structure type,Vec3 p,int team) {
     if (canBuild(type,p,team)) return false;
@@ -522,6 +519,34 @@ void Battle::refresh() {
     for (int t:{0,1}) if (demand[t]>power[t]) radar[t]=false;
 }
 
+bool Battle::launch(Building& b,Job& job) {
+    const bool boat=job.role==Role::Gunboat;
+    Vec3 dest{};
+    if(boat) {
+        dest=launchPoint(b.pos);
+        if(!passable(dest,Mobility::Water)) return false;
+        for(const auto& u:units)
+            if(!air(u) && range(dest,u.pos)<5.8f+unitSize(u)) return false;
+    } else {
+        std::vector<Vec3> taken;
+        for(const auto& u:units) if(air(u)==(job.role==Role::Helicopter)) taken.push_back(u.pos);
+        const auto m=job.role==Role::Helicopter?Mobility::Air:
+            job.role==Role::Custom && job.design.drive==3?Mobility::Hover:Mobility::Land;
+        dest=slot(b.pos+Vec3{0,0,b.team?14.f:-14.f},taken,m);
+        if(!passable(dest,m)) return false;
+    }
+    deploy(job.role,b.team,dest,job.design,std::move(job.planName));
+    if(boat) {
+        auto& u=units.back();
+        u.baseYaw=u.yaw=b.yaw;
+        for(float turnBy:{0.f,1.57f,-1.57f,.78f,-.78f}) {
+            Vec3 beyond=dest+forward(b.yaw+turnBy)*13.f;
+            if(traversable(dest,beyond,Mobility::Water)) {u.path={beyond}; break;}
+        }
+    }
+    return true;
+}
+
 void Battle::economy() {
     bool changed=false;
     for (auto& b:buildings) {
@@ -540,10 +565,8 @@ void Battle::economy() {
             const auto bp=orderType(job.role,job.design);
             job.progress+=(offline?.35f:1.f)*dt/bp.buildTime;
             if (job.progress>.99998f) {
-                std::vector<Vec3> taken;
-                for (const auto& u:units) if (air(u)==(job.role==Role::Helicopter)) taken.push_back(u.pos);
-                auto dest=slot(b.pos+Vec3{0,0,t?14.f:-14.f},taken);
-                deploy(job.role,t,dest,job.design,std::move(job.planName));
+                job.progress=1.f;
+                if(!launch(b,job)) continue;
                 b.queue.pop_front();
                 changed=true;
             }
@@ -655,6 +678,10 @@ void Battle::think(int team) {
         else if (time>=30 && !has(Structure::Radar)) order=Structure::Radar;
         else if (time>=44 && !has(Structure::Cannon)) order=Structure::Cannon;
         else if (time>=65 && !has(Structure::Repair)) order=Structure::Repair;
+        if(order==Structure::Count && time>=12 && !has(Structure::Shipyard)) {
+            const auto sites=berths(team);
+            if(!sites.empty()) build(Structure::Shipyard,sites.front(),team);
+        }
         if (order!=Structure::Count && credits[team]>=spec(order).cost) {
             const float distance=spec(order).range>0 ? 39.f : 26.f;
             const Vec3 wanted=bases[team]+Vec3{0,0,team ? distance : -distance};
@@ -670,11 +697,17 @@ void Battle::think(int team) {
     int trucks=int(std::count(orders.begin(),orders.end(),Role::Harvester));
     for (const auto& u:units) if (u.team==team && u.role==Role::Harvester) ++trucks;
     if (trucks<1 || (time>=35 && trucks<2)) produce(Role::Harvester,team);
+    if(time>=24 && has(Structure::Shipyard) &&
+       std::find(orders.begin(),orders.end(),Role::Gunboat)==orders.end() &&
+       std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && u.role==Role::Gunboat;}))
+        produce(Role::Gunboat,team);
     if (ticks>=8*tickRate && queue[team].size()<2) {
         constexpr Role order[]={Role::Flanker, Role::Rocketeer, Role::Brawler, Role::Marksman,
                                 Role::Rifleman, Role::Artillery, Role::Marksman};
         Role r=order[productionCycle[team]%7];
-        if (produce(r,team) || (producer(r)==Structure::Barracks && produce(Role::Flanker,team)) ||
+        const bool skim=productionCycle[team]%7==4;
+        if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
+            produce(r,team) || (producer(r)==Structure::Barracks && produce(Role::Flanker,team)) ||
             (producer(r)==Structure::Factory && produce(Role::Rocketeer,team))) ++productionCycle[team];
     }
     const Building* hq=nullptr;
@@ -688,6 +721,27 @@ void Battle::think(int team) {
     for (const Unit& u:units) if (u.team==team && u.lane>=0) ++strength[u.lane];
     for (auto& u:units) {
         if (u.team!=team || u.range==0) continue;
+        // Patrol the coastal drill. A vessel can support its capture, but
+        // cannot claim it or join a land formation racing for a distant HQ.
+        if(u.role==Role::Gunboat) {
+            if(u.focus>=0 || !u.path.empty()) continue;
+            const int shore=titan::coasts[int(arena)].side>0?2:0;
+            const auto patrol=relays[shore].pos;
+            const Building* coastal=nullptr;
+            if(time>=75) for(const auto& b:buildings) {
+                if(b.team==team || waterDepth(arena,b.pos)<-u.range+5.f) continue;
+                if(!coastal || b.type==Structure::Shipyard ||
+                   (coastal->type!=Structure::Shipyard && range(u.pos,b.pos)<range(u.pos,coastal->pos)))
+                    coastal=&b;
+            }
+            if(coastal) {
+                u.focus=u.target=coastal->id;
+                u.nextPath=ticks;
+            } else if(range(u.pos,patrol)>40.f) {
+                formation({&u},patrol,true);
+            }
+            continue;
+        }
         if (raid && (u.id%5 || count(team)<=5)) {
             u.focus=u.target=hq->id;
             u.lane=-1;
@@ -725,6 +779,7 @@ void Battle::advance(Unit& u) {
     u.heavyRecoil=std::max(0.f,u.heavyRecoil-2.f*dt);
     if (u.role==Role::Harvester) gather(u);
     if (u.role==Role::Engineer) assist(u);
+    const auto mode=mobility(u);
     const float reach=u.range+(radar[u.team]?8.f:0.f);
     auto inSight=[&](Vec3 p,int id) {
         return u.kit.secondary || clearFire(centerOfUnit(u),p,u.id,id);
@@ -766,27 +821,52 @@ void Battle::advance(Unit& u) {
             const Vec3 point=base?approach(u.pos,*base):hit;
             if (air(u)) u.path={surface(arena,u,point)};
             else {
-                const Vec3 destination=slot(point,{});
-                if (u.path.empty() || range(u.path.back(),destination)>5.f)
-                    u.path=route(u.pos,destination);
-                if (u.path.empty() && base) {
-                    for (int i=0;i<8 && u.path.empty();++i)
-                        u.path=route(u.pos,slot(base->pos+forward(tau*i/8.f)*20.f,{}));
+                const bool coastal=mode==Mobility::Water ||
+                    (mode==Mobility::Land && (waterDepth(arena,hit)>0 || (base && base->type==Structure::Shipyard)));
+                if(coastal) {
+                    if(u.path.empty() || (enemy && ticks%120<24))
+                        u.path=firingPosition(u,hit,u.target,reach);
+                } else {
+                    const Vec3 destination=slot(point,{},mode);
+                    if (u.path.empty() || range(u.path.back(),destination)>5.f)
+                        u.path=route(u.pos,destination,mode);
+                    if(u.path.empty() && base)
+                        u.path=firingPosition(u,hit,u.target,reach);
                 }
             }
-            u.nextPath=ticks+24;
+            // Break a blockade instead of repeatedly targeting a headquarters
+            // hidden behind an unbroken wall of enemy structures.
+            if(autoplay[u.team] && base &&
+               (u.path.empty() || (range(u.pos,u.path.back())<1 && !engaging))) {
+                const Building* victim=nullptr;
+                for(const auto& b:buildings) {
+                    if(b.team==u.team || b.id==u.focus || distanceTo(u.pos,b)>reach) continue;
+                    if(!inSight(center(b),b.id)) continue;
+                    if(!victim || distanceTo(u.pos,b)<distanceTo(u.pos,*victim)) victim=&b;
+                }
+                u.focus=u.target=victim?victim->id:-1;
+                u.nextScan=ticks;
+                u.path.clear();
+            }
+            u.nextPath=ticks+(u.path.empty()?90:24);
         }
     }
     u.velocity={};
     if (!u.path.empty() && !(u.attackMove && engaging)) {
         if (!air(u)) {
-            while (u.path.size()>=2 && traversable(u.pos,u.path[1])) u.path.erase(u.path.begin());
-            if (!traversable(u.pos,u.path.front())) u.path=route(u.pos,slot(u.path.back(),{}));
+            while (u.path.size()>=2 && traversable(u.pos,u.path[1],mode)) u.path.erase(u.path.begin());
+            if (!traversable(u.pos,u.path.front(),mode)) u.path=route(u.pos,slot(u.path.back(),{},mode),mode);
         }
         if (!u.path.empty()) {
             const Vec3 delta=flat(u.path.front()-u.pos);
             const float step=std::min(u.speed*dt,length(delta));
             const Vec3 movement=normalize(delta,{})*step;
+            // A rounded waypoint must never leave the hull wedged on the
+            // wrong side of a clearance boundary after local separation.
+            if(!passable(u.pos+movement,mode)) {
+                u.path=route(u.pos,u.path.back(),mode);
+                return;
+            }
             u.velocity=movement/dt;
             u.pos=surface(arena,u,u.pos+movement);
             if (length(delta)<=step+.001f) u.path.erase(u.path.begin());
@@ -820,7 +900,7 @@ void Battle::advance(Unit& u) {
 void Battle::separate() {
     auto index=[](float v) { return std::clamp(int((v+128.f)/16.f),0,15); };
     auto project=[&](const Unit& u,Vec3 p) {
-        return air(u) ? std::abs(p.x)<edge && std::abs(p.z)<edge : traversable(u.pos,p);
+        return air(u) ? std::abs(p.x)<edge && std::abs(p.z)<edge : traversable(u.pos,p,mobility(u));
     };
     for (int pass=0;pass<3;++pass) {
         for (auto& cell:cells) cell.clear();
@@ -941,7 +1021,7 @@ void Battle::updateEffects() {
 void Battle::objectives() {
     for (Relay& r : relays) {
         int present[2]{};
-        for (const Unit& u : units) if (!air(u) && range(u.pos,r.pos)<=relayRadius) ++present[u.team];
+        for (const Unit& u : units) if (!air(u) && mobility(u)!=Mobility::Water && range(u.pos,r.pos)<=relayRadius) ++present[u.team];
         r.contested=present[0] && present[1];
         if (r.contested) continue;
         const int team=present[0] ? 0 : present[1] ? 1 : -1;

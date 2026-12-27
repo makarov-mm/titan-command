@@ -1,5 +1,5 @@
 #pragma once
-#include "layout.hpp"
+#include "water.hpp"
 
 namespace titan {
 
@@ -65,6 +65,12 @@ struct Terrain {
                 const float target=std::min(pad,.38f*(kLimit-std::abs(z)));
                 grid[j][i]=lerp(target,grid[j][i],smoothstep(0.f,14.f,outside));
             }
+        }
+        // Taper hills and dunes into a level foreshore. Two metres of flat
+        // bank keep water level across both triangles of every shoreline cell.
+        for(int j=0;j<=cells;++j) for(int i=0;i<=cells;++i) {
+            const Vec3 p{i*step-kLimit,0,j*step-kLimit};
+            grid[j][i]*=smoothstep(3.f,21.f,-waterDepth(arena,p));
         }
         for (const auto& row:grid) peak=std::max(peak,*std::max_element(row.begin(),row.end()));
         // Extend masonry into the hillside. A single level roof stays aligned

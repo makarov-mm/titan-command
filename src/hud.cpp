@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "water.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -21,6 +22,34 @@ constexpr int previewWidth = 3 * 416, previewTop = 608;
 static_assert(columns * 9 >= 2 * Hud::maxGlyphs);
 static_assert(sheetHeight + sheetHeight/4 <= previewTop);
 static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
+
+// Keep a north-up coastline for each sector in the vacant area under the
+// half-scale glyphs. The radar and the sector selector each use a single quad.
+constexpr int radarW=321, radarH=241, radarTop=704;
+static_assert(radarTop >= sheetHeight + sheetHeight/2 && radarTop+radarH<=Atlas::height);
+static_assert(previewWidth + radarW*arenaCount <= Atlas::width);
+
+Ink radarColor(float depth) {
+    if(depth<-.65f) return rgb(0x172b33);
+    if(depth<1.f) return rgb(0x54b1c2);
+    const float t=smoothstep(1.f,13.f,depth);
+    const auto green=uint32_t(lerp(119.f,62.f,t));
+    const auto blue=uint32_t(lerp(156.f,103.f,t));
+    return rgb(0x140000u | (green<<8) | blue);
+}
+
+void makeRadarMaps(Atlas& atlas) {
+    for(int i=0;i<arenaCount;++i) {
+        for(int y=0;y<radarH;++y) {
+            const float z=kLimit*(2.f*y/(radarH-1)-1.f);
+            auto* dst=atlas.pixels.data()+(radarTop+y)*Atlas::width+previewWidth+i*radarW;
+            for(int x=0;x<radarW;++x) {
+                const float east=kLimit*(2.f*x/(radarW-1)-1.f);
+                dst[x]=radarColor(waterDepth(Arena(i),{east,0,z}));
+            }
+        }
+    }
+}
 
 // ASCII, Latin-1, Russian, Ukrainian and the punctuation used by the interface.
 constexpr std::wstring_view extras = L"ЁёЄєІіЇїҐґŒœŸẞŠšŽžʼ‘’“”„–—‑…•−←→↑↓↔✓★№™€";
@@ -106,10 +135,15 @@ void quad(std::vector<OverlayVertex>& out, OverlayVertex a, OverlayVertex b,
 }
 } // namespace
 
+Rect Hud::radarUV(Arena arena) {
+    return {previewWidth+int(arena)*radarW+.5f,radarTop+.5f,radarW-1.f,radarH-1.f};
+}
+
 Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
     Atlas atlas;
     atlas.pixels.resize(Atlas::width * Atlas::height, 0x00ffffffu);
     loadPreviews(atlas, folder / "assets" / "arenas.bmp");
+    makeRadarMaps(atlas);
 
     FontSheet sheet;
     auto dc = sheet.dc;

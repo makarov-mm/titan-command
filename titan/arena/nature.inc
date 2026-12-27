@@ -270,7 +270,7 @@ void rainforest(WorldData& w) {
     Yard temples;
     for (int i=-1;i<=1;++i) {
         const float h=i==0?1.f:.64f;
-        temples.transform=yaw({i*49.f,0,-203},.22f);
+        temples.transform=yaw({i*49.f,0,-251},.22f);
         temples.paint(limestone*.61f,M::Concrete);
         temples.box({0,14*h,0},{22,16*h,22});
         for (int tier=0;tier<12;++tier) {
@@ -291,7 +291,7 @@ void rainforest(WorldData& w) {
         b.transform=quaySide(side);
         Rng rng(703*side+107);
         for (int row=0;row<3;++row) for (int j=-15;j<=15;++j) {
-            const float x=j*13.f+rng.range(-5,5), z=-34-row*27+rng.range(-8,8);
+            const float x=j*13.f+rng.range(-5,5), z=-70-row*27+rng.range(-8,8);
             float h=rng.range(16,35)+row*8;
             b.paint({.22f,.13f,.052f},M::Concrete);
             b.cylinder({x,-4,z},{x,h,z},2.1f,1.3f,6,false);
@@ -305,9 +305,9 @@ void rainforest(WorldData& w) {
         edge.transform=quaySide(side);
         for (int j=-12;j<=12;++j) {
             const float x=j*11.f+rng.range(-5,5);
-            const float depth=rng.range(15,27), height=rng.range(15,38);
+            const float depth=rng.range(26,42), height=rng.range(9,17);
             palm(edge,{x,-1,-depth},height,rng,false);
-            canopy(edge,{x,3,-18},rng.range(6,11),rng);
+            canopy(edge,{x,3,-24},rng.range(6,11),rng);
         }
         for (int j=-34;j<=34;++j) {
             const float x=j*3.6f;
@@ -344,7 +344,7 @@ void necropolis(WorldData& w) {
         // Fragments of a processional avenue stand above the dunes.
         for (int j=-9;j<=9;++j) {
             if (rng.chance(.42f)) continue;
-            const Vec3 p{j*13.f,-1,-27};
+            const Vec3 p{j*13.f,-1,-36};
             const bool intact=rng.chance(.48f);
             const int drums=intact?10:2+int(rng.range(0,6));
             for (int i=0;i<drums;++i) {

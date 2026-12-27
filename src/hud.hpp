@@ -19,6 +19,7 @@ struct Hud {
     static constexpr int maxGlyphs = 328;
     Glyph glyphs[2][maxGlyphs]{};
     Atlas makeAtlas(const std::filesystem::path& folder);
+    static Rect radarUV(Arena arena);
     std::vector<OverlayVertex>* vertices{};
     void tri(Vec2 a,Vec2 b,Vec2 c,Ink ink);
     void line(Vec2 a,Vec2 b,float width,Ink ink);

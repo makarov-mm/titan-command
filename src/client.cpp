@@ -43,12 +43,18 @@ void Client::reset(Arena arena,bool demo) {
     selectedBuilding=-1;
     placing=Structure::Count;
     page=0;
+    berths.clear();
+    nextBerthCheck=0;
 }
 void Client::tick() {
     int owners[]={battle.relays[0].owner,battle.relays[1].owner,battle.relays[2].owner};
     int before=0,after=0;
     for(auto& b:battle.buildings) if(!b.team && b.progress>=1) ++before;
     battle.step();
+    if(placing==Structure::Shipyard && battle.ticks>=nextBerthCheck) {
+        berths=battle.berths();
+        nextBerthCheck=battle.ticks+15;
+    }
     for(auto& b:battle.buildings) if(!b.team && b.progress>=1) ++after;
     if(after>before && !battle.autoplay[0]) {audio.play(Cue::Ready);commandMessage("Construction complete");}
     if(!battle.building(selectedBuilding)) selectedBuilding=-1;
@@ -102,6 +108,8 @@ void Client::groundMarks() {
     for(auto& u:battle.units) {
         float r=unitSize(u)+.85f;
         insert({u.pos.x,u.pos.z,r,!hideUI && chosen.contains(u.id)?float(1+u.team):0.f},r*2,r*2);
+        if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover) && lengthSq(u.velocity)>1.f)
+            insert({u.pos.x,u.pos.z,0.f,wrapAngle(u.baseYaw)+(u.design.drive==3?12.f:0.f)},22.f,22.f);
     }
     frame.ground.resize(tiles.size());
     size_t i=0;
@@ -161,7 +169,8 @@ void Client::compose() {
     models.draw(frame,world,battle,cam);
     if(buildingMode() && panel==Panel::None && action(cursor)==None) {
         auto p=buildPoint();
-        models.preview(frame,placing,p,battle.canBuild(placing,p)==nullptr);
+        models.preview(frame,placing,p,battle.canBuild(placing,p)==nullptr,
+                       placing==Structure::Shipyard?battle.shipyardYaw(p):0.f);
     }
     drawEffects(hud,cam,battle);
     if(!hideUI) drawHud();
@@ -181,6 +190,14 @@ Vec3 Client::buildPoint() const {
     auto p=camera.pick(cursor,battle.arena);
     p.x=2*std::round(p.x/2);
     p.z=2*std::round(p.z/2);
+    if(placing==Structure::Shipyard && battle.canBuild(placing,p)) {
+        float nearest=14.f;
+        const Vec3 raw=p;
+        for(auto site:berths) {
+            float distance=length(Vec2{site.x-raw.x,site.z-raw.z});
+            if(distance<nearest) {nearest=distance;p=site;}
+        }
+    }
     return onGround(battle.arena,p);
 }
 int Client::hit(Vec2 p,int team) const {
@@ -322,6 +339,20 @@ bool Client::activate(int a) {
             auto type=Structure(i+(tab==Tab::Defense?10:0));
             if(spec(type).cost>battle.credits[0]) {commandMessage("Insufficient credits",true);return true;}
             placing=placing==type?Structure::Count:type;
+            if(placing==Structure::Shipyard) {
+                berths=battle.berths();
+                nextBerthCheck=battle.ticks+15;
+                // Keep one available slip in view when selecting the yard,
+                // even on maps where the starting camera faces inland.
+                auto visible=[&](Vec3 site) {
+                    const auto p=camera.screen(site);
+                    const float margin=std::min(95.f*scale(),camera.width*.13f);
+                    return p.x>margin && p.x<camera.width-camera.sidebar-margin &&
+                           p.y>margin && p.y<camera.height-165*scale();
+                };
+                if(!berths.empty() && std::none_of(berths.begin(),berths.end(),visible))
+                    camera.center(berths.front());
+            }
             attackMode=false;
             audio.play(Cue::Select);
         }
@@ -396,7 +427,10 @@ void Client::order(Vec2 p,bool engage) {
             if(assigned) marker=field.pos;
             break;
         }
-        if(!assigned) battle.move(selected,marker,engage);
+        if(!assigned) if(auto reason=battle.move(selected,marker,engage)) {
+            commandMessage(reason,true);
+            return;
+        }
     }
     staging=false;
     markerAge=0;
@@ -440,6 +474,7 @@ void Client::press(int button,bool shift) {
             staging=false;
             noticeTime=0;
             if(!shift) placing=Structure::Count;
+            else if(placing==Structure::Shipyard) berths=battle.berths();
             audio.play(Cue::Queue);
         }
         return;

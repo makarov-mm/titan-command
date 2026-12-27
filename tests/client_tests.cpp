@@ -121,6 +121,37 @@ void blueprintTest(Client& c) {
     require(restored.plans.size()==1,"invalid parts ignored");
     fs::remove(path);
 }
+void navalOrders(Client& c,Arena arena) {
+    c.reset(arena);
+    c.battle.autoplay.fill(false);
+    click(c,buttonCenter(c,Card+int(Structure::Shipyard)));
+    require(!c.berths.empty() && c.placing==Structure::Shipyard,"shipyard from sidebar");
+    int yard=-1;
+    for(Vec3 site:c.berths) {
+        auto pos=c.camera.screen(site);
+        if(c.action(pos)!=None || pos.x<=0 || pos.y<=0 || pos.y>=c.camera.height) continue;
+        click(c,pos);
+        require(!c.buildingMode(),"shore click confirmed");
+        yard=c.battle.buildings.back().id;
+        break;
+    }
+    require(yard>=0 && c.battle.building(yard)->type==Structure::Shipyard,"visible opening berth");
+    for(int i=0;i<tickRate*11;++i) c.tick();
+    click(c,buttonCenter(c,Category+int(Tab::Units)));
+    click(c,buttonCenter(c,Card+int(Role::Gunboat)));
+    for(int i=0;i<tickRate*10;++i) c.tick();
+    const auto& boat=c.battle.units.back();
+    require(boat.role==Role::Gunboat,"gunboat production card");
+    c.camera.center(boat.pos);
+    click(c,c.camera.screen(centerOfUnit(boat)));
+    require(c.selected.size()==1 && c.selected.front()==boat.id,"select boat");
+    c.key('B',false,false);
+    click(c,c.mini({0,0,50}),1);
+    require(c.notice=="Water route only" && boat.path.empty(),"minimap rejects landing a ship");
+    const auto side=titan::coasts[int(arena)].side;
+    click(c,c.mini({side*109,0,-38}),1);
+    require(!boat.path.empty(),"minimap sea move");
+}
 void buildingTest(Client& c) {
     c.reset(Arena::Pier);
     c.camera.span=192;
@@ -154,7 +185,10 @@ int main() {
     for(Vec2 size : {Vec2{1600,900},{960,540},{2560,1080}}) {
         c.camera.width=size.x;
         c.camera.height=size.y;
-        for(int i=0;i<arenaCount;++i) checkControls(c,Arena(i));
+        for(int i=0;i<arenaCount;++i) {
+            checkControls(c,Arena(i));
+            navalOrders(c,Arena(i));
+        }
     }
     buildingTest(c);
     blueprintTest(c);
