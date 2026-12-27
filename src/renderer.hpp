@@ -1,5 +1,6 @@
 #pragma once
 #include "camera.hpp"
+#include "battle.hpp"
 #include "world/world.hpp"
 #include <filesystem>
 #include <memory>
@@ -7,16 +8,28 @@
 
 struct HWND__;
 namespace tc {
+inline constexpr int groundTiles=64;
+inline constexpr float groundTileSize=2.f*kLimit/groundTiles;
+inline constexpr int shadowSize=3072;
+// Linear colors for the selected livery of each player. Keep in sync with common.glsl.
+struct Paint { Vec4 hull, stripe, lamp; };
+static_assert(maxPlayers == 8 && sizeof(Paint) == 48);
 struct Uniforms {
     Mat4 view, light;
     Vec4 eye, sun; // eye.w is elapsed simulation time, sun.w is arena index
     Vec4 viewport; // width, height, metres per pixel, construction overlay
-    Vec4 relays[3]; // x, z, owner, capture radius
+    Vec4 grid; // map radius, tile size, tiles per axis, shadow scale
+    Vec4 lens; // focus position, inverse eye distance (zero for a parallel view)
+    Vec4 relays[drillCount]; // x, z, owner, capture radius
+    Paint paint[maxPlayers];
+    Vec4 reconnaissance; // sight records offset and grid dimension
+    Vec4 weather; // cloud cover, sunlight, settled snow and soil saturation
+    Vec4 front; // cloud travel XZ, rainfall and snowfall
 };
 struct Draw {
     MeshRange mesh;
     Mat4 model;
-    Vec4 params; // object kind, damage flash, team, reserved
+    Vec4 params; // object kind, damage flash, owner, appearance flags
     bool shadow = true;
 };
 struct OverlayVertex {
@@ -25,7 +38,7 @@ struct OverlayVertex {
     uint32_t color;
 };
 struct Atlas {
-    static constexpr int width = 4096, height = 1024;
+    static constexpr int width = 4096, height = 2048;
     std::vector<uint32_t> pixels;
 };
 struct Frame {
@@ -35,15 +48,27 @@ struct Frame {
     std::vector<OverlayVertex> overlay;
 };
 
+enum class DrawResult { Presented, Skipped, CaptureFailed };
+
+enum class Api { Auto, Vulkan, DX11, DX12, OpenGL, Safe, Warp };
+struct Graphics {
+    Api api=Api::Auto;
+    int adapter=-1;
+    bool lite=false;
+    uint32_t luidLow{},luidHigh{};
+    bool rt=true;
+};
+struct Backend;
 class Renderer {
-    struct Impl;
-    std::unique_ptr<Impl> vk;
+    std::unique_ptr<Backend> backend;
+    bool first=true;
 public:
-    Renderer(HWND__* window, const std::filesystem::path& folder, const Atlas& atlas);
+    Renderer(HWND__* window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
     ~Renderer();
     void upload(const MeshData& mesh);
     // Without a window the same pipelines render to an offscreen color attachment.
-    void draw(const Frame& frame, const std::filesystem::path& capture = {});
+    DrawResult draw(const Frame& frame, const std::filesystem::path& capture = {});
     std::string gpuName() const;
+    bool rayTracing() const;
 };
 }

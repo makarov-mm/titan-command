@@ -5,8 +5,8 @@ constexpr Vec3 fern{.13f,.46f,.047f}, forest{.034f,.19f,.057f};
 
 Vec3 radial(float a) { return {std::cos(a),0,std::sin(a)}; }
 
-// Bent blades with a folded midrib. Give the underside its own darker face
-// so the silhouette survives back-face culling from below the canopy.
+// Each curved frond uses three shared vertices across the blade. The ridge
+// and outer leaves have separate normals to catch the light from above.
 void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
     const float spin=rng.range(0,2*pi);
     for (int i=0;i<count;++i) {
@@ -17,22 +17,23 @@ void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
         const float drop=rng.range(.63f,1.18f);
         const Vec3 hue=lerp(forest,fern,rng.unit());
         const Vec3 tint=hue*rng.range(.78f,1.45f);
-        Vec3 prev=crown, edges[2]{crown-across*.015f,crown+across*.015f};
-        for (int j=1;j<=segments;++j) {
+        for (int j=0;j<=segments;++j) {
             const float t=float(j)/segments;
             const Vec3 p=crown+(dir*t+up*(lift*t-drop*t*t))*reach;
-            const float width=reach*(j==segments?.008f:.135f*std::sin(pi*t));
-            for (int k=0;k<2;++k) {
-                const Vec3 e=p+(across*sides[k]+dir*.42f-up*.48f)*width;
-                const Vec3 a=k?p:prev, c=k?prev:p;
-                const Vec3 l=k?edges[k]:e, r=k?e:edges[k];
-                b.paint(tint*(.68f+.48f*t),M::Concrete);
-                b.quad(a,c,l,r);
-                b.paint(tint*.55f,M::Concrete);
-                b.quad(r,l,c,a);
-                edges[k]=e;
-            }
-            prev=p;
+            const float width=reach*std::max(.008f,.135f*std::sin(pi*t));
+            const Vec3 n=normalize(up-dir*(lift-2*drop*t));
+            const auto v=p+(dir*.42f-up*.48f)*width;
+            b.paint(tint*(.54f+.36f*t),M::Concrete);
+            const auto k=b.vertex(v-across*width,n-across*.47f,{});
+            b.paint(tint*(.8f+.38f*t),M::Concrete);
+            b.vertex(p,n,{});
+            b.paint(tint*(.49f+.32f*t),M::Concrete);
+            b.vertex(v+across*width,n+across*.47f,{});
+            if (!j) continue;
+            b.triangle(k-3,k,k-2);
+            b.triangle(k-2,k,k+1);
+            b.triangle(k-2,k+1,k-1);
+            b.triangle(k-1,k+1,k+2);
         }
     }
 }
@@ -48,9 +49,10 @@ void palm(Yard& b,Vec3 p,float height,Rng& rng,bool detail) {
         b.cylinder(last,next,radius*1.24f,radius,6,false);
         last=next;
     }
-    fronds(b,last,height*.51f,13,detail?7:4,rng);
+    fronds(b,last,height*.51f,detail?11:8,detail?5:3,rng);
 }
 
+void canopy(Yard& b,Vec3 p,float r,Rng& rng);
 void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
     const bool jungle=arena==Arena::Jungle;
     const auto base=b.transform;
@@ -69,7 +71,7 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
         b.transform=base*yaw({},face*pi*.5f)*Mat4::translation({0,0,face%2?h.x:h.z});
         const float span=face%2?h.z:h.x;
         Rng rng(id*519+face);
-        const int rows=int((top-3)/1.3f);
+        const int rows=std::max(1,int((top-3)/1.6f));
         const float step=(top-3)/rows;
         if (detail) {
             for (int row=0;row<rows;++row) {
@@ -77,8 +79,8 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
                     float end=std::min(span-.4f,x+rng.range(2.2f,4.8f));
                     if (span-end<1.6f) end=span-.4f;
                     b.paint(stone*rng.range(.63f,1.05f),M::Concrete);
-                    b.box({(x+end)*.5f,1.12f+step*(row+.5f),-.38f},
-                          {(end-x)*.5f-.031f,step*.5f-.034f,rng.range(.13f,.24f)});
+                    b.rect({(x+end)*.5f,1.12f+step*(row+.5f),rng.range(-.24f,-.13f)},
+                           (end-x)*.5f-.031f,step*.5f-.034f);
                     x=end;
                 }
             }
@@ -87,7 +89,7 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
             b.box({0,h.y-.4f,-.37f},{span-.4f,h.y-1.48f,.19f});
         }
         // Fluted gateways in the forest and engaged columns in the desert.
-        const int columns=int(span/2.5f);
+        const int columns=std::max(1,int(span/3.3f));
         for (int i=0;i<=columns;++i) {
             const float x=lerp(1.f-span,span-1.f,float(i)/columns);
             b.paint(stone*.95f,M::Concrete);
@@ -98,22 +100,22 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
                 b.box({x,y,-.4f},{.81f,.36f,.4f});
         }
         Rng rubble(419*id+face);
-        for (int i=0;i<9;++i) {
+        for (int i=0;i<(detail?6:2);++i) {
             const float x=rubble.range(-span,span);
             const float radius=rubble.range(.28f,1.1f);
             Vec3 foot{x,-.2f,rubble.range(.25f,1.25f)};
             foot.y+=groundHeight(arena,transformPoint(b.transform,foot));
             b.paint(stone*rubble.range(.56f,1.f),M::Concrete);
             b.cylinder(foot,foot+Vec3{.17f,radius,.06f},radius,radius*.61f,6);
-            if (jungle && i%2==0) fronds(b,foot,2.1f+radius,9,detail?4:2,rubble);
+            if (jungle && detail && i%3==0) fronds(b,foot,2.1f+radius,7,3,rubble);
         }
         if (!jungle) continue;
         if (detail) {
             // Low grasses along the foot of the wall leave firing lanes open.
             Rng grass(803*id+face);
-            for (float x=-span;x<span;x+=.74f) {
+            for (float x=-span;x<span;x+=1.46f) {
                 const float depth=grass.range(.9f,3.8f);
-                for (int blade=0;blade<8;++blade) {
+                for (int blade=0;blade<4;++blade) {
                     Vec3 root{x+grass.range(-.42f,.42f),0,depth+grass.range(-.38f,.38f)};
                     root.y=groundHeight(arena,transformPoint(b.transform,root));
                     const Vec3 lean=radial(2.4f*blade);
@@ -126,17 +128,17 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
                     b.paint(fern*grass.range(.66f,1.48f),M::Concrete);
                     b.vertex(tip,n,{});
                     b.triangle(a,a+1,a+2);
-                    b.triangle(a+2,a+1,a);
                 }
             }
         }
+        if (!detail) continue;
         Rng vines(161*id+face);
         for (float x=1-span;x<span-1;x+=vines.range(1,4)) {
             const float len=vines.range(1.5f,top*.59f);
             const Vec3 tint=lerp(fern,forest,vines.unit());
             b.paint(tint*.72f,M::Concrete);
             b.cylinder({x,top-len,.11f},{x,top,.11f},.045f,.21f,4);
-            for (float y=0;y<len;y+=.56f) {
+            for (float y=0;y<len;y+=1.05f) {
                 const float width=.65f*(1.25f-y/len);
                 const Vec3 stem{x,top-y,.11f};
                 const Vec3 reach{std::cos(y*6)*width,-.75f*width,.54f*width};
@@ -149,17 +151,36 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
     b.transform=base;
     Rng plants(2443+id);
     if (jungle) {
-        for (int i=0;i<2+id%4;++i) {
+        // Low tree crowns break up the bare roof without adding cover
+        // outside the walls. Vary density to leave some terraces exposed.
+        Rng grove(9928+id);
+        for (int tree=0;tree<2+id%6;++tree) {
+            const float radius=grove.range(.22f,.46f)*std::min(h.x,h.z);
+            Vec3 root{grove.range(-.77f,.77f)*h.x,top,grove.range(-.77f,.77f)*h.z};
+            canopy(b,root+up*radius*.15f,radius,grove);
+            if (tree%2==0) canopy(b,root+radial(tree*2.4f)*radius*.76f+up*radius*.37f,.85f*radius,grove);
+        }
+        for (int i=0;i<2+id%3;++i) {
             const Vec3 foot{h.x*plants.range(-.86f,.86f),top-.3f,h.z*plants.range(-.86f,.86f)};
             palm(b,foot,plants.range(7,18),plants,detail);
         }
-        for (int i=0;i<(detail?24:12);++i) {
+        for (int i=0;i<(detail?11:4);++i) {
             Vec3 p{plants.range(-h.x,h.x),top-.2f,plants.range(-h.z,h.z)};
-            fronds(b,p,plants.range(2.8f,6.2f),7,detail?3:2,plants);
+            fronds(b,p,plants.range(2.8f,6.2f),6,detail?3:2,plants);
         }
     } else {
+        // Broken steps and sunken roof courts distinguish the stone ruins.
+        if (id%4!=0) {
+            b.paint(stone*.47f,M::Concrete);
+            b.box({0,top+.035f,0},{.69f*h.x,.036f,.69f*h.z});
+            for(int tier=0;tier<id%4;++tier) {
+                const float f=.61f-.125f*tier;
+                b.paint(stone*(.78f+.08f*tier),M::Concrete);
+                b.beveledBox({0,top+.31f+.64f*tier,0},{h.x*f,.35f,h.z*f},.13f);
+            }
+        }
         // A broken parapet and scattered blocks vary each roofline.
-        for (int i=0;i<13;++i) {
+        for (int i=0;i<(detail?9:4);++i) {
             const float x=plants.range(1.7f-h.x,h.x-1.7f);
             const float z=plants.range(1.4f-h.z,h.z-1.4f);
             b.transform=base*yaw({x,top,z},plants.range(-.48f,.48f));
@@ -173,26 +194,26 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
 float terrainHeight(float x,float z,bool jungle) {
     const float distance=std::max(std::abs(x),std::abs(z))-kLimit;
     if (distance<=0) return groundHeight(jungle?Arena::Jungle:Arena::Desert,{x,0,z});
-    const float scale=smoothstep(0.f,80.f,distance);
-    if (jungle) return scale*(8+13*fbm(x*.028f,z*.028f,3,378));
-    const float wave=.044f*x+.067f*z+2.4f*fbm(x/91,z/108,3,835);
+    const float scale=smoothstep(0.f,120.f,distance);
+    if (jungle) return scale*(8+10*fbm(x/192,z/192,2,378));
+    const float wave=.013f*x+.019f*z+2.4f*fbm(x/173,z/191,2,835);
     const float crest=1-std::abs(std::sin(wave*.5f));
     return scale*(5+19*crest+14*fbm(x/127,z/112,3,751));
 }
 
-// Short clumps break up grass on the brows without hiding a foot or a target.
-void hillGrass(WorldData& w,int i,int j) {
+// Short clumps follow the ground on the brows without hiding a target.
+void hillGrass(WorldData& w, Vec3 origin, float span) {
     Yard blades;
-    Rng rng(3571+13*i+71*j);
-    for (int patch=0;patch<270;++patch) {
-        const float x=kLimit*(i+rng.unit()),z=kLimit*(j+rng.unit());
+    Rng rng(hash32(int(origin.x),int(origin.z),3571));
+    for (int patch=0;patch<128;++patch) {
+        const float x=origin.x+span*rng.unit(), z=origin.z+span*rng.unit();
         if (groundHeight(Arena::Jungle,{x,0,z})<1 || fbm(x/19,z/17,3,242)<-.08f) continue;
         const Vec3 tint=lerp(forest,fern,rng.unit());
-        for (int blade=0;blade<27;++blade) {
+        for (int blade=0;blade<12;++blade) {
             Vec3 p{x+rng.range(-2,2),0,z+rng.range(-2,2)};
             p=onGround(Arena::Jungle,p);
             const Vec3 direction=radial(blade*2.4f);
-            const Vec3 half=cross(up,direction)*.105f;
+            const Vec3 half=cross(up,direction)*.14f;
             const Vec3 tip=p+up*rng.range(.31f,.79f)+direction*.27f;
             const Vec3 n=normalize(up-direction*.5f);
             blades.paint(tint*.55f,M::Concrete);
@@ -201,43 +222,60 @@ void hillGrass(WorldData& w,int i,int j) {
             blades.paint(fern*1.41f,M::Concrete);
             blades.vertex(tip,n,{});
             blades.triangle(v,v+1,v+2);
-            blades.triangle(v+2,v+1,v);
         }
     }
+    if (blades.mesh.indices.empty()) return;
     chunk(w,blades,false);
 }
 
 void soil(WorldData& w,bool jungle) {
-    // Negative U suppresses concrete joints while retaining weather and tracks.
-    for (int i=-4;i<4;++i) for (int j=-4;j<4;++j) {
+    // All playable tiles keep the simulation's triangle split, even in the
+    // fixed view. Only the two rings beyond the map use coarser samples.
+    constexpr int tiles=10;
+    static_assert(Terrain::cells%tiles==0);
+    constexpr float span=2*kLimit/tiles;
+    struct Axis { float start,step; int cells; };
+    auto axis=[](int tile) -> Axis {
+        if (tile==-2) return {-kLimit-1240.f,35,32};
+        if (tile==-1) return {-kLimit-120.f,8,15};
+        if (tile==tiles) return {kLimit,8,15};
+        if (tile>tiles) return {kLimit+120.f,35,32};
+        return {tile*span-kLimit,Terrain::step,Terrain::cells/tiles};
+    };
+    for (int i=-2;i<tiles+2;++i) for (int j=-2;j<tiles+2;++j) {
         Yard b;
-        const bool inside=(i==-1 || i==0) && (j==-1 || j==0);
-        const int cells=inside?Terrain::cells/2:24;
-        for (int a=0;a<=cells;++a) for (int d=0;d<=cells;++d) {
-            const float x=kLimit/cells*(i*cells+d), z=kLimit/cells*(j*cells+a);
+        const bool inside=i>=0 && i<tiles && j>=0 && j<tiles;
+        const Axis u=axis(i),v=axis(j);
+        b.mesh.vertices.reserve((u.cells+1)*(v.cells+1));
+        for (int a=0;a<=v.cells;++a) for (int d=0;d<=u.cells;++d) {
+            const float x=u.start+u.step*d, z=v.start+v.step*a;
             const float y=terrainHeight(x,z,jungle);
             const Vec3 n=inside?groundNormal(jungle?Arena::Jungle:Arena::Desert,{x,y,z}):
                 normalize(Vec3{terrainHeight(x-1,z,jungle)-terrainHeight(x+1,z,jungle),2,
                                terrainHeight(x,z-1,jungle)-terrainHeight(x,z+1,jungle)});
-            const float patches=fbm(x/28,z/24,4,36);
-            const float grain=fbm(x/6,z/9,2,69);
-            const Vec3 tint=jungle?
-                lerp(Vec3{.41f,.25f,.095f},Vec3{.13f,.49f,.048f},smoothstep(-.31f,.19f,patches+.51f*grain)):
-                lerp(Vec3{.85f,.42f,.13f},Vec3{1,.84f,.49f},.46f+patches+.23f*grain);
-            const float transition=smoothstep(kLimit,kLimit+28.f,std::max(std::abs(x),std::abs(z)));
-            const float shade=inside?1.f:lerp(jungle?.33f:.61f,1.f,transition);
-            const float crest=inside?smoothstep(3.f,11.f,y):0.f;
-            const Vec3 high=jungle?Vec3{.39f,.63f,.083f}:Vec3{1,.84f,.52f};
-            b.paint(lerp(tint,high,.52f*crest)*(1+.25f*grain)*shade,inside?M::Deck:M::Concrete);
-            auto v=b.vertex({x,y,z},n,{jungle?-1.f:-2.f,0});
+            if (inside) {
+                const float patches=fbm(x/28,z/24,4,36);
+                const float grain=fbm(x/6,z/9,2,69);
+                const float district=fbm(x/122,z/118,3,78);
+                const Vec3 tint=jungle?
+                    lerp(Vec3{.41f,.25f,.095f},Vec3{.13f,.49f,.048f},smoothstep(-.31f,.19f,patches+.51f*grain+.36f*district)):
+                    lerp(Vec3{.85f,.42f,.13f},Vec3{1,.84f,.49f},.46f+patches+.23f*grain+.35f*district);
+                const Vec3 high=jungle?Vec3{.39f,.63f,.083f}:Vec3{1,.84f,.52f};
+                b.paint(lerp(tint,high,.52f*smoothstep(3.f,11.f,y))*(1+.25f*grain),M::Deck);
+            } else {
+                // Keep variation broader than the coarsest exterior grid interval.
+                const Vec3 backdrop=jungle?Vec3{.054f,.185f,.065f}:Vec3{.78f,.51f,.28f};
+                b.paint(backdrop*(1+.47f*fbm(x/163,z/178,2,78)),M::Concrete);
+            }
+            const auto k=b.vertex({x,y,z},n,{jungle?-1.f:-2.f,0});
             if (a && d) {
-                auto p=v-cells-2;
-                b.triangle(p,v-1,p+1);
-                b.triangle(p+1,v-1,v);
+                const auto p=k-u.cells-2;
+                b.triangle(p,k-1,p+1);
+                b.triangle(p+1,k-1,k);
             }
         }
         chunk(w,b,inside);
-        if (jungle && inside) hillGrass(w,i,j);
+        if (jungle && inside) hillGrass(w,{u.start,0,v.start},span);
     }
 }
 
@@ -263,14 +301,11 @@ void canopy(Yard& b,Vec3 p,float r,Rng& rng) {
 }
 
 void rainforest(WorldData& w) {
-    relief(w,{},384,30,920,184,520,[](float x,float z,float r) {
-        return -9+smoothstep(185.f,380.f,r)*(49+119*ridged(x/159,z/165,3,84)+62*fbm(x/124,z/130,4,43));
-    });
     // Terraced stone sanctuaries rise through the distant tree line.
     Yard temples;
     for (int i=-1;i<=1;++i) {
         const float h=i==0?1.f:.64f;
-        temples.transform=yaw({i*49.f,0,-251},.22f);
+        temples.transform=yaw({i*49.f,0,-kLimit-131.f},.22f);
         temples.paint(limestone*.61f,M::Concrete);
         temples.box({0,14*h,0},{22,16*h,22});
         for (int tier=0;tier<12;++tier) {
@@ -290,8 +325,8 @@ void rainforest(WorldData& w) {
         Yard b;
         b.transform=quaySide(side);
         Rng rng(703*side+107);
-        for (int row=0;row<3;++row) for (int j=-15;j<=15;++j) {
-            const float x=j*13.f+rng.range(-5,5), z=-70-row*27+rng.range(-8,8);
+        for (int row=0;row<3;++row) for (int j=-39;j<=39;++j) {
+            const float x=j*17.f+rng.range(-5,5), z=-70-row*27+rng.range(-8,8);
             float h=rng.range(16,35)+row*8;
             b.paint({.22f,.13f,.052f},M::Concrete);
             b.cylinder({x,-4,z},{x,h,z},2.1f,1.3f,6,false);
@@ -301,20 +336,21 @@ void rainforest(WorldData& w) {
             }
         }
         chunk(w,b,false);
-        Yard edge;
-        edge.transform=quaySide(side);
-        for (int j=-12;j<=12;++j) {
-            const float x=j*11.f+rng.range(-5,5);
-            const float depth=rng.range(26,42), height=rng.range(9,17);
-            palm(edge,{x,-1,-depth},height,rng,false);
-            canopy(edge,{x,3,-24},rng.range(6,11),rng);
+        for (float start=-kLimit;start<kLimit;start+=120.f) {
+            Yard edge;
+            edge.transform=quaySide(side);
+            for (float j=6;j<120;j+=12) {
+                const float x=start+j+rng.range(-5,5);
+                const float depth=rng.range(26,42), height=rng.range(9,17);
+                palm(edge,{x,-1,-depth},height,rng,false);
+                canopy(edge,{x,3,-24},rng.range(6,11),rng);
+            }
+            for (float j=2;j<120;j+=5) {
+                const float depth=rng.range(1,5), radius=rng.range(2,5);
+                fronds(edge,{start+j,0,-depth},radius,7,3,rng);
+            }
+            chunk(w,edge);
         }
-        for (int j=-34;j<=34;++j) {
-            const float x=j*3.6f;
-            const float depth=rng.range(1,5), radius=rng.range(2,5);
-            fronds(edge,{x,0,-depth},radius,7,3,rng);
-        }
-        chunk(w,edge);
     }
 }
 
@@ -331,18 +367,18 @@ void pyramid(Yard& b,Vec3 foot,float size,float spin) {
 
 void necropolis(WorldData& w) {
     Yard monuments;
-    pyramid(monuments,{-68,0,-323},92,.48f);
-    pyramid(monuments,{116,0,-279},67,.48f);
-    pyramid(monuments,{-223,0,-263},49,.48f);
-    pyramid(monuments,{299,0,96},76,.21f);
-    pyramid(monuments,{-291,0,195},65,.62f);
+    pyramid(monuments,{-68,0,-kLimit-203},92,.48f);
+    pyramid(monuments,{116,0,-kLimit-159},67,.48f);
+    pyramid(monuments,{-223,0,-kLimit-143},49,.48f);
+    pyramid(monuments,{kLimit+179,0,96},76,.21f);
+    pyramid(monuments,{-kLimit-171,0,195},65,.62f);
     chunk(w,monuments,false);
     for (int side=0;side<4;++side) {
         Rng rng(321+side*7);
         Yard b;
         b.transform=quaySide(side);
         // Fragments of a processional avenue stand above the dunes.
-        for (int j=-9;j<=9;++j) {
+        for (int j=-45;j<=45;++j) {
             if (rng.chance(.42f)) continue;
             const Vec3 p{j*13.f,-1,-36};
             const bool intact=rng.chance(.48f);
@@ -356,7 +392,7 @@ void necropolis(WorldData& w) {
                 b.box(p+up*28.5f,{3.7f,.55f,3.7f});
             }
         }
-        for (int j=-30;j<=30;++j) {
+        for (int j=-150;j<=150;++j) {
             const Vec3 p{j*4.f,-.3f,rng.range(-8,-2)};
             b.paint(sandstone*rng.range(.4f,.86f),M::Concrete);
             const float h=rng.range(.65f,2.4f), base=rng.range(1,4), top=rng.range(.4f,1.4f);

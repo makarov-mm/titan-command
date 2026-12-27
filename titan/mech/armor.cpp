@@ -117,7 +117,7 @@ void Tool::platform() {
             panel(shell,{}, {.718f,1.124f,.261f},.159f);
             shutter(Z*.281f,1.034f,1.619f,8);
         });
-        // Hood handles and a vertical whip kept out of the tube's path.
+        // Hood handles clear the tube when the guns elevate.
         if (fine) {
             tube(cap,{{s*1.647f,2.926f,-1.93f},{s*1.647f,3.349f,-1.997f},
                 {s*1.647f,3.437f,-1.87f},{s*1.647f,3.454f,-1.337f},
@@ -156,11 +156,15 @@ void Tool::platform() {
             {s*.778f,1.878f,2.707f}},.063f);
     }
     at(T({-2.373f,2.827f,1.754f})*rz(.093f)*rx(.17f),[&]{
-        rod(armor,{},Y*.524f,.149f);
-        rod(copper,Y*.46f,Y*.59f,.111f);
-        rod(iron,Y*.56f,Y*1.534f,.084f,10,.051f);
-        rod(cap,Y*1.521f,Y*2.197f,.041f,9,.022f);
-        rod(power,Y*2.16f,Y*2.254f,.041f,9,.029f);
+        // Shock mount, loaded telescopic whip and two-tine radio tip.
+        rod(armor,-Y*.14f,Y*.53f,.282f,8,.239f);
+        rod(copper,Y*.4f,Y*1.01f,.167f,8);
+        for(int i=0;i<4;i++) rod(seal,Y*(.52f+.14f*i),Y*(.595f+.14f*i),.207f,8);
+        rod(iron,Y*.98f,Y*2.71f,.138f,8,.096f);
+        rod(accent,Y*2.62f,Y*2.94f,.177f,8);
+        rod(steel,Y*2.94f,Y*4.29f,.095f,8,.066f);
+        for(float side:{-1.f,1.f}) rod(iron,Y*3.48f,Y*3.99f+X*(side*.46f),.078f,6,.059f);
+        rod(power,Y*4.29f,Y*4.61f,.132f,8,.085f);
     });
 }
 

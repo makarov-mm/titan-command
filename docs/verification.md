@@ -1,39 +1,147 @@
-# Release verification · 0.3.0
+# Release verification · 0.13.0
 
-The Windows x64 Release build in the repository passed all six default tests through `tests.bat`. With `TC_GPU_TESTS=ON`, **all 17 CTest checks passed**. The build used MSVC 19.52, CMake, Ninja, Vulkan SDK 1.4.350.0 and an NVIDIA GeForce RTX 4060 Laptop GPU.
+Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
-| Test group | Passed | Coverage |
+Release passed **23/23** CPU tests in 142.49 seconds with `tests.bat`. The expanded configuration passed the same 23 CPU tests in 60.69 seconds with three parallel workers and **25/25** additional presentation and capture tests in 150.27 seconds. All eight shader modules passed `spirv-val` for Vulkan 1.3. Presentation checks enabled Khronos validation and synchronization validation. The unpacked ZIP matched all 20 packaged files. It presented a frame and exited cleanly on Vulkan RT, DX11 Lite and the forced WARP fallback. See [weather checks](weather.md) and [renderer compatibility](GPU_COMPATIBILITY.md).
+
+| Test group | Tests | Coverage |
 |---|---:|---|
-| Battle | 1 | Production of all 64 designs, a 60-order infantry queue, placement, power, repairs, capture, mining, combat and headquarters victories. Both AI players deployed boats on every map. |
+| Battle | 1 | Construction health for 13 base buildings and four defenses, production of 96 combat designs, modular ships and aircraft, bomber returns, loss and restoration of technology, a 60-order infantry queue, construction near controlled and contested drills, power, repairs, mining, long-distance attacks and headquarters victories. Both AI players deployed boats on every map. All four defenses fired at normal and reduced power. Tests cover damage, tracking, blocked shots, range limits, target priorities, fitted anti-air weapons, rejection of airborne targets by ineligible weapons and mixed-group attack orders. |
+| Frontier | 1 | Atomic seven-segment walls, site rejection, breached lanes, replacing the main Headquarters, Medic pursuit and mine timing. |
+| New orders | 1 | Production cards, wall anchoring, order cancellation, mines, remote deployment and control groups at 960 × 540, 1920 × 1080 and 3440 × 1440. |
+| Veterancy | 1 | Actual hostile damage, proportional credit, weapons, wall armor, refits and delayed hits after boarding. |
+| Weather | 1 | Ten simulated minutes per sector, wind, wet ground, tracks, fog and pause. |
+| Deployment | 1 | Six arenas at each count from two through eight. Dry yards, routes, working berths, resource cells and opening deliveries with all eight commanders present. |
+| Skirmish | 1 | Separate queues and economies, allied targeting and shell immunity, shared capture, lost headquarters, ally survival, takeover by autopilot, disabled producers, paid repair and refunds. |
+| Strategy | 1 | Individual AI settings, distinct build and attack patterns, mixed queues, refunds, refits and control of field depots. |
+| City | 1 | Destructible cover, projectile clearance, rubble, interrupted Engineer work and routes before and after repair on all six maps. |
+| Vision | 1 | Allied sight, immediate drill coverage, hostile jamming across a captured sector, terrain fade, interference from buildings, vehicles and ships, brownouts, reacquisition, hidden orders, remembered ore, sparse margins, rich cargo and partial payments. |
+| Logistics | 1 | New Refinery deliveries for both sides on six maps, blocked bays, AI recovery, passable mineral cells, the full delivery cycle, a three-truck queue over four minutes on each map, a one-cell traffic lane, all eight Harvester designs, field repair rates, interrupted and successful capture, service consumption, flame damage and wreck identity. |
+| Production | 1 | Simultaneous launches on six order types, idle-line transfers, single refunds, Technology center footprint and power gating, Silo fill levels. |
+| Rescue | 1 | Six-vehicle queues on each map, one bay at a time, interrupted service, replacement allowance, additional purchases, multiple pads, holding, destroyed pads and emergency landing. |
+| Special | 1 | Hidden targets, sonar sharing, coastal defenses, three troop transports, blocked landings, passengers lost with their transport, siege timing, minimum range and computer control. |
+| Effects | 1 | Dust vertex and history bounds, retirement of wrecks and casualties, tread transfer, impacts and reset. |
 | Navigation | 1 | Both starting ports on every map, off-map orders, valid and invalid yards, ship orientation, blocked exits, fleet routing, island detours, shore attacks and hovercraft crossings. |
-| Camera | 1 | 20,808 projections and ground intersections across six maps, four rotations and three zoom settings. |
-| Input | 1 | Selection, map changes, Shipyard placement, production and minimap orders at 960 × 540, 1600 × 900 and 2560 × 1080. Saved language, UTF-8 plan names, edits, copies, removal, refunds and deployment of the original order. |
-| Translations | 1 | 264 keys in seven languages, glyph atlas, compact labels, coastline agreement and 24 icons. |
-| Models | 1 | 13 structure previews, both team colors, oriented docks, every custom configuration and a 128-unit draw list. |
-| Presentation | 1 | 60 muted frames in a hidden Win32 window with a resize at frame 30. |
-| Interface and fleet | 4 | Ukrainian Workshop, Russian production sidebar, French Shipyard placement and a Gunboat leaving Pier 07. |
-| Arenas | 6 | One offscreen Vulkan capture per map after 610 simulated ticks. |
+| Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
+| Input | 1 | Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work and demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
+| Translations | 1 | 359 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Models | 1 | 18 structure previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
+| Menu | 1 | Main menu, Workshop, controls, 12 settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
+| Audio | 1 | All 26 cues, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
+| Compatibility | 1 | Adapter classification, all seven preset mappings, ray tracing and fullscreen defaults, fallback order, renderer isolation, edge scrolling and software pointer geometry at 960 × 540, 1920 × 1080 and 3440 × 1369. Six 90-second exhibition battles. |
+| Presentation | 8 | Hidden windows with audio muted and resize requested halfway through. Automatic selection (60 frames), DX11, OpenGL, DX12 and Vulkan (30 each), DX11 Lite (24), WARP (12) and Safe mode with simulated hardware failure (8). |
+| Interface and fleet | 7 | English title, Russian settings, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
+| Match setup | 4 | Eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
+| Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
 
-All five compiled shaders passed `spirv-val --target-env vulkan1.3`. The graphics run used the Khronos validation layer with synchronization validation enabled. A separate staged capture followed a Factory-built hovercraft from dry ground into the basin beside its Gunboat escort. A synthetic scene submitted 288 selected vehicles, 5,604 draw ranges and 2,138 ground-buffer entries before returning to a normal battlefield. This checks buffer growth and scene changes. It does not establish a frame-rate target or a limit on playable army size.
+## Screenshots in 0.13.0
 
-## Navigation regressions
+The [Pier start](../preview/Opening.png) is a fresh match. [Snow](../preview/WindSnow.png), [thaw](../preview/WindThaw.png) and [dry roads](../preview/WindDry.png) show the same camera on Wind Cape at 4,920, 9,120 and 14,040 simulation ticks with autopilot. [Veteran](../preview/Veteran.png), [wall placement](../preview/Wall.png) and [crawler deployment](../preview/Crawler.png) use staged positions and experience for visibility. The actual J command produced the [second Headquarters](../preview/ForwardHQ.png). All were rendered in-engine at the fixed 3440 × 1440 gameplay scale.
 
-- A straight line between two water points at Pier 07 crosses a projecting quay. The [navigation suite](../tests/navigation_tests.cpp) checks that hovercraft may take this line and Gunboats may not.
-- A Gunboat near X = −86.08, Z = −32.23 on Sahara previously grazed the bank during path smoothing. The test rejects that segment even though both endpoints have sufficient clearance.
-- A blocked slip must keep a paid order at 100%. The test clears the exit and checks that the second ship launches from the original yard without another charge.
-- Every map must support a round trip between opposing ports, a two-ship formation and a hovercraft crossing in both directions. The tests check the allowed surface at each simulated tick.
+## Skirmish results
 
-## Scripted matches
+The 0.13.0 Release simulation passed the battle, skirmish, strategy, vision, logistics and navigation suites. The battle suite kept its original time limits. It checks all 13 base buildings at twice their 0.10.0 health, all four defenses at their original health, the 20% initial health of each site and full health on undamaged completion.
 
-The [battle suite](../tests/battle_tests.cpp) enables autopilot for both teams. Durations are simulated seconds. Team 0 starts in the south. The last two columns count living units when the match ends.
+The actual opening uses exactly one HQ, two Line tanks and three Riflemen. All 42 sector and roster combinations passed. AI commanders pay to construct their opening buildings. Tests that need an operating production yard use the isolated [developed fixture](../tests/developed.hpp). The logistics test built a new Refinery for each side. Each released a light wheeled Harvester from its own marked bay on the completion tick, without a second charge or a production order. Both trucks selected ore automatically. Separate cases covered an occupied exit, disabled power, a sale, lethal damage, capture, repeated power cycling and an AI rebuilding after losing its Refinery.
 
-| Sector | Duration | Winner | South | North |
-|---|---:|---|---:|---:|
-| Pier 07 | 290.6 s | North | 3 | 10 |
-| Red Canyon | 150.2 s | North | 10 | 13 |
-| Polar Station | 329.7 s | North | 7 | 11 |
-| Jungle Ruins | 328.1 s | South | 6 | 9 |
-| Wind Cape | 305.5 s | South | 11 | 4 |
-| Sahara | 191.0 s | North | 17 | 13 |
+Every unattended base fell to the northern AI. All six autopilot duels ended with a headquarters decision and both sides deployed boats on every map. Times are simulated seconds. Income comes from the first 30 seconds of the separate developed-yard fixture. The two battle columns use actual fresh starts.
 
-Each sector has one deterministic opening. These outcomes help detect regressions. Competitive balance needs human playtesting. The input suite calls the client handlers directly. Physical mouse feel, audible mix, extended sessions and other GPU models remain unverified. See [engineering notes](engineering.md) to reproduce the automated checks.
+| Sector | First income, south / north | Unattended defense | AI duel | AI winner |
+|---|---:|---:|---:|---|
+| Pier 07 | 660 / 660 | 244.1 | 229.8 | North |
+| Red Canyon | 660 / 600 | 151.6 | 638.6 | South |
+| Polar Station | 660 / 660 | 283.7 | 258.4 | North |
+| Jungle Ruins | 660 / 660 | 237.8 | 486.6 | South |
+| Wind Cape | 660 / 660 | 206.5 | 219.9 | South |
+| Sahara | 660 / 660 | 193.8 | 384.0 | South |
+
+In 0.11.0, [twelve additional AI duels](tactics.md#twelve-automated-duels) varied tactics and difficulty. All ended in headquarters victories between 109.6 and 1,038.7 seconds. A player captured a depot in ten matches and received repairs in seven. These deterministic cases test reachability and match completion. Balance assessment requires a wider sample.
+
+## OpenGL anti-aliasing
+
+An independent 0.11.0 development test on an NVIDIA GeForce RTX 4060 Laptop GPU compared the same 3440 × 1440 Pier 07 frame at tick 650 with the Units tab open. Vulkan with `--rt off` supplied the raster reference. Mean absolute error is the average difference across all red, green and blue channel values on a 0–255 scale. Smaller values indicate closer agreement with that reference.
+
+| OpenGL configuration | Mean absolute error | Root mean square error |
+|---|---:|---:|
+| Single sample, `--opengl --lite` | 0.9508 | 5.7156 |
+| 2× MSAA, test build limited to 2× | 0.6216 | 3.8811 |
+| 4× MSAA, normal selection | 0.1166 | 0.8686 |
+
+All three configurations also passed 30 hidden-window demo frames, including a resize from 1600 × 900 to 1008 × 601. The single-sample PNG matched the earlier OpenGL output byte for byte. The 2× run restricted the sample counts offered to the selector and used native hardware sampling. The comparison covers one scene and one GPU. CTest checks presentation and capture separately.
+
+## Visual inspection
+
+The [main menu](../preview/Title.png) shows two columns meeting behind the controls. The [Settings screen](../preview/Settings.png) shows the display and graphics controls. The [drill](../preview/Drill.png) and [vehicle damage](../preview/Damage.png) scenes were staged in the engine at the fixed game height. The Polar Station squad captured the coastal drill with two ships in support. The Pier 07 column started with assigned damage and movement orders.
+
+The 0.12.0 [base](../preview/Frontier.png), [Carrier](../preview/Recovery.png), [submarine](../preview/Fleet.png) and [infantry](../preview/Infantry.png) pictures use staged unit positions on Pier 07. The [Red Canyon battle](../preview/Aftermath.png) and [Wind Cape battle](../preview/WindBattle.png) use autopilot. All use the new 208 m projection at 3440 × 1440.
+
+Compare the historical 0.11.0 Jungle Ruins 4v4 coastal base at tick 5750 on [Vulkan RT](../preview/VulkanRT.png), [DX12 RT](../preview/DX12RT.png), [Vulkan](../preview/Vulkan.png), [OpenGL](../preview/OpenGL.png), [DX12](../preview/DX12.png), [DX11](../preview/DX11.png), [DX11 Lite](../preview/DX11Lite.png) and [WARP](../preview/WARP.png). The world keeps the same framing and the sidebar stays at output resolution as scene detail changes.
+
+Offscreen screenshots exclude the native pointer. The menu and compatibility suites check the embedded icon, wrench hotspot, software cursor geometry, saved mouse speed and edge directions. Hidden-window tests do not acquire a real mouse. Physical pointer confinement, Alt+Tab release and the return to fullscreen require a focused interactive session.
+
+## Earlier verification in 0.10.0
+
+The 0.10.0 Windows Release build passed 15 CPU tests. The graphics configuration repeated those tests and added eight presentation tests and 17 image captures. All 40 passed in 244.52 seconds. The CTest log contained no Vulkan validation IDs.
+
+### Menu battle, repeated in 0.11.0
+
+The [compatibility test](../tests/compatibility_tests.cpp) sampled each exhibition at 10 Hz. Both sides stayed active throughout, replacements arrived on both sides and no winner was declared. The combined unit count stayed at or below 54. On all six maps every sampled combat effect other than a spawn or wreck ended within 86 m of the camera focus. The activity column counts the time samples containing at least one such effect.
+
+| Sector | Reinforcements, blue / red | Central action over 90 s |
+|---|---:|---:|
+| Pier 07 | 95 / 88 | 90.0 s |
+| Red Canyon | 94 / 97 | 90.0 s |
+| Polar Station | 91 / 91 | 90.0 s |
+| Jungle Ruins | 108 / 103 | 89.9 s |
+| Wind Cape | 95 / 87 | 90.0 s |
+| Sahara | 94 / 100 | 90.0 s |
+
+### Skirmishes before the health change
+
+The 0.10.0 build produced the following results using the same two match types and the same 30-second income check.
+
+| Sector | First income, south / north | Unattended defense | AI duel | AI winner |
+|---|---:|---:|---:|---|
+| Pier 07 | 660 / 660 | 149.0 | 151.8 | North |
+| Red Canyon | 660 / 600 | 148.1 | 203.1 | South |
+| Polar Station | 660 / 660 | 138.7 | 412.5 | North |
+| Jungle Ruins | 660 / 660 | 141.8 | 162.8 | North |
+| Wind Cape | 660 / 660 | 147.5 | 195.4 | South |
+| Sahara | 660 / 660 | 150.5 | 172.2 | South |
+
+### Direct3D 11 checks in 0.10.0
+
+During development, a test build that isolated the Direct3D 11 backend also passed all 15 CPU tests. Its [six Radeon 610M measurements](dx11.md#historical-mesh-validation) document the mesh upload changes. To repeat the captures, run the Windows executable with `--dx11`.
+
+## Earlier visual and audio checks in 0.9.0
+
+The previous review covered [eight-player setup](../preview/Setup.png), [mixed queues](../preview/Queue.png) and [refit selection](../preview/Refit.png). The [city guide](city.md) shows a staged engagement, an interrupted road and a crew in action. Positions for city scenes were set up programmatically. Demolition, capture, repair and crossing construction used the game simulation.
+
+Manual inspection also covered fixed-height 1920 × 1080 frames of [the city](../preview/Wind.png), [sandstone spires and fog](../preview/Canyon.png), [a rich seam](../preview/Mining.png) and [control groups](../preview/Groups.png). A scripted base expansion used additional credits to inspect the Reactor, Technology center, Jammer and production tabs in the same scene. A separate Harvester run followed a truck to a rich cell.
+
+The [ship](../preview/Naval.png), [bomber](../preview/Air.png) and [mobile jammer](../preview/Signal.png) views use the interactive Workshop. Russian labels and layout were also checked at 960 × 540. The game has no battlefield zoom. Match footage must retain the in-game scale.
+
+An offline 15-second stereo test mixed the menu loop and the gameplay cues at default gain, including deployment, harvesting, treads, a rotor pass, weapon fire, a warning, structural collapse and welding. Measured peak level was −6.6 dBFS. The mix and the title loop junction were auditioned. The device-free checks do not cover the player's speakers or live device removal.
+
+## Audit follow-up
+
+The numbers below refer to the sections of the December source review. The changes are part of 0.7.0.
+
+| Finding | Change |
+|---|---|
+| 1.1–1.2 · Resource lifetime | Scoped cleanup covers temporary Vulkan uploads, partial shader loads, command-line storage, windows and COM initialization. F12 reports capture failures and allows a later retry. |
+| 1.3 · Audio | An event-driven WASAPI worker owns the output stream. A failed endpoint releases its resources. The next cue after the retry interval can open the current default device. |
+| 1.4 · Device selection and captures | Windowed selection checks swapchain support, surface format and transfer usage before ranking candidates. Empty uploads and draws skip invalid bindings. PNG export verifies the WIC pixel format. |
+| 2.1 · Power | AI construction accounts for both supply and demand under construction. |
+| 2.2–2.3 · Weapons | Obstructions shorten shell flight and the visible arc together. Blast distance includes height. Side weapons use the installed loadout, wall distance and Radar bonus. |
+| 2.4–2.6 · Motion | Separation retains a legal half-step. A rejected move no longer cancels fire. Shore checks include the starting position. |
+| 3.1–3.2 · Effects and diagnostics | Particle seeds stay stable after the match clock freezes. The F3 panel tolerates a client without a renderer. |
+| 3.3–3.4 · Blueprints | Profile loading accepts CRLF lines. Copy suffixes fit within 96 bytes, preserve UTF-8 boundaries and avoid duplicate names. |
+| 3.5–3.6 · Orders and HUD | Capture notifications follow actual ownership changes. Rejected attacks leave staging and order feedback alone. Hiding the HUD cancels targeting. Unit readouts include Radar. The camera has no adjustable span. |
+| 4.1–4.3 · Geometry | CPU mesh baking and GPU vertex stages transform normals correctly for nonuniform and mirrored scales. Buildings and drills outside the visible region are culled with padding. Zero progress stays zero during destruction. |
+| 5 · Maintenance | Removed unused lighting and material declarations, geometry metadata, camera controls and translation entries. Lamp positions now drive local illumination. |
+
+### Historical manual checks in 0.7.0
+
+- A renderer harness exercised a missing fragment shader, empty geometry, an unwritable PNG path and a successful subsequent capture. A separate hidden-window check retried F12 after output errors. Both former camera switches, `--span` and `--overview`, failed argument validation.
+- A silent stream exercised WASAPI at 44.1 and 48 kHz. A simulated stream failure was followed by a successful reopen. Physical Bluetooth or USB removal was not tested.

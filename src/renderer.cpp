@@ -3,11 +3,16 @@
 #include <vulkan/vulkan.h>
 #include <wincodec.h>
 #include <wrl/client.h>
-#include "renderer.hpp"
+#include "backend.hpp"
+#include <format>
+#include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <string>
 #include <span>
+#include <bit>
+#include <unordered_map>
 
 namespace tc {
 namespace fs = std::filesystem;
@@ -20,27 +25,15 @@ void check(VkResult r, const char* op) {
 }
 #define VKCHECK(expr) check((expr), #expr)
 
-void savePng(const fs::path& path, UINT w, UINT h, BYTE* data) {
-    using Microsoft::WRL::ComPtr;
-    auto ok=[](HRESULT r){ require(SUCCEEDED(r),"Could not write PNG capture."); };
-    ComPtr<IWICImagingFactory> factory;
-    ok(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
-    ComPtr<IWICStream> stream;
-    ok(factory->CreateStream(&stream));
-    ok(stream->InitializeFromFilename(path.c_str(),GENERIC_WRITE));
-    ComPtr<IWICBitmapEncoder> encoder;
-    ok(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder));
-    ok(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache));
-    ComPtr<IWICBitmapFrameEncode> frame;
-    ok(encoder->CreateNewFrame(&frame,nullptr));
-    ok(frame->Initialize(nullptr));
-    ok(frame->SetSize(w,h));
-    WICPixelFormatGUID fmt=GUID_WICPixelFormat32bppBGRA;
-    ok(frame->SetPixelFormat(&fmt));
-    ok(frame->WritePixels(h,w*4,w*h*4,data));
-    ok(frame->Commit());
-    ok(encoder->Commit());
-}
+template<class Fn>
+struct ScopeExit {
+    Fn cleanup;
+    explicit ScopeExit(Fn fn):cleanup(fn) {}
+    ScopeExit(const ScopeExit&)=delete;
+    ~ScopeExit() { cleanup(); }
+};
+
+
 
 struct Buffer {
     VkBuffer handle{};
@@ -55,7 +48,39 @@ struct Image {
 };
 struct ObjectParams { Mat4 model; Vec4 params; };
 constexpr VkFormat colorFormat=VK_FORMAT_B8G8R8A8_UNORM, depthFormat=VK_FORMAT_D32_SFLOAT;
-constexpr uint32_t shadowSize=3072;
+
+bool presentationSupport(VkPhysicalDevice gpu,VkSurfaceKHR surface,VkSurfaceCapabilitiesKHR& caps) {
+    if(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps)!=VK_SUCCESS ||
+       !(caps.supportedUsageFlags&VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+       !(caps.supportedCompositeAlpha&VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
+    uint32_t count=0;
+    if(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    if(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,formats.data())!=VK_SUCCESS) return false;
+    return std::any_of(formats.begin(),formats.begin()+count,[](auto f){
+        return f.format==colorFormat && f.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    });
+}
+
+bool supportsSwapchain(VkPhysicalDevice gpu,VkSurfaceKHR surface) {
+    uint32_t count=0;
+    if(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    std::vector<VkExtensionProperties> extensions(count);
+    if(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,extensions.data())!=VK_SUCCESS) return false;
+    VkSurfaceCapabilitiesKHR caps{};
+    return std::any_of(extensions.begin(),extensions.begin()+count,[](const auto& ext) {
+        return std::strcmp(ext.extensionName,VK_KHR_SWAPCHAIN_EXTENSION_NAME)==0;
+    }) && presentationSupport(gpu,surface,caps);
+}
+
+int deviceRank(VkPhysicalDeviceType type) {
+    switch(type) {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 3;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 2;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU: return 0;
+        default: return 1;
+    }
+}
 
 void transition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
                 VkImageLayout before, VkImageLayout after, VkAccessFlags src, VkAccessFlags dst,
@@ -72,7 +97,19 @@ void transition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
 }
 } // namespace
 
-struct Renderer::Impl {
+struct RayScene;
+struct Vulkan final:Backend {
+    std::unique_ptr<RayScene> rays;
+    bool useRays=false;
+    VkPipeline rayPipeline{};
+    bool rayTracing() const override { return useRays; }
+    std::string gpuName() const override {
+        const auto mode=rays?"Vulkan 1.3 RT":"Vulkan 1.3 raster";
+        if(!extent.width) return std::format("{} | {}",mode,props.deviceName);
+        return std::format("{} | {} | {}x{}",mode,props.deviceName,extent.width,extent.height);
+    }
+    void upload(const MeshData& m) override {uploadGeometry(m);}
+    DrawResult draw(const Frame& f,const fs::path& path) override {return render(f,path);}
     HWND window{};
     fs::path shaders;
     VkInstance instance{};
@@ -91,30 +128,38 @@ struct Renderer::Impl {
     std::vector<VkImage> backbuffers;
     VkExtent2D extent{};
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
-    Image color,depth,msaa,shadow,atlas;
+    Image color,depth,msaa,shadow,atlas,reflection,reflectionDepth;
+    VkExtent2D reflectionExtent{};
     VkSampler point{},linear{};
     VkDescriptorSetLayout descriptors{};
     VkDescriptorPool descriptorPool{};
     VkDescriptorSet set{};
     VkPipelineLayout layout{};
-    VkPipeline scenePipeline{},shadowPipeline{},hudPipeline{};
+    VkPipeline scenePipeline{},shadowPipeline{},reflectionPipeline{},hudPipeline{};
     Buffer vertices,indices,uniforms,ui,readback,marks;
 
-    void init(HWND hwnd, const fs::path& folder, const Atlas& tex);
-    ~Impl();
+    void init(const DeviceRequest&,const Atlas&);
+    ~Vulkan();
     void resize(uint32_t w, uint32_t h);
     void cleanupTargets();
     void bindResources();
-    VkPipeline pipeline(const std::string& name);
-    void render(const Frame& frame,const fs::path& path);
-    void modelPass(const Frame& frame, bool light);
+    VkPipeline pipeline(const std::string& name,bool rayVariant=false);
+    DrawResult render(const Frame& frame,const fs::path& path);
+    enum class Pass { Shadow, Reflection, Scene };
+    void modelPass(const Frame& frame,Pass pass);
     void uploadGeometry(const MeshData& mesh);
 
-    uint32_t memoryType(uint32_t mask,VkMemoryPropertyFlags flags) {
+    uint32_t memoryType(uint32_t mask,VkMemoryPropertyFlags flags,VkMemoryPropertyFlags prefer=0) {
         VkPhysicalDeviceMemoryProperties mem{};
         vkGetPhysicalDeviceMemoryProperties(physical,&mem);
-        for (uint32_t i=0;i<mem.memoryTypeCount;++i)
-            if ((mask&(1u<<i)) && (mem.memoryTypes[i].propertyFlags&flags)==flags) return i;
+        uint32_t fallback=mem.memoryTypeCount;
+        for (uint32_t i=0;i<mem.memoryTypeCount;++i) {
+            const auto properties=mem.memoryTypes[i].propertyFlags;
+            if (!(mask&(1u<<i)) || (properties&flags)!=flags) continue;
+            if ((properties&prefer)==prefer) return i;
+            if (fallback==mem.memoryTypeCount) fallback=i;
+        }
+        if (fallback<mem.memoryTypeCount) return fallback;
         throw std::runtime_error("No compatible GPU memory type.");
     }
     void allocate(Buffer& b,VkDeviceSize bytes,VkBufferUsageFlags usage,bool host=true) {
@@ -122,16 +167,28 @@ struct Renderer::Impl {
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size=bytes;
         info.usage=usage;
-        VKCHECK(vkCreateBuffer(device,&info,nullptr,&b.handle));
+        VkBuffer handle{};
+        VKCHECK(vkCreateBuffer(device,&info,nullptr,&handle));
+        b.handle=handle;
         VkMemoryRequirements req;
         vkGetBufferMemoryRequirements(device,b.handle,&req);
         VkMemoryAllocateInfo a{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+        flags.flags=VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        if(usage&VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) a.pNext=&flags;
         a.allocationSize=req.size;
         a.memoryTypeIndex=memoryType(req.memoryTypeBits,host?
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT:VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        VKCHECK(vkAllocateMemory(device,&a,nullptr,&b.memory));
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT:VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            &b==&readback ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0);
+        VkDeviceMemory memory{};
+        VKCHECK(vkAllocateMemory(device,&a,nullptr,&memory));
+        b.memory=memory;
         VKCHECK(vkBindBufferMemory(device,b.handle,b.memory,0));
-        if (host) VKCHECK(vkMapMemory(device,b.memory,0,bytes,0,&b.cpu));
+        if (host) {
+            void* mapped{};
+            VKCHECK(vkMapMemory(device,b.memory,0,bytes,0,&mapped));
+            b.cpu=mapped;
+        }
     }
     void release(Buffer& b) {
         if (b.cpu) vkUnmapMemory(device,b.memory);
@@ -185,7 +242,11 @@ struct Renderer::Impl {
     }
 };
 
-void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
+#include "vulkan_rays.inc"
+
+void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
+    const auto hwnd=request.window;
+    const auto& folder=request.root;
     window=hwnd;
     shaders=folder/"shaders";
     const char* exts[]={VK_KHR_SURFACE_EXTENSION_NAME,VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
@@ -196,7 +257,9 @@ void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
     ic.pApplicationInfo=&app;
     ic.enabledExtensionCount=window?2:0;
     ic.ppEnabledExtensionNames=exts;
+    gpuLog("Vulkan: creating instance (1.3)");
     VKCHECK(vkCreateInstance(&ic,nullptr,&instance));
+    gpuLog("Vulkan: instance ready, probing presentation and formats");
     if (window) {
         VkWin32SurfaceCreateInfoKHR surfaceInfo{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
         surfaceInfo.hwnd=hwnd;
@@ -210,29 +273,47 @@ void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
     for (auto gpu:devices) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(gpu,&p);
-        if (p.apiVersion<VK_API_VERSION_1_3) continue;
+        if (p.apiVersion<VK_API_VERSION_1_3 ||
+            (physical && deviceRank(p.deviceType)<=deviceRank(props.deviceType))) continue;
+        if(request.adapter>=0) {
+            VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+            VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            details.pNext=&id;
+            vkGetPhysicalDeviceProperties2(gpu,&details);
+            const uint32_t luid[]{request.luidLow,request.luidHigh};
+            if(!id.deviceLUIDValid || std::memcmp(luid,id.deviceLUID,8)!=0) continue;
+        }
         VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         features.pNext=&v13;
         vkGetPhysicalDeviceFeatures2(gpu,&features);
-        if (!v13.dynamicRendering) continue;
+        if (!v13.dynamicRendering || (window && !supportsSwapchain(gpu,surface))) continue;
+        VkFormatProperties surfaceProps{};
+        vkGetPhysicalDeviceFormatProperties(gpu,colorFormat,&surfaceProps);
+        constexpr auto surfaceBits=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|
+                                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if((surfaceProps.optimalTilingFeatures&surfaceBits)!=surfaceBits) continue;
+        VkFormatProperties depthProps{};
+        vkGetPhysicalDeviceFormatProperties(gpu,depthFormat,&depthProps);
+        constexpr auto depthBits=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        if((depthProps.optimalTilingFeatures&depthBits)!=depthBits) continue;
         vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,nullptr);
         std::vector<VkQueueFamilyProperties> families(n);
         vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,families.data());
         for(uint32_t i=0;i<n;++i) {
             VkBool32 present=VK_TRUE;
-            if(window) VKCHECK(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,i,surface,&present));
+            if(window && vkGetPhysicalDeviceSurfaceSupportKHR(gpu,i,surface,&present)!=VK_SUCCESS) continue;
             if (present && (families[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) {
-                if(!physical || p.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-                    physical=gpu;
-                    family=i;
-                    props=p;
-                }
+                physical=gpu;
+                family=i;
+                props=p;
                 break;
             }
         }
     }
-    require(physical!=VK_NULL_HANDLE,"A Vulkan 1.3 device with dynamic rendering is required.");
+    require(physical!=VK_NULL_HANDLE,window?
+        "A Vulkan 1.3 device with dynamic rendering and BGRA8 presentation support is required.":
+        "A Vulkan 1.3 device with dynamic rendering is required.");
     auto counts=props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts;
     if(counts&VK_SAMPLE_COUNT_4_BIT) samples=VK_SAMPLE_COUNT_4_BIT;
     float priority=1;
@@ -240,17 +321,58 @@ void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
     q.queueFamilyIndex=family;
     q.queueCount=1;
     q.pQueuePriorities=&priority;
-    const char* swapExtension=VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    std::vector<const char*> extensions;
+    if(window) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR accel{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceBufferDeviceAddressFeatures addr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+    bool supported=false;
+    if(request.rt) {
+        gpuLog("Vulkan RT: checking ray query, acceleration structures and buffer addresses");
+        VKCHECK(vkEnumerateDeviceExtensionProperties(physical,nullptr,&n,nullptr));
+        std::vector<VkExtensionProperties> available(n);
+        VKCHECK(vkEnumerateDeviceExtensionProperties(physical,nullptr,&n,available.data()));
+        constexpr const char* needed[]={VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+            VK_KHR_RAY_QUERY_EXTENSION_NAME,VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+        uint32_t nf{};
+        vkGetPhysicalDeviceQueueFamilyProperties(physical,&nf,nullptr);
+        std::vector<VkQueueFamilyProperties> families(nf);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical,&nf,families.data());
+        VkFormatProperties pos{};
+        vkGetPhysicalDeviceFormatProperties(physical,VK_FORMAT_R32G32B32_SFLOAT,&pos);
+        auto present=[&](const char* name) {
+            return std::ranges::any_of(available,[&](auto& e){return std::strcmp(e.extensionName,name)==0;});
+        };
+        if(std::ranges::all_of(needed,present) && (families[family].queueFlags&VK_QUEUE_COMPUTE_BIT)
+           && (pos.bufferFeatures&VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR)) {
+            VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            features.pNext=&accel;
+            accel.pNext=&query;query.pNext=&addr;
+            vkGetPhysicalDeviceFeatures2(physical,&features);
+            supported=accel.accelerationStructure && query.rayQuery && addr.bufferDeviceAddress;
+            if(supported) {
+                extensions.insert(extensions.end(),std::begin(needed),std::end(needed));
+                accel={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+                addr={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+                accel.accelerationStructure=addr.bufferDeviceAddress=VK_TRUE;
+                accel.pNext=&query;query.pNext=&addr;
+            }
+        }
+        if(!supported) gpuLog("Vulkan RT unavailable: missing driver capabilities, using Vulkan raster");
+    } else gpuLog("Vulkan RT disabled by preference");
     VkPhysicalDeviceVulkan13Features enabled{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     enabled.dynamicRendering=VK_TRUE;
+    if(supported) enabled.pNext=&accel;
     VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dc.pNext=&enabled;
     dc.queueCreateInfoCount=1;
     dc.pQueueCreateInfos=&q;
-    dc.enabledExtensionCount=window?1:0;
-    dc.ppEnabledExtensionNames=&swapExtension;
+    dc.enabledExtensionCount=uint32_t(extensions.size());
+    dc.ppEnabledExtensionNames=extensions.data();
+    gpuLog(std::format("Vulkan: {} driver {}. BGRA8 linear, D32 sampled, dynamic rendering, samples {}. Creating device",props.deviceName,props.driverVersion,int(samples)));
     VKCHECK(vkCreateDevice(physical,&dc,nullptr,&device));
     vkGetDeviceQueue(device,family,0,&queue);
+    if(supported) rays=std::make_unique<RayScene>(*this);
     VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pc.queueFamilyIndex=family;
     VKCHECK(vkCreateCommandPool(device,&pc,nullptr,&pool));
@@ -266,9 +388,12 @@ void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
 
     allocate(uniforms,sizeof(Uniforms),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     allocate(ui,4*1024*1024,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    gpuLog("Vulkan: device ready. Creating 3072x3072 shadow and HUD atlas");
     create(shadow,shadowSize,shadowSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
     create(atlas,tex.width,tex.height,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+    require(tex.pixels.size()==size_t(tex.width)*tex.height,"Invalid HUD atlas dimensions.");
     Buffer stage{};
+    ScopeExit releaseStage([&]{release(stage);});
     allocate(stage,tex.pixels.size()*4,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     memcpy(stage.cpu,tex.pixels.data(),size_t(stage.size));
     begin();
@@ -281,14 +406,20 @@ void Renderer::Impl::init(HWND hwnd,const fs::path& folder,const Atlas& tex) {
     transition(cmd,atlas.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     flush();
-    release(stage);
     bindResources();
+    gpuLog("Vulkan: resources ready. Loading SPIR-V and creating pipelines");
     shadowPipeline=pipeline("shadow");
+    reflectionPipeline=pipeline("reflection");
     scenePipeline=pipeline("scene");
     hudPipeline=pipeline("hud");
+    if(rays) {
+        rayPipeline=pipeline("scene",true);
+        gpuLog("Vulkan RT: inline ray query pipeline ready");
+    }
+    gpuLog("Vulkan: pipelines ready");
 }
 
-void Renderer::Impl::bindResources() {
+void Vulkan::bindResources() {
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.addressModeU=si.addressModeV=si.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     VKCHECK(vkCreateSampler(device,&si,nullptr,&point));
@@ -298,9 +429,12 @@ void Renderer::Impl::bindResources() {
         {0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {2,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
-        {3,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
+        {3,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+        {4,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+        {5,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+        {6,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount=4;
+    dl.bindingCount=rays?7:5;
     dl.pBindings=bindings;
     VKCHECK(vkCreateDescriptorSetLayout(device,&dl,nullptr,&descriptors));
     VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(ObjectParams)};
@@ -310,11 +444,11 @@ void Renderer::Impl::bindResources() {
     pl.pushConstantRangeCount=1;
     pl.pPushConstantRanges=&range;
     VKCHECK(vkCreatePipelineLayout(device,&pl,nullptr,&layout));
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,2},
-                                  {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,3},
+                                  {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,rays?2u:1u},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets=1;
-    dp.poolSizeCount=3;
+    dp.poolSizeCount=rays?4:3;
     dp.pPoolSizes=sizes;
     VKCHECK(vkCreateDescriptorPool(device,&dp,nullptr,&descriptorPool));
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -339,11 +473,14 @@ void Renderer::Impl::bindResources() {
     vkUpdateDescriptorSets(device,3,writes,0,nullptr);
 }
 
-VkPipeline Renderer::Impl::pipeline(const std::string& name) {
+VkPipeline Vulkan::pipeline(const std::string& name,bool rayVariant) {
     const bool light=name=="shadow", overlay=name=="hud";
     VkPipelineShaderStageCreateInfo stages[2]{};
+    ScopeExit destroyModules([&]{
+        for(const auto& stage:stages) vkDestroyShaderModule(device,stage.module,nullptr);
+    });
     for (int i=0;i<(light?1:2);++i) {
-        const auto file=shaders/(name+(i?".frag.spv":".vert.spv"));
+        const auto file=shaders/(name+(i?(rayVariant?".rt.frag.spv":".frag.spv"):".vert.spv"));
         std::ifstream input(file,std::ios::binary|std::ios::ate);
         require(input.good(),"Missing shader: "+file.filename().string());
         const size_t bytes=size_t(input.tellg());
@@ -351,13 +488,16 @@ VkPipeline Renderer::Impl::pipeline(const std::string& name) {
         std::vector<uint32_t> code(bytes/4);
         input.seekg(0);
         input.read(reinterpret_cast<char*>(code.data()),bytes);
+        require(input.good(),"Could not read shader: "+file.filename().string());
         VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         sm.codeSize=bytes;
         sm.pCode=code.data();
         stages[i].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[i].stage=i?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;
         stages[i].pName="main";
-        VKCHECK(vkCreateShaderModule(device,&sm,nullptr,&stages[i].module));
+        VkShaderModule module{};
+        VKCHECK(vkCreateShaderModule(device,&sm,nullptr,&module));
+        stages[i].module=module;
     }
     VkVertexInputBindingDescription binding{0,uint32_t(overlay?sizeof(OverlayVertex):sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attributes[]={
@@ -380,7 +520,7 @@ VkPipeline Renderer::Impl::pipeline(const std::string& name) {
     rs.depthBiasConstantFactor=-1.25f;
     rs.depthBiasSlopeFactor=-1.8f;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    ms.rasterizationSamples=light?VK_SAMPLE_COUNT_1_BIT:samples;
+    ms.rasterizationSamples=(light || name=="reflection")?VK_SAMPLE_COUNT_1_BIT:samples;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable=ds.depthWriteEnable=!overlay;
     ds.depthCompareOp=VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -417,44 +557,38 @@ VkPipeline Renderer::Impl::pipeline(const std::string& name) {
     pc.layout=layout;
     VkPipeline pipe{};
     auto result=vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pc,nullptr,&pipe);
-    for(auto& stage:stages) vkDestroyShaderModule(device,stage.module,nullptr);
     check(result,"Create graphics pipeline");
     return pipe;
 }
 
-void Renderer::Impl::cleanupTargets() {
+void Vulkan::cleanupTargets() {
     release(color);
     release(depth);
     release(msaa);
+    release(reflection);
+    release(reflectionDepth);
     for (auto sem:complete) vkDestroySemaphore(device,sem,nullptr);
     complete.clear();
     if(swap) vkDestroySwapchainKHR(device,swap,nullptr);
     swap={};
 }
-void Renderer::Impl::resize(uint32_t w, uint32_t h) {
+void Vulkan::resize(uint32_t w, uint32_t h) {
     VKCHECK(vkDeviceWaitIdle(device));
     cleanupTargets();
     extent={w,h};
     if(window) {
         VkSurfaceCapabilitiesKHR caps;
-        VKCHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical,surface,&caps));
+        require(presentationSupport(physical,surface,caps),
+                "A BGRA8 presentation surface with transfer support is required.");
         if(caps.currentExtent.width!=UINT32_MAX) extent=caps.currentExtent;
         if(!extent.width || !extent.height) return;
         uint32_t n=0;
-        VKCHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(physical,surface,&n,nullptr));
-        std::vector<VkSurfaceFormatKHR> formats(n);
-        VKCHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(physical,surface,&n,formats.data()));
-        auto it=std::find_if(formats.begin(),formats.end(),[](auto f){
-            return f.format==colorFormat && f.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-        });
-        require(it!=formats.end() && (caps.supportedUsageFlags&VK_IMAGE_USAGE_TRANSFER_DST_BIT),
-                "A BGRA8 presentation surface with transfer support is required.");
         VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         ci.surface=surface;
         ci.minImageCount=std::max(caps.minImageCount,3u);
         if(caps.maxImageCount) ci.minImageCount=std::min(ci.minImageCount,caps.maxImageCount);
         ci.imageFormat=colorFormat;
-        ci.imageColorSpace=it->colorSpace;
+        ci.imageColorSpace=VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         ci.imageExtent=extent;
         ci.imageArrayLayers=1;
         ci.imageUsage=VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -462,6 +596,7 @@ void Renderer::Impl::resize(uint32_t w, uint32_t h) {
         ci.compositeAlpha=VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
         ci.presentMode=VK_PRESENT_MODE_FIFO_KHR;
         ci.clipped=VK_TRUE;
+        gpuLog("Vulkan: creating swapchain");
         VKCHECK(vkCreateSwapchainKHR(device,&ci,nullptr,&swap));
         VKCHECK(vkGetSwapchainImagesKHR(device,swap,&n,nullptr));
         backbuffers.resize(n);
@@ -470,20 +605,43 @@ void Renderer::Impl::resize(uint32_t w, uint32_t h) {
         VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         for(auto& sem:complete) VKCHECK(vkCreateSemaphore(device,&sc,nullptr,&sem));
     }
+    gpuLog(std::format("Vulkan: creating {}x{} frame targets and half-resolution reflection",extent.width,extent.height));
     create(color,extent.width,extent.height,colorFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     create(depth,extent.width,extent.height,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,samples);
     if(samples!=VK_SAMPLE_COUNT_1_BIT)
         create(msaa,extent.width,extent.height,colorFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,samples);
+
+    // Reflected silhouettes are filtered and distorted by the surface shader.
+    // They need a separate depth buffer but neither MSAA nor full resolution.
+    reflectionExtent={(extent.width+1)/2,(extent.height+1)/2};
+    create(reflection,reflectionExtent.width,reflectionExtent.height,colorFormat,
+           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+    create(reflectionDepth,reflectionExtent.width,reflectionExtent.height,depthFormat,
+           VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    VkDescriptorImageInfo reflected{linear,reflection.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet update{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    update.dstSet=set;
+    update.dstBinding=4;
+    update.descriptorCount=1;
+    update.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    update.pImageInfo=&reflected;
+    vkUpdateDescriptorSets(device,1,&update,0,nullptr);
+    gpuLog("Vulkan: swapchain and render targets ready");
 }
 
-void Renderer::Impl::uploadGeometry(const MeshData& mesh) {
+void Vulkan::uploadGeometry(const MeshData& mesh) {
     VKCHECK(vkDeviceWaitIdle(device));
+    useRays=false;
+    if(rays) rays->clear();
     release(vertices);
     release(indices);
+    if(mesh.vertices.empty() || mesh.indices.empty()) return;
     const auto vb=mesh.vertices.size()*sizeof(Vertex), ib=mesh.indices.size()*sizeof(uint32_t);
-    allocate(vertices,vb,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
-    allocate(indices,ib,VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
+    const auto flags=VK_BUFFER_USAGE_TRANSFER_DST_BIT|(rays?RayScene::inputFlags:0u);
+    allocate(vertices,vb,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|flags,false);
+    allocate(indices,ib,VK_BUFFER_USAGE_INDEX_BUFFER_BIT|flags,false);
     Buffer stage{};
+    ScopeExit releaseStage([&]{release(stage);});
     allocate(stage,vb+ib,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     memcpy(stage.cpu,mesh.vertices.data(),vb);
     memcpy(static_cast<char*>(stage.cpu)+vb,mesh.indices.data(),ib);
@@ -494,14 +652,21 @@ void Renderer::Impl::uploadGeometry(const MeshData& mesh) {
     VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     b.dstAccessMask=VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT|VK_ACCESS_INDEX_READ_BIT;
-    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,0,1,&b,0,nullptr,0,nullptr);
+    VkPipelineStageFlags stages=VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+    if(rays) {
+        stages|=VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        b.dstAccessMask|=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+    }
+    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,stages,0,1,&b,0,nullptr,0,nullptr);
     flush();
-    release(stage);
 }
 
-void Renderer::Impl::modelPass(const Frame& frame,bool light) {
-    const VkExtent2D size=light?VkExtent2D{shadowSize,shadowSize}:extent;
-    const auto zImage=light?shadow:depth;
+void Vulkan::modelPass(const Frame& frame,Pass pass) {
+    const bool light=pass==Pass::Shadow, mirror=pass==Pass::Reflection;
+    const VkExtent2D size=light?VkExtent2D{shadowSize,shadowSize}:mirror?reflectionExtent:extent;
+    const auto zImage=light?shadow:mirror?reflectionDepth:depth;
+    const auto target=mirror?reflection:color;
+    const bool resolve=!mirror && msaa.view;
     transition(cmd,zImage.handle,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_UNDEFINED,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,0,VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
@@ -512,15 +677,15 @@ void Renderer::Impl::modelPass(const Frame& frame,bool light) {
     z.storeOp=light?VK_ATTACHMENT_STORE_OP_STORE:VK_ATTACHMENT_STORE_OP_DONT_CARE;
     VkRenderingAttachmentInfo col{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     if (!light) {
-        for(auto im: {color,msaa}) if(im.handle)
+        for(auto im: {target,resolve?msaa:Image{}}) if(im.handle)
             transition(cmd,im.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 0,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-        col.imageView=msaa.view?msaa.view:color.view;
+        col.imageView=resolve?msaa.view:target.view;
         col.imageLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         col.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
-        col.storeOp=msaa.view?VK_ATTACHMENT_STORE_OP_DONT_CARE:VK_ATTACHMENT_STORE_OP_STORE;
-        col.clearValue.color={{.09f,.19f,.24f,1}};
-        if(msaa.view) {
+        col.storeOp=resolve?VK_ATTACHMENT_STORE_OP_DONT_CARE:VK_ATTACHMENT_STORE_OP_STORE;
+        if(!mirror) col.clearValue.color={{.09f,.19f,.24f,1}};
+        if(resolve) {
             col.resolveMode=VK_RESOLVE_MODE_AVERAGE_BIT;
             col.resolveImageView=color.view;
             col.resolveImageLayout=col.imageLayout;
@@ -537,22 +702,30 @@ void Renderer::Impl::modelPass(const Frame& frame,bool light) {
     vkCmdSetViewport(cmd,0,1,&vp);
     vkCmdSetScissor(cmd,0,1,&info.renderArea);
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&set,0,nullptr);
-    vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,light?shadowPipeline:scenePipeline);
     VkDeviceSize offset=0;
-    vkCmdBindVertexBuffers(cmd,0,1,&vertices.handle,&offset);
-    vkCmdBindIndexBuffer(cmd,indices.handle,0,VK_INDEX_TYPE_UINT32);
-    for(auto& draw:frame.draws) {
-        if(light && !draw.shadow) continue;
-        ObjectParams constants{draw.model,draw.params};
-        vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(constants),&constants);
-        vkCmdDrawIndexed(cmd,draw.mesh.indexCount,1,draw.mesh.firstIndex,0,0);
+    if(vertices.handle && indices.handle && !frame.draws.empty()) {
+        vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,light?shadowPipeline:mirror?reflectionPipeline:useRays?rayPipeline:scenePipeline);
+        vkCmdBindVertexBuffers(cmd,0,1,&vertices.handle,&offset);
+        vkCmdBindIndexBuffer(cmd,indices.handle,0,VK_INDEX_TYPE_UINT32);
+        for(const auto& draw:frame.draws) {
+            if((light || mirror) && !draw.shadow) continue;
+            if(mirror && frame.ground.empty()) continue; // Workshop
+            ObjectParams constants{draw.model,draw.params};
+            vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(constants),&constants);
+            vkCmdDrawIndexed(cmd,draw.mesh.indexCount,1,draw.mesh.firstIndex,0,0);
+        }
     }
-    if(!light && !frame.overlay.empty()) {
+    if(pass==Pass::Scene && !frame.overlay.empty()) {
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,hudPipeline);
         vkCmdBindVertexBuffers(cmd,0,1,&ui.handle,&offset);
         vkCmdDraw(cmd,uint32_t(frame.overlay.size()),1,0,0);
     }
     vkCmdEndRendering(cmd);
+    if(mirror) {
+        transition(cmd,reflection.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
     if(light) {
         transition(cmd,shadow.handle,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,
@@ -560,20 +733,23 @@ void Renderer::Impl::modelPass(const Frame& frame,bool light) {
     }
 }
 
-void Renderer::Impl::render(const Frame& frame,const fs::path& path) {
+DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
     const uint32_t w=uint32_t(frame.scene.viewport.x), h=uint32_t(frame.scene.viewport.y);
-    if(!w || !h) return;
+    if(!w || !h) return DrawResult::Skipped;
     if(w!=extent.width || h!=extent.height) resize(w,h);
-    if(w!=extent.width || h!=extent.height) return;
+    if(w!=extent.width || h!=extent.height) return DrawResult::Skipped;
     VKCHECK(vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX));
     uint32_t idx=0;
     if(window) {
         VkResult got=vkAcquireNextImageKHR(device,swap,UINT64_MAX,acquired,VK_NULL_HANDLE,&idx);
-        if(got==VK_ERROR_OUT_OF_DATE_KHR) { extent={}; return; }
+        if(got==VK_ERROR_OUT_OF_DATE_KHR) { extent={}; return DrawResult::Skipped; }
         if(got!=VK_SUBOPTIMAL_KHR) check(got,"Acquire swapchain image");
     }
     VKCHECK(vkResetFences(device,1,&fence));
-    memcpy(uniforms.cpu,&frame.scene,sizeof(Uniforms));
+    auto view=frame.scene;
+    if(!frame.ground.empty())
+        view.reconnaissance={frame.ground.front().z,frame.ground.front().w,0,0};
+    memcpy(uniforms.cpu,&view,sizeof(Uniforms));
     // The fence above covers every previous reader of this growable storage buffer.
     const size_t markBytes=frame.ground.size()*sizeof(Vec4);
     if(!marks.handle || markBytes>marks.size) {
@@ -595,9 +771,22 @@ void Renderer::Impl::render(const Frame& frame,const fs::path& path) {
         allocate(ui,bytes*2,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     }
     if(bytes) memcpy(ui.cpu,frame.overlay.data(),bytes);
+    if(rays) {
+        try {
+            useRays=rays->prepare(frame);
+        } catch(const std::exception& e) {
+            // No AS commands have been recorded yet. Keep the same device,
+            // swapchain, game and raster pipeline if allocation fails.
+            gpuLog(std::string("Vulkan RT disabled, reverting to raster: ")+e.what());
+            rays.reset();
+            useRays=false;
+        }
+    }
     begin();
-    modelPass(frame,true);
-    modelPass(frame,false);
+    if(useRays) rays->record();
+    modelPass(frame,Pass::Shadow);
+    modelPass(frame,Pass::Reflection);
+    modelPass(frame,Pass::Scene);
     transition(cmd,color.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -648,17 +837,24 @@ void Renderer::Impl::render(const Frame& frame,const fs::path& path) {
     }
     if(!path.empty()) {
         VKCHECK(vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX));
-        savePng(path,w,h,static_cast<BYTE*>(readback.cpu));
+        try {
+            savePng(path,w,h,static_cast<BYTE*>(readback.cpu));
+        } catch(const std::runtime_error&) {
+            if(!window) throw;
+            return DrawResult::CaptureFailed;
+        }
     }
+    return DrawResult::Presented;
 }
 
-Renderer::Impl::~Impl() {
+Vulkan::~Vulkan() {
     if(device) {
         vkDeviceWaitIdle(device);
         cleanupTargets();
+        rays.reset();
         release(vertices); release(indices); release(uniforms); release(ui); release(readback); release(marks);
         release(atlas); release(shadow);
-        for(auto p:{scenePipeline,hudPipeline,shadowPipeline}) vkDestroyPipeline(device,p,nullptr);
+        for(auto p:{scenePipeline,hudPipeline,reflectionPipeline,shadowPipeline,rayPipeline}) vkDestroyPipeline(device,p,nullptr);
         for(auto s:{point,linear}) vkDestroySampler(device,s,nullptr);
         vkDestroyPipelineLayout(device,layout,nullptr);
         vkDestroyDescriptorPool(device,descriptorPool,nullptr);
@@ -671,11 +867,17 @@ Renderer::Impl::~Impl() {
     if(surface) vkDestroySurfaceKHR(instance,surface,nullptr);
     if(instance) vkDestroyInstance(instance,nullptr);
 }
-Renderer::Renderer(HWND window,const fs::path& folder,const Atlas& atlas):vk(std::make_unique<Impl>()) {
-    vk->init(window,folder,atlas);
+std::unique_ptr<Backend> makeVulkan(const DeviceRequest& r,const Atlas& atlas) {
+    auto vk=std::make_unique<Vulkan>();
+    try { vk->init(r,atlas); }
+    catch(const std::exception& e) {
+        if(!r.rt) throw;
+        gpuLog(std::string("Vulkan initialization with RT requested failed: ")+e.what()+". Retrying without RT");
+        vk.reset();
+        auto raster=r;
+        raster.rt=false;
+        return makeVulkan(raster,atlas);
+    }
+    return vk;
 }
-Renderer::~Renderer()=default;
-void Renderer::upload(const MeshData& mesh) { vk->uploadGeometry(mesh); }
-void Renderer::draw(const Frame& f,const fs::path& path) { vk->render(f,path); }
-std::string Renderer::gpuName() const { return vk->props.deviceName; }
 } // namespace tc

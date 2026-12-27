@@ -1,0 +1,48 @@
+#pragma once
+
+#include "battle.hpp"
+
+namespace tc {
+// A built-up logistics yard for tests that exercise production, refitting,
+// mining and combined forces in isolation. The game has no alternate start.
+struct BattleFixture {
+    static void develop(Battle& b) {
+        const auto shore=titan::coasts[int(b.arena)].side;
+        const int players=b.settings.players;
+        b.units.clear();
+        for(int t=0;t<players;++t) {
+            b.place(Structure::Refinery,t,b.bases[t]+Vec3{-40*shore,0,0},true);
+            b.place(Structure::Factory,t,b.bases[t]+Vec3{40*shore,0,0},true);
+            b.place(Structure::Power,t,b.bases[t]+Vec3{15*shore,0,b.bases[t].z<0?-25.f:25.f},true);
+        }
+        b.buildGraph();
+        b.refresh();
+        b.fields.clear();
+        b.seedMinerals();
+        std::vector<Vec3> taken;
+        constexpr Role squad[]={Role::Brawler,Role::Flanker,Role::Brawler,
+                                Role::Marksman,Role::Artillery,Role::Marksman};
+        for(int t=0;t<players;++t) {
+            const float dir=b.bases[t].z<0?1.f:-1.f;
+            auto spawn=[&](Role role,Vec3 p) {
+                const auto point=b.slot(p,taken);
+                b.deploy(role,t,point);
+                taken.push_back(point);
+            };
+            for(int i=0;i<6;++i)
+                spawn(squad[i],b.bases[t]+Vec3{(i%3-1)*15.f,0,dir*(i<3?38.f:23.f)});
+            for(const auto& site:b.buildings)
+                if(site.team==t && site.type==Structure::Refinery)
+                    spawn(Role::Harvester,unloadPoint(site));
+        }
+        b.effects.clear();
+        b.sight.clear();
+        b.lastSeen.clear();
+        b.updateSight();
+    }
+};
+inline void developed(Battle& b,Arena arena=Arena::Pier,Skirmish options={}) {
+    b.reset(arena,options);
+    BattleFixture::develop(b);
+}
+} // namespace tc

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <filesystem>
 
 namespace tc {
 
-enum class Cue { Select, Order, Invalid, Queue, Ready, Gun, Laser, Shell, Explosion, Captured, Victory, Defeat };
+enum class Cue { Select, Order, Invalid, Queue, Ready, Gun, Laser, Shell, Flame, Explosion, Captured, Victory, Defeat,
+                 Rocket, Heavy, Collapse, Weld, Treads, Rotor, Ore, Surf, Wind, Hangar, Debit, Warning, Deploy, Count };
 
 // Pan runs from -1 (left) to +1 (right). Volume and mute affect only this mixer.
 class Audio {
@@ -13,6 +15,9 @@ public:
     ~Audio();
     void play(Cue cue, float pan = 0, float volume = 1);
     void mute(bool value);
+    void levels(int master,int effects,int ui,int ambience,int music);
+    void theme(const std::filesystem::path& path);
+    void menu(bool show);
 
 private:
     struct Impl;

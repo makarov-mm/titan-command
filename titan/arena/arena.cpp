@@ -3,6 +3,7 @@
 #include "arena/arena.hpp"
 #include "core/random.hpp"
 #include "arena/terrain.hpp"
+#include "arena/district.hpp"
 #include "world/materials.hpp"
 #include "world/world.hpp"
 
@@ -146,19 +147,17 @@ MeshRange append(WorldData& w, const MeshData& mesh) {
     return range;
 }
 
-void chunk(WorldData& w, const Yard& b, bool shadow = true, const Yard* simpler = nullptr, float dist = 100) {
+void chunk(WorldData& w, const Yard& b, bool shadow = true) {
     if (b.mesh.indices.empty()) return;
     DrawChunk c;
     c.bounds = b.mesh.bounds();
     c.castsShadow = shadow;
-    c.lods[0] = append(w, b.mesh);
-    if (simpler) c.lods[1] = append(w, simpler->mesh);
-    c.lodDistance = dist;
+    c.mesh = append(w,b.mesh);
     w.chunks.push_back(c);
 }
 
 void lamp(WorldData& w, const Yard& b, Vec3 position, Vec3 tint, float radius) {
-    w.lights.push_back({transformPoint(b.transform, position), tint, {0, -1, 0}, radius});
+    w.lights.push_back({transformPoint(b.transform, position), tint, radius});
 }
 
 std::string serial(int id) {
@@ -174,65 +173,72 @@ void deck(WorldData& w,Arena arena) {
     Yard b;
     b.use(M::ConcreteDark);
     b.box({0,-4.55f,0}, {edge,4.50f,edge});
-    b.paint(arena==Arena::Canyon?Vec3{1,.56f,.31f}:Vec3{1,1,1},M::Deck);
-    b.quad({-edge,0,edge}, {edge,0,edge}, {edge,0,-edge}, {-edge,0,-edge});
-    chunk(w, b, false);
+    b.use(M::Deck);
+    if (!hasTerrain(arena)) b.quad({-edge,0,edge}, {edge,0,edge}, {edge,0,-edge}, {-edge,0,-edge});
+    chunk(w,b,false);
+    if (hasTerrain(arena)) {
+        // Copy the navigation triangulation exactly, including its diagonal.
+        constexpr int n=30;
+        static_assert(Terrain::cells%n==0);
+        const auto& terrain=terrainFor(arena);
+        for (int j=0;j<Terrain::cells;j+=n) for (int i=0;i<Terrain::cells;i+=n) {
+            Yard tile;
+            tile.use(M::Deck);
+            for (int z=j;z<=j+n;++z) for (int x=i;x<=i+n;++x) {
+                Vec3 pos{x*Terrain::step-kLimit,terrain.grid[z][x],z*Terrain::step-kLimit};
+                const auto k=tile.vertex(pos,groundNormal(arena,pos),{});
+                if (x==i || z==j) continue;
+                tile.triangle(k-n-2,k-1,k-n-1);
+                tile.triangle(k-n-1,k-1,k);
+            }
+            chunk(w,tile);
+        }
+    }
 
     Yard p;
     const Mat4 plane = Mat4::fromBasis(right, -out, up, {});
-    p.transform = plane;
+    const float roadX=13.f*int(arena), roadZ=9.f*int(arena);
+    const auto crane=plane*Mat4::translation({roadX,0,0});
+    const auto junction=plane*Mat4::translation({roadX,-roadZ,0});
     constexpr Vec3 oldWhite{0.56f,0.56f,0.49f};
     const Vec3 oldYellow=arena==Arena::Pier?Vec3{0.86f,0.43f,0.028f}:stripe(arena);
     // The crane roadway has double yellow edges and paired slots for the rails.
     for (float s : sides) {
+        p.transform=crane;
         p.paint(oldYellow);
-        p.rect({s*13.4f, 0, 0.006f}, 0.165f, 119);
-        p.rect({s*13.94f, 0, 0.006f}, 0.055f, 119);
+        p.rect({s*13.4f, 0, 0.006f}, 0.165f, kLimit-1);
+        p.rect({s*13.94f, 0, 0.006f}, 0.055f, kLimit-1);
         p.paint(ink);
-        p.rect({s*15.3f, 0, 0.004f}, 0.18f, 119);
+        p.rect({s*15.3f, 0, 0.004f}, 0.18f, kLimit-1);
         p.use(M::GalvanizedSteel);
-        p.rect({s*15.3f, 0, 0.008f}, 0.072f, 119);
-        for (int i = -29; i <= 29; ++i) {
+        p.rect({s*15.3f, 0, 0.008f}, 0.072f, kLimit-1);
+        for (int i = 1-int(kLimit/4); i < int(kLimit/4); ++i) {
             const float y = float(i) * 4;
             p.use(M::DarkMetal);
             p.rect({s*15.3f, y, 0.009f}, 0.29f, 0.089f);
             p.paint(oldYellow);
             p.rect({s*13, y, 0.007f}, i % 4 ? 0.22f : 0.5f, 0.081f);
-            if (std::abs(i) < 5) continue;
-            p.paint(oldWhite);
-            p.rect({s*3.1f, y, 0.006f}, 0.083f, 1.15f);
         }
         // Perimeter service road.
         for (int i = 0; i < 2; ++i) {
             p.transform = plane * toMat4(Quat::axisAngle(out, float(i)*pi/2), Vec3{});
             p.paint(oldYellow);
-            p.rect({s*117, 0, 0.007f}, 0.14f, 117);
-            p.rect({s*106, 0, 0.007f}, 0.13f, 106);
+            p.rect({s*(kLimit-3), 0, 0.007f}, 0.14f, kLimit-3);
+            p.rect({s*(kLimit-14), 0, 0.007f}, 0.13f, kLimit-14);
             p.paint(oldWhite);
-            for (float y = -100; y <= 100; y += 8)
-                p.rect({s*111.5f, y, 0.006f}, 0.09f, 2.2f);
+            for (float y=20-kLimit;y<=kLimit-20;y+=8)
+                p.rect({s*(kLimit-8.5f),y,.006f},.09f,2.2f);
             p.paint(oldYellow);
-            for (float y = -112; y < 120; y += 8)
-                p.hatching({s*118.7f,y,0.005f}, 2.4f, 1.55f, 2);
-        }
-        p.transform = plane;
-        for (float y : {33.f, 63.f, 96.f}) {
-            p.paint(oldWhite);
-            const Vec3 v{s*8.5f,s*y,0.008f};
-            p.rect(v, 0.24f, 2.1f);
-            for (float t : sides) {
-                const Vec3 a=v+up*(s*3.7f), u{t*1.7f,-s*2.7f,0}, h{0,-s*1.5f,0};
-                if (t*s > 0) p.quad(a,a+h,a+h+u,a+u);
-                else p.quad(a,a+u,a+u+h,a+h);
-            }
+            for (float y=8-kLimit;y<kLimit;y+=8)
+                p.hatching({s*(kLimit-1.3f),y,.005f},2.4f,1.55f,2);
         }
         // Ramp ID readable from either direction.
-        p.transform = plane * toMat4(Quat::axisAngle(out, s > 0 ? 0.f : pi), Vec3{});
+        p.transform = junction * toMat4(Quat::axisAngle(out, s > 0 ? 0.f : pi), Vec3{});
         p.paint(oldWhite);
         p.label(arena==Arena::Pier?(s>0 ? "07" : "09"):serial(int(arena)+1), {0,-61,0.009f}, 5.2f, 0.51f);
         p.paint(oldYellow);
         p.rect({0,-64.25f,0.009f}, 2.57f,0.14f);
-        p.transform = plane;
+        p.transform = junction;
     }
     // A turntable marking at the centre, interrupted for the two access roads.
     const auto ringPoint = [](float angle, float radius) {
@@ -252,10 +258,66 @@ void deck(WorldData& w,Arena arena) {
     }
     p.paint(oldWhite);
     p.crest({0,0,0.009f},4.7f);
+    chunk(w,p,false);
+    p.mesh={};
+    // The shader draws continuous asphalt and road markings on every
+    // landscape. Add district stencils only at the paved yard junctions.
+    for (int axis=0;axis<2;++axis) for (int lane=-3;lane<=3;++lane) {
+        if (!axis && lane==0) continue;
+        for (int sector=-3;sector<=3;++sector) {
+            const float x=roadX+200.f*(axis?sector:lane);
+            const int row=axis?lane:sector;
+            const float z=std::abs(row)==3?(row>0?473.f:-447.f):roadZ+160.f*row;
+            if (std::max(std::abs(x),std::abs(z))>kLimit-53) continue;
+            p.transform=plane*toMat4(Quat::axisAngle(out,axis*pi/2),{x,-z,0});
+            for (float side:sides) {
+                p.paint(oldWhite*.84f);
+                p.rect({side*4.4f,side*16.7f,.008f},4.1f,.27f);
+                p.paint(oldYellow);
+                p.hatching({side*11.f,side*21.f,.006f},2.f,5.32f,2);
+                p.paint(oldWhite);
+                p.label(serial(1+(lane+3)*7+(sector+3)),{side*14.4f,side*21,.009f},3.4f,.62f);
+                {
+                    constexpr float y=38.f;
+                    Vec3 v{side*4.37f,side*y,.008f};
+                    p.rect(v,.18f,1.7f);
+                    for (float e:sides) {
+                        const Vec3 tip=v+up*(side*2.7f), delta{e*1.35f,-side*1.94f,0};
+                        const Vec3 tail{0,-side*1.05f,0};
+                        p.quad(tip,tip+tail,tip+tail+delta,tip+delta);
+                    }
+                }
+            }
+        }
+        if (p.mesh.indices.empty()) continue;
+        chunk(w,p,false);
+        p.mesh={};
+    }
+    // A wide, unblocked staging area at each base. The painted bays and
+    // safety stripes have no collision volume and stay below the water pass.
+    for (Vec3 home:deploymentSites(arena)) {
+        home.x=std::floor(home.x*.1f+.5f)*10;
+        home.z=std::floor(home.z*.1f+.5f)*10;
+        p.transform=plane*toMat4(Quat::axisAngle(out,home.z>0?0.f:pi),{home.x,-home.z,0});
+        for (float s:sides) {
+            p.paint(oldYellow);
+            p.rect({s*25.8f,29,.012f},.17f,15.5f);
+            p.rect({s*20.8f,44.5f,.012f},5.12f,.17f);
+            p.hatching({s*28.5f,28.5f,.011f},3.58f,18.f,4);
+            p.paint(oldWhite);
+            p.label(home.z>0?"S":"N",{s*28.5f,41,.011f},4.4f);
+            for (int lane=-1;lane<=1;++lane) for (float y:{21.f,36.f}) {
+                p.rect({lane*15.f+s*6.4f,y,.011f},.085f,4.96f);
+                p.rect({lane*15.f+s*4.85f,y-4.9f,.011f},1.59f,.085f);
+            }
+        }
+    }
+    p.transform=plane;
     // Registration corners and a band of cross-hatching outside each load.
     int id = 0;
     for (const Cover& c : coverFor(arena)) {
         ++id;
+        if(arena!=Arena::Pier || c.kind!=CoverKind::Local) continue;
         const Vec3 base{c.center.x,-c.center.z,0};
         const float x = c.half.x + 0.65f, y = c.half.z + 0.65f;
         p.paint(oldYellow);
@@ -273,14 +335,15 @@ void deck(WorldData& w,Arena arena) {
 Mat4 quaySide(int side) {
     return yaw({}, float(side)*pi*0.5f) * Mat4::translation({0,0,-kLimit});
 }
-constexpr float bayCenter(int i) { return 60.f * (float(i)-1.5f); }
+constexpr int bays=int(2*kLimit/60);
+constexpr float bayCenter(int i) { return 60.f*(float(i)+.5f)-kLimit; }
 constexpr float mastOffset(int i) { return i%2 == 0 ? 9.f : -9.f; }
 constexpr float mastDepth = 2.35f;
 
 void perimeter(WorldData& w) {
     for (int side = 0; side < 4; ++side) {
         const auto frame = quaySide(side);
-        for (int n = 0; n < 4; ++n) {
+        for (int n=0;n<bays;++n) {
             Yard b;
             b.transform = frame * Mat4::translation({bayCenter(n),0,0});
             b.paint(steel);
@@ -311,9 +374,9 @@ void perimeter(WorldData& w) {
             b.paint(ink);
             b.quad({-30,0.012f,0.88f},{30,0.012f,0.88f},{30,0.012f,0.52f},{-30,0.012f,0.52f});
             b.use(M::GalvanizedSteel);
-            for (int i=0;i<180;++i) {
-                const float x=float(i)/3.f - 30.f;
-                b.quad({x,0.017f,0.88f},{x+0.075f,0.017f,0.88f},{x+0.075f,0.017f,0.52f},{x,0.017f,0.52f});
+            for (int i=0;i<80;++i) {
+                const float x=.75f*i-30.f;
+                b.quad({x,.017f,.88f},{x+.12f,.017f,.88f},{x+.12f,.017f,.52f},{x,.017f,.52f});
             }
             // Banks of four sodium / arc lamps give the pier a human scale.
             b.transform = b.transform * Mat4::translation({mastOffset(n),0,-mastDepth}) *
@@ -375,7 +438,9 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
                 b.use(M::GalvanizedSteel);
                 for (int k=-5;k<=5;++k) {
                     const float x=k*.181f;
-                    b.box({dx+x,top-.065f,z},{.024f,.03f,std::sqrt(1.11f-x*x)});
+                    const float dz=std::sqrt(1.11f-x*x);
+                    b.quad({dx+x-.028f,top-.06f,z+dz},{dx+x+.028f,top-.06f,z+dz},
+                           {dx+x+.028f,top-.06f,z-dz},{dx+x-.028f,top-.06f,z-dz});
                 }
             }
             b.paint(ochre);
@@ -424,7 +489,7 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
             const float x=float(k)*(span-0.7f)/float(ribs);
             if (face%2 == 0 && std::abs(x-xdoor) < radius+0.3f) continue;
             b.paint(body*1.10f);
-            b.box({x,0.5f*usable+0.54f,-0.51f}, {0.037f,0.5f*usable-0.54f,0.092f});
+            b.rect({x,.5f*usable+.54f,-.41f},.047f,.5f*usable-.54f);
         }
         for (float s:sides) {
             b.use(M::Concrete);
@@ -499,104 +564,101 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
 
 constexpr Vec3 freight[] = {rust, navy, {0.05f,0.25f,0.38f}, vermilion*0.8f, steel, ochre, {0.048f,0.25f,0.20f}, enamel*0.83f};
 
-// A row of containers forms a solid, but the exterior cells have individual
-// corrugations, twist-lock surrounds, painted operator marks and paired doors.
+// The outside faces share one solid backing. Only the exposed doors and
+// roof plates need paint geometry, irrespective of how deep the stack is.
 void stack(Yard& b, int id, const Cover& c, bool detail) {
-    const bool across = c.half.x >= c.half.z;
-    const Mat4 group = yaw({c.center.x,0,c.center.z},across?0.f:pi/2);
+    const bool across=c.half.x>=c.half.z;
+    const auto group=yaw({c.center.x,0,c.center.z},across?0.f:pi/2);
     const float w=across?c.half.x:c.half.z, d=across?c.half.z:c.half.x;
-    const int nx = std::max(1,int(std::round(w/6.28f))), nz = std::max(1,int(std::round(d/1.33f)));
-    const int ny = std::max(1,int(std::round(c.half.y/1.32f)));
-    const float x=w/float(nx), y=c.half.y/float(ny), z=d/float(nz);
-    for (int row=0; row<ny; ++row) for (int col=0; col<nx; ++col) for (int j=0; j<nz; ++j) {
-        if (row+1 < ny && col>0 && col+1<nx && j>0 && j+1<nz) continue;
-        const Vec3 origin{-w+x*(1+2*col), y*(1+2*row), -d+z*(1+2*j)};
-        const auto key=hash32(col+row*11,j,id*73u);
-        const auto shell=freight[key%std::size(freight)];
-        const Mat4 t=group*Mat4::translation(origin);
-        b.transform=t;
-        b.paint(shell);
-        b.box({}, {x-0.04f,y-0.032f,z-0.052f});
-        if (detail && row == ny-1) {
-            b.paint(shell*0.67f);
-            for (float dx=0.4f-x; dx<x-0.2f; dx+=0.5f)
-                b.box({dx,y-0.032f,0},{0.076f,0.029f,z-0.16f});
-        }
-        for (float s:sides) {
-            if ((j==0 && s<0) || (j==nz-1 && s>0)) {
-                b.transform=t*yaw({0,0,s*z},s>0?0:pi);
-                b.paint(shell*0.72f);
-                for (float u:sides) {
-                    b.box({0,u*(y-0.082f),-0.052f},{x-0.02f,0.081f,0.052f});
-                    b.box({u*(x-0.1f),0,-0.052f},{0.078f,y-0.04f,0.052f});
-                }
-                if (detail) {
-                    for (float dx=0.45f-x; dx<x-0.32f; dx+=0.43f) {
-                        b.paint(shell*0.87f);
-                        b.box({dx,0,-0.054f},{0.083f,y-0.17f,0.045f});
-                    }
-                }
-                b.paint(shell);
-                b.rect({-x*0.23f,0,-0.006f},x*0.55f,y*0.51f);
-                b.paint(key%8==5 || key%8==7 ? ink : enamel);
-                b.crest({-x*0.61f,0,0.002f},y*0.49f);
-                b.label(key%2 ? "ARC" : "TIDE", {-x*0.135f,0,0.002f}, y*0.62f);
-                if (detail) {
-                    b.rect({x-1.04f,y-0.52f,0.002f},0.64f,0.26f);
-                    b.paint(ink);
-                    b.label("TR-"+serial(int(key%100)),{x-1.04f,y-0.52f,0.014f},0.22f);
-                    for (float u:sides) for (float v:sides) {
-                        b.paint(ink);
-                        b.rect({u*(x-0.18f),v*(y-0.11f),0.003f},0.083f,0.055f);
-                    }
-                }
+    const int nx=std::max(1,int(std::round(w/6.28f)));
+    const int nz=std::max(1,int(std::round(d/1.35f)));
+    const int ny=std::max(1,int(std::round(c.half.y/1.32f)));
+    const float x=w/nx, y=c.half.y/ny, z=d/nz;
+    b.transform=group;
+    b.paint(ink);
+    b.box({0,c.half.y,0},{w-.069f,c.half.y-.034f,d-.069f});
+    auto paint=[&](int i,int j,int k) {
+        return freight[hash32(i+j*11,k,id*73u)%std::size(freight)];
+    };
+    b.transform=group*Mat4::fromBasis(right,-out,up,{0,c.half.y*2,0});
+    for (int i=0;i<nx;++i) for (int k=0;k<nz;++k) {
+        const auto color=paint(i,ny-1,k);
+        const Vec3 center{-w+x*(1+2*i),d-z*(1+2*k),-.024f};
+        b.paint(color);
+        b.rect(center,x-.041f,z-.052f);
+        if (!detail) continue;
+        b.paint(color*.69f);
+        for (float dx=.4f-x;dx<x-.24f;dx+=.59f)
+            b.rect(center+Vec3{dx,0,.022f},.069f,z-.19f);
+    }
+    for (float s:sides) {
+        for (int j=0;j<ny;++j) {
+            b.transform=group*yaw({0,y*(1+2*j),s*d},s>0?0:pi);
+            for (int i=0;i<nx;++i) {
+                const auto color=paint(s>0?i:nx-1-i,j,s>0?nz-1:0);
+                const Vec3 center{-w+x*(1+2*i),0,-.045f};
+                b.paint(color);
+                b.rect(center,x-.042f,y-.046f);
+                if (!detail) continue;
+                b.paint(color*.69f);
+                for (float dx=.41f-x;dx<x-.32f;dx+=.52f)
+                    b.rect(center+Vec3{dx,0,.012f},.068f,y-.17f);
+                b.paint(color);
+                b.rect(center+Vec3{-.23f*x,0,.023f},.58f*x,y*.54f);
+                b.paint(enamel);
+                b.crest(center+Vec3{-.61f*x,0,.036f},y*.49f);
+                b.label((i+j)%2?"ARC":"TIDE",center+Vec3{-.135f*x,0,.036f},y*.62f);
+                b.rect(center+Vec3{x-1.04f,y-.52f,.034f},.61f,.22f);
             }
-            if ((col==0 && s<0) || (col==nx-1 && s>0)) {
-                b.transform=t*yaw({s*x,0,0},s*pi/2);
-                b.paint(shell*0.55f);
-                b.rect({0,0,-0.037f},z-0.05f,y-0.147f);
-                b.paint(shell);
-                for (float u:sides) {
-                    b.rect({u*z*0.47f,0,-0.031f},z*0.436f,y-0.17f);
-                    b.box({0,u*(y-0.079f),-0.054f},{z-0.044f,0.079f,0.049f});
-                    b.use(M::GalvanizedSteel);
-                    for (float v: {0.22f,0.7f}) {
-                        b.box({u*z*v,0,-0.025f},{0.023f,y-0.13f,0.025f});
-                        if (detail) {
-                            b.box({u*z*v-0.10f,-0.56f,-0.021f},{0.135f,0.033f,0.025f});
-                            for (float dy:sides) b.box({u*z*v,dy*0.85f,-0.016f},{0.047f,0.09f,0.024f});
-                        }
-                    }
-                    b.paint(shell);
-                }
-                if (detail) {
-                    b.paint(enamel);
-                    b.rect({z*0.5f,0.75f,-0.005f},0.18f,0.11f);
-                    b.paint(ochre);
-                    b.rect({z*0.5f,0.42f,-0.005f},0.18f,0.11f);
-                }
+            b.transform=group*yaw({s*w,y*(1+2*j),0},s*pi/2);
+            for (int k=0;k<nz;++k) {
+                const auto color=paint(s>0?nx-1:0,j,s>0?nz-1-k:k);
+                const Vec3 center{-d+z*(1+2*k),0,-.044f};
+                b.paint(color);
+                b.rect(center,z-.044f,y-.052f);
+                if (!detail) continue;
+                b.paint(color*.71f);
+                b.rect(center+Vec3{0,0,.009f},z-.12f,y-.14f);
+                b.use(M::GalvanizedSteel);
+                for (float u:sides) for (float v:{.22f,.7f})
+                    b.rect(center+Vec3{u*z*v,0,.024f},.032f,y-.12f);
+                b.paint(enamel);
+                b.rect(center+Vec3{z*.5f,.64f,.033f},.18f,.11f);
+                b.paint(ochre);
+                b.rect(center+Vec3{z*.5f,.33f,.033f},.18f,.11f);
             }
         }
     }
 }
 
+void tenement(Yard&,Arena,const Cover&,int,int);
+void clearing(Yard&,Arena,const Cover&,int);
+void fieldCrossing(Yard&,Arena,const Cover&,int);
+void viaduct(Yard&,Arena,const Cover&,int);
 void installation(Yard&,Arena,const Cover&,int,bool);
 void shelters(WorldData& w,Arena arena) {
     int id=0;
     for (const Cover& c : coverFor(arena)) {
-        Yard nearMesh,farMesh;
+        Yard site;
         ++id;
-        if (arena!=Arena::Pier) {
-            installation(nearMesh,arena,c,id,true);
-            installation(farMesh,arena,c,id,false);
-        } else if (c.half.y >= 6) {
-            shed(w,nearMesh,id,c,true);
-            shed(w,farMesh,id,c,false);
-        } else {
-            stack(nearMesh,id,c,true);
-            stack(farMesh,id,c,false);
+        if(c.kind!=CoverKind::Local) {
+            auto& lot=w.cityLots.emplace_back();
+            lot.index=id-1;
+            for(int stage=0;stage<4;++stage) {
+                Yard layer;
+                if(c.kind==CoverKind::Tenement) {
+                    if(stage<3) tenement(layer,arena,c,id,stage);
+                    else clearing(layer,arena,c,id);
+                } else if(!stage) viaduct(layer,arena,c,id);
+                else fieldCrossing(layer,arena,c,stage);
+                lot.stages[stage]=append(w,layer.mesh);
+            }
+            continue;
         }
-        chunk(w,nearMesh,true,&farMesh,82);
+        if (arena!=Arena::Pier) installation(site,arena,c,id,true);
+        else if (c.half.y>=6) shed(w,site,id,c,true);
+        else stack(site,id,c,true);
+        chunk(w,site);
     }
 }
 
@@ -729,7 +791,7 @@ void crane(WorldData& w, Vec3 foot, float heading, float angle, int id, Vec3 col
 // through the bow sections rather than painting the silhouette on a wall.
 void carrier(WorldData& w) {
     Yard b;
-    b.transform=yaw({164,0,0},-pi/2);
+    b.transform=yaw({kLimit+48,0,0},-pi/2);
     struct Section { float x,r,h; };
     constexpr Section hull[] = {{-103,10,6},{-92,14,5},{-71,15,4},{56,15,4},{75,13.8f,5},{92,9.3f,6.8f},{108,2.8f,9.1f},{111,0.8f,9.6f}};
     for (std::size_t k=1;k<std::size(hull);++k) {
@@ -880,11 +942,11 @@ void relief(WorldData& w, Vec3 origin, int sectors, int steps, float extent, flo
 }
 
 void headlands(WorldData& w) {
-    relief(w,{},1320,26,2260,789,218,[](float x,float z,float r) {
+    relief(w,{},600,26,2260,1.52f*kLimit,218,[](float x,float z,float r) {
         const float shore=fbm(x/432,z/435,4,773);
         const float land=ridged(x/438,z/430,5,121);
         const float channel=smoothstep(-450.f,140.f,z);
-        const float mass=smoothstep(794.f,1530.f,r+227*shore);
+        const float mass=smoothstep(1.52f*kLimit+19,1590.f,r+197*shore);
         const float shoulder=1.f-0.44f*smoothstep(1800.f,2300.f,r);
         const float broad=fbm(x/726,z/717,3,5483);
         const float shelf=fbm(x/174,z/177,3,193);
@@ -950,7 +1012,7 @@ void buildings(WorldData& w, Vec3 coast, float heading, int seed) {
 // Cable-stayed road bridge. A clear central span frames the opponent on spawn.
 void bridge(WorldData& w) {
     Yard b;
-    b.transform=yaw({42,0,-551},radians(-6.f));
+    b.transform=yaw({42,0,-kLimit-635},radians(-6.f));
     b.use(M::Concrete);
     b.box({0,28,0},{870,1.6f,12});
     for (float s:sides) {
@@ -987,10 +1049,10 @@ void bridge(WorldData& w) {
 
 void horizon(WorldData& w) {
     headlands(w);
-    buildings(w,{-539,0,-707},radians(27.f),271);
-    buildings(w,{672,0,-565},radians(-37.f),247);
-    buildings(w,{621,0,254},radians(-106.f),722);
-    buildings(w,{-442,0,524},radians(149.f),354);
+    buildings(w,{-539,0,-kLimit-587},radians(27.f),271);
+    buildings(w,{kLimit+552,0,-565},radians(-37.f),247);
+    buildings(w,{kLimit+501,0,254},radians(-106.f),722);
+    buildings(w,{-442,0,kLimit+404},radians(149.f),354);
     bridge(w);
 }
 
@@ -998,7 +1060,7 @@ void horizon(WorldData& w) {
 // catwalks and striped vent towers distinguish it from the crane end of the map.
 void processingPlant(WorldData& w) {
     Yard b;
-    const auto shore=yaw({-25,0,289},pi);
+    const auto shore=yaw({-25,0,kLimit+169},pi);
     b.transform=shore;
     b.use(M::ConcreteDark);
     b.box({0,-4,0},{224,6,78});
@@ -1195,6 +1257,7 @@ void bluff(WorldData& w, Vec3 base, float facing, float width, float depth, floa
 }
 
 #include "nature.inc"
+#include "city.inc"
 #include "water.inc"
 
 constexpr Vec3 sand{.86f,.36f,.13f}, mint{.07f,.88f,.58f};
@@ -1207,37 +1270,98 @@ Vec3 stripe(Arena arena) {
     }
 }
 
+// Erosion works around several offset spires per outcrop. Each rim keeps
+// the same fault lines through the cap, recesses and lower strata.
+void quarryOutcrop(Yard& b,const Cover& c,int id) {
+    Rng rng(hash32(id,397));
+    const auto h=c.half;
+    const auto base=b.transform;
+    const float ground=groundHeight(Arena::Canyon,c.center);
+    const float high=2*h.y-ground;
+    const auto rock=lerp(Vec3{.41f,.116f,.056f},sand,rng.range(.17f,.9f));
+    const Vec3 slope=radial(rng.range(0,2*pi))*.07f;
+    const float ledge=rng.range(.41f,.69f);
+    struct Layer { float y,radius,albedo; };
+    const Layer rim[]={
+        {0,1,.41f},{.24f,.89f,.7f},{ledge-.09f,.76f,.88f},{ledge-.06f,.69f,.59f},
+        {ledge,.77f,.54f},{ledge+.05f,.75f,1.08f},{.86f,.62f,.99f},{.98f,.54f,1.24f}
+    };
+    auto spire=[&](Vec3 offset,Vec3 radius,float height) {
+        constexpr int rays=19;
+        const float twist=rng.range(0,2*pi);
+        const Vec3 drift=radial(twist)*rng.range(.11f,.36f);
+        const Vec3 crest=offset+radius*drift;
+        struct Fault {Vec3 axis; float stretch,cut,light;};
+        std::array<Fault,rays> ribs;
+        for(int i=0;i<rays;++i) {
+            Vec3 axis=radial(twist+(i+rng.range(-.26f,.26f))*2*pi/rays);
+            const float cut=rng.chance(.18f)?rng.range(.22f,.44f):rng.range(0,.14f);
+            ribs[i]={axis,1+dot(axis,slope)-.26f*cut,cut,.94f-cut*.47f+rng.range(-.08f,.18f)};
+        }
+        std::array<Vec3,rays> prev{},next{};
+        for(const auto& bed:rim) {
+            for(int i=0;i<rays;++i) {
+                const auto& fault=ribs[i];
+                float magnitude=bed.radius*(1.f-fault.cut)+rng.range(-.048f,.048f);
+                auto p=lerp(offset,crest,bed.y)+radius*fault.axis*magnitude;
+                p.y=bed.y>0 ? ground+height*std::min(1.f,bed.y*fault.stretch) : -.1f;
+                next[i]=p;
+            }
+            if(bed.y>0) for(int i=0;i<rays;++i) {
+                int j=(i+1)%rays;
+                b.paint(rock*(bed.albedo*ribs[i].light),M::Concrete);
+                b.quad(prev[j],prev[i],next[i],next[j]);
+            }
+            prev=next;
+        }
+        Vec3 peak=crest+up*(ground+height);
+        for(int i=0;i<rays;++i) {
+            int j=(i+1)%rays;
+            const auto normal=normalize(cross(next[j]-peak,next[i]-peak));
+            b.paint(rock*(1.16f+.15f*ribs[i].light),M::Concrete);
+            const auto k=b.vertex(peak,normal,{});
+            b.vertex(next[j],normal,{});
+            b.vertex(next[i],normal,{});
+            b.triangle(k,k+1,k+2);
+        }
+    };
+    const Vec3 foot{h.x,0,h.z};
+    const auto axis=radial(rng.range(0,2*pi));
+    spire({},foot,high*rng.range(.31f,.55f));
+    spire(foot*axis*.23f,foot*rng.range(.59f,.76f),high);
+    spire(foot*axis*(-.45f),foot*rng.range(.43f,.55f),high*rng.range(.48f,.94f));
+    // Outlying buttresses, detached cap rock and a talus skirt at terrain height.
+    for(int k=0;k<5;++k) {
+        auto ray=radial((k+rng.unit())*(2*pi/5));
+        auto r=rng.range(.17f,.36f);
+        Vec3 p=foot*ray*(1-r);
+        spire(p,foot*r,high*rng.range(.24f,.78f));
+    }
+    const float stagger=rng.range(0,pi);
+    for(int i=0;i<37;++i) {
+        const float a=stagger+i*2.39f;
+        const auto dir=radial(a);
+        float radius=rng.range(.39f,2.1f);
+        const Vec3 p=(foot-Vec3{radius,0,radius})*dir*rng.range(.87f,1.f);
+        Vec3 root=p+up*(groundHeight(Arena::Canyon,c.center+p)-.68f);
+        b.paint(rock*rng.range(.63f,1.4f),M::Concrete);
+        b.cylinder(root,root+up*(.64f+radius*rng.range(.53f,1.59f))+dir*.34f,
+                   radius,radius*rng.range(.21f,.76f),5);
+    }
+    b.transform=base;
+}
+
 void installation(Yard& b,Arena arena,const Cover& c,int id,bool detail) {
     const auto h=c.half;
     const float top=2*h.y;
     const auto base=Mat4::translation({c.center.x,0,c.center.z});
     b.transform=base;
-    if (hasTerrain(arena)) {
+    if (arena==Arena::Jungle || arena==Arena::Desert) {
         ruin(b,arena,h,id,detail);
         return;
     }
     if (arena==Arena::Canyon) {
-        // Stepped formations follow the rectangular quarry cuts.
-        Rng rng(138+id);
-        for (int i=0;i<7;++i) {
-            float y=top*(i+.5f)/7;
-            float recess=i==6?.6f:rng.range(0,.35f);
-            b.paint(sand*(i==2?.48f:i==5?1.13f:rng.range(.63f,.99f)),M::Concrete);
-            b.beveledBox({0,y,0},{h.x-recess,top/14,h.z-recess},.25f);
-        }
-        if (detail) for (float s:sides) {
-            for (float x=2-h.x;x<h.x-1;x+=rng.range(2,5)) {
-                b.paint(rust*.74f,M::Concrete);
-                b.box({x,h.y,s*(h.z-.24f)},{.096f,h.y*.91f,.24f});
-            }
-            b.transform=base*yaw({0,0,s*h.z},s>0?0:pi);
-            b.paint(ink);
-            b.box({0,2.4f,0},{3.8f,1.35f,.04f});
-            b.paint(ochre);
-            b.hatching({-1.6f,2.4f,.05f},3,2,4);
-            b.label(serial(id),{1.6f,2.4f,.055f},1.6f);
-            b.transform=base;
-        }
+        quarryOutcrop(b,c,id);
         return;
     }
     const bool polar=arena==Arena::Polar;
@@ -1262,14 +1386,14 @@ void installation(Yard& b,Arena arena,const Cover& c,int id,bool detail) {
         b.label(serial(id),{-span+3.26f,h.y,-.035f},1.75f,.8f);
         for (float x=6.4f-span;x<span-1.25f;x+=2.4f) {
             b.paint(steel);
-            b.box({x,h.y,-.18f},{.16f,h.y-.52f,.18f});
+            b.rect({x,h.y,-.034f},.16f,h.y-.52f);
             if (x+2.25f>span-1.25f) continue;
             b.paint(polar?ice:mint,M::WindowGlass);
             b.rect({x+1.2f,top-2.44f,-.062f},1.02f,.63f);
             if (detail) {
                 b.paint(shell*.55f);
                 for (float y=1.8f;y<top-3.1f;y+=.46f)
-                    b.box({x+1.2f,y,-.086f},{1.07f,.11f,.06f});
+                    b.rect({x+1.2f,y,-.046f},1.07f,.11f);
             }
         }
         if (detail) {
@@ -1285,14 +1409,43 @@ void installation(Yard& b,Arena arena,const Cover& c,int id,bool detail) {
         b.box({x,top-.06f,0},{1.95f,.07f,h.z-2});
         if (detail) for (float z=2.3f-h.z;z<h.z-2;z+=.52f) {
             b.paint(steel);
-            b.box({x,top+.018f,z},{1.8f,.014f,.1f});
+            b.quad({x-1.8f,top+.022f,z+.1f},{x+1.8f,top+.022f,z+.1f},
+                   {x+1.8f,top+.022f,z-.1f},{x-1.8f,top+.022f,z-.1f});
         }
         b.paint(ink);
+    }
+    if(detail && id%3!=0) {
+        // A service spine crosses the roof louvers. Keep taller fixtures
+        // near its center so the painted perimeter still reads from above.
+        b.transform=base*yaw({0,top,0},id%2?pi:0.f);
+        b.paint(steel);
+        b.box({0,.19f,0},{h.x-1,.16f,1.9f});
+        for(float s:sides) {
+            const float x=s*(h.x-3.1f);
+            b.paint(shell);
+            b.beveledBox({x,.71f,0},{1.91f,.6f,1.85f},.23f);
+            b.paint(ink);
+            b.cylinder({x,1.28f,0},{x,1.51f,0},1.42f,1.42f,12);
+            b.paint(steel);
+            for(int j=0;j<3;++j) {
+                const Vec3 v{1.31f*std::cos(j*pi/3),0,1.31f*std::sin(j*pi/3)};
+                const Vec3 p{x,1.57f,0};
+                b.beam(p-v,p+v,.185f,.065f);
+            }
+            b.paint(band);
+            b.cylinder({x,1.6f,0},{x,1.76f,0},.47f,.4f,8);
+            b.rod({0,.62f,.78f*s},{x,.62f,.78f*s},.21f);
+        }
+        b.paint(navy);
+        b.box({0,.79f,0},{1.95f,.48f,1.37f});
+        b.paint(polar?orange:mint);
+        b.box({0,1.35f,0},{1.92f,.093f,.49f});
+        b.transform=base;
     }
 }
 
 void quarry(Yard& b,Rng& rng) {
-    for (int row=0;row<2;++row) for (int i=-4;i<=4;++i) {
+    for (int row=0;row<2;++row) for (int i=-13;i<=13;++i) {
         const float x=i*48.f+rng.range(-15,15), z=-rng.range(149,184)-row*114;
         float radius=rng.range(22,43), y=-13;
         const float height=rng.range(34,107)+row*48;
@@ -1311,9 +1464,9 @@ void quarry(Yard& b,Rng& rng) {
     }
     // A long exposed ore conveyor on braced steel trestles.
     b.paint(ink);
-    b.box({0,24,-29},{151,1.25f,3});
+    b.box({0,24,-29},{kLimit+1,1.25f,3});
     b.paint(ochre);
-    for (float x=-150;x<150;x+=30) {
+    for (float x=-kLimit;x<kLimit;x+=30) {
         b.box({x,9,-29},{1,15,2});
         b.beam({x,-3,-28},{x+15,23,-28},.55f,.52f);
         b.beam({x+30,-3,-28},{x+15,23,-28},.55f,.52f);
@@ -1323,8 +1476,8 @@ void quarry(Yard& b,Rng& rng) {
 
 void observatory(Yard& b,int side) {
     const Mat4 root=b.transform;
-    for (int i=-1;i<=1;++i) {
-        b.transform=root*yaw({i*101.f,0,-108.f-22*std::abs(i)},i*-.42f+side*.12f);
+    for (int i=-5;i<=5;++i) {
+        b.transform=root*yaw({i*110.f,0,-108.f-22*std::abs(i%2)},i*-.42f+side*.12f);
         b.paint(steel);
         b.cylinder({0,-9,0},{0,33,0},10,5,16);
         b.paint(orange);
@@ -1366,7 +1519,7 @@ void observatory(Yard& b,int side) {
 
 void turbines(Yard& b,Rng& rng) {
     const auto root=b.transform;
-    for (int i=-2;i<=2;++i) {
+    for (int i=-6;i<=6;++i) {
         const float height=rng.range(68,104);
         // Keep rotor tips clear of the playable water at all camera turns.
         b.transform=root*yaw({i*92.f,0,i%2?-210.f:-170.f},rng.range(-.65f,.65f));
@@ -1387,8 +1540,8 @@ void turbines(Yard& b,Rng& rng) {
         }
     }
     b.transform=root;
-    for (int i=0;i<140;++i) {
-        Vec3 base{rng.range(-160,160),-6,rng.range(-54,-24)};
+    for (int i=0;i<360;++i) {
+        Vec3 base{rng.range(-kLimit,kLimit),-6,rng.range(-54,-24)};
         const float h=rng.range(13,31);
         b.paint({.035f,rng.range(.18f,.38f),.12f},M::Concrete);
         for (int j=0;j<3;++j)
@@ -1400,12 +1553,12 @@ void surroundings(WorldData& w,Arena arena) {
     Yard ground;
     ground.paint(arena==Arena::Canyon?sand:arena==Arena::Polar?frost:
                  arena==Arena::Wind?Vec3{.08f,.28f,.11f}:navy,M::Concrete);
-    ground.box({0,-12,0},{610,7,610});
+    ground.box({0,-12,0},{kLimit+1600,7,kLimit+1600});
     chunk(w,ground,false);
     if (arena==Arena::Wind || arena==Arena::Polar) {
         const bool snow=arena==Arena::Polar;
-        relief(w,{},384,26,998,183,snow?24.f:165.f,[=](float x,float z,float r){
-            const float t=smoothstep(185.f,490.f,r);
+        relief(w,{},384,26,2100,1.52f*kLimit,snow?24.f:165.f,[=](float x,float z,float r){
+            const float t=smoothstep(1.52f*kLimit,1.52f*kLimit+420,r);
             return -9+t*(snow?186:112)*(.62f+.61f*ridged(x/170,z/170,5,84)+.4f*fbm(x/85,z/85,4,43));
         });
     }
@@ -1424,13 +1577,13 @@ void surroundings(WorldData& w,Arena arena) {
 }
 
 void coast(WorldData& w) {
-    bluff(w,{-27,0,532},pi,516,212,146,1174);
-    bluff(w,{-191,0,429},pi,306,96,81,501);
-    bluff(w,{-458,0,95},pi*.50f,606,238,156,754);
-    bluff(w,{-371,0,-328},pi*.26f,398,117,77,125);
-    bluff(w,{324,0,-395},-pi*.22f,391,123,89,82);
-    bluff(w,{464,0,-129},-pi*.48f,362,99,68,901);
-    bluff(w,{316,0,319},-pi*.79f,321,167,114,94);
+    bluff(w,{-27,0,kLimit+412},pi,516,212,146,1174);
+    bluff(w,{-191,0,kLimit+309},pi,306,96,81,501);
+    bluff(w,{-kLimit-388,0,95},pi*.50f,606,238,156,754);
+    bluff(w,{-kLimit-251,0,-kLimit-208},pi*.26f,398,117,77,125);
+    bluff(w,{kLimit+204,0,-kLimit-275},-pi*.22f,391,123,89,82);
+    bluff(w,{kLimit+344,0,-129},-pi*.48f,362,99,68,901);
+    bluff(w,{kLimit+196,0,kLimit+199},-pi*.79f,321,167,114,94);
 }
 
 } // namespace
@@ -1439,47 +1592,10 @@ const Layout& coverFor(Arena arena) {
     return hasTerrain(arena)?terrainFor(arena).cover:layouts[std::size_t(arena)];
 }
 
-float arenaCameraLimit(Vec3 root, Vec3 offset, Arena arena) {
-    const Vec3 end = root + offset;
-    if (std::max(std::abs(end.x),std::abs(end.z)) < kLimit - 4) return 1;
-    float limit = 1;
-    for (int side=0; side<4; ++side) {
-        const auto basis=quaySide(side);
-        const auto inward=basis.col[2].xyz();
-        const float reach=-dot(offset,inward), toEdge=kLimit+dot(root,inward);
-        if (reach<=0 || reach < toEdge-4) continue;
-
-        // A short overhang keeps the walker readable at the boundary, but
-        // stays well inside the crane legs, carrier and landward pipe racks.
-        limit=std::min(limit,(toEdge+9.5f)/reach);
-        if (offset.y<0 && end.y<4.2f)
-            limit=std::min(limit,std::max((toEdge-1)/reach,(root.y-4.2f)/-offset.y));
-        if (hasTerrain(arena) || reach<toEdge-2) continue;
-
-        // Sweep by the same pole centres as perimeter(). Pull in gradually
-        // on a grazing pass, including the projecting lamp banks at the top.
-        const Vec2 travel{offset.x,offset.z};
-        const float len=length(travel);
-        if (len < 0.001f) continue;
-        const Vec2 dir=travel/len;
-        for (int i=0;i<4;++i) {
-            const auto v=transformPoint(basis,{bayCenter(i)+mastOffset(i),0,-mastDepth})-root;
-            const Vec2 pole{v.x,v.z};
-            const float along=dot(pole,dir);
-            if (along<0 || along>len+5) continue;
-            const float h=root.y+offset.y*along/len;
-            const float r=1.35f+2.55f*smoothstep(14.f,17.f,h);
-            const float fade=smoothstep(r,r+3.1f,std::abs(cross(dir,pole)));
-            limit=std::min(limit,lerp(saturate((along-r)/len),1.f,fade));
-        }
-    }
-    return saturate(limit);
-}
-
 void buildArena(WorldData& world,Arena arena) {
     channelSurface(world,arena);
     foreshore(world,arena);
-    if (hasTerrain(arena)) {
+    if (arena==Arena::Jungle || arena==Arena::Desert) {
         landscape(world,arena);
         shelters(world,arena);
         return;
@@ -1491,9 +1607,9 @@ void buildArena(WorldData& world,Arena arena) {
         surroundings(world,arena);
         return;
     }
-    crane(world,{-73,0,-200},pi,radians(28.f),7,vermilion);
-    crane(world,{83,0,-200},0,0,9,vermilion);
-    crane(world,{-200,0,32},pi/2,0,11,ochre);
+    crane(world,{-73,0,-kLimit-80},pi,radians(28.f),7,vermilion);
+    crane(world,{83,0,-kLimit-80},0,0,9,vermilion);
+    crane(world,{-kLimit-80,0,32},pi/2,0,11,ochre);
     carrier(world);
     coast(world);
     processingPlant(world);

@@ -40,13 +40,27 @@ void checkDictionary() {
     for (int i = 0; i < int(Structure::Count); ++i) requireKey(spec(Structure(i)).name);
     for (int i = 0; i <= int(Role::Custom); ++i) requireKey(spec(Role(i)).name);
     requireKey(spec(Design{}).name);
-    for (auto key : {"Game over", "Invalid order", "Insufficient credits", "Outside map", "Site blocked",
-                     "Build near your base", "Mineral field", "Drill site", "Requires barracks",
+    for (auto key : {"Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
+                     "Match format", "Player", "Players", "Team", "Color", "You", "AI", "Free for all", "Spectating",
+                     "Choose at least two teams.", "Use the same letter for allies.", "Choose your building",
+                     "Sell", "Toggle building power", "Queued orders refunded in full", "Half the value at current health",
+                     "Disable", "Enable", "Repairing", "Stop repair", "2 HP per credit", "Keep one headquarters",
+                     "Under construction", "Full health", "No power demand",
+                     "Game over", "Invalid order", "Insufficient credits", "Outside map", "Site blocked",
+                     "Build near your base or a held drill", "Mineral field", "Drill site", "Requires barracks",
                      "Requires factory", "Requires refinery", "Requires shipyard", "Requires helipad",
                      "Build on land", "Place on the shoreline", "Keep the launch channel clear",
                      "Waiting for clear water", "Water route only", "Land route only", "No route",
                      "Land and water", "Build shipyards on the coast. Green markers show available sites.",
-                     "Gunboats stay on water. Hovercraft can cross the shoreline."})
+                     "Gunboats stay on water. Hovercraft can cross the shoreline.",
+                     "Combat", "Harvester", "Building captured", "Repair - uses engineer",
+                     "Capture - uses engineer", "Road", "Soil", "Mud", "Water",
+                     "Fast on roads, slow in mud", "Traction on soil and mud", "Steady on all land surfaces",
+                     "Change drive and hull in Workshop", "Repair vehicles or enter buildings",
+                     "Right-click a damaged vehicle", "Right-click a mineral field to harvest.",
+                     "Unload automatically at the refinery.",
+                     "Right-click damaged vehicles with a repair truck or an engineer.",
+                     "Right-click a building to repair or capture it. This consumes the engineer."})
         requireKey(key);
 }
 
@@ -56,19 +70,78 @@ void checkRadar(const Atlas& atlas) {
         check(uv.x>=0 && uv.x+uv.w<Atlas::width && uv.y>=0 && uv.y+uv.h<Atlas::height,
               "Out-of-bounds radar texture");
         int wet=0,dry=0;
-        // A six-metre grid lands exactly on texel centers in both axes.
+        // A regular grid lands exactly on texel centers in both axes.
         for(int z=0;z<=40;++z) for(int x=0;x<=40;++x) {
             const int u=int(uv.x+x*uv.w/40.f),v=int(uv.y+z*uv.h/40.f);
             const auto ink=atlas.pixels[v*Atlas::width+u];
-            const float depth=titan::waterDepth(Arena(i),{6.f*x-kLimit,0,6.f*z-kLimit});
+            const Vec3 point{kLimit*(2.f*x/40.f-1.f),0,kLimit*(2.f*z/40.f-1.f)};
+            const float depth=titan::waterDepth(Arena(i),point);
             check((ink>>24)==255,"Blank radar texel");
             if(std::abs(depth)<2.f) continue;
-            const bool water=ink!=rgb(0x172b33);
+            const bool water=ink!=rgb(0x172b33) && ink!=rgb(0x334651) && ink!=rgb(0x3b342d);
             check(water==(depth>0),"Radar and shore disagree",arenaCodes[i]);
+            if(!water) {
+                const auto surface=surfaceAt(Arena(i),point);
+                check((ink==rgb(0x334651))==(surface==Surface::Road),"Missing radar road",arenaCodes[i]);
+                check((ink==rgb(0x3b342d))==(surface==Surface::Mud),"Missing radar mud",arenaCodes[i]);
+            }
             if(water) ++wet;
             else ++dry;
         }
         check(wet && dry,"Missing coast",arenaCodes[i]);
+    }
+}
+
+void checkRadarProjection() {
+    Hud hud;
+    std::vector<OverlayVertex> vertices;
+    hud.vertices=&vertices;
+    for(float scale:{.66f,1.f,1.32f}) for(int turn=0;turn<4;++turn) {
+        Camera camera;
+        camera.turn=turn;
+        camera.width=1600*scale;
+        camera.height=900*scale;
+        camera.sidebar=330*scale;
+        const Rect panel{camera.width-316*scale,52*scale,302*scale,179*scale};
+        const RadarProjection radar(camera,panel);
+        check(!radar.contains({panel.x+1,panel.y+1}),"Empty radar corner accepts clicks");
+        check(radar.contains(radar.center),"Radar center rejects clicks");
+        // A ground-plane displacement must point in the same direction in
+        // the fixed camera and on the radar, including after a turn.
+        for(int x=-4;x<=4;++x) for(int z=-4;z<=4;++z) {
+            const Vec3 point{kLimit*x/4.f,0,kLimit*z/4.f};
+            const auto mapped=radar.project(point);
+            check(radar.contains(mapped) && panel.contains(mapped),"Map point outside radar");
+            check(length(radar.unproject(mapped)-point)<.01f,"Radar click round trip");
+            if(x || z) {
+                const auto expected=normalize(camera.screen(point)-camera.screen({}));
+                check(length(normalize(mapped-radar.center)-expected)<.0001f,"Radar orientation");
+            }
+        }
+        for(int i=0;i<arenaCount;++i) {
+            vertices.clear();
+            hud.radarImage(radar,Arena(i));
+            const auto uv=Hud::radarUV(Arena(i));
+            check(vertices.size()==6,"Expected one radar texture quad");
+            for(auto& vertex:vertices) {
+                const float x=(vertex.uv.x*Atlas::width-uv.x)/uv.w;
+                const float z=(vertex.uv.y*Atlas::height-uv.y)/uv.h;
+                const Vec3 point{(2*x-1)*kLimit,0,(2*z-1)*kLimit};
+                check(length(radar.unproject(vertex.position)-point)<.01f,"Coast and markers misaligned");
+            }
+        }
+        const auto footprint=radar.footprint(camera);
+        check(footprint.size()==4,"Incomplete tactical camera outline");
+        for(auto point:footprint) {
+            const auto pixel=camera.screen(radar.unproject(point));
+            const float dx=std::min(std::abs(pixel.x),std::abs(pixel.x-camera.width+camera.sidebar));
+            const float dy=std::min(std::abs(pixel.y),std::abs(pixel.y-camera.height));
+            check(dx<.03f && dy<.03f,"Perspective camera corner mismatch");
+        }
+        camera.center({kLimit-8,0,kLimit-5});
+        const auto clipped=radar.footprint(camera);
+        check(clipped.size()>=3,"Missing edge camera view");
+        for(auto p:clipped) check(radar.contains(p),"Camera outline outside radar");
     }
 }
 
@@ -93,9 +166,9 @@ void checkText() {
     hud.vertices = &vertices;
     const auto checkIcon = [&](std::string_view key) {
         for (int i = 0; i < int(Language::Count); ++i) {
-            const auto card = shortName(key,Language(i));
+            const auto card = tr(key,Language(i));
             check(!card.empty() && Hud::supports(card), "Invalid card label", key);
-            check(hud.measure(13.f,card) <= 97.f, "Card label is too wide", card);
+            check(hud.measure(14.f,card,true) <= 277.f, "Name cannot fit the purchase tooltip", card);
         }
         check(!vertices.empty() && vertices.size()%3 == 0, "Missing icon geometry", key);
         for (auto v : vertices)
@@ -110,6 +183,29 @@ void checkText() {
     for (int i = 0; i <= int(Role::Custom); ++i) {
         hud.roleIcon(i, {21,21}, 42, white);
         checkIcon(spec(Role(i)).name);
+    }
+    std::vector<int> tiles;
+    const auto checkPortrait=[&]() {
+        check(vertices.size()==6, "Expected portrait quad");
+        const auto a=vertices.front(), b=vertices[2];
+        check(a.position.x==0 && a.position.y==0 && b.position.x==72 && b.position.y==72,
+              "Portrait does not fill the purchase tile");
+        const int x=int(a.uv.x*Atlas::width), y=int(a.uv.y*Atlas::height);
+        check(x>=0 && y>=1024 && x+142<=Atlas::width && y+142<=Atlas::height,
+              "Purchase portrait outside atlas");
+        const int tile=y*Atlas::width+x;
+        check(std::find(tiles.begin(),tiles.end(),tile)==tiles.end(), "Duplicate purchase tile");
+        tiles.push_back(tile);
+        check((atlas.pixels[tile+71*Atlas::width+71]>>24)==255, "Missing portrait");
+        vertices.clear();
+    };
+    for(int i=0;i<int(Structure::Count);++i) {
+        hud.portrait({0,0,72,72},Structure(i));
+        checkPortrait();
+    }
+    for(int i=0;i<int(Role::Custom);++i) {
+        hud.portrait({0,0,72,72},Role(i),spec(Role(i)).design);
+        checkPortrait();
     }
     for (bool bold : {false,true}) {
         for (float size : {10.f,12.f,40.f}) {
@@ -135,6 +231,7 @@ void checkText() {
 
 int main() {
     checkDictionary();
+    checkRadarProjection();
     checkText();
     std::cout << tc::translationKeys().size() << " keys checked across "
               << int(tc::Language::Count) << " languages. UTF-8 and font atlas passed.\n";

@@ -1,0 +1,133 @@
+#include "battle.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+using namespace tc;
+
+void verifyMap(Arena arena,int players) {
+    Battle b;
+    b.reset(arena,preset(players));
+    auto check=[&](bool ok,const char* message,int player=-1) {
+        if (ok) return;
+        std::fprintf(stderr,"Map %s, %d players, slot %d: %s\n",
+                     titan::arenaCodes[int(arena)].data(),players,player,message);
+        std::exit(EXIT_FAILURE);
+    };
+    if(players==2) {
+        int approaches=0, cityBlocks=0;
+        for(const auto& site:titan::coverFor(arena)) {
+            check(!titan::touchesRoad(arena,site.center,site.half),"cover overlaps a paved route");
+            for(float x=-site.half.x;x<=site.half.x;x+=1.f)
+                for(float z=-site.half.z;z<=site.half.z;z+=1.f)
+                    check(surfaceAt(arena,site.center+Vec3{x,0,z})!=Surface::Road,"covered asphalt");
+            if(site.kind==titan::CoverKind::Tenement) ++cityBlocks;
+            if(site.kind==titan::CoverKind::WestApproach) {
+                ++approaches;
+                const auto gap=site.center+Vec3{34,0,0};
+                check(surfaceAt(arena,gap)==Surface::Road,"viaduct misses road");
+                check(b.traversable(gap-Vec3{0,0,13},gap+Vec3{0,0,13},Mobility::Land),"blocked viaduct");
+            }
+        }
+        check(approaches>0 && cityBlocks>=12,"missing ruined district");
+    }
+    check(b.settings.players==players,"wrong number of players");
+    check(int(b.units.size())==5*players,"incomplete starting force");
+    check(int(b.buildings.size())==players,"one HQ per player");
+    for (const auto& unit:b.units) {
+        check(b.passable(unit.pos,mobility(unit)),"blocked starting position",unit.team);
+        for(const auto& other:b.units) if(other.id<unit.id)
+            check(length(unit.pos-other.pos)>=unitSize(unit)+unitSize(other),
+                  "overlapping starting positions",unit.team);
+    }
+    const auto shore=titan::coasts[int(arena)].side;
+    for(int t=0;t<players;++t) {
+        const auto count=[&](Role role) {
+            return std::count_if(b.units.begin(),b.units.end(),[&](const Unit& u) {
+                return u.team==t && u.role==role;
+            });
+        };
+        check(count(Role::Tank)==2 && count(Role::Rifleman)==3,"tank section and rifle team",t);
+        const auto& home=b.buildings[t];
+        check(home.team==t && home.type==Structure::HQ && home.progress==1,"only the completed HQ",t);
+        check(b.power[t]==20 && b.demand[t]==0,"HQ power",t);
+        check(b.credits[t]==1400 && b.autoplay[t]==(t!=0),"wrong initial state",t);
+        check(!b.produce(Role::Tank,t) && !b.produce(Role::Rifleman,t) &&
+              !b.produce(Role::Harvester,t),"no free producers",t);
+    }
+    // Build the economy through the same orders used by players and bots.
+    // Verify that the deployed soldiers leave all three approaches free.
+    b.autoplay.fill(false);
+    for(int t=0;t<players;++t) {
+        const auto home=b.bases[t];
+        check(b.build(Structure::Refinery,home+Vec3{-40*shore,0,0},t),"inland refinery",t);
+        check(b.build(Structure::Factory,home+Vec3{40*shore,0,0},t),"outward factory",t);
+        check(b.build(Structure::Power,home+Vec3{15*shore,0,home.z<0?-25.f:25.f},t),"power plant",t);
+        check(b.credits[t]==300,"opening paid for",t);
+    }
+    for(int i=0;i<35*tickRate;++i) b.step();
+    check(b.fields.size()==24*40,"missing mineral cells");
+    for (const auto& cell:b.fields)
+        check(b.passable(cell.pos) && waterDepth(arena,cell.pos)<0,"inaccessible mineral cell");
+    for (const auto& u:b.units)
+        check(b.passable(u.pos,mobility(u)),"unit spawned in an obstacle",u.team);
+    for (const auto& site:b.buildings) {
+        const float h=.5f*buildCell*footprint(site.type);
+        for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+            const auto corner=site.pos+Vec3{dx*h,0,dz*h};
+            check(waterDepth(arena,corner)<0,"submerged foundation",site.team);
+            check(std::abs(onGround(arena,corner).y-site.pos.y)<.01f,"uneven foundation",site.team);
+        }
+        if (site.type==Structure::Refinery) {
+            auto bay=unloadPoint(site);
+            float nearest=1000;
+            for (const auto& f:b.fields) nearest=std::min(nearest,length(f.pos-bay));
+            check(nearest<32,"distant starting seam",site.team);
+            check(surfaceAt(arena,bay)==Surface::Road,"unpaved refinery bay",site.team);
+        }
+    }
+    const Unit& scout=b.units.front();
+    for (int t=0;t<players;++t) {
+        check(b.power[t]==120 && b.demand[t]==55,"opening power budget",t);
+        check(b.credits[t]>=300+cargoCapacity,"no opening delivery",t);
+        check(std::count_if(b.units.begin(),b.units.end(),[&](const Unit& u) {
+            return u.team==t && u.role==Role::Harvester;
+        })==1,"single truck with the first refinery",t);
+        check(length(b.bases[t]-startPoint(arena,players,t))<.01f,"unexpected start",t);
+        for (int s=0;s<t;++s)
+            check(length(b.bases[s]-b.bases[t])>=240,"starts too close together",t);
+        if (b.bases[t].x*titan::coasts[int(arena)].side>0)
+            check(!b.berths(t).empty(),"coastal yard cannot build a port",t);
+        if (t==0) continue;
+        const auto target=std::find_if(b.units.begin(),b.units.end(),[&](const Unit& u){return u.team==t;});
+        check(target!=b.units.end(),"empty starting force",t);
+        check(!b.move({scout.id},target->pos) && !scout.path.empty(),"isolated base",t);
+        Vec3 from=scout.pos;
+        for (auto next:scout.path) {
+            check(b.traversable(from,next),"impassable route",t);
+            from=next;
+        }
+        check(length(from-target->pos)<20,"route ended short of the base",t);
+        b.stop({scout.id});
+    }
+}
+} // namespace
+
+int main() {
+    // --teams 1122 --colors 3471 followed by expanding the roster in F2.
+    auto options=tc::preset(4,2);
+    options.colors={2,3,6,0,4,5,6,7};
+    tc::Battle b;
+    b.reset(tc::Arena::Pier,options);
+    auto expanded=b.settings;
+    expanded.players=tc::maxPlayers;
+    if (!expanded.valid() || !std::equal(options.colors.begin(),options.colors.begin()+4,expanded.colors.begin())) {
+        std::fputs("Expanding a partial palette changed an active color or introduced a duplicate.\n",stderr);
+        return EXIT_FAILURE;
+    }
+    for (int i=0;i<titan::arenaCount;++i)
+        for (int n=2;n<=tc::maxPlayers;++n) verifyMap(tc::Arena(i),n);
+    std::puts("Map deployment, shipping, routes and economy passed.");
+}

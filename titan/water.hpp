@@ -1,5 +1,7 @@
 #pragma once
 #include "layout.hpp"
+#include <limits>
+#include <vector>
 
 namespace titan {
 // A coast is a north-to-south polyline. X is measured towards the seaward
@@ -9,7 +11,10 @@ struct Coast {
     std::array<Vec2,10> bank;
     std::array<Vec3,2> islands; // Center X, radius, center Z in coastal coordinates.
 };
-inline constexpr std::array<Coast,arenaCount> coasts{{
+// The chart coordinates are in five-metre units. Keep the same headlands
+// and island outlines when changing the size of the playable square.
+inline constexpr auto coasts=[] {
+    std::array<Coast,arenaCount> result{{
     // Pier 07: dredged basins and a long container quay.
     {1, {{{62,-120},{62,-53},{76,-52},{76,-24},{54,-23},
           {54,11},{80,12},{80,47},{64,48},{64,120}}}, {{{91,9,-9},{0,0,0}}}},
@@ -28,12 +33,18 @@ inline constexpr std::array<Coast,arenaCount> coasts{{
     // Sahara: a flooded wadi with a sandbar and a shallow southern elbow.
     {-1, {{{46,-120},{46,-77},{71,-51},{81,-35},{62,-18},
            {54,2},{39,18},{44,32},{66,62},{66,120}}}, {{{78,13,21},{89,7,44}}}}
-}};
+    }};
+    for(auto& c:result) {
+        for(auto& p:c.bank) p=p*(kLimit/120.f);
+        for(auto& p:c.islands) p=p*(kLimit/120.f);
+    }
+    return result;
+}();
 
 namespace detail {
 inline float shoreDistance(const Coast& coast,float x,float z) {
     Vec2 p{coast.side*x,z};
-    float nearest=1.e6f;
+    float nearest=std::numeric_limits<float>::max();
     bool wet=false;
     Vec2 a=coast.bank[0];
     for(size_t i=1;i<coast.bank.size();++i) {
@@ -54,8 +65,8 @@ inline float shoreDistance(const Coast& coast,float x,float z) {
 // placement. Interpolation also rounds the inside edges of sharp dock cuts.
 struct ShoreField {
     static constexpr int n=int(2*kLimit)+1;
-    std::array<float,n*n> values;
-    explicit ShoreField(const Coast& coast) {
+    std::vector<float> values;
+    explicit ShoreField(const Coast& coast):values(n*n) {
         for(int z=0;z<n;++z) for(int x=0;x<n;++x)
             values[z*n+x]=shoreDistance(coast,x-kLimit,z-kLimit);
     }
@@ -84,7 +95,9 @@ inline bool clearsShore(Arena arena,Vec3 a,Vec3 b,float sign,float radius) {
     Vec3 d=b-a;
     d.y=0;
     const float span=length(d);
-    if(span<.0001f) return true;
+    const float start=sign*waterDepth(arena,a)-radius;
+    if(start<-.00002f) return false;
+    if(span<.0001f) return sign*waterDepth(arena,b)-radius>=-.00002f;
     const Vec3 v=d/span;
     auto gap=[&](float t){return sign*waterDepth(arena,a+v*t)-radius;};
     auto exitDistance=[](float pos,float speed) {
@@ -92,7 +105,7 @@ inline bool clearsShore(Arena arena,Vec3 a,Vec3 b,float sign,float radius) {
         const float edge=speed>0?std::floor(pos+.00002f)+1:std::ceil(pos-.00002f)-1;
         return (edge-pos)/speed;
     };
-    float t=0,lo=gap(0);
+    float t=0,lo=start;
     while(t<span) {
         // Each component of the interpolated distance gradient is at most
         // one. Away from the bank, skip whole cells conservatively.

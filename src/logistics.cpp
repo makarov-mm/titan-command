@@ -1,0 +1,497 @@
+#include "battle.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace tc {
+namespace {
+float distanceXZ(Vec3 a,Vec3 b) {
+    return std::hypot(a.x-b.x,a.z-b.z);
+}
+constexpr int captureTicks=5*tickRate, restoreTicks=3*tickRate;
+bool isHelper(const Unit& u) {
+    return u.role==Role::Engineer || u.role==Role::RepairTruck || u.role==Role::Medic;
+}
+void resetWork(Unit& u) {
+    u.serviceTicks=0;
+    u.serviceProgress=0;
+    u.servicing=false;
+}
+}
+
+// These masks are also used by the terrain material in scene.frag. At road
+// crossings the hard surface takes priority over an underlying patch of mud.
+Surface surfaceAt(Arena arena,Vec3 p,float saturation) {
+    if (titan::waterDepth(arena,p)>0) return Surface::Water;
+    const auto a=float(arena);
+    const float dx=std::abs(std::remainder(p.x-13*a,200.f));
+    const float dz=std::abs(p.z)>400.f ? std::abs(p.z-std::copysign(460.f,p.z)-13.f)
+                                       : std::abs(std::remainder(p.z-9*a,160.f));
+    if (std::min(dx,dz)<9) return Surface::Road;
+    const float wet=std::sin(.051f*p.x+.033f*p.z+2*a)+.65f*std::cos(.063f*p.z-.024f*p.x+a)
+                     +.36f*std::sin(.119f*p.x+.105f*p.z);
+    return wet+1.12f*saturation>1.08f ? Surface::Mud : Surface::Soil;
+}
+
+float speedFactor(const Unit& u,Surface ground) {
+    if (mobility(u)==Mobility::Air || mobility(u)==Mobility::Water) return 1;
+    if (ground==Surface::Water) return mobility(u)==Mobility::Hover ? 1.08f : 0;
+    if (infantry(u.role)) return ground==Surface::Mud?.88f:1.f;
+    // Wheels, tracks, legs, hover. A road favors wheels but a cross-country
+    // tracked scout should narrowly beat its wheeled counterpart on soil.
+    constexpr float factors[4][3]{
+        {1.25f,.88f,.38f}, {1.f,1.14f,1.05f}, {1.f,1.f,1.f}, {.98f,.95f,.89f}
+    };
+    return factors[u.design.drive][int(ground)];
+}
+
+// Resolve the included truck after movement, damage and ownership changes.
+// A blocked bay holds its truck until it clears, never at another factory.
+void Battle::launchHarvesters() {
+    for(auto& site:buildings) {
+        if(!site.harvesterPending || site.progress<1 || site.disabled) continue;
+        const Vec3 exit=unloadPoint(site);
+        if(!passable(exit) || std::any_of(units.begin(),units.end(),[&](const Unit& u) {
+            return mobility(u)!=Mobility::Air && distanceXZ(u.pos,exit)<unitRadius+unitSize(u);
+        })) continue;
+        deploy(Role::Harvester,site.team,exit);
+        site.harvesterPending=false;
+    }
+}
+
+void Battle::gather(Unit& u) {
+    if (!u.gathering || (u.manualTravel && !u.path.empty()) || ticks<u.retry) return;
+    u.manualTravel=false;
+    const auto mode=mobility(u);
+    const int t=u.team;
+    if (u.cargo==cargoCapacity) u.returning=true;
+    if (u.returning) {
+        u.extraction=0;
+        const auto* dock=building(u.dock);
+        if (!dock || dock->team!=t || dock->disabled) {
+            u.dock=-1;
+            u.path.clear();
+            std::vector<std::pair<float,int>> options;
+            for (const auto& b:buildings) {
+                if (b.team!=t || b.type!=Structure::Refinery || b.disabled || b.progress<1) continue;
+                float distance=distanceXZ(u.pos,unloadPoint(b));
+                for (const auto& v:units) if (v.dock==b.id && v.id!=u.id) distance+=40;
+                options.emplace_back(distance,b.id);
+            }
+            std::sort(options.begin(),options.end());
+            for (auto [distance,id]:options) {
+                dock=building(id);
+                u.path=route(u.pos,unloadPoint(*dock),mode);
+                if (!u.path.empty()) { u.dock=id; break; }
+            }
+            if (u.dock<0) { u.retry=ticks+tickRate; return; }
+        }
+        const Vec3 point=unloadPoint(*dock);
+        const float gap=distanceXZ(u.pos,point);
+        // Arbitrate only the last truck length. A long cross-map route must
+        // never lock out a closer truck. Leave the bay open during discharge.
+        if (gap<14.f) for (const auto& other:units) {
+            if (other.dock!=dock->id || other.id==u.id) continue;
+            const float ahead=distanceXZ(other.pos,point);
+            if (ahead<gap || (ahead==gap && other.id<u.id)) {
+                u.path.clear();
+                u.retry=ticks+6;
+                return;
+            }
+        }
+        if (gap>2.6f) {
+            if (u.path.empty()) {
+                u.path=route(u.pos,point,mode);
+                if(u.path.empty()) {u.dock=-1;u.retry=ticks+10;}
+            }
+            return;
+        }
+        u.path.clear();
+        // Drain the bed in visible increments and hold any excess on board.
+        // A colored crystal weighs one unit and pays three credits. If a
+        // silo fills mid-crystal, remember the partial payment on the truck.
+        for(int n=0;n<5 && u.cargo>0 && credits[t]<capacity[t];++n) {
+            const bool rich=u.richCargo>0;
+            const int due=(rich?3:1)-u.partialCredit;
+            const int paid=std::min(due,capacity[t]-credits[t]);
+            credits[t]+=paid;
+            if(paid<due) { u.partialCredit+=paid; break; }
+            u.partialCredit=0;
+            u.richCargo-=int(rich);
+            --u.cargo;
+        }
+        if (!u.cargo) {
+            u.returning=false;
+            u.dock=-1;
+            // Pull out of the receiving lane before trying to pass a truck
+            // coming in along it. Adjacent construction can close the bypass.
+            const bool inbound=std::any_of(units.begin(),units.end(),[&](const Unit& other) {
+                return other.dock==dock->id && distanceXZ(other.pos,point)<32;
+            });
+            const auto bypass=point+Vec3{0,0,12};
+            if (inbound && traversable(u.pos,bypass,mode)) {
+                u.path={onGround(arena,bypass)};
+                u.manualTravel=true;
+            }
+        }
+        return;
+    }
+    const int previous=u.field;
+    if (u.field>=0 && (fields[u.field].amount==0 ||
+        (!u.cargo && u.path.empty() && std::any_of(units.begin(),units.end(),[&](const Unit& v) {
+            return v.id!=u.id && v.field==u.field && v.gathering && !v.returning &&
+                   (v.extraction || !v.path.empty());
+        })))) {
+        u.field=-1;
+        u.path.clear();
+        u.extraction=0;
+    }
+    if (u.field<0) {
+        // Prefer neighbors of the exhausted cell. Avoid converging on a cell
+        // already claimed by another truck, and don't cross the map half full.
+        std::vector<std::pair<float,int>> options;
+        for (int i=0;i<int(fields.size());++i) {
+            const auto& cell=fields[i];
+            if (!cell.amount) continue;
+            const float d=distanceXZ(u.pos,cell.pos);
+            if (u.cargo && d>2.5f*buildCell) continue;
+            const bool busy=std::any_of(units.begin(),units.end(),[&](const Unit& other){
+                return other.id!=u.id && other.gathering && !other.returning && other.field==i;
+            });
+            if (busy) continue;
+            float score=d;
+            if (previous>=0) score+=distanceXZ(fields[previous].pos,cell.pos);
+            options.emplace_back(score,i);
+        }
+        std::sort(options.begin(),options.end());
+        for (auto [distance,index]:options) {
+            u.path=route(u.pos,fields[index].pos,mode);
+            if (!u.path.empty()) {u.field=index;break;}
+        }
+        if (u.field<0) {
+            if (u.cargo) u.returning=true;
+            else u.retry=ticks+tickRate;
+            return;
+        }
+    }
+    auto& field=fields[u.field];
+    if (distanceXZ(u.pos,field.pos)>2.f) {
+        u.extraction=0;
+        if (!u.path.empty()) return;
+        u.path=route(u.pos,field.pos,mode);
+        if (u.path.empty()) { u.retry=ticks+tickRate; u.field=-1; }
+        return;
+    }
+    u.path.clear();
+    ++u.extraction;
+    const int load=std::min({1,field.amount,cargoCapacity-u.cargo});
+    field.amount-=load;
+    u.cargo+=load;
+    if(field.rich) u.richCargo+=load;
+    if (u.cargo==cargoCapacity) u.returning=true;
+}
+
+bool canService(const Unit& helper,const Unit& target) {
+    return isHelper(helper) && helper.id!=target.id && helper.team==target.team &&
+        target.hp>0 && target.hp<target.maxHp && mobility(target)!=Mobility::Air &&
+        (helper.role==Role::Medic)==infantry(target.role);
+}
+
+bool Battle::repair(const std::vector<int>& ids,int id) {
+    if (winner>=0) return false;
+    const auto* b=building(id);
+    const auto* v=find(id);
+    if (b && (b->progress<1 || (allied(0,b->team) && (b->team!=0 || b->hp>=b->maxHp)))) return false;
+    bool accepted=false;
+    for (auto& u:units) {
+        if (u.team || std::find(ids.begin(),ids.end(),u.id)==ids.end()) continue;
+        if (b ? u.role!=Role::Engineer : !v || !canService(u,*v)) continue;
+        u.triage=false;
+        const bool same=u.repairId==id && u.capturing==bool(b && b->team);
+        if (!same) {
+            cancelRepair(u);
+            u.boarding=-1;
+            u.path.clear();
+            resetWork(u);
+            u.repairId=id;
+            u.crossing=-1;
+            u.capturing=b && b->team;
+            u.retry=ticks;
+            u.focus=u.target=-1;
+            u.attackMove=false;
+        }
+        accepted=true;
+    }
+    return accepted;
+}
+
+void Battle::assist(Unit& u) {
+    // Idle medics stay with the squad. Only an explicit order sends one in pursuit.
+    if(u.role==Role::Medic && u.repairId<0 && u.path.empty() && u.boarding<0 &&
+       (ticks+u.id)%12==0) {
+        float worst=1;
+        for(const auto& v:units) if(canService(u,v) && distanceXZ(u.pos,v.pos)<=7.8f &&
+            v.hp/v.maxHp<worst && clearFire(centerOfUnit(u),centerOfUnit(v),u.id,v.id)) {
+            u.repairId=v.id;
+            u.triage=true;
+            worst=v.hp/v.maxHp;
+        }
+    }
+    if (u.repairId<0) return;
+    auto* v=find(u.repairId);
+    auto* b=building(u.repairId);
+    if (b ? (b->team!=u.team)!=u.capturing || (u.capturing && allied(b->team,u.team)) || (!u.capturing && b->hp>=b->maxHp) :
+             !v || !canService(u,*v)) {
+        u.path.clear();
+        u.repairId=-1;
+        u.capturing=false;
+        resetWork(u);
+        return;
+    }
+    const auto box=b ? foundation(*b) : titan::Cover{v->pos,{}};
+    const auto c=box.center;
+    const auto h=box.half;
+    const auto distance=[&](Vec3 p){
+        return std::hypot(std::max(0.f,std::abs(p.x-c.x)-h.x),std::max(0.f,std::abs(p.z-c.z)-h.z));
+    };
+    const float reach=b?7.4f:unitSize(u)+unitSize(*v)+4.8f;
+    const Vec3 aim=b ? b->pos+Vec3{0,3,0} : centerOfUnit(*v);
+    auto legal=[&](Vec3 p){
+        return distance(p)<=reach && clearFire(p+Vec3{0,2.2f,0},aim,u.id,u.repairId);
+    };
+    if (!legal(u.pos)) {
+        resetWork(u);
+        if(u.role==Role::Medic && u.triage) {u.repairId=-1;return;}
+        if (ticks<u.retry) return;
+        u.retry=ticks+20;
+        if (!u.path.empty() && legal(u.path.back())) return;
+        u.path.clear();
+        // Search all sides: the closest facade may be sealed by an adjacent
+        // foundation, or a damaged craft may be just off a curved beach.
+        std::vector<Vec3> spots;
+        for(int i=0;i<32;++i) {
+            const float a=2*titan::kPi<float>*i/32;
+            const Vec3 d{std::sin(a),0,std::cos(a)};
+            const float gap=b?5.1f:reach-1;
+            float radius=gap;
+            if (b) radius=1/std::max(std::abs(d.x)/(h.x+gap),std::abs(d.z)/(h.z+gap));
+            const Vec3 p=onGround(arena,c+d*radius);
+            if (passable(p) && legal(p)) spots.push_back(p);
+        }
+        std::sort(spots.begin(),spots.end(),[&](Vec3 a,Vec3 q){
+            return distanceXZ(u.pos,a)<distanceXZ(u.pos,q);
+        });
+        for (auto point:spots) {
+            u.path=route(u.pos,point);
+            if (!u.path.empty()) break;
+        }
+        return;
+    }
+    u.path.clear();
+    u.servicing=true;
+    u.yaw=std::atan2(aim.x-u.pos.x,u.pos.z-aim.z);
+    if (b) {
+        const int required=u.capturing ? captureTicks : restoreTicks;
+        u.serviceProgress=float(++u.serviceTicks)/required;
+    } else {
+        auto& patient=units[v-units.data()];
+        const float rate=u.role==Role::RepairTruck ? 110.f : u.role==Role::Medic ? 48.f : 35.f;
+        patient.hp=std::min(patient.maxHp,patient.hp+rate/tickRate);
+        u.serviceProgress=patient.hp/patient.maxHp;
+    }
+}
+
+// Commit only after incoming damage has been applied. A lethal hit on the
+// final tick can still foil a takeover. Multiple engineers cannot stack timers.
+bool Battle::finishService(Unit& u) {
+    if (u.hp<=0 || !u.servicing || u.role!=Role::Engineer ||
+        u.serviceTicks<(u.capturing?captureTicks:restoreTicks)) return false;
+    const auto* b=building(u.repairId);
+    if (!b || (b->team!=u.team)!=u.capturing || (u.capturing && allied(b->team,u.team))) return false;
+    auto& site=buildings[b-buildings.data()];
+    if (u.capturing) {
+        site.team=u.team;
+        site.queue.clear();
+        site.harvesterPending=false;
+        site.disabled=site.repairing=false;
+        site.target=-1;
+        site.nextScan=ticks+1;
+        for(auto& other:units) if (allied(other.team,u.team) && (other.focus==site.id || other.target==site.id)) {
+            if(other.focus==site.id) other.path.clear();
+            other.focus=other.target=-1;
+            other.nextScan=ticks+1;
+        }
+    } else {
+        if(site.hp>=site.maxHp) return false;
+        site.hp=site.maxHp;
+    }
+    u.hp=0; // Consumed by the building, no casualty or wreck effect.
+    return u.capturing;
+}
+
+// Approach the service area from a reachable side. A monument or an
+// adjacent foundation may block the nearest point of the ring.
+std::vector<Vec3> Battle::serviceRoute(const Unit& u,Vec3 center,float radius) const {
+    const auto m=mobility(u);
+    const auto origin=u.onPad?u.padExit:u.pos;
+    if(distanceXZ(center,origin)<=radius) return {origin};
+    const float start=std::atan2(origin.x-center.x,origin.z-center.z);
+    for(const float r:{radius-2,radius-5,radius-.25f}) {
+        for(int i=0;i<32;++i) {
+            const float a=start+titan::kPi<float>*((i+1)/2)*(i%2?1.f:-1.f)/16;
+            const Vec3 point=center+Vec3{std::sin(a)*r,0,std::cos(a)*r};
+            if(!passable(point,m)) continue;
+            if(std::any_of(units.begin(),units.end(),[&](const Unit& other) {
+                return other.id!=u.id && (mobility(other)==Mobility::Air)==(m==Mobility::Air) &&
+                       distanceXZ(point,other.pos)<unitSize(u)+unitSize(other)+.5f;
+            })) continue;
+            auto path=route(origin,point,m);
+            if(!path.empty()) return path;
+        }
+    }
+    return {};
+}
+
+const char* Battle::approachDepot(const std::vector<int>& ids,int index) {
+    if(winner>=0 || index<0 || index>=citySiteCount || !city[index].depot || city[index].hp<=0)
+        return "Invalid order";
+    const auto center=titan::coverFor(arena)[index].center;
+    if(!canSee(0,center) && !explored(0,center)) return "Invalid order";
+    bool accepted=false;
+    for(int id:ids) {
+        const auto* u=find(id);
+        if(!u || u->team || mobility(*u)==Mobility::Air || mobility(*u)==Mobility::Water) continue;
+        auto path=serviceRoute(*u,center,depotRadius);
+        if(path.empty()) continue;
+        stop({id});
+        units[u-units.data()].path=std::move(path);
+        accepted=true;
+    }
+    return accepted?nullptr:"No route";
+}
+
+const char* Battle::sendToRepair(int unitId) {
+    const auto* u=find(unitId);
+    if(winner>=0 || !u || u->team || unitSize(*u)<=2 || u->hp>=u->maxHp) return "Invalid order";
+    struct Site { float radius; Vec3 pos; int pad; };
+    std::vector<Site> sites;
+    for(const auto& site:buildings)
+        if(!site.team && site.type==Structure::Repair && site.hp>0 && site.progress==1 &&
+           !site.disabled && power[0]>=demand[0]) sites.push_back({20.f,site.pos,site.id});
+    if(mobility(*u)!=Mobility::Air && mobility(*u)!=Mobility::Water)
+        for(int i=0;i<citySiteCount;++i)
+            if(city[i].depot && city[i].hp>0 && allied(0,city[i].owner) && !city[i].contested &&
+               city[i].capturing<0)
+                sites.push_back({depotServiceRadius,titan::coverFor(arena)[i].center,-1});
+    std::sort(sites.begin(),sites.end(),[&](const auto& a,const auto& b) {
+        return distanceXZ(u->pos,a.pos)<distanceXZ(u->pos,b.pos);
+    });
+    for(const auto& [radius,p,pad]:sites) {
+        if(pad>=0) {
+            if(!queueRepair({unitId},pad)) return nullptr;
+            continue;
+        }
+        auto path=serviceRoute(*u,p,radius);
+        if(path.empty()) continue;
+        stop({unitId});
+        units[u-units.data()].path=std::move(path);
+        return nullptr;
+    }
+    return sites.empty()?"No repair site":"No route";
+}
+
+int refitCost(const Unit& u,Design target) {
+    const auto& d=u.design;
+    int amount=0;
+    for(int arm:{0,1}) {
+        const int installed=arm?d.right:d.left, replacement=arm?target.right:target.left;
+        if(installed!=replacement) amount+=replacement?25:10;
+    }
+    if(d.roof!=target.roof) amount+=target.roof==2?100:target.roof==1?65:30;
+    return amount?amount+20:0;
+}
+const char* Battle::canRefit(int unitId,Design d,int pad) const {
+    const auto* u=find(unitId);
+    if(winner>=0 || !u || u->team) return "Invalid order";
+    if(!isVehicle(u->role) || u->role==Role::Strider || !validDesign(d) || d.harvester ||
+       d.platform || d.hull!=u->design.hull || d.drive!=u->design.drive)
+        return "Same drive and hull required";
+    if(u->refitPad>=0) return "Refit in progress";
+    if(u->design==d) return "Already equipped";
+    if(const auto* issue=partIssue(d)) return issue;
+    if(std::none_of(buildings.begin(),buildings.end(),[pad](const Building& site) {
+        return (pad<0 || site.id==pad) && !site.team && site.hp>0 && site.progress==1 &&
+               site.type==Structure::Repair && !site.disabled;
+    })) return "Requires repair pad";
+    return credits[0]<refitCost(*u,d)?"Insufficient credits":nullptr;
+}
+const char* Battle::refit(int unitId,Design d,std::string name,int pad) {
+    if(const auto* issue=canRefit(unitId,d,pad)) return issue;
+    auto& u=units[find(unitId)-units.data()];
+    std::vector<std::pair<float,int>> sites;
+    for(const auto& site:buildings)
+        if((pad<0 || site.id==pad) && !site.team && site.hp>0 && site.progress==1 &&
+           site.type==Structure::Repair && !site.disabled)
+            sites.emplace_back(distanceXZ(u.pos,site.pos),site.id);
+    std::sort(sites.begin(),sites.end());
+    for(const auto& site:sites) {
+        auto path=serviceRoute(u,building(site.second)->pos,20);
+        if(path.empty()) continue;
+        stop({unitId});
+        u.refitPad=site.second;
+        u.refitPaid=refitCost(u,d);
+        u.refitSequence=nextOrder++;
+        u.refitDesign=d;
+        u.refitName=std::move(name);
+        u.path=std::move(path);
+        u.retry=ticks;
+        credits[0]-=u.refitPaid;
+        return nullptr;
+    }
+    return "No route";
+}
+void Battle::cancelRefit(Unit& u) {
+    if(u.refitPad<0) return;
+    credits[u.team]+=u.refitPaid;
+    u.refitPaid=u.refitTicks=0;
+    u.refitPad=-1;
+    u.refitProgress=0;
+    u.refitName.clear();
+}
+void Battle::updateRefit(Unit& u) {
+    const auto* pad=building(u.refitPad);
+    if(!pad || pad->team!=u.team || pad->type!=Structure::Repair) {
+        u.path.clear();
+        cancelRefit(u);
+        return;
+    }
+    if(distanceXZ(u.pos,pad->pos)>20.f) {
+        if(u.path.empty() && ticks>=u.retry) {
+            u.path=serviceRoute(u,pad->pos,20);
+            u.retry=ticks+tickRate;
+        }
+        return;
+    }
+    u.path.clear();
+    u.focus=u.target=-1;
+    if(pad->disabled || power[u.team]<demand[u.team] || partIssue(u.refitDesign,u.team)) return;
+    for(const auto& other:units) {
+        if(other.onPad && other.repairPad==pad->id) return;
+        if(other.refitPad==pad->id && other.refitSequence<u.refitSequence &&
+           distanceXZ(other.pos,pad->pos)<=20.f) return;
+    }
+    u.refitProgress=float(++u.refitTicks)/(6*tickRate);
+    if(u.refitProgress<1) return;
+    // Replace weapons only. Preserve the chassis, damage, firing cooldowns,
+    // unit ID, command groups and all existing orders for other vehicles.
+    const auto bp=spec(u.refitDesign);
+    u.design=u.refitDesign;
+    u.role=Role::Custom;
+    u.kit=bp.kit;
+    u.range=bp.range;
+    u.planName=std::move(u.refitName);
+    u.elevation=bp.kit.secondary?.7f:0;
+    u.refitPaid=0;
+    cancelRefit(u);
+    effects.push_back({Fx::Refit,u.pos,centerOfUnit(u),u.team,0,.8f});
+}
+} // namespace tc

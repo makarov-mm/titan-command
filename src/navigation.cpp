@@ -1,51 +1,207 @@
 #include "battle.hpp"
+#include "arena/district.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <functional>
 #include <limits>
-#include <queue>
+#include <memory>
+#include <optional>
 
 namespace tc {
 namespace {
-constexpr float spacing=2.f;
-constexpr int side=121, nodeCount=side*side;
-constexpr float edge=titan::kLimit-unitRadius;
+constexpr float spacing=buildCell/3.f, limit=titan::kLimit, boatRadius=5.8f;
+constexpr int side=int(2*limit/spacing+.5f)+1, nodeCount=side*side;
+constexpr float binSize=32;
+constexpr int binCount=int(2*limit/binSize)+1;
 constexpr float tau=2*titan::kPi<float>;
-constexpr int bit(Mobility m) {return 1<<int(m);}
-Vec3 cell(int i) {return {spacing*(i%side)-120,0,spacing*(i/side)-120};}
-float distanceXZ(Vec3 a, Vec3 b) {return std::sqrt(titan::sq(a.x-b.x)+titan::sq(a.z-b.z));}
+using Links=std::array<unsigned char,3>;
+// Clockwise, starting east. Opposite headings differ by four.
+constexpr int strides[]={1,1+side,side,side-1,-1,-1-side,-side,1-side};
+static_assert((side-1)*spacing==2*limit && spacing<unitRadius);
+constexpr unsigned char bit(Mobility m) {return static_cast<unsigned char>(1<<int(m));}
+float radius(Mobility m) {return m==Mobility::Water?boatRadius:unitRadius;}
+int bin(float x) {return std::clamp(int((x+limit)/binSize),0,binCount-1);}
+int axis(float x) {return std::clamp(int((x+limit)/spacing+.5f),0,side-1);}
+Vec3 cell(int i) {return {spacing*(i%side)-limit,0,spacing*(i/side)-limit};}
+float distance2(Vec3 a,Vec3 b) {return titan::sq(a.x-b.x)+titan::sq(a.z-b.z);}
+float distanceXZ(Vec3 a,Vec3 b) {return std::sqrt(distance2(a,b));}
 Vec3 direction(float angle) {return {std::sin(angle),0,-std::cos(angle)};}
 Vec3 point(Arena arena,Vec3 p,Mobility mode) {
     return mode==Mobility::Air?Vec3{p.x,24,p.z}:onGround(arena,p);
 }
+bool inBounds(Vec3 p,float r) {
+    return std::abs(p.x)<=limit-r && std::abs(p.z)<=limit-r;
+}
+bool surfaceOK(Arena arena,Vec3 p,Mobility m) {
+    if(m==Mobility::Hover || m==Mobility::Air) return true;
+    const float d=waterDepth(arena,p);
+    return m==Mobility::Land?d<=-unitRadius:d>=boatRadius;
+}
+
+// Cache the fixed parts of a sector. Rebuilding after construction only
+// needs to stamp the expanded rectangular footprints and relabel regions.
+struct CoastGrid {
+    std::vector<unsigned char> mask;
+    std::vector<Links> edges;
+    explicit CoastGrid(Arena arena):mask(nodeCount),edges(nodeCount) {
+        for(int i=0;i<nodeCount;++i) {
+            Vec3 p=cell(i);
+            if(!inBounds(p,unitRadius)) continue;
+            const float depth=waterDepth(arena,p);
+            mask[i]=bit(Mobility::Hover);
+            if(depth<=-unitRadius) mask[i]|=bit(Mobility::Land);
+            if(depth>=boatRadius && inBounds(p,boatRadius)) mask[i]|=bit(Mobility::Water);
+        }
+        // A nonempty mask implies a full ring of in-bounds indices around
+        // this node. Only the four forward edges need a shoreline query.
+        for(int i=0;i<nodeCount;++i) if(mask[i]) {
+            const Vec3 p=cell(i);
+            const bool nearBank=std::abs(waterDepth(arena,p))<=boatRadius+2*spacing;
+            for(int d=0;d<4;++d) {
+                const int j=i+strides[d];
+                int common=mask[i]&mask[j];
+                while(common) {
+                    const int m=std::countr_zero(unsigned(common));
+                    common&=common-1;
+                    if(nearBank && m!=int(Mobility::Hover) &&
+                       !titan::clearsShore(arena,p,cell(j),m?1.f:-1.f,radius(Mobility(m)))) continue;
+                    edges[i][m]|=1<<d;
+                    edges[j][m]|=1<<(d+4);
+                }
+            }
+        }
+    }
+};
+
+const CoastGrid& coastGrid(Arena a) {
+    static thread_local std::array<std::unique_ptr<CoastGrid>,titan::arenaCount> grids;
+    auto& grid=grids[std::size_t(a)];
+    if(!grid) grid=std::make_unique<CoastGrid>(a);
+    return *grid;
+}
+
+// Keep heap memory and search records across orders. Generation tags make
+// the cost of a new route proportional to visited nodes, not sector area.
+struct Search {
+    struct Record {unsigned stamp; int cost,parent;};
+    struct Entry {
+        int f,h,index;
+        bool operator<(const Entry& b) const {
+            if(f!=b.f) return f>b.f;
+            return h!=b.h?h>b.h:index>b.index;
+        }
+    };
+    unsigned stamp{};
+    std::vector<Record> records;
+    std::vector<Entry> open;
+    void begin() {
+        stamp+=2; // The following odd value denotes a closed node.
+        if(!stamp) {records.clear();stamp=2;}
+        records.resize(nodeCount);
+        open.clear();
+    }
+};
 }
 
 Mobility mobility(const Unit& u) {
-    if(u.role==Role::Helicopter) return Mobility::Air;
-    if(u.role==Role::Gunboat) return Mobility::Water;
-    if(u.role==Role::Custom && u.design.drive==3) return Mobility::Hover;
+    if(u.role==Role::Helicopter || u.role==Role::Bomber || u.role==Role::Carrier || u.role==Role::Dropship) return Mobility::Air;
+    if(u.role==Role::Gunboat || u.role==Role::Corvette || u.role==Role::LandingCraft || u.role==Role::Submarine) return Mobility::Water;
+    if((u.role==Role::Custom || u.role==Role::Harvester) && u.design.drive==3) return Mobility::Hover;
     return Mobility::Land;
+}
+
+bool Battle::passable(Vec3 p,Mobility m) const {
+    const float r=radius(m);
+    if(!inBounds(p,r)) return false;
+    if(m==Mobility::Air) return true;
+    if(!surfaceOK(arena,p,m)) return false;
+    if(movementBins.empty()) return true;
+    for(int id:movementBins[bin(p.z)*binCount+bin(p.x)]) {
+        const auto& box=obstacles[id];
+        if(std::abs(p.x-box.center.x)<=box.half.x+r &&
+           std::abs(p.z-box.center.z)<=box.half.z+r) return false;
+    }
+    return true;
+}
+
+bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
+    const float r=radius(m);
+    if(!inBounds(a,r) || !inBounds(b,r)) return false;
+    if(m==Mobility::Air) return true;
+    if(!surfaceOK(arena,a,m) || !surfaceOK(arena,b,m)) return false;
+
+    // Traverse the spatial bins touched by the center line. Each bin
+    // includes the maximum hull margin, including along diagonal seams.
+    const Vec3 delta=b-a;
+    const float ax=std::abs(delta.x),az=std::abs(delta.z);
+    const int sx=delta.x>0?1:-1, sz=delta.z>0?1:-1;
+    int x=bin(a.x),z=bin(a.z);
+    const int tx=bin(b.x),tz=bin(b.z);
+    float toX=std::abs((x+(sx>0))*binSize-limit-a.x);
+    float toZ=std::abs((z+(sz>0))*binSize-limit-a.z);
+    while(!movementBins.empty()) {
+        for(int id:movementBins[z*binCount+x]) {
+            const auto& box=obstacles[id];
+            const float dx=a.x-box.center.x,dz=a.z-box.center.z;
+            const float w=box.half.x+r,h=box.half.z+r;
+            // Separating axes of the segment and the expanded box.
+            if(std::abs(2*dx+delta.x)>2*w+ax || std::abs(2*dz+delta.z)>2*h+az) continue;
+            if(std::abs(dx*delta.z-dz*delta.x)<=w*az+h*ax) return false;
+        }
+        if(x==tx && z==tz) break;
+        if(x!=tx && (z==tz || toX*az<=toZ*ax)) {x+=sx;toX+=binSize;}
+        else {z+=sz;toZ+=binSize;}
+    }
+    return m==Mobility::Hover || titan::clearsShore(arena,a,b,m==Mobility::Water?1.f:-1.f,r);
 }
 
 void Battle::buildGraph() {
     const auto& cover=titan::coverFor(arena);
     obstacles.assign(cover.begin(),cover.end());
+    for(int i=0;i<citySiteCount;++i)
+        obstacles[i]=titan::damagedPlot(arena,cover[i],city[i].stage(),city[i].depot);
     for(const Relay& r:relays) obstacles.push_back({r.pos+Vec3{0,3,0},{2,3,2}});
-    for(const auto& b:buildings) {
-        const auto h=spec(b.type).half;
-        obstacles.push_back({b.pos+Vec3{0,h.y,0},h});
+    for(const auto& b:buildings) obstacles.push_back(foundation(b));
+
+    const auto& coast=coastGrid(arena);
+    navigation=coast.mask;
+    links=coast.edges;
+    movementBins.resize(binCount*binCount);
+    for(auto& bucket:movementBins) bucket.clear();
+    for(int id=0;id<int(obstacles.size());++id) {
+        // Keep cover indices stable for line-of-fire exclusions. Only the
+        // live obstacles enter the graph and the sweep buckets.
+        if(id<citySiteCount && !coverActive(id)) continue;
+        const auto& box=obstacles[id];
+        const float x=box.center.x,z=box.center.z;
+        const float w=box.half.x+boatRadius,h=box.half.z+boatRadius;
+        for(int row=bin(z-h);row<=bin(z+h);++row)
+            for(int col=bin(x-w);col<=bin(x+w);++col)
+                movementBins[row*binCount+col].push_back(id);
+
+        // A blocked vertex also removes diagonal shortcuts between its
+        // cardinal neighbors. All inflated footprints exceed one grid cell.
+        for(int row=axis(z-h);row<=axis(z+h);++row)
+        for(int col=axis(x-w);col<=axis(x+w);++col) {
+            const int i=row*side+col;
+            if(!navigation[i]) continue;
+            const Vec3 p=cell(i);
+            for(int m=0;m<3;++m) {
+                const float r=radius(Mobility(m));
+                if(!(navigation[i]&(1<<m)) || std::abs(p.x-x)>box.half.x+r ||
+                   std::abs(p.z-z)>box.half.z+r) continue;
+                navigation[i]&=~(1<<m);
+                links[i][m]=0;
+                for(int d=0;d<8;++d) {
+                    auto& opposite=links[i+strides[d]][m];
+                    opposite&=~(1<<(d^4));
+                    if(!(d&1)) opposite&=~((1<<((d+3)&7))|(1<<((d+5)&7)));
+                }
+            }
+        }
     }
-    navigation.assign(nodeCount,0);
-    for(int i=0;i<nodeCount;++i) {
-        const auto p=cell(i);
-        if(!passable(p,Mobility::Hover)) continue;
-        int mask=bit(Mobility::Hover);
-        if(passable(p)) mask|=bit(Mobility::Land);
-        if(passable(p,Mobility::Water)) mask|=bit(Mobility::Water);
-        navigation[i]=static_cast<unsigned char>(mask);
-    }
-    // A compact flood fill rules out isolated islands and closed courtyards
-    // without exhausting the entire search space for each targeting update.
+
     regions.assign(nodeCount,{});
     std::vector<int> flood;
     for(int m=0;m<3;++m) {
@@ -57,8 +213,9 @@ void Battle::buildGraph() {
             while(!flood.empty()) {
                 const int v=flood.back();
                 flood.pop_back();
-                for(int n:{v-side,v+side,v-1,v+1}) {
-                    if(!(navigation[n]&(1<<m)) || regions[n][m]) continue;
+                for(unsigned bits=links[v][m];bits;bits&=bits-1) {
+                    const int n=v+strides[std::countr_zero(bits)];
+                    if(regions[n][m]) continue;
                     regions[n][m]=region;
                     flood.push_back(n);
                 }
@@ -67,108 +224,156 @@ void Battle::buildGraph() {
     }
 }
 
-// Link continuous endpoints to the lattice. Both the A* edges and the longer
-// shortcuts pass the same swept-hull test used by live movement and separation.
 std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
     dest=point(arena,dest,m);
     if(traversable(from,dest,m)) return {dest};
-    if(navigation.empty() || !passable(dest,m) || !passable(from,m)) return {};
-    if(m==Mobility::Air) return {};
-    auto component=[&](Vec3 p) {
-        const int col=int(std::round((p.x+120)/spacing));
-        const int row=int(std::round((p.z+120)/spacing));
-        const int center=row*side+col;
-        for(int i:{center,center-side,center+side,center-1,center+1,
-                   center-side-1,center-side+1,center+side-1,center+side+1}) {
-            if(regions[i][int(m)] && traversable(p,cell(i),m))
-                return int(regions[i][int(m)]);
+    if(navigation.empty() || m==Mobility::Air || !passable(dest,m) || !passable(from,m)) return {};
+    const int mode=int(m);
+    auto anchor=[&](Vec3 p,int component,std::optional<Vec3>& turn) {
+        const int x=axis(p.x),z=axis(p.z);
+        int nearest=-1;
+        float best=std::numeric_limits<float>::max();
+        for(int ring=0;ring<=2 && nearest<0;++ring) {
+            for(int row=std::max(0,z-ring);row<=std::min(side-1,z+ring);++row)
+            for(int col=std::max(0,x-ring);col<=std::min(side-1,x+ring);++col) {
+                const int i=row*side+col;
+                if(!regions[i][mode] || (component && regions[i][mode]!=component)) continue;
+                const float d=distance2(p,cell(i));
+                if(d<best && traversable(p,cell(i),m)) {best=d;nearest=i;}
+            }
         }
-        return 0;
+        if(nearest>=0) return nearest;
+        // A legal alley between two buildings can be narrower than the
+        // sampling interval. Try leaving it along the footprint's axes,
+        // then make a short lateral step onto the first visible grid row.
+        for(int ring=1;ring<=6;++ring) for(int s:{-ring,ring})
+        for(int drift:{0,-1,1}) for(bool vertical:{false,true}) {
+            const int row=z+(vertical?s:drift),col=x+(vertical?drift:s);
+            if(row<0 || row>=side || col<0 || col>=side) continue;
+            const int i=row*side+col;
+            if(!regions[i][mode] || (component && regions[i][mode]!=component)) continue;
+            const Vec3 v=cell(i);
+            const Vec3 corner=vertical?Vec3{p.x,0,v.z}:Vec3{v.x,0,p.z};
+            if(traversable(p,corner,m) && traversable(corner,v,m)) {turn=corner;return i;}
+        }
+        return -1;
     };
-    const int origin=component(from);
-    if(!origin || origin!=component(dest)) return {};
-    using Node=std::pair<float,int>;
-    std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
-    std::vector<float> costs(nodeCount,std::numeric_limits<float>::max());
-    std::vector<int> parent(nodeCount,-1);
-    auto visit=[&](int i,int via,float cost) {
-        if(regions[i][int(m)]!=origin || cost+.0001f>=costs[i]) return;
-        const auto p=cell(i);
-        if(!traversable(via<0?from:cell(via),p,m)) return;
-        parent[i]=via;
-        costs[i]=cost;
-        open.emplace(cost+distanceXZ(p,dest),i);
+    std::optional<Vec3> firstTurn,lastTurn;
+    const int start=anchor(from,0,firstTurn);
+    if(start<0) return {};
+    const int goal=anchor(dest,regions[start][mode],lastTurn);
+    if(goal<0) return {};
+
+    // Weighted octile A*. Slightly favor closing distance to the target
+    // over expanding a wide front on long open-ground formation orders.
+    static thread_local Search work;
+    work.begin();
+    auto visit=[&](int i,int via,int cost) {
+        auto& state=work.records[i];
+        if(state.stamp==work.stamp+1 || (state.stamp==work.stamp && state.cost<=cost)) return;
+        state={work.stamp,cost,via};
+        const int dx=std::abs(i%side-goal%side),dz=std::abs(i/side-goal/side);
+        const int h=11*std::max(dx,dz)+4*std::min(dx,dz);
+        work.open.push_back({cost+h,h,i});
+        std::push_heap(work.open.begin(),work.open.end());
     };
-    int x=int(std::round((from.x+120)/spacing));
-    int z=int(std::round((from.z+120)/spacing));
-    for(int row=z-1;row<=z+1;row++) for(int col=x-1;col<=x+1;col++) {
-        const int i=row*side+col;
-        visit(i,-1,distanceXZ(from,cell(i)));
-    }
-    std::vector<bool> closed(nodeCount);
-    while(!open.empty()) {
-        auto [estimate,i]=open.top();
-        open.pop();
-        const Vec3 p=cell(i);
-        const float left=distanceXZ(p,dest);
-        if(closed[i] || estimate>costs[i]+left+.0001f) continue;
-        closed[i]=true;
-        if(left<=4.f && traversable(p,dest,m)) {
-            std::vector<Vec3> reverse{dest},result;
-            for(;i>=0;i=parent[i]) reverse.push_back(onGround(arena,cell(i)));
-            // Keep the farthest visible waypoint in each run, preserving
-            // precise user destinations even near a bend or a pier.
-            while(!reverse.empty()) {
-                auto it=std::find_if(reverse.begin(),reverse.end(),[&](Vec3 q){return traversable(from,q,m);});
-                if(it==reverse.end()) return {};
-                result.push_back(*it);
-                from=*it;
-                reverse.erase(it,reverse.end());
+    visit(start,-1,0);
+    while(!work.open.empty()) {
+        std::pop_heap(work.open.begin(),work.open.end());
+        const int i=work.open.back().index;
+        work.open.pop_back();
+        auto& current=work.records[i];
+        if(current.stamp!=work.stamp) continue;
+        ++current.stamp;
+        if(i==goal) {
+            std::vector<Vec3> path,result;
+            for(int v=goal;v>=0;v=work.records[v].parent) path.push_back(cell(v));
+            if(firstTurn) path.push_back(*firstTurn);
+            std::reverse(path.begin(),path.end());
+            if(lastTurn) path.push_back(*lastTurn);
+            path.push_back(dest);
+            // Probe ahead exponentially, then refine the first blocked
+            // interval. Every final segment uses the same sweep as movement.
+            for(int next=0,end=int(path.size());next<end;) {
+                int good=next,bad=end;
+                if(!traversable(from,path[good],m)) return {};
+                for(int skip=1;good+1<end;skip*=2) {
+                    const int trial=std::min(end-1,next+skip);
+                    if(!traversable(from,path[trial],m)) {bad=trial;break;}
+                    good=trial;
+                }
+                while(bad-good>1) {
+                    const int test=(bad+good)/2;
+                    if(traversable(from,path[test],m)) good=test;
+                    else bad=test;
+                }
+                from=path[good];
+                result.push_back(point(arena,from,m));
+                next=good+1;
             }
             return result;
         }
-        // The outermost two rows never pass the map-edge clearance test.
-        for(int dz=-1;dz<=1;++dz) for(int dx=-1;dx<=1;++dx) {
-            if(dx||dz) visit(i+dz*side+dx,i,costs[i]+(dx&&dz?2.8284271f:spacing));
+        for(unsigned bits=links[i][mode];bits;bits&=bits-1) {
+            const int d=std::countr_zero(bits);
+            visit(i+strides[d],i,current.cost+((d&1)?14:10));
         }
     }
     return {};
 }
 
 Vec3 Battle::slot(Vec3 desired,const std::vector<Vec3>& taken,Mobility m) const {
+    const float edge=limit-radius(m);
     desired.x=std::clamp(desired.x,-edge,edge);
     desired.z=std::clamp(desired.z,-edge,edge);
+    const float separation2=m==Mobility::Water?144.f:100.f;
     auto free=[&](Vec3 p) {
-        return std::none_of(taken.begin(),taken.end(),[&](Vec3 q){
-            return distanceXZ(p,q)<(m==Mobility::Water?12.f:10.f);
-        });
+        return std::none_of(taken.begin(),taken.end(),[&](Vec3 q){return distance2(p,q)<separation2;});
     };
+    // Two-metre local rings retain precise factory, formation and docking
+    // positions even when they fall between navigation vertices.
     for(int ring=0;ring<=7;++ring) {
-        int n=std::max(1,ring*6);
+        const int n=std::max(1,ring*6);
         for(int i=0;i<n;++i) {
-            Vec3 p=desired+(ring*spacing)*direction(tau*i/n);
+            Vec3 p=desired+(ring*2.f)*direction(tau*i/n);
             if(passable(p,m) && free(p)) return point(arena,p,m);
         }
     }
-    float best=1.e6f;
+    const int x=axis(desired.x),z=axis(desired.z);
+    float best=std::numeric_limits<float>::max();
     Vec3 result=desired;
-    for(int i=0;i<int(navigation.size());++i) {
-        if(!(navigation[i]&bit(m)) && m!=Mobility::Air) continue;
+    auto consider=[&](int col,int row) {
+        if(col<0 || col>=side || row<0 || row>=side) return;
+        const int i=row*side+col;
+        if(m!=Mobility::Air && (navigation.empty() || !(navigation[i]&bit(m)))) return;
         const auto p=cell(i);
-        const float d=distanceXZ(p,desired);
-        if(d<best && passable(p,m) && free(p)) {best=d;result=p;}
+        const float d=distance2(p,desired);
+        if(d<best && inBounds(p,radius(m)) && free(p)) {best=d;result=p;}
+    };
+    for(int ring=0;ring<side;++ring) {
+        for(int j=-ring;j<=ring;++j) {
+            consider(x+j,z-ring);
+            if(ring) consider(x+j,z+ring);
+        }
+        for(int j=1-ring;j<ring;++j) {
+            consider(x-ring,z+j);
+            consider(x+ring,z+j);
+        }
+        if(best<=titan::sq((ring+.5f)*spacing)) break;
     }
     return point(arena,result,m);
 }
 
-// When focusing a target on the other side of a bank, approach a firing
-// position in our own medium. Never route a ship to a land target's center.
+// Bound the search by the weapon's actual reach around the target footprint.
+// Only test line of fire on the nearest viable positions first.
 std::vector<Vec3> Battle::firingPosition(const Unit& u,Vec3 hit,int target,float reach) const {
     const auto m=mobility(u);
     const auto* structure=building(target);
     const auto half=structure?spec(structure->type).half:Vec3{};
-    std::vector<std::pair<float,int>> candidates;
-    for(int i=0;i<int(navigation.size());++i) {
+    using Candidate=std::pair<float,int>;
+    std::vector<Candidate> candidates;
+    for(int row=axis(hit.z-half.z-reach);row<=axis(hit.z+half.z+reach);++row)
+    for(int col=axis(hit.x-half.x-reach);col<=axis(hit.x+half.x+reach);++col) {
+        const int i=row*side+col;
         if(!(navigation[i]&bit(m))) continue;
         const Vec3 p=cell(i);
         const float x=std::max(0.f,std::abs(p.x-hit.x)-half.x);
@@ -176,12 +381,16 @@ std::vector<Vec3> Battle::firingPosition(const Unit& u,Vec3 hit,int target,float
         const float d=std::sqrt(x*x+z*z);
         if(d<reach-.5f) candidates.emplace_back(distanceXZ(u.pos,p)+.2f*d,i);
     }
-    std::sort(candidates.begin(),candidates.end());
+    std::make_heap(candidates.begin(),candidates.end(),std::greater<Candidate>());
     const Vec3 lift=centerOfUnit(u)-u.pos;
     int attempts=0;
-    for(auto candidate:candidates) {
-        Vec3 p=onGround(arena,cell(candidate.second));
-        if(!u.kit.secondary && !clearFire(p+lift,hit,u.id,target)) continue;
+    while(!candidates.empty()) {
+        std::pop_heap(candidates.begin(),candidates.end(),std::greater<Candidate>());
+        Vec3 p=onGround(arena,cell(candidates.back().second));
+        candidates.pop_back();
+        // A mobile Bastion needs a direct line of fire. Its high-angle
+        // gun is only usable when anchored, with no route search.
+        if((u.role==Role::Bastion || !u.kit.secondary) && !clearFire(p+lift,hit,u.id,target)) continue;
         auto path=route(u.pos,p,m);
         if(!path.empty()) return path;
         if(++attempts>=6) break;
@@ -206,22 +415,26 @@ Vec3 Battle::launchPoint(Vec3 pos) const {
     return {p.x,0,p.z};
 }
 
+
 std::vector<Vec3> Battle::berths(int team) const {
     std::vector<Vec3> sites;
-    if(team<0 || team>1 || credits[team]<spec(Structure::Shipyard).cost) return sites;
-    std::vector<std::pair<float,int>> matching;
-    for(int i=0;i<nodeCount;++i) {
-        Vec3 p=cell(i);
-        const float distance=std::abs(waterDepth(arena,p));
-        if(distance>3.f || canBuild(Structure::Shipyard,p,team)) continue;
-        matching.emplace_back(distance + distanceXZ(bases[team],p)*.012f,i);
-    }
-    std::sort(matching.begin(),matching.end());
-    for(auto entry:matching) {
-        Vec3 p=cell(entry.second);
-        if(std::none_of(sites.begin(),sites.end(),[&](Vec3 q){return distanceXZ(p,q)<18;}))
-            sites.push_back(onGround(arena,p));
-    }
+    if(team<0 || team>=settings.players || defeated[team] || credits[team]<spec(Structure::Shipyard).cost) return sites;
+    // Search precisely the same lattice as the placement cursor. Even footprints
+    // straddle the join between four cells, including on an oblique shoreline.
+    auto nearby=[&](Vec3 center) {
+        if(std::abs(waterDepth(arena,center))>buildRadius+6.f) return;
+        const Vec3 origin=snapBuild(Structure::Shipyard,center);
+        for(int z=-6;z<=6;++z) for(int x=-6;x<=6;++x) {
+            Vec3 p=origin+Vec3{x*buildCell,0,z*buildCell};
+            if(distance2(center,p)>buildRadius*buildRadius || std::abs(waterDepth(arena,p))>5.1f) continue;
+            if(std::any_of(sites.begin(),sites.end(),[&](Vec3 q){return distance2(p,q)<1;})) continue;
+            if(!canBuild(Structure::Shipyard,p,team)) sites.push_back(onGround(arena,p));
+        }
+    };
+    for(const auto& b:buildings) if(b.team==team && b.progress>=1) nearby(b.pos);
+    for(const auto& r:relays) if(r.owner==team && !r.contested) nearby(r.pos);
+    auto score=[&](Vec3 p){return std::abs(waterDepth(arena,p))+.012f*distanceXZ(bases[team],p);};
+    std::stable_sort(sites.begin(),sites.end(),[&](Vec3 p,Vec3 q){return score(p)<score(q);});
     return sites;
 }
 } // namespace tc

@@ -1,0 +1,115 @@
+#pragma once
+#include <windows.h>
+#include "layout_ui.hpp"
+
+namespace tc {
+// Only the focused borderless window owns the system cursor. Absolute
+// devices can send normalized coordinates instead of a mouse delta.
+class PointerLock {
+    HWND owner{};
+    RECT bounds{};
+    Vec2 previous{};
+    bool absolute=false;
+public:
+    bool locked() const {return owner!=nullptr;}
+    ~PointerLock() { release(); }
+    void release() {
+        if(!owner) return;
+        auto wnd=owner;
+        owner=nullptr;
+        absolute=false;
+        ClipCursor(nullptr);
+        RAWINPUTDEVICE remove{1,2,RIDEV_REMOVE,nullptr};
+        RegisterRawInputDevices(&remove,1,sizeof(remove));
+        if(GetCapture()==wnd) ReleaseCapture();
+        SetCursor(LoadCursorW(nullptr,IDC_ARROW));
+        SetWindowPos(wnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+    }
+    void update(HWND wnd,Client& c,bool requested) {
+        if(!requested || GetForegroundWindow()!=wnd || IsIconic(wnd)) {release();return;}
+        RECT client{};
+        if(!GetClientRect(wnd,&client) || IsRectEmpty(&client)) {release();return;}
+        POINT origin{};
+        ClientToScreen(wnd,&origin);
+        OffsetRect(&client,origin.x,origin.y);
+        if(owner && EqualRect(&bounds,&client)) return;
+        if(!owner) {
+            RAWINPUTDEVICE mouse{1,2,0,wnd};
+            if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse))) return;
+            owner=wnd;
+            SetWindowPos(wnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+        }
+        bounds=client;
+        const int x=(client.left+client.right)/2,y=(client.top+client.bottom)/2;
+        const RECT one{x,y,x+1,y+1};
+        if(!ClipCursor(&one)) {release();return;}
+        SetCursor(nullptr);
+        SetCursorPos(x,y);
+        const float width=float(client.right-client.left),height=float(client.bottom-client.top);
+        if(c.cursor.x<0 || c.cursor.y<0 || c.cursor.x>=width || c.cursor.y>=height)
+            c.pointer({width*.5f,height*.5f});
+    }
+    void motion(HRAWINPUT input,Client& c) {
+        if(!owner || GetForegroundWindow()!=owner) return;
+        RAWINPUT raw{};
+        UINT bytes=sizeof(raw);
+        if(GetRawInputData(input,RID_INPUT,&raw,&bytes,sizeof(RAWINPUTHEADER))==UINT(-1) ||
+           raw.header.dwType!=RIM_TYPEMOUSE) return;
+        const auto& m=raw.data.mouse;
+        Vec2 delta{float(m.lLastX),float(m.lLastY)};
+        if(m.usFlags&MOUSE_MOVE_ABSOLUTE) {
+            const bool desktop=(m.usFlags&MOUSE_VIRTUAL_DESKTOP)!=0;
+            Vec2 point{delta.x*GetSystemMetrics(desktop?SM_CXVIRTUALSCREEN:SM_CXSCREEN)/65535.f,
+                       delta.y*GetSystemMetrics(desktop?SM_CYVIRTUALSCREEN:SM_CYSCREEN)/65535.f};
+            delta=absolute?point-previous:Vec2{};
+            previous=point;
+            absolute=true;
+        } else absolute=false;
+        if(!delta.x && !delta.y) return;
+        const auto p=c.cursor+delta*(c.profile.prefs.mouseSpeed*.01f);
+        c.pointer({std::clamp(p.x,0.f,c.camera.width-1),std::clamp(p.y,0.f,c.camera.height-1)});
+    }
+};
+
+inline Vec2 edgeScroll(const Client& c) {
+    const auto p=c.cursor;
+    const auto& cam=c.camera;
+    if(c.panel!=Panel::None || c.panning || c.mapping || c.dragging ||
+       p.x<0 || p.y<0 || p.x>=cam.width || p.y>=cam.height) return {};
+    const float rim=std::clamp(4*c.scale(),3.f,10.f);
+    auto axis=[&](float v,float extent){return v<rim?-1.f:v>=extent-rim?1.f:0.f;};
+    return {axis(p.x,cam.width),axis(p.y,cam.height)};
+}
+
+// The OS pointer stays at the centre. This is the single point used for
+// hit testing, drag boxes, context tools and drawing in fullscreen.
+inline void drawPointer(Client& c) {
+    auto& h=c.hud;
+    const auto p=c.cursor;
+    const float s=std::clamp(c.scale(),.96f,2.4f);
+    const auto outline=rgb(0x04111b);
+    const auto v=[&](float x,float y){return p+Vec2{x,y}*s;};
+    if(c.panel==Panel::None && c.tool==RepairTool) {
+        for(int pass=0;pass<2;pass++) {
+            const Ink ink=pass?rgb(0x73ffe1):outline;
+            h.line(v(-16,16),v(-1,1),(pass?5.f:8.f)*s,ink);
+            h.circle(v(-16,16),(pass?4.f:5.5f)*s,ink);
+            h.circle(p,(pass?7.f:9.f)*s,ink);
+        }
+        h.circle(v(-16,16),1.8f*s,outline);
+        h.line(p,v(7,-7),6*s,outline);
+        h.circle(p,3*s,outline);
+    } else if(c.panel==Panel::None && c.targeting) {
+        h.ring(p,9*s,4*s,outline);
+        h.ring(p,9*s,2*s,red);
+        for(auto d:{Vec2{0,1},Vec2{1,0},Vec2{0,-1},Vec2{-1,0}}) {
+            h.line(p+d*(5*s),p+d*(15*s),4*s,outline);
+            h.line(p+d*(5*s),p+d*(15*s),2*s,white);
+        }
+        h.circle(p,1.5f*s,red);
+    } else {
+        h.tri(p,v(3,24),v(9,15),outline);h.tri(p,v(9,15),v(22,14),outline);
+        h.tri(v(2,3),v(4.5f,19),v(9,13),white);h.tri(v(2,3),v(9,13),v(17,12),ice);
+    }
+}
+} // namespace tc

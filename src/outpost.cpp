@@ -1,5 +1,6 @@
 #include "outpost.hpp"
 
+#include "battery.hpp"
 #include "core/random.hpp"
 #include "mech/foundry.hpp"
 #include "world/materials.hpp"
@@ -8,10 +9,64 @@ namespace tc::art {
 namespace {
 // A site rests at the simulation's centre height. Carry the skirt through
 // the full relief of both landscapes so the downhill edge never floats.
-constexpr float footingDepth=16.f;
+constexpr float footingDepth=24.f;
 
 void foundation(Kit& b, float x, float z, float top, float bevel) {
     b.plate(navy,{0,(top-footingDepth)*.5f,0},{x,(top+footingDepth)*.5f,z},bevel);
+}
+
+// Extend the pad out to the construction grid. Neighboring sites share a
+// narrow drainage joint. The refinery leaves a full lane for drive-throughs.
+void hardstand(Kit& b, Structure type) {
+    const float h=.5f*buildCell*footprint(type)-.08f;
+    const bool refinery=type==Structure::Refinery;
+    const bool compact=footprint(type)==1;
+    const auto concrete=tinted(Material::Concrete,{.23f,.27f,.32f});
+    const float z0=refinery?(7.5f-h)*.5f:0.f;
+    const float depth=h+z0;
+    b.plate(concrete,{0,(.3f-footingDepth)*.5f,z0},{h,(footingDepth+.3f)*.5f,depth},.14f);
+    // Break the perimeter into precast sections with low railings. The
+    // center gaps face the ramp, conveyor, personnel gate or launch lane.
+    for(int face=0;face<4;face++) b.at(T(back*z0)*ry(face*pi*.5f),[&]{
+        const float gap=compact?.76f:refinery && face==0?5.86f:
+                        face==2 && (type==Structure::HQ || type==Structure::Factory)?6.76f:2.4f;
+        const float x=face%2?depth:h, z=face%2?h:depth;
+        const float w=(x-.91f-gap)*.5f;
+        for(float s:sides) {
+            const Vec3 rail{s*(w+gap),.53f,z-.41f};
+            b.plate(navy,rail,{w,.23f,.29f},.12f);
+            b.plate(steel,rail+up*.25f,{w-.12f,.068f,.19f});
+            b.plate(hazard,rail-right*(s*(w-.47f))+up*.33f,{.32f,.038f,.16f});
+            if(!compact && !(type==Structure::HQ && face%2)) {
+                for(float end:sides) b.stack(steel,rail+right*((w-.24f)*end),1.25f,.113f,.1f,5);
+                b.pipe(silver,rail+up*1.14f-right*(w-.24f),rail+up*1.14f+right*(w-.24f),.087f,5);
+            }
+        }
+        const Vec3 curb{x-.51f,.31f,z-.51f};
+        b.stack(navy,curb,1.06f,.53f,.43f,6);
+        b.stack(b.paint.hull,curb+up*.48f,.64f,.52f,.49f,6);
+        b.stack(b.paint.lamp,curb+up*1.11f,.17f,.31f,.31f,6);
+    });
+    if (compact || type==Structure::HQ) return;
+    // Ventilated cable galleries and sealed utility cabinets fill the space
+    // between the raised machine feet and the outer retaining wall.
+    for(float s:sides) {
+        const float x=s*(h-2.02f);
+        b.plate(navy,{x,.32f,z0},{.84f,.12f,depth-1.42f});
+        for(int i=1;i<footprint(type)*6;++i) {
+            const float z=(i-footprint(type)*3)*1.46f;
+            if(z<z0+depth-1.f) b.plate(steel,{x,.47f,z},{.78f,.058f,.49f});
+        }
+        if(type!=Structure::Repair && type!=Structure::Helipad) {
+            const Vec3 box{x,.55f,-h*.49f};
+            b.plate(b.paint.hull,box+up*1.26f,{1.14f,1.32f,2.13f},.22f);
+            b.plate(silver,box+up*2.56f,{1.17f,.13f,2.17f},.09f);
+            for(int j=-2;j<=2;j++) {
+                b.plate(navy,box+Vec3{0,2.72f,j*.55f},{.86f,.04f,.16f});
+                b.plate(black,box+Vec3{s*1.14f,1.3f+.29f*j,0},{.037f,.08f,1.61f});
+            }
+        }
+    }
 }
 
 // The swept vanes on the service pods read clearly from above.
@@ -61,17 +116,16 @@ void servicePod(Kit& b, float side) {
     }
 }
 
-// The apron beyond z = -9 is flush with the playable deck. The blast doors
-// and gantry feet stay within the 28 by 18 metre collision footprint.
+// The apron and its identification lights end at the hardstand joint.
 void launchBay(Kit& b) {
     const auto [hull, stripe, lamp] = b.paint;
-    b.plate(navy, {0, -.09f, -13.27f}, {7.64f, .15f, 4.75f}, .12f);
+    b.plate(navy, {0, .34f, -11.94f}, {6.72f, .15f, 2.92f}, .12f);
     for (int i = 0; i < 5; ++i)
-        b.plate(steel, {0, .068f, -9.93f - i*1.76f}, {6.1f, .018f, .845f});
+        b.plate(steel, {0, .5f, -9.63f - i*1.14f}, {6.1f, .018f, .51f});
     for (float side : sides) {
-        b.plate(hazard, {side*5.1f, .094f, -13.5f}, {.095f, .012f, 4.3f});
+        b.plate(hazard, {side*5.1f, .54f, -11.94f}, {.095f, .012f, 2.76f});
         for (int i = 0; i < 4; ++i)
-            b.plate(lamp, {side*6.79f, .07f, -10.51f - 2*i}, {.19f, .03f, .66f});
+            b.plate(lamp, {side*6.39f, .51f, -9.93f - 1.33f*i}, {.19f, .03f, .42f});
         b.plate(hull, {side*6.84f, 5.12f, -7.87f}, {.93f, 5.1f, 1.11f}, .4f);
         b.plate(lamp, {side*6.69f, 5.29f, -8.97f}, {.2f, 3.81f, .03f});
         for (int i = 0; i < 6; ++i)
@@ -81,8 +135,8 @@ void launchBay(Kit& b) {
         b.plate(lamp, {side*.38f, 5, -7.36f}, {.072f, 1.44f, .03f});
     }
     for (int i = 0; i < 3; ++i) {
-        const Vec3 tip{0, .111f, -12.02f - 2.22f*i}, tail = tip + back*.67f;
-        const Vec3 a{2.57f, 0, 1.34f}, c{-a.x, 0, a.z};
+        const Vec3 tip{0, .55f, -10.82f - 1.73f*i}, tail = tip + back*.48f;
+        const Vec3 a{2.57f, 0, 1.02f}, c{-a.x, 0, a.z};
         b.color = i == 2 ? lamp : stripe;
         b.quad(tip, tail, tail+a, tip+a);
         b.quad(tip, tip+c, tail+c, tail);
@@ -128,7 +182,7 @@ void controlTower(Kit& b) {
 
 MeshRange headquarters(WorldData& world, int team) {
     Kit b(team);
-
+    hardstand(b,Structure::HQ);
     foundation(b,14,9,.42f,.34f);
     b.plate(black, {0, 5.82f, .53f}, {7.69f, 5.52f, 7.38f}, .36f);
     b.plate(b.paint.hull, {0, 11.36f, .21f}, {8.16f, .55f, 8.52f}, .47f);
@@ -226,6 +280,21 @@ void refinery(Kit& b) {
         for (int j=0;j<4;j++) b.plate(j==3?lamp:navy,{p.x,2.f+j*.71f,-5.74f},{1.04f,.17f,.07f});
     }
     intake(b,{6.25f,5.49f,-2.14f});
+    // The vehicle stops on a ground-projected chevron apron. Stoop beams,
+    // guide lamps and conveyor rollers mark the receiving door even at night.
+    b.plate(navy,{0,2.44f,6.45f},{4.32f,2.24f,.59f},.33f);
+    b.plate(black,{0,2.12f,7.06f},{3.44f,1.39f,.04f});
+    for (float s:sides) {
+        b.plate(hull,{3.94f*s,2.71f,6.81f},{.58f,2.24f,.47f},.21f);
+        for (int j=0;j<4;j++) b.plate(j==3?lamp:hazard,{3.94f*s,1.48f+j*.79f,7.31f},{.38f,.19f,.04f});
+    }
+    for (int i=0;i<5;i++)
+        b.pipe(i&1?steel:silver,{-3.21f,1.17f+i*.41f,7.13f},{3.21f,1.17f+i*.41f,7.13f},.176f);
+    b.plate(hazard,{0,4.27f,7.22f},{4.54f,.61f,.48f},.16f);
+    for (int j=-3;j<=3;j++) b.at(T({1.18f*j,4.27f,7.71f})*rz(-.46f),[&]{
+        b.plate(black,{},{.24f,.57f,.033f});
+    });
+    for (float s:sides) b.plate(lamp,{2.16f*s,4.84f,7.13f},{.76f,.094f,.23f});
 }
 
 void barracks(Kit& b) {
@@ -277,22 +346,32 @@ void workshop(Kit& b, Kit& press) {
     for (int i=-2;i<=2;++i) b.plate(lamp,{1.63f*i,3.89f,6.81f},{.56f,.29f,.05f});
 }
 
-void silo(Kit& b) {
+void silo(Kit& b,Kit& level) {
     tank(b,{0,.7f,0},3.49f,8.35f,b.paint.hull);
     for (int j=0;j<12;++j) b.at(ry(j*pi/6),[&]{
         b.plate(j%3==0?b.paint.stripe:steel,{0,4.93f,3.49f},{.17f,3.55f,.19f});
-        if (j%3==0) b.plate(b.paint.lamp,{0,5.54f,3.72f},{.075f,1.51f,.05f});
+        if(j%3==0)b.plate(b.paint.lamp,{0,8.33f,3.72f},{.1f,.18f,.05f});
+    });
+    // The amber strip rises against a quarter-scale behind protective rails.
+    for(int k=0;k<4;++k) {
+        const auto a=ry((2*k+1)*pi/4);
+        b.at(a,[&]{
+            b.plate(navy,{0,4.92f,3.65f},{.87f,3.42f,.17f},.13f);
+            b.plate(black,{0,4.92f,3.83f},{.68f,3.17f,.044f});
+            for(float s:sides)b.pipe(silver,{s*.81f,1.52f,3.81f},{s*.81f,8.37f,3.81f},.088f);
+            for(int j=0;j<=4;++j)
+                b.plate(ivory,{0,1.78f+j*1.57f,3.99f},{.72f,.063f,.043f});
+        });
+        level.at(a,[&]{
+            level.plate(tinted(Material::Neon,{1.f,.47f,.022f}),{0,4.92f,3.91f},{.59f,3.14f,.04f});
+        });
+    }
+    for(int j=0;j<8;++j)b.at(ry(j*pi/4),[&]{
+        b.plate(hazard,{0,9.12f,2.1f},{.17f,.064f,.32f});
     });
 }
 
-void scanner(Kit& b, Kit& dish) {
-    b.turntable(navy,.62f,6.03f,3.54f,1.82f,8);
-    b.turntable(b.paint.hull,5.89f,6.82f,2.53f,2.53f,8);
-    b.turntable(b.paint.lamp,6.82f,7.13f,2.34f,2.34f);
-    b.turntable(steel,7.13f,7.93f,2.3f,1.39f);
-    for (int i=0;i<4;i++) b.at(ry(i*pi/2),[&]{
-        b.pipe(b.paint.stripe,{0,.76f,4.28f},{0,6.06f,2.01f},.31f);
-    });
+void reflector(Kit& dish) {
     dish.turntable(navy,7.9f,9.58f,1.14f,.94f);
     dish.at(T({0,9.48f,0})*rx(-.84f),[&]{
         const Vec2 surface[]{{.08f,-.2f},{2.48f,.38f},{4.47f,1.55f},{4.47f,1.89f},
@@ -307,6 +386,17 @@ void scanner(Kit& b, Kit& dish) {
         dish.turntable(dish.paint.hull,3.75f,4.76f,.79f,.54f);
         dish.turntable(dish.paint.lamp,4.76f,5.17f,.53f,.31f);
     });
+}
+
+void scanner(Kit& b, Kit& dish) {
+    b.turntable(navy,.62f,6.03f,3.54f,1.82f,8);
+    b.turntable(b.paint.hull,5.89f,6.82f,2.53f,2.53f,8);
+    b.turntable(b.paint.lamp,6.82f,7.13f,2.34f,2.34f);
+    b.turntable(steel,7.13f,7.93f,2.3f,1.39f);
+    for (int i=0;i<4;i++) b.at(ry(i*pi/2),[&]{
+        b.pipe(b.paint.stripe,{0,.76f,4.28f},{0,6.06f,2.01f},.31f);
+    });
+    reflector(dish);
 }
 
 void pad(Kit& b, bool medical) {
@@ -339,7 +429,7 @@ void pad(Kit& b, bool medical) {
 void shipyard(Kit& b, Kit& hook) {
     // The foundation ends at the slipway so the water between the piers
     // reaches the sloped ramp. Local -Z always faces the launch channel.
-    b.at(T(back*5.61f),[&]{foundation(b,8.91f,3.27f,.92f,.27f);});
+    b.at(T(back*6.12f),[&]{foundation(b,9.92f,3.8f,.92f,.27f);});
     b.plate(steel,{0,1.01f,5.64f},{8.76f,.145f,3.12f});
     b.at(T(back*2.12f+up*.48f)*rx(-.235f),[&]{
         b.plate(navy,{0,0,0},{5.21f,.31f,3.91f});
@@ -348,7 +438,8 @@ void shipyard(Kit& b, Kit& hook) {
     });
     for (float side:sides) {
         const float x=6.83f*side;
-        b.at(T(right*x),[&]{foundation(b,1.93f,8.89f,1.03f,.25f);});
+        b.at(T(right*side*7.42f),[&]{foundation(b,2.49f,9.92f,1.03f,.25f);});
+        for(int i=-4;i<=4;i++) b.plate(steel,{side*9.29f,1.06f,i*2.13f},{.49f,.11f,.92f});
         b.plate(b.paint.hull,{x,1.69f,0},{1.93f,1.1f,8.86f},.51f);
         b.plate(steel,{x,2.77f,0},{1.78f,.24f,8.49f},.17f);
         for (int i=-4;i<=4;i++) {
@@ -377,7 +468,7 @@ void shipyard(Kit& b, Kit& hook) {
     hook.cable(silver,{{0,4.36f,2.3f},{0,3.47f,2.3f},{.74f,3.35f,2.3f},{1,3.8f,2.3f}},.14f);
 }
 
-void battery(Kit& b, Kit& mount, Structure type) {
+void battery(Kit& b, Kit& mount, Kit& gun, Structure type) {
     const bool small=type==Structure::Turret, rockets=type==Structure::Missile;
     float r=small?2.95f:3.85f;
     b.turntable(navy,-footingDepth,.69f,r,r,8);
@@ -388,51 +479,180 @@ void battery(Kit& b, Kit& mount, Structure type) {
     mount.plate(b.paint.hull,{0,4.94f,0},{small?1.54f:1.88f,1.04f,1.86f},.39f);
     for (float side:sides) {
         mount.plate(b.paint.stripe,{1.09f*side,5.99f,0},{.21f,.03f,1.17f});
-        if (rockets) {
-            mount.at(T({side*1.91f,5.86f,-.25f})*rx(.52f),[&]{
-                mount.plate(navy,{},{1.33f,1.32f,2.48f},.26f);
-                mount.plate(b.paint.hull,{},{1.36f,1.36f,1.9f},.22f);
-                for (float x : sides) for(float y : sides) {
-                    const Vec3 p{x*.57f,y*.57f,0};
-                    mount.pipe(silver,p-back*2.54f,p+back*2.54f,.56f);
-                    mount.pipe(black,p-back*2.62f,p+back*2.61f,.46f);
-                    mount.pipe(hazard,p-back*2.66f,p-back*2.61f,.27f);
-                }
-            });
+        if (type==Structure::FlameTurret) {
+            // Pressurized fuel bottles, guarded lines and armored pilot nozzle.
+            const Vec3 p{side*2.08f,4.29f,.5f};
+            mount.stack(navy,p,2.13f,.77f,.76f);
+            mount.stack(copper,p+up*.13f,1.84f,.79f,.79f,14);
+            for (float y:{.42f,1.64f}) mount.stack(hazard,p+up*y,.22f,.81f,.81f);
+            mount.stack(silver,p+up*2.1f,.27f,.76f,.34f);
+            mount.stack(black,p+up*2.36f,.25f,.31f,.31f);
+            mount.cable(black,{p+up*2.52f,p+up*2.89f,
+                {side*1.35f,7.19f,.5f},{side*.94f,6.72f,.42f},{side*.94f,5.82f,.42f}},.139f);
+            for(float z:{-.55f,-2.67f}) gun.pipe(copper,{side*.59f,0,z},{side*.59f,0,z-.9f},.18f);
+        } else if (rockets) {
+            const auto center=right*barrelTip(type,side).x;
+            gun.plate(navy,center,{1.33f,1.32f,2.48f},.26f);
+            gun.plate(b.paint.hull,center,{1.36f,1.36f,1.9f},.22f);
+            for (float x:sides) for (float y:sides) {
+                const Vec3 tip=barrelTip(type,side,x,y);
+                const Vec3 p=tip-back*tip.z;
+                gun.pipe(silver,p-back*2.54f,p+back*2.54f,.56f);
+                gun.pipe(black,p-back*2.62f,p+back*2.61f,.46f);
+                gun.pipe(hazard,tip,p-back*2.61f,.27f);
+            }
         } else if (small) {
-            const Vec3 p{side*1.04f,5,-1.34f};
-            mount.pipe(navy,p,p-back*3.8f,.34f);
-            mount.pipe(silver,p-back*2.86f,p-back*3.56f,.46f);
-            mount.pipe(black,p-back*3.87f,p-back*3.8f,.23f);
+            const Vec3 tip=barrelTip(type,side), p=right*tip.x;
+            gun.pipe(navy,p,p-back*3.8f,.34f);
+            gun.pipe(silver,p-back*2.86f,p-back*3.56f,.46f);
+            gun.pipe(black,tip,p-back*3.8f,.23f);
         }
     }
-    if (type==Structure::Cannon) mount.at(T({0,5.1f,-1.33f})*rx(.14f),[&]{
-        mount.pipe(steel,{},-back*6.92f,.47f,12);
-        mount.pipe(black,{},-back*2.36f,.84f,12);
-        mount.pipe(hazard,-back*2.36f,-back*2.67f,.69f,12);
-        mount.plate(navy,-back*6.56f,{.81f,.74f,1.17f},.31f);
-        mount.pipe(black,-back*7.73f,-back*7.81f,.43f);
-    });
+    if (type==Structure::FlameTurret) {
+        const Vec3 tip=barrelTip(type,0);
+        gun.pipe(steel,{},tip+back*.81f,.64f,12);
+        gun.pipe(navy,{},-back*1.71f,.81f,12);
+        gun.pipe(hazard,-back*1.72f,-back*2.29f,.77f,12);
+        gun.pipe(black,tip+back*1.16f,tip+back*.12f,.96f,12);
+        for (float z:{.15f,.59f,1.04f}) gun.pipe(copper,tip+back*z,tip+back*(z+.1f),.99f,12);
+        gun.pipe(tinted(Material::SignalAmber),tip+back*.16f,tip+back*.04f,.68f,12);
+        gun.pipe(black,tip+back*.05f,tip,.45f,12);
+    } else if (type==Structure::Cannon) {
+        gun.pipe(steel,{},-back*6.92f,.47f,12);
+        gun.pipe(black,{},-back*2.36f,.84f,12);
+        gun.pipe(hazard,-back*2.36f,-back*2.67f,.69f,12);
+        gun.plate(navy,-back*6.56f,{.81f,.74f,1.17f},.31f);
+        gun.pipe(black,-back*7.73f,barrelTip(type,0),.43f);
+    }
     mount.plate(b.paint.lamp,{0,5.16f,1.87f},{.82f,.16f,.045f});
+}
+
+void researchLab(Kit& b,Kit& antenna) {
+    // The four cooled data vaults occupy the outer corners of the 3x3 slab.
+    for(float side:sides) for(float end:sides) b.at(T({side*9.75f,0,end*8.15f}),[&]{
+        b.plate(navy,{0,3.2f,0},{2.4f,2.69f,4.21f},.58f);
+        b.plate(b.paint.hull,{0,5.86f,0},{2.58f,.39f,4.38f},.38f);
+        b.plate(b.paint.stripe,{0,3.68f,end*4.14f},{1.93f,1.66f,.22f},.19f);
+        for(int i=-2;i<=2;++i)b.plate(b.paint.lamp,{i*.68f,3.76f,end*4.39f},{.16f,1.29f,.055f});
+        for(int i=0;i<8;i++)b.plate(steel,{0,6.42f,-3.22f+i*.91f},{1.92f,.16f,.31f},.13f);
+        for(float s:sides)b.pipe(copper,{s*1.28f,4.f,-end*4.1f},{s*1.28f,4.f,-end*8.19f},.29f);
+    });
+    for(float s:sides)b.plate(steel,{s*6.19f,3.23f,0},{3.47f,1.85f,2.48f},.42f);
+    // Chamfered central lab, two server galleries and a scanning roof arm.
+    b.plate(navy,{0,3.8f,0},{6.66f,2.77f,6.45f},.84f);
+    b.plate(b.paint.hull,{0,6.63f,0},{6.85f,.57f,6.71f},.53f);
+    for(float side:sides){
+        b.plate(ivory,{5.66f*side,4.14f,0},{1.57f,3.37f,5.62f},.49f);
+        for(int k=0;k<6;k++) {
+            const float z=-4.25f+1.66f*k;
+            b.plate(steel,{side*5.87f,7.53f,z},{1.14f,.22f,.62f},.13f);
+            b.plate(black,{side*7.24f,4.67f,z},{.09f,1.98f,.54f});
+            b.plate(b.paint.lamp,{side*7.36f,5.36f,z},{.04f,1.02f,.23f});
+        }
+        b.plate(black,{0,4.57f,side*6.49f},{4.28f,1.24f,.13f});
+        for(int k=-3;k<=3;k++)
+            b.plate(b.paint.lamp,{k*1.14f,4.68f,side*6.64f},{.48f,.65f,.04f});
+    }
+    b.turntable(steel,7.2f,8.f,4.45f,3.88f,24);
+    b.turntable(b.paint.lamp,8,8.48f,3.67f,3.67f,24);
+    b.turntable(black,8.48f,9,3.79f,3.74f,24);
+    b.turntable(b.paint.hull,9,10.92f,3.38f,2.46f,16);
+    b.turntable(ivory,10.92f,11.38f,2.46f,1.48f,16);
+    for(float side:sides) {
+        antenna.pipe(steel,{3.96f*side,8.49f,0},{2.67f*side,12.11f,0},.26f);
+        antenna.plate(hazard,{2.69f*side,12.23f,0},{.46f,.34f,.45f},.14f);
+    }
+    antenna.plate(b.paint.stripe,{0,12.27f,0},{2.47f,.24f,.35f},.14f);
+    antenna.plate(b.paint.lamp,{0,12.56f,0},{2.14f,.12f,.2f});
+}
+void gridReactor(Kit& b,Kit& rotor) {
+    // Paired hyperboloid towers share a turbine hall and exposed hot pipes.
+    for(float side:sides) b.at(T({side*7.f,0,3.8f}),[&]{
+        b.turntable(navy,1.f,3.74f,5.2f,4.76f,24);
+        constexpr Vec2 flue[]{{4.8f,3.7f},{4.44f,5.83f},{3.47f,9.78f},{3.37f,12.3f},
+                              {4.11f,15.9f},{3.52f,15.9f},{2.9f,12.3f}};
+        b.color=ivory;b.lathe(flue,24);
+        b.turntable(b.paint.hull,3.74f,6.12f,4.96f,4.48f,24);
+        b.turntable(b.paint.hull,14.f,15.77f,3.86f,4.22f,24);
+        b.turntable(black,14.7f,15.18f,3.38f,3.57f,24);
+        b.turntable(b.paint.lamp,15.18f,15.21f,2.78f,2.78f,24);
+        for(int j=0;j<12;j++) b.at(ry(j*pi/6),[&]{
+            b.pipe(steel,{4.83f,3.97f,0},{3.48f,10.26f,0},.117f);
+            b.plate(steel,{3.98f,15.84f,0},{.23f,.23f,.37f},.08f);
+        });
+    });
+    b.plate(navy,{0,3.72f,-6.47f},{11.91f,2.84f,4.23f},.75f);
+    b.plate(b.paint.hull,{0,6.63f,-6.51f},{12.21f,.54f,4.54f},.53f);
+    for(int j=-4;j<=4;j++) {
+        const float x=2.49f*j;
+        b.plate(silver,{x,4.19f,-10.73f},{.81f,1.88f,.28f});
+        b.plate(black,{x,7.23f,-6.61f},{.9f,.16f,2.64f});
+        for(int k=0;k<4;k++)b.plate(steel,{x,7.47f,-8.51f+1.23f*k},{.88f,.18f,.31f});
+    }
+    for(float s:sides) for(float dx:{5.36f,8.15f})
+        b.cable(copper,{{dx*s,5.f,1.f},{dx*s,8.41f,-.79f},{dx*s,8.51f,-5.f},{dx*s,5.31f,-5.f}},.38f);
+    b.turntable(steel,1,7.1f,2.71f,2.38f);
+    for(int i=0;i<5;i++)b.turntable(i%2?b.paint.lamp:steel,7.1f+i*.79f,7.89f+i*.79f,2.31f,2.23f);
+    for(int i=0;i<8;i++)rotor.at(ry(i*pi/4),[&]{rotor.plate(steel,{1.27f,11.2f,0},{1.21f,.16f,.31f});});
+}
+void interferenceTower(Kit& b,Kit& spin) {
+    b.turntable(navy,1.f,4.38f,5.84f,4.55f,8);
+    b.turntable(b.paint.hull,4.38f,5.91f,4.61f,3.96f,8);
+    b.turntable(steel,5.9f,13.87f,1.84f,1.19f);
+    for(int i=0;i<4;i++) b.at(ry(i*pi/2),[&]{
+        b.pipe(ivory,{5.28f,1.41f,0},{1.28f,9.68f,0},.37f);
+        b.plate(black,{4.66f,3.41f,0},{.5f,.83f,1.67f});
+        b.plate(hazard,{5.16f,3.41f,0},{.12f,.39f,1.46f});
+    });
+    for(int i=0;i<3;i++) spin.at(ry(i*2*pi/3),[&]{
+        spin.pipe(steel,{0,11.91f,0},{0,11.91f,3.55f},.37f);
+        spin.plate(b.paint.hull,{0,11.96f,3.71f},{2.65f,3.19f,.43f},.35f);
+        spin.plate(navy,{0,11.96f,4.16f},{2.35f,2.91f,.08f});
+        for(int k=-3;k<=3;k++)spin.plate(k%2?b.paint.lamp:ivory,{0,11.96f+k*.76f,4.26f},{2.02f,.17f,.04f});
+    });
+    spin.turntable(hazard,13.87f,16.14f,.31f,.17f);
 }
 
 Assembly structure(WorldData& world, int team, Structure type) {
     Kit b(team),moving(team);
     if(type==Structure::HQ) return {headquarters(world,team),{}};
+    if(type!=Structure::Shipyard) hardstand(b,type);
     if (type<Structure::Turret && type!=Structure::Shipyard) footing(b,spec(type).half);
     switch (type) {
+        case Structure::Wall: {
+            const auto concrete=tinted(Material::Concrete,{.34f,.36f,.38f});
+            b.plate(concrete,{0,1.07f,0},{4.97f,1.04f,4.97f},.36f);
+            moving.plate(concrete,{0,2.89f,0},{4.92f,1.16f,4.92f},.27f);
+            for(float s:sides) {
+                for(float t:sides) {
+                    const Vec3 p{s*4.08f,0,t*4.08f};
+                    b.plate(steel,p+up*2.08f,{.88f,1.97f,.88f},.19f);
+                    b.plate(b.paint.stripe,p+up*4.11f,{.78f,.15f,.78f},.09f);
+                    moving.plate(steel,{s*2.72f,4.11f,t*2.72f},{.26f,.11f,.26f});
+                }
+                moving.plate(b.paint.hull,{s*4.82f,3.35f,0},{.15f,.36f,3.08f},.07f);
+                moving.plate(b.paint.hull,{0,3.35f,s*4.82f},{3.08f,.36f,.15f},.07f);
+                moving.plate(navy,{s*1.67f,4.05f,0},{.12f,.072f,4.26f});
+            }
+            break;
+        }
+        case Structure::Tech: researchLab(b,moving); break;
+        case Structure::Jammer: interferenceTower(b,moving); break;
+        case Structure::Reactor: gridReactor(b,moving); break;
         case Structure::Power: reactor(b,moving); break;
         case Structure::Refinery: refinery(b); break;
         case Structure::Barracks: barracks(b); break;
         case Structure::Factory: workshop(b,moving); break;
-        case Structure::Silo: silo(b); break;
+        case Structure::Silo: silo(b,moving); break;
         case Structure::Radar: scanner(b,moving); break;
         case Structure::Repair: pad(b,true); break;
         case Structure::Shipyard: shipyard(b,moving); break;
         case Structure::Helipad: pad(b,false); break;
-        case Structure::Turret: case Structure::Cannon: case Structure::Missile:
-            battery(b,moving,type);
-            break;
+        case Structure::Turret: case Structure::Cannon: case Structure::Missile: case Structure::FlameTurret: {
+            Kit gun(team);
+            battery(b,moving,gun,type);
+            return {b.appendTo(world),moving.appendTo(world),gun.appendTo(world)};
+        }
         default: break;
     }
     return {b.appendTo(world),moving.appendTo(world)};
@@ -440,27 +660,52 @@ Assembly structure(WorldData& world, int team, Structure type) {
 
 Assembly drill(WorldData& world, int owner) {
     Kit b(owner),moving(owner);
-    b.turntable(navy,-1.84f,.47f,2,2);
-    b.turntable(steel,.47f,1.13f,2,1.68f);
-    b.turntable(b.paint.lamp,1.13f,1.41f,1.71f,1.71f);
-    b.turntable(black,1.41f,1.87f,1.71f,1.29f);
-    for (int i=0;i<4;i++) b.at(ry(i*pi/2),[&]{
-        b.pipe(b.paint.hull,{0,.58f,1.75f},{0,7.53f,1.16f},.29f);
-        b.pipe(steel,{0,.84f,1.74f},{1.52f,4.13f,0},.113f);
-        b.pipe(silver,{0,4.13f,1.52f},{1.13f,7.53f,0},.113f);
-        b.pipe(b.paint.lamp,{0,4.68f,1.54f},{0,6.5f,1.43f},.088f);
+    // A clamped rotary table on a four-legged derrick. The generators
+    // sit low enough to leave the crew a clear view of the auger.
+    b.turntable(black,-1.84f,.34f,3.54f,3.54f,8);
+    b.turntable(steel,.34f,.65f,3.54f,3.19f,8);
+    b.turntable(b.paint.hull,.65f,1.21f,2.1f,1.92f,16);
+    b.turntable(b.paint.lamp,1.21f,1.37f,1.96f,1.96f,16);
+    b.turntable(black,1.37f,1.89f,1.7f,1.28f,16);
+    for(int j=0;j<12;++j) b.at(ry(j*pi/6),[&]{
+        b.plate(j%2?steel:hazard,{0,1.43f,1.78f},{.32f,.22f,.19f},.052f);
     });
-    b.turntable(b.paint.hull,7.23f,7.95f,1.75f,1.55f,8);
-    b.turntable(b.paint.lamp,7.95f,8.29f,1.51f,1.51f);
+    for(int j=0;j<4;++j) b.at(ry((j+.5f)*pi/2),[&]{
+        b.plate(navy,{0,.52f,3.35f},{.73f,.72f,.81f},.16f);
+        b.plate(hazard,{0,1.22f,3.35f},{.74f,.12f,.62f},.09f);
+        b.pipe(b.paint.hull,{0,.77f,3.11f},{0,8.9f,1.62f},.34f);
+        b.pipe(silver,{0,1.34f,3.53f},{0,4.35f,2.52f},.18f);
+        b.pipe(steel,{0,1.39f,2.98f},{2.36f,4.99f,0},.145f);
+        b.pipe(steel,{0,4.99f,2.36f},{2.98f,1.39f,0},.145f);
+        b.pipe(steel,{0,4.99f,2.36f},{1.65f,8.83f,0},.135f);
+        b.pipe(steel,{0,4.99f,2.36f},{2.36f,4.99f,0},.16f);
+        b.pipe(b.paint.lamp,{0,5.08f,2.66f},{0,7.44f,2.25f},.118f);
+        b.pipe(black,{0,8.83f,1.99f},{0,9.52f,1.99f},.145f);
+        b.pipe(b.paint.lamp,{0,9.52f,1.99f},{0,9.84f,1.99f},.17f);
+    });
+    for(float side:sides) {
+        b.plate(navy,{2.99f*side,1.56f,0},{.9f,1.07f,1.27f},.27f);
+        b.plate(b.paint.hull,{3.f*side,2.66f,0},{.94f,.18f,1.32f},.14f);
+        for(int k=-2;k<=2;++k)
+            b.plate(silver,{3.92f*side,1.64f,.38f*k},{.08f,.65f,.091f});
+        b.cable(copper,{{2.7f*side,2.52f,-.79f},{2.7f*side,3.25f,-.79f},
+                        {1.97f*side,3.56f,-.64f},{1.37f*side,8.42f,-.56f}},.139f);
+    }
+    b.turntable(steel,7.68f,8.19f,1.92f,2.41f,8);
+    b.turntable(b.paint.hull,8.19f,8.94f,2.41f,2.41f,8);
+    b.turntable(b.paint.lamp,8.94f,9.11f,2.4f,2.4f,8);
+    b.turntable(navy,9.11f,9.4f,2.36f,1.72f,8);
+    b.turntable(steel,9.4f,10.48f,1.37f,.94f);
+    // Reuse the radar's parabolic shell and horn at half scale. A shared
+    // bearing keeps the auger and the small scanner in one moving draw.
+    moving.at(T({0,6.52f,0})*Mat4::scale({.5f,.5f,.5f}),[&]{reflector(moving);});
     moving.turntable(black,1.61f,8.42f,.47f,.47f);
-    moving.turntable(steel,8.39f,8.68f,1.16f,.85f);
-    moving.plate(b.paint.stripe,{0,8.76f,0},{1.37f,.14f,.31f},.1f);
     // The screw rotates inside the braced tower.
     moving.color=owner==2?hazard:copper;
     for (int i=0;i<40;++i) {
         auto edge=[](int j,float r) {
             const float a=j*pi/8;
-            return Vec3{r*std::cos(a),1.85f+j*.124f,r*std::sin(a)};
+            return Vec3{r*std::cos(a),1.85f+j*.142f,r*std::sin(a)};
         };
         Vec3 a=edge(i,.43f),c=edge(i+1,1.12f),d=edge(i+1,.43f),e=edge(i,1.12f);
         moving.quad(a,e,c,d);
@@ -469,25 +714,37 @@ Assembly drill(WorldData& world, int owner) {
     return {b.appendTo(world),moving.appendTo(world)};
 }
 
-MeshRange vein(WorldData& world, int quantity) {
+void vein(WorldData& world, std::array<MeshRange,37>& veinMesh,bool rich) {
     Kit b(2);
     Rng rng(493);
-    // The same rock bed remains as ore is removed. Only
-    // exposed upper clusters disappear when a harvester fills its hopper.
-    for (int i=0;i<19;++i) {
-        const float theta=i*2.4f, distance=1.09f*std::sqrt(float(i));
-        const float h=rng.range(1.64f,4.23f)*(1.32f-distance*.12f);
-        const float r=rng.range(.48f,1.27f);
-        Vec3 base{distance*std::cos(theta),-.45f,distance*std::sin(theta)};
-        b.stack(steel,base,1.14f,r*1.67f,r,6);
-        if (i>=quantity) continue;
-        b.at(T(base)*ry(-theta)*rz(-.28f),[&]{
-            b.stack(metal({.72f,.28f,.012f}),{},h*.88f,r,r*.78f,5);
-            b.stack(hazard,up*(h*.87f),h*.32f,r*.8f,r*.61f,5);
-            b.stack(tinted(Material::Neon,{.64f,.31f,.021f}),up*(h*1.18f),h*.36f,r*.61f,.035f,5);
-        });
+    const uint32_t first=world.mesh.indexCount();
+    for (int i=0;i<18;i++) {
+        const auto gravel=metal(lerp(Vec3{.081f,.062f,.044f},Vec3{.32f,.22f,.12f},rng.unit()));
+        b.stack(gravel,{rng.range(-4.4f,4.4f),-.17f,rng.range(-4.4f,4.4f)},
+                rng.range(.23f,.38f),rng.range(.31f,.63f),.09f,5);
     }
-    return b.appendTo(world);
+    veinMesh[0]={first,b.mesh.indexCount()};
+    // Traverse all 36 stratified samples in a coprime stride. Each clump
+    // disappears as a unit and never rises above a wheel hub.
+    for (int i=0;i<36;i++) {
+        const int j=i*13%36;
+        const auto jitter=[&](int k) {return 1.53f*(k-2.5f)+rng.range(-.41f,.41f);};
+        const Vec3 root{jitter(j%6),0,jitter(j/6)};
+        const float h=rng.range(.41f,.89f), r=rng.range(.28f,.53f);
+        b.stack(metal({.46f,.22f,.045f}),root-up*.18f,.31f,r*1.69f,r,6);
+        const auto shard=[&](Vec3 pos,float scale) {
+            b.at(T(pos)*ry(rng.range(0,2*pi))*rz(rng.range(.06f,.53f)),[&]{
+                const float w=r*scale,y=h*scale;
+                const auto gem=gemColors[(j+j/4)%3];
+                b.stack(rich?metal(gem):hazard,-up*.1f,y*.69f+.11f,w,w*.81f,5);
+                b.stack(tinted(Material::Neon,rich?gem:Vec3{.81f,.48f,.021f}),up*(y*.69f),y*.31f,w*.82f,.02f,5);
+            });
+        };
+        shard(root,1.f);
+        if (i%3) shard(root+right*(r*.94f)+back*(i%2?.28f:-.28f),.67f);
+        veinMesh[i+1]={first,b.mesh.indexCount()};
+    }
+    b.appendTo(world);
 }
 } // namespace
 
@@ -496,10 +753,9 @@ Outpost buildOutpost(WorldData& world) {
     for (int team=0;team<2;++team)
         for (int i=0;i<int(Structure::Count);++i)
             out.structures[team][i]=structure(world,team,Structure(i));
-    for (int i=0;i<3;i++) {
-        out.drills[i]=drill(world,i);
-        out.mineral[i]=vein(world,i==0?0:i==1?7:19);
-    }
+    for (int i=0;i<3;i++) out.drills[i]=drill(world,i);
+    vein(world,out.mineral,false);
+    vein(world,out.prismatic,true);
     return out;
 }
 } // namespace tc::art

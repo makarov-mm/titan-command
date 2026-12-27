@@ -34,11 +34,15 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 32);
 
-// Persistent deck marks share the same packed vertex layout across all renderers.
-struct GroundMarkVertex {
-    Vec4 position; // xyz in world space, expiration in surface weathering time
-    Vec4 data;     // across, along, birth time, packed category and strength
-};
+// Transform by the inverse transpose, without dividing by the determinant.
+// Multiplying the cofactors by its sign also handles mirrored instances.
+inline Vec3 surfaceNormal(const Mat4& basis,Vec3 normal) {
+    const auto x=basis.col[0].xyz(),y=basis.col[1].xyz(),z=basis.col[2].xyz();
+    const Vec3 yz=cross(y,z);
+    Vec3 result=yz*normal.x+cross(z,x)*normal.y+cross(x,y)*normal.z;
+    if (dot(x,yz)<0) result=-result;
+    return normalize(result,normalize(normal));
+}
 
 inline std::array<std::int16_t, 4> packNormal(const Vec3& n, float ao) {
     const auto q = [](float v) { return std::int16_t(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f)); };
@@ -66,7 +70,7 @@ public:
     float ao{1};
 
     std::uint32_t vertex(const Vec3& p, const Vec3& n, Vec2 uv) {
-        mesh.vertices.push_back({transformPoint(transform, p), packNormal(normalize(transformVector(transform, n)), ao), uv, color});
+        mesh.vertices.push_back({transformPoint(transform, p), packNormal(surfaceNormal(transform,n), ao), uv, color});
         return std::uint32_t(mesh.vertices.size() - 1);
     }
     void triangle(std::uint32_t a, std::uint32_t b, std::uint32_t c) { mesh.indices.insert(mesh.indices.end(), {a, b, c}); }

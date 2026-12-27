@@ -1,25 +1,29 @@
-// The shore is sampled at the same one-metre spacing as the navigation field.
-// The scenery pipeline carries signed distance in the normal's fourth component.
-// A narrow bank dips below the opaque terrain so no per-pixel discard is needed.
+// Water tiles sample the navigation field directly. Three-metre spacing
+// keeps the coast readable without tessellating millions of square metres.
+// The signed distance travels in the normal's fourth component.
 void channelSurface(WorldData& world, Arena arena) {
-    constexpr int width=int(kLimit)+1;
+    constexpr int cells=40;
+    constexpr float step=3.f, width=step*cells;
     const auto& coast=coasts[std::size_t(arena)];
-    Yard water;
-    water.color=Color{}.withAlpha(254);
-    water.mesh.vertices.reserve(width*(2*width-1));
-    for (int row=0; row<2*width-1; ++row) for (int col=0; col<width; ++col) {
-        const float x=col-(coast.side<0?kLimit:0.f), z=row-kLimit;
-        const float depth=waterDepth(arena,{x,0,z});
-        // Clear the painted deck by four centimetres. The waterline itself
-        // remains flat so picking, keel height and shoreline crossings agree.
-        const float y=.04f*std::clamp(2*(depth+1.65f),-1.f,1.f);
-        water.ao=depth/32.f;
-        const auto i=water.vertex({x,y,z},up,{});
-        if (!row || !col || depth < -4.f) continue;
-        water.triangle(i-width-1,i-1,i-width);
-        water.triangle(i-width,i-1,i);
+    for (float v=-kLimit;v<kLimit;v+=width) for (float u=0;u<kLimit;u+=width) {
+        const float start=coast.side>0?u:-u-width;
+        if (waterDepth(arena,{start+width*.5f,0,v+width*.5f}) < -width*.72f-6.f) continue;
+        Yard water;
+        water.color=Color{}.withAlpha(254);
+        water.mesh.vertices.reserve((cells+1)*(cells+1));
+        for (int row=0;row<=cells;++row) for (int col=0;col<=cells;++col) {
+            const float x=start+col*step, z=v+row*step;
+            const float depth=waterDepth(arena,{x,0,z});
+            // Taper into the opaque ground only beyond the shore texture.
+            const float y=std::clamp(.025f*(depth+1.65f),-.095f,.04f);
+            water.ao=depth/32.f;
+            const auto i=water.vertex({x,y,z},up,{});
+            if (!row || !col || depth < -6.f) continue;
+            water.triangle(i-cells-2,i-1,i-cells-1);
+            water.triangle(i-cells-1,i-1,i);
+        }
+        chunk(world,water,false);
     }
-    chunk(world,water,false);
 }
 
 // Only the margins carry these details. They sit lower than the gun mounts
@@ -29,8 +33,17 @@ void foreshore(WorldData& world, Arena arena) {
     const bool quay=arena==Arena::Pier || arena==Arena::Wind;
     Yard bank;
     Rng rng(703+int(arena)*349);
+    // Keep details in short runs along the bank for camera culling.
+    auto flush=[&] {
+        if (bank.mesh.indices.empty()) return;
+        chunk(world,bank);
+        bank.mesh.vertices.clear();
+        bank.mesh.indices.clear();
+    };
     auto decorate=[&](Vec3 p, Vec3 sea) {
+        if (bank.mesh.vertices.size()>3800) flush();
         if (std::max(std::abs(p.x),std::abs(p.z))>kLimit-1 || std::abs(waterDepth(arena,p))>.65f) return;
+        if(touchesRoad(arena,p)) return;
         if (quay) {
             const Vec3 foot=p-.66f*sea;
             bank.paint(ink);
@@ -65,12 +78,14 @@ void foreshore(WorldData& world, Arena arena) {
         }
     }
     for (auto island:coast.islands) if (island.y>0) {
+        flush();
         const Vec3 center{island.x*coast.side,0,island.z};
         for (float a=0;a<2*pi;a+=(quay?8.f:rng.range(2.f,6.f))/island.y) {
             const Vec3 sea=radial(a);
             decorate(center+sea*island.y,sea);
         }
     }
+    flush();
     // A row of lit floats marks the chart boundary, including the open sides
     // of the two landscaped maps where there is no concrete retaining wall.
     auto buoy=[&](Vec3 p) {
@@ -83,9 +98,9 @@ void foreshore(WorldData& world, Arena arena) {
         bank.use(M::SignalAmber);
         bank.cylinder(p+up*1.35f,p+up*1.71f,.21f,.19f,8);
     };
-    for (int i=-5;i<=5;++i) {
-        buoy({coast.side*(kLimit-1.6f),0,i*20.f});
-        for (auto s:sides) buoy({i*20.f,0,s*(kLimit-1.6f)});
+    for (float i=20-kLimit;i<kLimit;i+=20.f) {
+        buoy({coast.side*(kLimit-1.6f),0,i});
+        for (auto s:sides) buoy({i,0,s*(kLimit-1.6f)});
     }
-    chunk(world,bank);
+    flush();
 }

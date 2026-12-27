@@ -1,0 +1,179 @@
+#include <windows.h>
+#include "layout_ui.hpp"
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+
+using namespace tc;
+namespace {
+void require(bool ok,const char* message) {
+    if(!ok) throw std::runtime_error(message);
+}
+void resources() {
+    HMODULE game=LoadLibraryExW(L"bin/TitanCommand.exe",nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    require(game!=nullptr,"open executable resources");
+    const auto icon=static_cast<HICON>(LoadImageW(game,MAKEINTRESOURCEW(101),IMAGE_ICON,32,32,0));
+    const auto wrench=static_cast<HCURSOR>(LoadImageW(game,MAKEINTRESOURCEW(102),IMAGE_CURSOR,32,32,0));
+    ICONINFO info{};
+    require(icon && GetIconInfo(icon,&info) && info.fIcon,"launcher icon");
+    DeleteObject(info.hbmMask);
+    DeleteObject(info.hbmColor);
+    require(wrench && GetIconInfo(wrench,&info) && !info.fIcon && info.xHotspot==23 && info.yHotspot==9,
+            "repair cursor and hotspot");
+    DeleteObject(info.hbmMask);
+    DeleteObject(info.hbmColor);
+    DestroyIcon(icon);
+    DestroyCursor(wrench);
+    FreeLibrary(game);
+}
+struct Scratch {
+    std::filesystem::path file=std::filesystem::current_path()/("menu-"+std::to_string(GetCurrentProcessId())+".txt");
+    ~Scratch() { std::error_code ec; std::filesystem::remove(file,ec); }
+};
+void click(Client& c,int button) {
+    const LayoutUI layout(c);
+    auto r=layout.px(layout.box(button));
+    require(r.w>0 && r.h>0 && r.x>=0 && r.y>=0 &&
+            r.x+r.w<=c.camera.width && r.y+r.h<=c.camera.height,"control on screen");
+    c.pointer({r.x+r.w/2,r.y+r.h/2});
+    if(c.action(c.cursor)!=button) throw std::runtime_error("hit test for button "+std::to_string(button));
+    c.press(0,false);
+    c.release(0,false);
+}
+void settings(Client& c) {
+    click(c,FrontSettings);
+    require(c.panel==Panel::Settings && c.focusMenu==0,"open settings");
+    const Preferences defaults{};
+    auto adjusted=defaults;
+    adjusted.fullscreen=false;
+    adjusted.graphics=1;
+    adjusted.rt=false;
+    adjusted.mouseSpeed+=10;
+    require(defaults.mouseSpeed==150 && defaults.rt,"default sensitivity and ray tracing");
+    adjusted.panSpeed+=10;
+    adjusted.fps=true;
+    adjusted.master+=10;
+    adjusted.effects+=10;
+    adjusted.interfaceLevel+=10;
+    adjusted.ambience+=10;
+    adjusted.music+=10;
+    const auto next=Language(1);
+    auto key=[&](int k){ c.key(k,false,false); };
+    key(VK_UP);
+    require(c.focusMenu==optionCount-1,"up wraps to last setting");
+    key(VK_DOWN);
+    for(int i=0;i<optionCount;++i) {
+        require(c.focusMenu==i,"keyboard row");
+        key(VK_RIGHT);
+        key(VK_DOWN);
+    }
+    require(c.focusMenu==0 && c.profile.prefs==adjusted && c.reportFPS && c.profile.language==next,
+            "keyboard changes all preferences");
+    Profile saved;
+    saved.read(c.profile.file);
+    require(saved.prefs==adjusted && saved.language==next && saved.plans==c.profile.plans,
+            "save all options without losing blueprints");
+    for(int i=0;i<optionCount;++i) click(c,OptionLeft+i);
+    require(c.profile.prefs==defaults && c.profile.language==Language::English && !c.reportFPS,"mouse decreases");
+    for(int i=0;i<optionCount;++i) click(c,OptionRight+i);
+    require(c.profile.prefs==adjusted && c.profile.language==next && c.reportFPS,"mouse increases");
+    for(int i=optionCount-1;i>=0;--i) {
+        key(VK_LEFT);
+        key(VK_UP);
+    }
+    require(c.profile.prefs==defaults && c.profile.language==Language::English,"keyboard decreases");
+    for(int i=1;i<=graphicsCount;++i) {
+        click(c,OptionRight+2);
+        saved.read(c.profile.file);
+        require(saved.prefs.graphics==i%graphicsCount,"all renderer presets selectable and saved");
+    }
+    for(int i=0;i<18;i++) click(c,OptionRight+6);
+    require(c.profile.prefs.mouseSpeed==300,"mouse speed ceiling");
+    for(int i=0;i<28;i++) click(c,OptionLeft+6);
+    require(c.profile.prefs.mouseSpeed==50,"mouse speed floor");
+    click(c,OptionLeft+4);
+    click(c,OptionLeft+8);
+    click(c,OptionsReset);
+    saved.read(c.profile.file);
+    require(c.profile.prefs==defaults && saved.prefs==defaults && saved.plans==c.profile.plans,"restore defaults");
+    key(VK_ESCAPE);
+    require(c.panel==Panel::Main && c.mainBackground,"settings back to main");
+}
+void play(int width,int height) {
+    std::cout<<width<<'x'<<height<<'\n';
+    Scratch scratch;
+    auto client=std::make_unique<Client>();
+    auto& c=*client;
+    c.audio.mute(true);
+    c.camera.width=float(width);
+    c.camera.height=float(height);
+    c.profile.file=scratch.file;
+    c.profile.plans={{"Ranger",{2,1,1,0,0}}};
+    c.reset(Arena::Pier);
+    c.goHome(false);
+    require(c.mainBackground && !c.canContinue && !c.playing(),"fresh launch");
+    click(c,FrontWorkshop);
+    require(c.panel==Panel::Workshop,"main workshop");
+    click(c,Back);
+    require(c.panel==Panel::Main,"leave workshop");
+    click(c,FrontHelp);
+    require(c.panel==Panel::Help,"main help");
+    click(c,Resume);
+    require(c.panel==Panel::Main,"leave help");
+    settings(c);
+    c.key(VK_F2,false,false);
+    require(c.panel==Panel::Maps,"open skirmish");
+    click(c,CancelMatch);
+    require(c.panel==Panel::Main,"cancel skirmish");
+    click(c,FrontBattle);
+    click(c,Change+int(Arena::Polar));
+    for(int i=0;i<formationCount;i++) {
+        click(c,Preset+i);
+        const auto expected=formation(i);
+        require(c.setup.players==expected.players && c.setup.alliance==expected.alliance,"team preset");
+    }
+    require(c.setup.players==maxPlayers,"eight slots");
+    auto expected=c.setup;
+    for(int i=1;i<maxPlayers;++i) {
+        for(int n=0;n<i%3+1;++n) click(c,SkillChoice+i);
+        for(int n=0;n<i%4+1;++n) click(c,StyleChoice+i);
+        expected.difficulty[i]=Difficulty((int(Difficulty::Normal)+i%3+1)%3);
+        expected.tactic[i]=Tactic((i%4+1)%4);
+        require(c.setup.difficulty==expected.difficulty && c.setup.tactic==expected.tactic,"individual AI settings");
+    }
+    click(c,StartMatch);
+    auto& b=c.battle;
+    require(!c.mainBackground && c.panel==Panel::None && b.arena==Arena::Polar &&
+            b.settings.players==maxPlayers && b.settings.difficulty==expected.difficulty &&
+            b.settings.tactic==expected.tactic,"match inherits AI settings");
+    if(c.staging) click(c,Begin);
+    require(c.playing(),"start playing");
+    c.tick();
+    c.key('G',false,false);
+    const auto army=c.selected;
+    const auto ticks=b.ticks;
+    require(ticks>0 && !army.empty(),"live match");
+    click(c,Pause);
+    click(c,OpenSettings);
+    require(c.panel==Panel::Settings && !c.playing(),"pause settings");
+    click(c,OptionsBack);
+    require(c.panel==Panel::Pause,"settings back to pause");
+    click(c,ReturnHome);
+    require(c.panel==Panel::Main && c.canContinue && !c.playing(),"suspended match");
+    click(c,FrontResume);
+    require(c.playing() && !c.mainBackground && b.ticks==ticks && c.selected==army &&
+            b.arena==Arena::Polar && b.settings.tactic==expected.tactic,"resume same match");
+    c.tick();
+    require(b.ticks>ticks,"match advances after resume");
+}
+}
+int main() try {
+    resources();
+    play(960,540);
+    play(1920,1080);
+    play(3440,1369);
+    return 0;
+} catch(const std::exception& e) {
+    std::cerr<<"Menu test failed: "<<e.what()<<'\n';
+    return 1;
+}

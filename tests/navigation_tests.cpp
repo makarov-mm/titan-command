@@ -1,4 +1,4 @@
-#include "battle.hpp"
+#include "developed.hpp"
 #include "water.hpp"
 
 #include <algorithm>
@@ -22,8 +22,8 @@ void movementClasses() {
     for (int r=0;r<int(Role::Custom);++r) {
         u.role=Role(r);
         u.design=spec(u.role).design;
-        const auto expected=u.role==Role::Helicopter ? Mobility::Air :
-                            u.role==Role::Gunboat ? Mobility::Water : Mobility::Land;
+        const auto expected=producer(u.role)==Structure::Helipad ? Mobility::Air :
+                            producer(u.role)==Structure::Shipyard ? Mobility::Water : Mobility::Land;
         check(mobility(u)==expected,"wrong movement class for standard unit");
     }
     u.role=Role::Custom;
@@ -60,14 +60,22 @@ Ports commission(Battle& b) {
     check(!b.passable(offshore,Mobility::Water) && !b.passable(offshore,Mobility::Hover),
           "water paths must stay inside the playable map");
     if(b.arena==Arena::Desert) {
-        const Vec3 a{-86.0836f,0,-32.2261f},beyond{-60,0,12};
+        // The elbow at (-405,-175) sits just inside a 5.8 m hull.
+        const Vec3 a{-410.7f,0,-205},beyond{-410.7f,0,-140};
+        const Vec3 offset{-.2f,0,0};
+        check(b.traversable(a+offset,beyond+offset,Mobility::Water),"a hull just outside the bend clears it");
         check(b.passable(a,Mobility::Water) && b.passable(beyond,Mobility::Water) &&
               !b.traversable(a,beyond,Mobility::Water),"a grazing hull clips the bend in the wadi");
     }
     if (b.arena==Arena::Pier) {
+        const Vec3 inside{325.7f,0,450},outside{325.95f,0,450};
+        check(!titan::clearsShore(b.arena,inside,outside,1,5.8f) &&
+              !titan::clearsShore(b.arena,outside,inside,1,5.8f) &&
+              !titan::clearsShore(b.arena,inside,inside,1,5.8f) &&
+              titan::clearsShore(b.arena,outside,outside,1,5.8f),"shore clearance checks both endpoints");
         // The quay intrudes between two wet points. There is no intervening
         // building, so only a continuous shoreline test rejects this shortcut.
-        const Vec3 north{72,0,-68}, south{72,0,-14};
+        const Vec3 north{360,0,-340}, south{360,0,-70};
         check(b.passable(north,Mobility::Water) && b.passable(south,Mobility::Water),
               "both ends of the quay shortcut must be navigable water");
         check(b.traversable(north,south,Mobility::Hover) &&
@@ -78,15 +86,15 @@ Ports commission(Battle& b) {
     Ports p;
     for (int t:{0,1}) {
         bool inland=false;
-        for (int z=-105;z<=105 && !inland;z+=5) for (int x=-105;x<=105 && !inland;x+=5) {
-            const Vec3 v{float(x),0,float(z)};
+        for (int z=-54;z<=54 && !inland;z+=4) for (int x=-54;x<=54 && !inland;x+=4) {
+            const Vec3 v=b.bases[t]+Vec3{float(x),0,float(z)};
             if (titan::waterDepth(b.arena,v)>-20 || b.canBuild(Structure::Factory,v,t)) continue;
             check(!b.build(Structure::Shipyard,v,t),"shipyard on open inland ground");
             inland=true;
         }
         check(inland,"no inland construction site");
         const auto berths=b.berths(t);
-        check(!berths.empty(),"missing opening berth");
+        check(!berths.empty(),"missing berth beside the developed yard");
         for (auto v:berths) check(!b.canBuild(Structure::Shipyard,v,t),"invalid suggested berth");
         const Vec3 point=*std::min_element(berths.begin(),berths.end(),[&](Vec3 a,Vec3 c){
             return length(a-b.bases[t])<length(c-b.bases[t]);
@@ -118,7 +126,7 @@ Ports commission(Battle& b) {
         check(length(u.pos-p.exit[u.team])<1,"launch must use the yard's own exit");
         p.boat[u.team]=u.id;
     }
-    check(p.boat[0]!=p.boat[1] && length(p.exit[0]-p.exit[1])>90,"two distinct ports");
+    check(p.boat[0]!=p.boat[1] && length(p.exit[0]-p.exit[1])>800,"two distinct ports");
     std::erase_if(b.units,[](const Unit& u){return u.team==1;});
     return p;
 }
@@ -137,14 +145,17 @@ void cruise(Battle b, const Ports& p) {
             check(b.traversable(last,v,Mobility::Water),"ship route cuts through a bank");
             last=v;
         }
-        advance(b,24*tickRate);
+        advance(b,105*tickRate);
         check(length(b.find(ship)->pos-p.exit[port])<1,"ship missed its destination");
     }
 }
 
 void coastalFire(Battle b, const Ports& p) {
-    b.attack({p.boat[0]},p.yard[1]);
-    advance(b,22*tickRate);
+    check(!b.attack({p.boat[0]},p.yard[1]),"ship cannot target an unseen port");
+    check(!b.move({p.boat[0]},p.exit[1]),"scouting route to enemy shore");
+    for(int tick=0;tick<95*tickRate && !b.canSee(0,b.building(p.yard[1])->pos);++tick) b.step();
+    check(b.attack({p.boat[0]},p.yard[1]),"attack scouted port");
+    advance(b,105*tickRate);
     const auto* target=b.building(p.yard[1]);
     check(!target || target->hp<target->maxHp,"gunboat did not engage the enemy port");
 }
@@ -162,7 +173,7 @@ void islandDetour(Battle b, const Ports& p) {
     b.stop({id});
     b.units.front().pos=start;
     check(!b.move({id},end) && b.find(id)->path.size()>1,"no detour around island");
-    advance(b,8*tickRate);
+    advance(b,24*tickRate);
     check(length(b.find(id)->pos-end)<1,"island detour never completed");
 }
 
@@ -183,7 +194,7 @@ void blockedExit(Battle b, const Ports& p) {
     check(length(b.find(second)->pos-p.exit[0])>8,"automatic departure did not clear the launch lane");
     check(!b.move({first,second},p.exit[1]),"fleet order");
     for (int id:{first,second}) check(!b.find(id)->path.empty(),"missing formation order");
-    advance(b,20*tickRate);
+    advance(b,105*tickRate);
     for (int id:{first,second}) check(length(b.find(id)->pos-p.exit[1])<24,"fleet did not reach far port");
 }
 
@@ -217,7 +228,7 @@ int main() {
     for (int i=0;i<titan::arenaCount;++i) {
         std::printf("Testing %s\n",titan::arenaCodes[i].data());
         Battle b;
-        b.reset(Arena(i));
+        developed(b,Arena(i));
         b.autoplay={false,false};
         const auto ports=commission(b);
         cruise(b,ports);

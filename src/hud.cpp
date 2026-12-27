@@ -23,16 +23,25 @@ static_assert(columns * 9 >= 2 * Hud::maxGlyphs);
 static_assert(sheetHeight + sheetHeight/4 <= previewTop);
 static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
 
-// Keep a north-up coastline for each sector in the vacant area under the
-// half-scale glyphs. The radar and the sector selector each use a single quad.
+// The coastline is stored in world XZ order. Projecting the four texture
+// corners rotates the entire radar surface without rebuilding the atlas.
 constexpr int radarW=321, radarH=241, radarTop=704;
 static_assert(radarTop >= sheetHeight + sheetHeight/2 && radarTop+radarH<=Atlas::height);
 static_assert(previewWidth + radarW*arenaCount <= Atlas::width);
 
-Ink radarColor(float depth) {
-    if(depth<-.65f) return rgb(0x172b33);
-    if(depth<1.f) return rgb(0x54b1c2);
-    const float t=smoothstep(1.f,13.f,depth);
+Ink radarColor(Arena arena,Vec3 point) {
+    const auto depth=waterDepth(arena,point);
+    // Bake the same traversable surfaces as the simulation into the atlas
+    // once. Keep the land palette muted under the live tactical symbols.
+    if(depth<-.65f) {
+        switch(surfaceAt(arena,point)) {
+            case Surface::Mud:return rgb(0x3b342d);
+            case Surface::Road:return rgb(0x334651);
+            default:return rgb(0x172b33);
+        }
+    }
+    if(depth<4.f) return rgb(0x54b1c2);
+    const float t=smoothstep(4.f,44.f,depth);
     const auto green=uint32_t(lerp(119.f,62.f,t));
     const auto blue=uint32_t(lerp(156.f,103.f,t));
     return rgb(0x140000u | (green<<8) | blue);
@@ -45,7 +54,7 @@ void makeRadarMaps(Atlas& atlas) {
             auto* dst=atlas.pixels.data()+(radarTop+y)*Atlas::width+previewWidth+i*radarW;
             for(int x=0;x<radarW;++x) {
                 const float east=kLimit*(2.f*x/(radarW-1)-1.f);
-                dst[x]=radarColor(waterDepth(Arena(i),{east,0,z}));
+                dst[x]=radarColor(Arena(i),{east,0,z});
             }
         }
     }
@@ -107,7 +116,7 @@ struct FontSheet {
 // The three-by-two arena sheet is a bottom-up, 24-bit BGR bitmap.
 void loadPreviews(Atlas& atlas, const std::filesystem::path& path) {
     constexpr int width = previewWidth, height = 2 * 208;
-    static_assert(width <= Atlas::width && previewTop + height == Atlas::height);
+    static_assert(width <= Atlas::width && previewTop + height <= Atlas::height);
     std::ifstream file(path, std::ios::binary);
     BITMAPFILEHEADER header{};
     BITMAPINFOHEADER info{};
@@ -118,7 +127,7 @@ void loadPreviews(Atlas& atlas, const std::filesystem::path& path) {
         throw std::runtime_error("Missing or invalid arena previews in assets/arenas.bmp");
     file.seekg(header.bfOffBits);
     std::array<unsigned char, width * 3> row{};
-    for (int y = Atlas::height - 1; y >= previewTop; --y) {
+    for (int y = previewTop + height - 1; y >= previewTop; --y) {
         if (!file.read(reinterpret_cast<char*>(row.data()), row.size()))
             throw std::runtime_error("Incomplete arena preview sheet");
         auto* dst = atlas.pixels.data() + y * Atlas::width;
@@ -135,10 +144,80 @@ void quad(std::vector<OverlayVertex>& out, OverlayVertex a, OverlayVertex b,
 }
 } // namespace
 
+RadarProjection::RadarProjection(const Camera& camera,Rect bounds) {
+    const auto right=camera.right(),down=camera.down();
+    const float width=2*kLimit*(std::abs(right.x)+std::abs(right.z));
+    const float height=2*kLimit*(std::abs(down.x)+std::abs(down.z));
+    const float scale=.98f*std::min(bounds.w/width,bounds.h/height);
+    center={bounds.x+.5f*bounds.w,bounds.y+.5f*bounds.h};
+    east=Vec2{right.x,down.x}*scale;
+    south=Vec2{right.z,down.z}*scale;
+}
+
+Vec3 RadarProjection::unproject(Vec2 p) const {
+    const float area=cross(east,south);
+    p-=center;
+    return {cross(p,south)/area,0,cross(east,p)/area};
+}
+
+bool RadarProjection::contains(Vec2 p) const {
+    const Vec3 point=unproject(p);
+    return std::max(std::abs(point.x),std::abs(point.z))<=kLimit+.01f;
+}
+
+std::vector<Vec2> RadarProjection::footprint(const Camera& camera) const {
+    // Clip the tactical camera's ground trapezoid against world bounds first.
+    // A screen-space rectangle would include the empty corners of the radar.
+    std::vector<Vec3> polygon,next;
+    polygon.reserve(8);
+    next.reserve(8);
+    const float right=camera.width-camera.sidebar;
+    for(Vec2 screen:{Vec2{0,0},{right,0},{right,camera.height},{0,camera.height}})
+        polygon.push_back(camera.atHeight(screen,0));
+    for(int axis:{0,2}) for(float sign:{-1.f,1.f}) {
+        if(polygon.empty()) return {};
+        next.clear();
+        auto a=polygon.back();
+        float da=kLimit-sign*a[axis];
+        for(Vec3 b:polygon) {
+            const float db=kLimit-sign*b[axis];
+            if((da<0)!=(db<0)) next.push_back(lerp(a,b,da/(da-db)));
+            if(db>=0) next.push_back(b);
+            a=b;
+            da=db;
+        }
+        polygon.swap(next);
+    }
+    std::vector<Vec2> result;
+    result.reserve(polygon.size());
+    for(Vec3 p:polygon) result.push_back(project(p));
+    return result;
+}
+
 Rect Hud::radarUV(Arena arena) {
     return {previewWidth+int(arena)*radarW+.5f,radarTop+.5f,radarW-1.f,radarH-1.f};
 }
 
+void Hud::radarImage(const RadarProjection& radar,Arena arena) {
+    const Rect uv=radarUV(arena);
+    const auto corner=[&](float x,float z) {
+        const Vec2 texel{(uv.x+x*uv.w)/Atlas::width,(uv.y+z*uv.h)/Atlas::height};
+        const Vec3 position{(2*x-1)*kLimit,0,(2*z-1)*kLimit};
+        return OverlayVertex{radar.project(position),texel,rgb(0xffffff)};
+    };
+    quad(*vertices,corner(0,0),corner(1,0),corner(1,1),corner(0,1));
+}
+
+void Hud::radarFog(const RadarProjection& radar,const Battle& battle) {
+    if(battle.sight.empty()) return;
+    const auto at=[&](float x,float z) {
+        const Vec3 position{(2*x-1)*kLimit,0,(2*z-1)*kLimit};
+        return OverlayVertex{radar.project(position),{x-20.f,z},white};
+    };
+    quad(*vertices,at(0,0),at(1,0),at(1,1),at(0,1));
+}
+
+void bakePortraits(Atlas& atlas);
 Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
     Atlas atlas;
     atlas.pixels.resize(Atlas::width * Atlas::height, 0x00ffffffu);
@@ -207,6 +286,7 @@ Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
             }
         }
     }
+    bakePortraits(atlas);
     atlas.pixels.front() = 0xffffffffu;
     return atlas;
 }
@@ -248,6 +328,29 @@ void Hud::rect(Rect r, Ink ink) {
     if (r.w <= 0 || r.h <= 0) return;
     quad(*vertices, {{r.x,r.y},solid,ink}, {{r.x+r.w,r.y},solid,ink},
                     {{r.x+r.w,r.y+r.h},solid,ink}, {{r.x,r.y+r.h},solid,ink});
+}
+
+void Hud::gradient(Rect r,Ink start,Ink end,bool horizontal) {
+    const auto [x,y,w,h]=r;
+    if(w<=0 || h<=0) return;
+    quad(*vertices, {{x,y},solid,start}, {{x+w,y},solid,horizontal?end:start},
+                   {{x+w,y+h},solid,end},{{x,y+h},solid,horizontal?start:end});
+}
+
+// Opposing chamfers. Match the ramp across the translucent face.
+void Hud::plate(Rect r,Ink top,Ink bottom,float cut) {
+    const auto [x,y,w,h]=r;
+    if(w<=0 || h<=0) return;
+    const float d=std::min({cut,w*.5f,h*.5f});
+    auto vertex=[&](float a,float b) {
+        const float u=b/h;
+        Ink c=0;
+        for(int i=0;i<32;i+=8)
+            c|=uint32_t(float((top>>i)&255)*(1-u)+float((bottom>>i)&255)*u+.5f)<<i;
+        return OverlayVertex{{x+a,y+b},solid,c};
+    };
+    const auto a=vertex(0,0),b=vertex(w-d,0),c=vertex(w,d),e=vertex(w,h),f=vertex(d,h),g=vertex(0,h-d);
+    vertices->insert(vertices->end(),{a,b,c,a,c,e,a,e,f,a,f,g});
 }
 
 void Hud::outline(Rect r, Ink ink, float width) {
@@ -347,6 +450,9 @@ struct Stencil {
 };
 
 void Stencil::roleIcon(int role) {
+    if(role==int(Role::Strider))role=int(Role::Brawler);
+    if(role==int(Role::Bomber))role=int(Role::Helicopter);
+    if(role==int(Role::Corvette))role=int(Role::Gunboat);
     switch (role) {
     case 0: // Brawler. Recessed visor, twin cannon jackets and armored boots.
         plate({{15,10},{17,6},{25,6},{27,10}});
@@ -438,20 +544,82 @@ void Stencil::roleIcon(int role) {
         stroke({31,18},{40,13});
         for (float x : {4.f,17.f,30.f}) bar(x,36,9,2.5f);
         break;
-    case 9: // Helicopter
-        bar(8,6,33,3);
-        bar(23,9,4,5);
-        plate({{13,21},{17,14},{29,14},{27,25},{18,25}});
-        plate({{31,14},{40,21},{40,25},{29,25}});
-        plate({{4,15},{16,17},{14,21},{4,19}});
-        bar(3,10,3,14);
-        bar(0,15,9,3);
-        stroke({22,27},{19,32});
-        stroke({31,27},{34,32});
-        bar(13,32,24,3);
-        stroke({36,34},{40,31});
+    case 9: // Warden. Four ducted rotors and narrow central armor.
+        plate({{16,14},{21,4},{26,14},{24,33},{18,33}});
+        for(bool flip:{false,true}) {
+            mirror=flip;
+            stroke({12,12},{19,20},4);
+            stroke({12,30},{19,22},4);
+            for(float y:{9.f,33.f}) {
+                loop({8,y},6,3);
+                dot({8,y},2);
+            }
+        }
         break;
-    case 10: // Editable blueprint
+    case 10: // Repair truck. Folded boom and lifting cable.
+        bar(2,27,38,4);
+        plate({{4,25},{4,19},{12,19},{15,25}});
+        plate({{26,25},{26,15},{34,15},{39,21},{39,25}});
+        stroke({9,19},{20,6},5);
+        stroke({20,6},{35,4},4);
+        bar(34,5,2,6);
+        dot({35,12},2);
+        for(float x:{8.f,18.f,33.f}) dot({x,36},4);
+        break;
+    case 11: // Flame tank
+        plate({{2,33},{38,33},{34,39},{6,39}});
+        plate({{2,31},{4,26},{30,26},{38,31}});
+        bar(3,16,5,9);
+        plate({{10,24},{10,15},{19,15},{24,24}});
+        stroke({18,19},{28,12},5);
+        plate({{27,10},{26,4},{30,7},{30,13}});
+        plate({{30,7},{37,1},{35,8},{30,13}});
+        plate({{30,13},{35,8},{41,10},{33,14}});
+        break;
+    case int(Role::Carrier):
+        for(float x:{8.f,34.f})for(float y:{8.f,34.f}) {
+            dot({x,y},6);
+            stroke({x,y},{21,21},4);
+        }
+        bar(16,6,10,30);
+        break;
+    case int(Role::APC):
+        plate({{3,24},{10,13},{34,13},{39,24}});
+        plate({{2,27},{40,27},{34,35},{8,35}});
+        bar(11,7,9,5);
+        break;
+    case int(Role::Dropship):
+        bar(1,6,18,3); bar(23,6,18,3);
+        bar(9,8,2,8); bar(31,8,2,8);
+        plate({{2,24},{8,15},{34,15},{40,24},{33,30},{9,30}});
+        bar(7,33,27,3);
+        break;
+    case int(Role::LandingCraft):
+        plate({{1,21},{41,21},{34,33},{9,33}});
+        bar(7,11,12,8);bar(12,5,3,7);
+        bar(25,15,12,4);
+        break;
+    case int(Role::Submarine):
+        plate({{1,24},{8,18},{34,18},{41,24},{33,30},{8,30}});
+        bar(15,10,9,9);bar(19,5,3,7);bar(19,5,7,3);
+        break;
+    case int(Role::Bastion):
+        plate({{2,28},{40,28},{34,37},{8,37}});
+        bar(7,18,20,8);
+        stroke({19,22},{36,5},6);
+        break;
+    case int(Role::Tank):
+        bar(3,25,36,9);bar(9,15,19,8);bar(25,16,15,4);break;
+    case int(Role::Medic):
+        bar(15,4,12,34);bar(4,15,34,12);break;
+    case int(Role::Heavy):
+        plate({{3,16},{11,7},{31,7},{39,16},{39,21},{3,21}});
+        bar(7,24,28,5);bar(13,31,16,6);break;
+    case int(Role::Minelayer):
+        loop({21,22},12,5);bar(18,3,6,6);bar(2,19,6,6);bar(34,19,6,6);bar(17,18,8,8);break;
+    case int(Role::Crawler):
+        bar(3,29,36,8);bar(5,16,11,11);bar(19,10,17,17);bar(24,4,7,5);break;
+    case int(Role::Custom): // Editable blueprint
         bar(4,3,28,3);
         bar(4,6,3,33);
         bar(7,36,25,3);
@@ -465,7 +633,16 @@ void Stencil::roleIcon(int role) {
 }
 
 void Stencil::buildingIcon(int index) {
-    switch (index) {
+    switch(Structure(index)) {
+        case Structure::Wall:
+            for(float y:{6.f,26.f}) {bar(2,y,18,8);bar(22,y,18,8);}
+            bar(2,16,8,8);bar(12,16,18,8);bar(32,16,8,8);return;
+        case Structure::Tech:plate({{17,3},{25,3},{25,16},{37,36},{5,36},{17,16}});return;
+        case Structure::Reactor:bar(3,14,10,23);bar(16,6,10,31);bar(29,14,10,23);return;
+        case Structure::Jammer:stroke({4,9},{38,34},4);stroke({4,34},{38,9},4);bar(19,5,4,34);return;
+        default:break;
+    }
+    switch (index>=int(Structure::Turret)?10+index-int(Structure::Turret):index) {
     case 0: // Headquarters
         bar(19,1,3,13);
         plate({{22,2},{34,4},{32,10},{22,9}});
@@ -560,6 +737,15 @@ void Stencil::buildingIcon(int index) {
             bar(x,top+11,8,20-top);
         }
         bar(2,33,38,5);
+        break;
+    case 13: // Flame turret
+        plate({{4,39},{10,33},{32,33},{38,39}});
+        plate({{9,31},{12,22},{21,19},{28,22},{31,31}});
+        bar(3,20,5,11);
+        stroke({21,22},{28,14},6);
+        plate({{25,12},{21,4},{28,7},{30,15}});
+        plate({{28,7},{36,1},{35,9},{30,15}});
+        plate({{30,15},{35,9},{41,13},{34,16}});
         break;
     }
 }

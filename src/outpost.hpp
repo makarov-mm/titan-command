@@ -22,15 +22,15 @@ inline const auto hazard = metal({.99f, .53f, .035f});
 struct Livery {
     Color hull, stripe, lamp;
 };
-inline const Livery liveries[]{
-    {metal({.025f, .22f, .63f}), ivory, tinted(Material::Neon, {.008f, .59f, 1})},
-    {metal({.67f, .023f, .017f}), hazard, tinted(Material::Neon, {1, .05f, .006f})},
-    {hazard, ivory, tinted(Material::Neon, {1, .48f, .012f})}
-};
+// Reserved vertex material IDs. scene.vert maps these to the owner's paint
+// and the original surface finish. Neutral drills keep their fixed pigments.
+enum PaintRole : std::uint8_t { Hull=32, Stripe, Lamp, Accent, Visor };
+inline const Livery playerPaint{ivory.withAlpha(Hull), ivory.withAlpha(Stripe), ivory.withAlpha(Lamp)};
+inline const Livery neutralPaint{hazard, ivory, tinted(Material::Neon, {1, .48f, .012f})};
 
 struct Kit : MeshBuilder {
     Livery paint;
-    explicit Kit(int owner) : paint(liveries[owner]) {}
+    explicit Kit(int variant) : paint(variant==2 ? neutralPaint : playerPaint) {}
 
     void plate(Color finish, Vec3 p, Vec3 half, float cut = 0) {
         color = finish;
@@ -79,11 +79,18 @@ inline Mat4 ry(float a) { return toMat4(Quat::axisAngle(up, a), {}); }
 inline Mat4 rz(float a) { return toMat4(Quat::axisAngle(back, a), {}); }
 
 // Absolute index ranges. A moving part has its own bearing at local (0,0,0).
-struct Assembly { MeshRange body{}, moving{}; };
+struct Assembly { MeshRange body{}, moving{}, barrel{}; };
 struct Outpost {
     Assembly structures[2][int(Structure::Count)]{};
     Assembly drills[3]{};
-    MeshRange mineral[3]{};
+    // Each prefix contains the same gravel and a growing number of gems.
+    // Depletion therefore never rerolls the surviving crystals.
+    std::array<MeshRange,37> mineral{}, prismatic{};
+    MeshRange deposit(int amount, int initial,bool rich=false) const {
+        const auto fraction = float(std::clamp(amount,0,std::max(initial,0))) / std::max(initial,1);
+        const float density=std::min(1.f,float(initial)/200.f);
+        return (rich?prismatic:mineral)[std::size_t(std::ceil(fraction*density*(mineral.size()-1)))];
+    }
 };
 
 Outpost buildOutpost(WorldData& world);

@@ -2,38 +2,85 @@
 #include "layout_ui.hpp"
 #include "arena/arena.hpp"
 #include "world/materials.hpp"
+#include "mech/locomotion.hpp"
 #include <unordered_set>
 
 namespace tc {
 void drawEffects(Hud& hud,const Camera& camera,const Battle& battle);
+float effectRadius(const Effect& effect);
 namespace {
 bool includes(const std::vector<int>& ids, int id) { return std::find(ids.begin(),ids.end(),id)!=ids.end(); }
-int tile(float coordinate) {return std::clamp(int((coordinate+120)/15),0,15);}
+// Group vehicles by their job, not by chassis, paint or blueprint name.
+// A second laser and a different roof mount change a custom tank's role.
+int unitClass(const Unit& u) {
+    if(u.role==Role::Gunboat || u.role==Role::Helicopter)
+        return int(u.role)+32*u.design.left;
+    if(u.role==Role::Custom)
+        return int(u.role)+32*(3*u.design.roof+u.design.left+u.design.right);
+    return int(u.role);
 }
-void Client::reset(Arena arena,bool demo) {
+int tile(float coordinate) {
+    return std::clamp(int((coordinate+kLimit)/groundTileSize),0,groundTiles-1);
+}
+
+// Fit daylight to the portion of the map visible in this frame. Padding
+// keeps nearby off-screen shadow casters, the snapped origin avoids shimmer.
+void daylight(Uniforms& scene,const Camera& cam,bool studio) {
+    const auto sun=studio?normalize(Vec3{.32f,1.12f,-.69f}):normalize(Vec3{-.79f,.89f,.38f});
+    Aabb bounds;
+    constexpr float border=kLimit+42.f;
+    for(float x:{0.f,cam.width-cam.sidebar}) for(float y:{0.f,cam.height}) {
+        const auto p=cam.atHeight({x,y},0);
+        bounds.add(Vec3{std::clamp(p.x,-border,border),0,std::clamp(p.z,-border,border)});
+    }
+    const float radius=studio?19.f:std::max(80.f,length(bounds.extent())+56.f);
+    const float distance=std::max(310.f,1.8f*radius);
+    const Vec3 origin=studio?Vec3{}:bounds.center();
+    scene.light=orthographicReversed(radius,radius,2.f,2*distance+10)*
+        viewMatrix(origin+sun*distance,-sun,{0,1,0});
+    if(!studio) for(int axis:{0,1}) {
+        float& offset=scene.light.col[3][axis];
+        offset=std::round(offset*(shadowSize*.5f))/(shadowSize*.5f);
+    }
+    scene.sun={sun,0};
+    scene.grid={kLimit,groundTileSize,float(groundTiles),studio?1.f:radius/185.f};
+}
+}
+void Client::reset(Arena arena,bool demo,Skirmish options) {
+    mainBackground=canContinue=false;
+    audio.menu(false);
+    exhibition.reset();
+    menuTrails.clear();
+    menuOrigins.clear();
+    ambienceDelay=mechanicalDelay=impactGuard=0;
     const bool load=world.chunks.empty() || arena!=battle.arena;
-    battle.reset(arena);
+    battle.reset(arena,options);
+    prepareSetup();
+    tool=None;
     battle.autoplay[0]=demo;
     if(load && renderer) {
         world={};
         buildArena(world,arena);
         MeshBuilder plane;
-        plane.quad({-560,0,560},{560,0,560},{560,0,-560},{-560,0,-560});
+        plane.quad({-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1});
         studio={world.mesh.indexCount(),plane.mesh.indexCount()};
         world.mesh.append(plane.mesh);
-        water=arena==Arena::Pier?studio:MeshRange{};
+        water=studio;
         models.build(world);
         renderer->upload(world.mesh);
         world.mesh={};
     }
     cancelDrag();
+    trails.clear();
+    trailOrigins.clear();
     groups={};
+    refitting=refitPad=-1;
+    lastUnit=-1;
     selected.clear();
-    if(!demo) for(auto& u:battle.units) if(u.team==0 && isVehicle(u.role)) selected.push_back(u.id);
-    camera.turn=demo?0:1;
-    camera.span=demo?234.f:183.f;
+    if(!demo) for(auto& u:battle.units) if(u.team==0 && (isVehicle(u.role) || u.role==Role::Tank)) selected.push_back(u.id);
+    camera.turn=1;
     camera.sidebar=330*scale();
-    camera.center(demo?Vec3{}:Vec3{0,0,73});
+    camera.center(onGround(arena,battle.bases[0]+Vec3{0,0,-26}));
     staging=!demo;
     panel=previous=Panel::None;
     hideUI=attackMode=false;
@@ -46,70 +93,347 @@ void Client::reset(Arena arena,bool demo) {
     berths.clear();
     nextBerthCheck=0;
 }
-void Client::tick() {
-    int owners[]={battle.relays[0].owner,battle.relays[1].owner,battle.relays[2].owner};
-    int before=0,after=0;
-    for(auto& b:battle.buildings) if(!b.team && b.progress>=1) ++before;
+// Tire and tread history is cosmetic. Fast-forwarding a capture and
+// playing the same number of live ticks must leave the same surface marks.
+constexpr int trailLife=9*tickRate;
+constexpr int snowLife=15*tickRate;
+static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
+                         std::unordered_map<int,Client::TrailOrigin>& trailOrigins) {
+    using TrailOrigin=Client::TrailOrigin;
+    // The title can advance several ticks in one frame and skip an exact
+    // second boundary. Expire by age so dead actors never accumulate.
+    std::erase_if(trailOrigins,[&](const auto& e){return battle.ticks-e.second.lastSeen>=tickRate;});
+    const auto stamp=[&](Vec3 p,Vec3 axis,int drive,float blood=0.f) {
+        const auto surface=battle.currentSurface(p);
+        if(surface==Surface::Water) return;
+        const float pressure=surface==Surface::Mud?1.f:surface==Surface::Soil?.71f:.37f;
+        if(trails.size()>=4096) trails.pop_front();
+        trails.push_back({p,axis,drive,battle.ticks,pressure,blood,battle.weather.snow});
+    };
+    for(const auto& u:battle.units) {
+        if (mobility(u)!=Mobility::Land) continue;
+        if(!battle.canSeeUnit(0,u)) {
+            trailOrigins.erase(u.id);
+            continue;
+        }
+        const bool onFoot=infantry(u.role);
+        const float pi=kPi<float>;
+        const float phase=u.role==Role::Harvester?u.phase*(2*pi/10.f):u.phase;
+        const int contact=onFoot?int(u.phase/1.625f+.5f):int(phase/pi);
+        auto& start=trailOrigins.try_emplace(u.id,TrailOrigin{u.pos,contact}).first->second;
+        start.lastSeen=battle.ticks;
+        auto delta=u.pos-start.pos;
+        delta.y=0;
+        if(onFoot || u.design.drive==2) {
+            if(contact==start.step) continue;
+            start={u.pos,contact,0,battle.ticks};
+            if(lengthSq(u.velocity)<.01f || lengthSq(delta)>100.f) continue;
+            if(onFoot) {
+                const auto fwd=normalize(u.velocity);
+                const auto offset=Vec3{-fwd.z,0,fwd.x}*(contact%2?.28f:-.28f);
+                stamp(u.pos+offset+fwd*.65f,fwd*.85f,3);
+                continue;
+            }
+            // Ask the animation solver for the planted shoe. The Strider's
+            // second pair lands on the opposite side in the same half-cycle.
+            const bool four=u.role==Role::Strider;
+            const Vec3 rear=transformVector(mech::ry(-u.baseYaw),mech::Z*2.02f);
+            for(int j=0;j<1+int(four);++j) {
+                RigInput v{u.pos,u.velocity,u.role==Role::Harvester?u.baseYaw:u.yaw,u.pitch,
+                           phase+pi*j,u.recoil,u.hurt,0,battle.time,u.kit};
+                if(four) v.pos+=j?rear:-rear;
+                v.arena=battle.arena;
+                RigPose pose;
+                mech::locomotion(pose,u.team==0?0:1,v);
+                const auto& sole=pose.parts[mech::ShoeL+(contact+j)%2];
+                stamp(transformPoint(sole,{}),transformVector(sole,-mech::Z*2.9f),2);
+            }
+        } else {
+            if(lengthSq(delta)<4.f) continue;
+            if(lengthSq(delta)<49.f) {
+                const Vec3 mid=(start.pos+u.pos)*.5f;
+                if(u.design.drive==1) {
+                    // Sign selects the tread on the side of the impact.
+                    // Carry a diminishing stain for about ten metres.
+                    const auto fwd=normalize(delta);
+                    const auto side=Vec3{fwd.z,0,-fwd.x};
+                    const auto crossBody=[&](const Effect& e) {
+                        if(!e.fallenSoldier() || e.age<.25f || e.age>4.8f) return;
+                        const auto d=e.from-mid;
+                        const float across=dot(d,side);
+                        if(std::abs(across)<4.03f && std::abs(dot(d,fwd))<.5f*length(delta)+1.f &&
+                           battle.canSee(0,e.from))
+                            start.blood=across<0?-1.f:1.f;
+                    };
+                    for(const auto& e:battle.remains) crossBody(e);
+                    for(const auto& e:battle.effects) crossBody(e);
+                }
+                stamp(mid,delta,u.design.drive,start.blood);
+                start.blood=std::copysign(std::max(0.f,std::abs(start.blood)-length(delta)*.102f),start.blood);
+            } else start.blood=0;
+            start.pos=u.pos;
+        }
+    }
+    while (!trails.empty() && battle.ticks-trails.front().tick>=
+           trailLife+snowLife*std::min(trails.front().snow,battle.weather.snow))
+        trails.pop_front();
+}
+void Client::stepWorld() {
     battle.step();
+    if(battle.ticks%6==0) sampleTracks(battle,trails,trailOrigins);
+}
+
+void Client::tick() {
+    std::array<int,drillCount> owners;
+    for(int i=0;i<drillCount;++i) owners[i]=battle.relays[i].owner;
+    // Compare only allied ownership and Engineer jobs. Events in unseen
+    // hostile districts must not reveal changes behind the fog.
+    std::array<bool,citySiteCount> held{},rebuilding{};
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& site=battle.city[i];
+        if(site.depot) held[i]=battle.allied(0,site.owner);
+        if(site.bridge && site.worker>=0) if(auto u=battle.find(site.worker))
+            rebuilding[i]=battle.allied(0,u->team);
+    }
+    // Check each pending takeover after damage and ownership changes. An
+    // Engineer who finishes this tick may no longer be present afterwards.
+    std::vector<int> captures;
+    int before=0,after=0;
+    float baseHealth=0;
+    for(const auto& site:battle.buildings) if(!site.team && site.type==Structure::HQ) baseHealth+=site.hp;
+    for(const auto& u:battle.units) if(u.servicing && u.capturing && !u.team)
+        captures.push_back(u.repairId);
+    for(const auto& b:battle.buildings) if(!b.team && b.progress>=1) ++before;
+    stepWorld();
+    if(impactGuard<=0 && !battle.autoplay[0] && battle.winner<0) {
+        for(const auto& site:battle.buildings) if(!site.team && site.type==Structure::HQ) baseHealth-=site.hp;
+        if(baseHealth>.1f) { audio.play(Cue::Warning); impactGuard=11.f; }
+    }
     if(placing==Structure::Shipyard && battle.ticks>=nextBerthCheck) {
         berths=battle.berths();
         nextBerthCheck=battle.ticks+15;
     }
     for(auto& b:battle.buildings) if(!b.team && b.progress>=1) ++after;
-    if(after>before && !battle.autoplay[0]) {audio.play(Cue::Ready);commandMessage("Construction complete");}
-    if(!battle.building(selectedBuilding)) selectedBuilding=-1;
+    if(!battle.autoplay[0]) {
+        if(std::any_of(captures.begin(),captures.end(),[&](int id) {
+            const auto* site=battle.building(id);
+            return site && !site->team;
+        })) {
+            audio.play(Cue::Captured);
+            commandMessage("Building captured");
+        } else if(after>before) {audio.play(Cue::Ready);commandMessage("Construction complete");}
+    }
+    if(auto site=battle.building(selectedBuilding);!site || site->team) selectedBuilding=-1;
     std::erase_if(selected,[&](int id){return !battle.find(id);});
+    for(auto& group:groups) std::erase_if(group,[&](int id){return !battle.find(id);});
     for(auto& e:battle.effects) if(e.age==0) {
+        if(!battle.allied(0,e.team) && !battle.canSee(0,e.from)) continue;
         auto p=camera.screen(e.from);
-        const float pan=std::clamp(p.x/camera.width*2-1,-1.f,1.f);
-        float volume=(p.x<0||p.y<0||p.x>camera.width||p.y>camera.height)?.14f:.6f;
+        const float field=std::max(1.f,camera.width-camera.sidebar);
+        const float pan=std::clamp(p.x/field*2-1,-.94f,.94f);
+        const float distance=length(e.from-camera.focus);
+        const float volume=.88f/(1+distance*distance/34000.f);
         switch(e.kind) {
-            case Fx::Spawn: if(!e.team && !battle.autoplay[0]) {audio.play(Cue::Ready);commandMessage("Reinforcement deployed");} break;
+            case Fx::Refit: case Fx::Spawn:
+                if(!e.team && !battle.autoplay[0]) {
+                    audio.play(Cue::Ready);
+                    commandMessage(e.kind==Fx::Refit?"Refit complete":"Reinforcement deployed");
+                }
+                break;
             case Fx::Bullet:audio.play(Cue::Gun,pan,volume);break;
             case Fx::Laser:audio.play(Cue::Laser,pan,volume);break;
-            case Fx::Shell:case Fx::Rocket:audio.play(Cue::Shell,pan,volume);break;
+            case Fx::Flame:audio.play(Cue::Flame,pan,volume);break;
+            case Fx::Cannon:audio.play(Cue::Shell,pan,volume);break;
+            case Fx::Rocket:audio.play(Cue::Rocket,pan,volume);break;
+            case Fx::Shell:audio.play(Cue::Heavy,pan,volume);break;
+            case Fx::Wreck:
+                if(!e.fallenSoldier()) audio.play(e.structure!=Structure::Count?Cue::Collapse:Cue::Explosion,pan,volume);
+                break;
+            case Fx::Explosion:audio.play(e.phase>0?Cue::Collapse:Cue::Explosion,pan,volume);break;
             default: audio.play(Cue::Explosion,pan,volume);break;
         }
     }
-    for(int i=0;i<3;i++) if(owners[i]!=battle.relays[i].owner) {
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& site=battle.city[i];
+        if(site.depot && held[i]!=battle.allied(0,site.owner)) {
+            audio.play(held[i]?Cue::Invalid:Cue::Captured);
+            commandMessage(held[i]?"Repair depot lost":"Repair depot captured");
+        }
+        if(rebuilding[i] && site.open && titan::coverFor(battle.arena)[i].kind==titan::CoverKind::WestApproach) {
+            audio.play(Cue::Ready);
+            commandMessage("Crossing open");
+        }
+    }
+    for(int i=0;i<drillCount;i++) if(owners[i]!=battle.relays[i].owner) {
         const int team=battle.relays[i].owner;
+        if(team && owners[i]) continue;
         audio.play(team?Cue::Invalid:Cue::Captured);
         commandMessage(team?"Drill lost":"Drill captured");
     }
     if(battle.winner>=0) {
         panel=Panel::Result;
         hideUI=false;
-        audio.play(battle.winner?Cue::Defeat:Cue::Victory);
+        audio.play(battle.allied(0,battle.winner)?Cue::Victory:Cue::Defeat);
     }
 }
+bool Client::showingFinalBlast() const {
+    return panel==Panel::Result && battle.winner>=0 &&
+        std::any_of(battle.effects.begin(),battle.effects.end(),[](const Effect& fx) {
+            return fx.kind==Fx::Wreck && fx.structure==Structure::HQ && fx.age<1.65f;
+        });
+}
+void Client::soundscape(float seconds) {
+    impactGuard-=seconds;
+    if(muted || seconds<=0) return;
+    if((ambienceDelay-=seconds)<=0) {
+        const bool hangar=mainBackground || panel==Panel::Workshop;
+        const bool coastal=!hangar && waterDepth(battle.arena,camera.focus)>-105;
+        const float drift=std::sin(clock*.79f);
+        audio.play(hangar?Cue::Hangar:coastal?Cue::Surf:Cue::Wind,drift*.51f,
+                   panel==Panel::Pause?.25f:1.f);
+        ambienceDelay=coastal?1.86f:2.08f;
+    }
+    if(!playing() || (mechanicalDelay-=seconds)>0) return;
+    mechanicalDelay=.39f;
+    // Keep at most one visible source per mechanical layer. This makes a
+    // column sound near or far without its loudness scaling with army size.
+    struct Emitter { float distance=204.f,pan{}; };
+    Emitter sources[4];
+    const float width=std::max(1.f,camera.width-camera.sidebar);
+    const auto atDepot=[&](int id) {
+        return std::any_of(battle.city.begin(),battle.city.end(),[id](const CitySite& site){
+            return site.depot && site.worker==id;
+        });
+    };
+    for(const auto& u:battle.units) {
+        if(!battle.canSeeUnit(0,u)) continue;
+        const auto v=camera.screen(u.pos);
+        if(v.x<0 || v.y<0 || v.x>width || v.y>camera.height) continue;
+        const int sound=u.servicing || u.refitTicks>0 || (u.crossing>=0 && u.path.empty()) ||
+            (u.hp<u.maxHp && atDepot(u.id)) ? 0 :
+            u.role==Role::Harvester && u.extraction>0 && u.gathering?3:
+            mobility(u)==Mobility::Air?2:lengthSq(u.velocity)>4 && unitSize(u)>2?1:-1;
+        if(sound<0) continue;
+        const float d=length(u.pos-camera.focus);
+        if(d<sources[sound].distance) sources[sound]={d,v.x/width*2-1};
+    }
+    constexpr Cue cues[]={Cue::Weld,Cue::Treads,Cue::Rotor,Cue::Ore};
+    for(int i=0;i<4;i++) if(sources[i].distance<204)
+        audio.play(cues[i],sources[i].pan,.76f*(1.f-sources[i].distance/220.f));
+}
 void Client::update(float seconds) {
+    if(mainBackground && panel!=Panel::Workshop && exhibition) {
+        auto& menu=exhibition->battle;
+        const int stamp=menu.ticks/6;
+        exhibition->advance(seconds);
+        if(menu.ticks/6!=stamp) sampleTracks(menu,menuTrails,menuOrigins);
+    }
+    soundscape(seconds);
     noticeTime-=seconds;
     markerAge+=seconds;
     clock+=seconds;
+    // Keep the battle frozen after victory but finish the last explosion.
+    // Running Battle::step here would also apply pending impact damage.
+    if(panel==Panel::Result && battle.winner>=0) {
+        for(auto& fx:battle.effects) fx.age+=seconds;
+        battle.retireEffects(seconds);
+    }
     camera.sidebar=hideUI?0.f:330*scale();
-    hoverId=action(cursor)==None?hit(cursor,-1):-1;
+    if(!refitTarget() || battle.autoplay[0] || battle.winner>=0) refitting=refitPad=-1;
+    if(panel!=Panel::None || mapping || panning) camera.scrollSpeed={};
 }
 
 // A tile stores a span into the second half of a variable-size GPU buffer.
 // The CPU inserts a mark into every tile touched by its shadow or selection ring.
-void Client::groundMarks() {
+void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
     for(auto& bucket:tiles) bucket.clear();
     auto insert=[&](Vec4 v,float x,float z){
         for(int j=tile(v.y-z);j<=tile(v.y+z);++j)
-            for(int i=tile(v.x-x);i<=tile(v.x+x);++i) tiles[j*16+i].push_back(v);
+            for(int i=tile(v.x-x);i<=tile(v.x+x);++i) tiles[j*groundTiles+i].push_back(v);
     };
-    for(auto& c:coverFor(battle.arena))
-        insert({c.center.x,c.center.z,-c.half.x,c.half.z},c.half.x+10,c.half.z+10);
-    for(auto& b:battle.buildings) {
+    const auto visible=Frustum::fromMatrix(cam.matrix());
+    for(const auto& trail:(title?menuTrails:trails)) {
+        if(!visible.intersects(trail.mid,8.f) || !active.canSee(0,trail.mid)) continue;
+        // Segments are shorter than 7 m. Pack each horizontal component
+        // inside a 16 m bin carrying either drive type or remaining opacity.
+        const float snow=std::min(trail.snow,active.weather.snow);
+        const float age=float(active.ticks-trail.tick)/(trailLife+snowLife*snow);
+        const float pressure=lerp(trail.strength,1.f,snow);
+        const float fade=pressure*(1-smoothstep(.04f,.25f+.75f*pressure,age));
+        const float opacity=std::round(31*fade);
+        if(opacity<1) continue; // keep the second component positive, unlike range rings
+        const float extent=trail.drive==3?1.f:trail.drive==2?2.5f:7.f;
+        insert({trail.mid.x,trail.mid.z,100.f+16*trail.drive+trail.delta.x,
+                opacity*16.f+trail.delta.z},extent,extent);
+        const float stain=std::round(31*std::abs(trail.blood)*
+                          (1-smoothstep(.15f,.84f,float(active.ticks-trail.tick)/trailLife)));
+        if(stain>0) insert({trail.mid.x,trail.mid.z,100.f+16*(trail.blood<0?4:5)+trail.delta.x,
+                            stain*16.f+trail.delta.z},extent,extent);
+    }
+    // Negative size bands identify crater, old foundation and blood.
+    for(const auto& mark:active.scars) {
+        if(!visible.intersects(mark.pos,mark.halfX*2) || !active.canSee(0,mark.pos)) continue;
+        insert({mark.pos.x,mark.pos.z,(mark.foundation?-200.f:-100.f)-mark.halfX,mark.halfZ},
+               mark.halfX*1.35f,mark.halfZ*1.35f);
+    }
+    const auto pool=[&](const Effect& e) {
+        if(!e.fallenSoldier() || !visible.intersects(e.from,6.f) || !active.canSee(0,e.from)) return;
+        const float stain=smoothstep(.15f,.72f,e.age)*(1-smoothstep(3.9f,e.restLifetime(),e.age));
+        if(stain>.01f) insert({e.from.x,e.from.z,-301.85f,stain},3.f,3.f);
+    };
+    for(const auto& e:active.effects) pool(e);
+    for(const auto& e:active.remains) pool(e);
+    // Pool of light below each working lamp. The final component carries
+    // both the color temperature (warm 100, cool 200) and footprint.
+    for(const auto& lamp:world.lights) {
+        const float radius=lamp.radius*.44f;
+        const float kind=lamp.color.x>lamp.color.z?100.f:200.f;
+        insert({lamp.position.x,lamp.position.z,0.f,kind+radius},radius,radius);
+    }
+    const auto& terrain=coverFor(active.arena);
+    for(const auto& c:terrain) {
+        const int i=int(&c-terrain.data());
+        if(active.coverActive(i,true))
+            insert({c.center.x,c.center.z,-c.half.x,c.half.z},c.half.x+10,c.half.z+10);
+        else if(!active.city[i].bridge && active.city[i].knownStage==3)
+            insert({c.center.x,c.center.z,-200.f-c.half.x,c.half.z},c.half.x+2,c.half.z+2);
+    }
+    for(auto& b:active.buildings) {
+        if(!active.allied(0,b.team) && !active.canSee(0,b.pos)) continue;
         auto h=spec(b.type).half;
-        insert({b.pos.x,b.pos.z,-h.x,b.id==selectedBuilding && !hideUI?-h.z:h.z},h.x+10,h.z+10);
+        insert({b.pos.x,b.pos.z,-h.x,b.id==selectedBuilding && !title && !hideUI?-h.z:h.z},h.x+10,h.z+10);
+        if(b.type==Structure::Refinery && b.progress>=1.f) {
+            const auto dock=unloadPoint(b);
+            insert({dock.x,dock.z,0.f,20.f+b.team},6,6);
+        }
+    }
+    // Positive radius with a negative tag is a defense envelope. Store it
+    // in the ground grid so hills, shorelines and the perspective share it.
+    if(!title && !hideUI && panel==Panel::None) {
+        const auto* site=active.building(selectedBuilding);
+        const auto type=buildingMode()?placing:site?site->type:Structure::Count;
+        if(type!=Structure::Count && (spec(type).range>0 || type==Structure::Jammer) && (!buildingMode() || action(cursor)==None)) {
+            const Vec3 point=buildingMode()?buildPoint():site->pos;
+            const float radius=type==Structure::Jammer?jammerRadius:active.defenseRange(type);
+            const bool blocked=buildingMode() && active.canBuild(type,point);
+            const bool low=active.demand[0]>active.power[0] || (!buildingMode() && site && site->disabled);
+            insert({point.x,point.z,radius,blocked?-2.f:low?-3.f:-1.f},radius+12,radius+12);
+        }
     }
     std::unordered_set<int> chosen(selected.begin(),selected.end());
-    for(auto& u:battle.units) {
+    for(auto& u:active.units) {
+        if(!active.canSeeUnit(0,u)) continue;
+        if(!title && !hideUI && panel==Panel::None && selected.size()==1 && chosen.contains(u.id) && mobileJammer(u))
+            insert({u.pos.x,u.pos.z,mobileJammerRadius,-1.f},mobileJammerRadius+12,mobileJammerRadius+12);
         float r=unitSize(u)+.85f;
-        insert({u.pos.x,u.pos.z,r,!hideUI && chosen.contains(u.id)?float(1+u.team):0.f},r*2,r*2);
+        insert({u.pos.x,u.pos.z,r,!title && !hideUI && chosen.contains(u.id)?float(1+u.team):0.f},r*2,r*2);
         if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover) && lengthSq(u.velocity)>1.f)
             insert({u.pos.x,u.pos.z,0.f,wrapAngle(u.baseYaw)+(u.design.drive==3?12.f:0.f)},22.f,22.f);
+    }
+    for(const auto& e:active.effects) if(e.kind==Fx::Flame || e.kind==Fx::Explosion || e.kind==Fx::Wreck) {
+        if(!active.canSee(0,e.to)) continue;
+        const float r=effectRadius(e);
+        if(r>0) insert({e.to.x,e.to.z,0.f,30.f+r},r,r);
     }
     frame.ground.resize(tiles.size());
     size_t i=0;
@@ -118,78 +442,114 @@ void Client::groundMarks() {
         frame.ground.insert(frame.ground.end(),bucket.begin(),bucket.end());
         frame.ground[i++]={float(start),float(frame.ground.size()),0,0};
     }
+    active.packFog(frame.ground);
 }
 void Client::compose() {
+    hoverId=!tool && action(cursor)==None?hit(cursor,-1):-1;
+    targeting=attackCursor();
     frame.draws.clear();
     frame.overlay.clear();
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};
+    const bool title=mainBackground && panel!=Panel::Workshop && exhibition;
+    const auto& active=title?exhibition->battle:battle;
     const bool shop=panel==Panel::Workshop;
     Camera cam=camera;
     cam.sidebar=hideUI?0.f:330*scale();
+    if(title) {cam.turn=0;cam.sidebar=0;cam.focus=exhibition->focus;}
     if(shop) {
-        cam.sidebar=493*scale();
-        cam.focus={0,5,0};
-        cam.span=std::max(32.f,22.f*cam.width/cam.height);
-        cam.turn=1;
+        const auto& d=draft.design;
+        cam=camera.workshop(d.harvester,d.drive==2,493*scale());
+        if(!d.harvester && d.drive==2 && d.roof==2) cam.focus.y+=.92f;
     }
     scene.view=cam.matrix();
-    Vec3 sun=shop?normalize(Vec3{.32f,1.12f,-.69f}):normalize(Vec3{-.79f,1.14f,.38f});
-    float width=shop?19.f:185.f;
-    scene.light=orthographicReversed(width,width,2.f,630.f)*viewMatrix(sun*310.f,-sun,{0,1,0});
-    scene.eye={cam.eyeDir(),shop?clock:battle.time};
-    scene.sun={sun,float(battle.arena)};
-    scene.viewport={cam.width,cam.height,1/cam.ppm(),float(!shop && buildingMode())};
+    scene.lens={cam.focus,cam.inverseDistance()};
+    daylight(scene,cam,shop);
+    scene.eye={cam.eyeDir(),shop?clock:active.time};
+    scene.sun.w=float(active.arena);
+    if(!shop) {
+        const auto& weather=active.weather;
+        scene.weather={weather.clouds,weather.sun,weather.snow,weather.water};
+        scene.front={weather.drift.x,weather.drift.z,weather.rain,weather.snowfall};
+    }
+    scene.viewport={cam.width,cam.height,1/cam.ppm(),!shop && buildingMode()?buildCell:0.f};
     if(shop) {
         frame.ground.clear();
-        frame.draws.push_back({studio,{}, {6,0,0,0},false});
+        frame.draws.push_back({studio,Mat4::scale({560,1,560}), {6,0,0,0},false});
         Unit u{};
-        u.role=Role::Custom;
+        u.role=draft.role();
+        if(u.role==Role::Harvester) u.cargo=cargoCapacity*2/3;
+        // Leave room under the waterline and below the bomb racks in the studio.
+        if(u.role==Role::Gunboat) u.pos.y=1.6f;
+        if(u.role==Role::Helicopter) {u.pos.y=3.25f;u.bombs=3;}
         u.design=draft.design;
         u.kit=spec(u.design).kit;
         u.yaw=u.baseYaw=spin;
         u.elevation=.45f;
+        models.setColors(frame,battle);
         models.drawUnit(frame,world,u,Arena::Pier,clock);
         drawWorkshop();
         return;
     }
-    groundMarks();
-    if(water.indexCount) frame.draws.push_back({water,Mat4::translation({0,-4,0}),{2,0,0,0},false});
+    groundMarks(active,cam,title);
     const Frustum frustum=Frustum::fromMatrix(scene.view);
     for(auto& chunk:world.chunks) {
-        if(!chunk.castsShadow && !frustum.intersects(chunk.bounds)) continue;
-        auto range=chunk.lods[camera.span>270 && chunk.lods[1].indexCount?1:0];
+        const Vec3 pad=chunk.castsShadow?Vec3{48,48,48}:Vec3{};
+        if(!frustum.intersects({chunk.bounds.lo-pad,chunk.bounds.hi+pad})) continue;
+        const auto range=chunk.mesh;
         frame.draws.push_back({range,{},{},chunk.castsShadow});
     }
-    for(int i=0;i<3;++i) {
-        auto& r=battle.relays[i];
-        scene.relays[i]={r.pos.x,r.pos.z,float(r.owner),hideUI?0:relayRadius};
+    if(water.indexCount) {
+        const bool ocean=active.arena==Arena::Pier;
+        const float reach=kLimit+cam.span()+Camera::fieldHeight+128;
+        const auto base=Mat4::translation({0,ocean?-4.f:-48.f,0})*Mat4::scale({reach,1,reach});
+        frame.draws.push_back({water,base,{ocean?2.f:7.f,0,0,0},false});
     }
-    models.draw(frame,world,battle,cam);
-    if(buildingMode() && panel==Panel::None && action(cursor)==None) {
+    for(int i=0;i<drillCount;++i) {
+        auto& r=active.relays[i];
+        const bool seen=active.canSee(0,r.pos);
+        scene.relays[i]={r.pos.x,r.pos.z,float(seen?r.owner:-1),title || hideUI || !seen?0:relayRadius};
+    }
+    models.draw(frame,world,active,cam);
+    if(buildingMode() && placing!=Structure::Wall && panel==Panel::None && action(cursor)==None) {
         auto p=buildPoint();
-        models.preview(frame,placing,p,battle.canBuild(placing,p)==nullptr,
-                       placing==Structure::Shipyard?battle.shipyardYaw(p):0.f);
+        models.preview(frame,placing,p,active.canBuild(placing,p)==nullptr,
+                       placing==Structure::Shipyard?active.shipyardYaw(p):0.f);
     }
-    drawEffects(hud,cam,battle);
+    drawDust(active,cam,title);
+    drawEffects(hud,cam,active);
+    drawWeather(active,cam);
+    if(title || panel==Panel::Settings) {
+        drawFront();
+        if(panel!=Panel::Settings && panel!=Panel::Main) drawPanel();
+        return;
+    }
+    if(showingFinalBlast()) return;
     if(!hideUI) drawHud();
     if(panel!=Panel::None) drawPanel();
 }
 
 Rect Client::minimap() const { LayoutUI l(*this);return l.px(l.box(Mini)); }
+bool Client::onMap(Vec2 p) const {
+    const auto panelBounds=minimap();
+    return !hideUI && panelBounds.contains(p) && RadarProjection(camera,panelBounds).contains(p);
+}
 Vec2 Client::mini(Vec3 p) const {
-    Rect r=minimap();
-    return {r.x+(.5f+p.x/(2*kLimit))*r.w,r.y+(.5f+p.z/(2*kLimit))*r.h};
+    return RadarProjection(camera,minimap()).project(p);
 }
 Vec3 Client::mapPosition(Vec2 p) const {
-    Rect r=minimap();
-    return onGround(battle.arena,{(saturate((p.x-r.x)/r.w)-.5f)*2*kLimit,0,(saturate((p.y-r.y)/r.h)-.5f)*2*kLimit});
+    const auto worldPoint=RadarProjection(camera,minimap()).unproject(p);
+    return onGround(battle.arena,{std::clamp(worldPoint.x,-kLimit,kLimit),0,
+                                  std::clamp(worldPoint.z,-kLimit,kLimit)});
+}
+int Client::wallAt(Vec3 p) const {
+    for(const auto& b:battle.buildings) if(!b.team && b.type==Structure::Wall &&
+        b.pos.x==p.x && b.pos.z==p.z && b.hp>0) return b.id;
+    return -1;
 }
 Vec3 Client::buildPoint() const {
-    auto p=camera.pick(cursor,battle.arena);
-    p.x=2*std::round(p.x/2);
-    p.z=2*std::round(p.z/2);
+    auto p=snapBuild(placing,camera.pick(cursor,battle.arena));
     if(placing==Structure::Shipyard && battle.canBuild(placing,p)) {
         float nearest=14.f;
         const Vec3 raw=p;
@@ -204,26 +564,61 @@ int Client::hit(Vec2 p,int team) const {
     int result=-1;
     float best=1;
     for(auto& u:battle.units) if(team<0 || team==u.team) {
-        float radius=std::max(12*scale(),camera.ppm()*(unitSize(u)+1.4f));
-        const float d=length(camera.screen(centerOfUnit(u))-p)/radius;
+        if(!battle.allied(0,u.team) && !battle.canSeeUnit(0,u)) continue;
+        if(!u.team && u.role==Role::Carrier && team==0) continue;
+        const Vec3 center=centerOfUnit(u);
+        if(camera.clipW(center)<Camera::minW) continue;
+        float radius=std::max(12.f*scale(),camera.ppm(center)*(unitSize(u)+1.4f));
+        const float d=length(camera.screen(center)-p)/radius;
         if(d<best) {result=u.id;best=d;}
     }
     return result;
 }
+namespace {
+// Compare the front of each box in ray height coordinates. The same test
+// covers a building facade, the roof and the elevated end of a bridge.
+float boxHeight(const Camera::Ray& ray,Vec3 pos,Vec3 half) {
+    const auto at=ray.at(0),dir=ray.slope;
+    float enter=-1e4f, leave=1e4f;
+    for(int i=0;i<3;++i) {
+        if(std::abs(dir[i])<.00001f) {
+            if(std::abs(pos[i]-at[i])>half[i]) return -1e5f;
+            continue;
+        }
+        const float a=(pos[i]-at[i])/dir[i],r=half[i]/std::abs(dir[i]);
+        enter=std::max(enter,a-r);
+        leave=std::min(leave,a+r);
+    }
+    return enter<=leave?leave:-1e5f;
+}
+}
 int Client::hitBuilding(Vec2 p,int team) const {
     float depth=-1e5f;
     int id=-1;
-    const auto at=camera.atHeight(p,0),dir=camera.eyeDir();
+    const auto ray=camera.ray(p);
     for(auto& b:battle.buildings) if(team<0 || team==b.team) {
-        auto half=spec(b.type).half;
-        auto pos=b.pos+Vec3{0,half.y,0};
-        float enter=-1e4f, leave=1e4f;
-        for(int i=0;i<3;++i) {
-            const float a=(pos[i]-at[i])/dir[i],r=half[i]/std::abs(dir[i]);
-            enter=std::max(enter,a-r);
-            leave=std::min(leave,a+r);
-        }
-        if(enter<=leave && leave>depth) {id=b.id;depth=leave;}
+        if(!battle.allied(0,b.team) && !battle.canSee(0,b.pos)) continue;
+        const auto half=spec(b.type).half;
+        const float top=boxHeight(ray,b.pos+Vec3{0,half.y,0},half);
+        if(top>depth) {id=b.id;depth=top;}
+    }
+    return id;
+}
+int Client::hitCity(Vec2 p) const {
+    const auto& terrain=coverFor(battle.arena);
+    const auto ray=camera.ray(p);
+    float depth=-1e5f;
+    int id=-1;
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& site=battle.city[i];
+        if(!site.bridge && site.hp<=0) continue;
+        const auto& box=terrain[i];
+        if(!battle.canSee(0,box.center)) continue;
+        auto half=box.half;
+        const auto foot=onGround(battle.arena,box.center);
+        half.y=site.open?1.f:std::max(2.f,half.y-foot.y*.5f)*(1-.24f*site.stage());
+        const float top=boxHeight(ray,foot+Vec3{0,half.y,0},half);
+        if(top>depth) {id=i;depth=top;}
     }
     return id;
 }
@@ -235,8 +630,15 @@ const Building* Client::busyBuilding() const {
 int Client::action(Vec2 p) const {
     LayoutUI l(*this);
     p=p/l.s;
+    if(panel==Panel::Main || panel==Panel::Settings) return frontAction(p);
     if(panel==Panel::Maps) {
+        for(int i=1;i<setup.players;++i)
+            for(int id:{SkillChoice+i,StyleChoice+i}) if(l.box(id).contains(p)) return id;
         for(int i=0;i<arenaCount;i++) if(l.box(Change+i).contains(p)) return Change+i;
+        for(int a:{StartMatch,CancelMatch,Fewer,More}) if(l.box(a).contains(p)) return a;
+        for(int i=0;i<formationCount;i++) if(l.box(Preset+i).contains(p)) return Preset+i;
+        for(int i=0;i<2*setup.players;i++) if(l.box(TeamChoice+i).contains(p)) return TeamChoice+i;
+        for(int i=0;i<maxPlayers*setup.players;i++) if(l.box(Swatch+i).contains(p)) return Swatch+i;
         return Block;
     }
     if(panel==Panel::Languages) {
@@ -244,31 +646,43 @@ int Client::action(Vec2 p) const {
         return Block;
     }
     if(panel==Panel::Workshop) {
-        for(int i=0;i<12;i++) if(l.box(Part+i).contains(p)) return Part+i;
-        for(int a:{Name,Save,Back,CopyPlan,DeletePlan})
+        for(int i=0;i<partsAvailable(draft.design);i++) if(l.box(Part+i).contains(p)) return Part+i;
+        for(int a:{Name,Save,Back,CopyPlan,DeletePlan,CombatPlan,HarvesterPlan,ShipPlan,AirPlan})
             if((editing>=0 || (a!=CopyPlan && a!=DeletePlan)) && l.box(a).contains(p)) return a;
         return p.x<l.ws?None:Block;
     }
     if(panel==Panel::Help) return Resume;
+    if(showingFinalBlast()) return Block;
     if(panel==Panel::Pause || panel==Panel::Result) {
-        for(int a:{Resume,Restart,Exit,Auto}) if(l.box(a).contains(p)) return a;
+        for(int a:{int(Resume),int(Restart),int(Exit),int(Auto),int(ReturnHome),int(OpenSettings)}) if(l.box(a).contains(p)) return a;
         return Block;
     }
     if(hideUI) return None;
-    for(int a:{Mini,Home,ChooseMap,Languages,Help,Pause,AttackMove,Stop,All,Center,Workshop,Queue})
+    if(l.box(Mini).contains(p)) return onMap(p*l.s)?Mini:Block;
+    for(int a:{Home,ChooseMap,Languages,Help,Pause,Workshop,Queue,RepairTool,SellTool,PowerTool})
         if(l.box(a).contains(p)) return a;
-    if(staging && !buildingMode() && !attackMode && l.box(Begin).contains(p)) return Begin;
-    for(int i=0;i<3;i++) if(l.box(DrillGo+i).contains(p)) return DrillGo+i;
+    for(int a:{Disembark,SiegeMode,MineDrop,DeployHQ}) if(l.box(a).contains(p) && l.context(*this,a)) return a;
+    if(l.showSetup && l.box(SetupGame).contains(p)) return SetupGame;
+    if((staging || tool || buildingMode() || attackMode) && l.box(Begin).contains(p))
+        return l.showSetup?Begin:Block;
+    if(p.y>=l.h-70 && p.x<l.side) {
+        for(int i=0;i<10;++i) if(!groups[i].empty() && l.box(Group+i).contains(p)) return Group+i;
+        const auto entries=composition();
+        for(int i=0;i<int(entries.size());++i)
+            if(l.selectionBox(i,int(entries.size())).contains(p)) return SelectedType+entries[i].kind;
+    }
+    for(int i=0;i<drillCount;i++) if(l.box(DrillGo+i).contains(p)) return DrillGo+i;
     for(int i=0;i<4;i++) if(l.box(Category+i).contains(p)) return Category+i;
     if(tab==Tab::Designs) {
+        if(l.box(Refit).contains(p)) return Refit;
         if(l.box(PrevPage).contains(p)) return PrevPage;
         if(l.box(NextPage).contains(p)) return NextPage;
         for(int i=0;i<plansPerPage && page*plansPerPage+i<int(profile.plans.size());++i) {
             if(l.planBox(i).contains(p)) return Card+i;
             if(l.box(Edit+i).contains(p)) return Edit+i;
         }
-    } else for(int i=0;i<(tab==Tab::Defense?3:10);i++) if(l.box(Card+i).contains(p)) return Card+i;
-    if(p.x>l.side || (p.y>l.h-101 && std::abs(p.x-l.mid)<420)) return Block;
+    } else for(int i=0;i<cardCount(tab);i++) if(l.box(Card+i).contains(p)) return Card+i;
+    if(p.x>=l.side) return Block;
     return None;
 }
 void Client::commandMessage(std::string s,bool error) {
@@ -276,14 +690,73 @@ void Client::commandMessage(std::string s,bool error) {
     noticeTime=2;
     if(error) audio.play(Cue::Invalid);
 }
-void Client::produce(Role role,Design design,std::string planName) {
+void Client::produce(Role role,Design design,std::string planName,int quantity,bool cancel) {
     if(battle.autoplay[0]) { commandMessage("Press Tab to take command"); return; }
-    if(auto msg=battle.canProduce(role,0,design)) {commandMessage(msg,true);return;}
-    if(battle.produce(role,0,design,std::move(planName))) {
+    int changed=0;
+    for(;changed<quantity;++changed) {
+        if(cancel) {
+            if(!battle.cancelOrder(role,design,planName)) break;
+        } else if(!battle.produce(role,0,design,planName)) break;
+    }
+    if(!changed || (!cancel && changed<quantity)) {
+        auto issue=cancel?nullptr:battle.canProduce(role,0,design);
+        commandMessage(issue?issue:"Invalid order",true);
+    }
+    if(!changed) return;
+    if(cancel) { audio.play(Cue::Debit); commandMessage("Order canceled"); }
+    else {
         audio.play(Cue::Queue);
         staging=false;
-        noticeTime=0;
+        if(changed==quantity) noticeTime=0;
     }
+}
+const Unit* Client::refitTarget() const {
+    if(tab!=Tab::Designs || selected.size()!=1 || selected.front()!=refitting) return nullptr;
+    return battle.find(refitting);
+}
+void Client::chooseRefit(int pad) {
+    const auto* u=selected.size()==1?battle.find(selected.front()):nullptr;
+    if(!u || u->team || !isVehicle(u->role) || u->role==Role::Strider) {
+        commandMessage("Select a combat vehicle",true);
+        return;
+    }
+    refitting=u->id;
+    refitPad=pad;
+    tab=Tab::Designs;
+    tool=None;
+    attackMode=false;
+    placing=Structure::Count;
+    page=0;
+    for(int i=0;i<int(profile.plans.size());++i) {
+        auto d=profile.plans[i].design;
+        if(!d.platform && !d.harvester && d.drive==u->design.drive && d.hull==u->design.hull && d!=u->design) {
+            page=i/plansPerPage;
+            break;
+        }
+    }
+    commandMessage(profile.plans.empty()?"No saved designs":"Choose a compatible design");
+}
+void Client::orderCard(int i,bool batch,bool cancel) {
+    if(battle.autoplay[0]) {commandMessage("Press Tab to take command");return;}
+    if(tab==Tab::Units) {
+        produce(Role(i),{}, {},batch?5:1,cancel);
+        return;
+    }
+    const int id=page*plansPerPage+i;
+    if(id<0 || id>=int(profile.plans.size())) return;
+    const auto& plan=profile.plans[id];
+    if(const auto* u=refitTarget();u && !cancel) {
+        if(auto issue=battle.refit(u->id,plan.design,plan.name,refitPad)) {
+            commandMessage(issue,true);
+            return;
+        }
+        staging=false;
+        commandMessage("Refit ordered");
+        audio.play(Cue::Order);
+        refitting=refitPad=-1;
+        return;
+    }
+    produce(plan.role(),plan.design,plan.name,batch?5:1,cancel);
 }
 void Client::focusSquad() {
     if(auto b=battle.building(selectedBuilding)) {camera.center(b->pos);return;}
@@ -295,49 +768,125 @@ void Client::focusSquad() {
 void Client::selectAll() {
     selected.clear();
     selectedBuilding=-1;
-    for(auto& u:battle.units) if(!u.team && u.role!=Role::Harvester) selected.push_back(u.id);
+    for(auto& u:battle.units) if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester) selected.push_back(u.id);
     audio.play(Cue::Select);
+}
+void Client::prepareSetup() {
+    setup=battle.settings;
+    arenaChoice=battle.arena;
 }
 void Client::togglePanel(Panel target) {
     cancelDrag();
     if(panel==target) {panel=previous;return;}
     if(panel!=Panel::Maps && panel!=Panel::Help && panel!=Panel::Languages) previous=panel;
+    if(target==Panel::Maps) prepareSetup();
     panel=target;
 }
 bool Client::activate(int a) {
-    if((a==AttackMove || a==Stop || a==Queue || (a>=Card && a<Card+10)) && battle.autoplay[0]) {
+    if(a>=FrontBattle || panel==Panel::Main || panel==Panel::Settings) return frontActivate(a);
+    if(panel==Panel::Maps) {
+        if(a>=Change && a<Change+arenaCount) arenaChoice=Arena(a-Change);
+        else if(a>=Preset && a<Preset+formationCount) {
+            auto match=formation(a-Preset);
+            setup.players=match.players;
+            setup.alliance=match.alliance;
+        } else if(a>=TeamChoice && a<TeamChoice+2*setup.players) {
+            auto& team=setup.alliance[(a-TeamChoice)/2];
+            team=(team+maxPlayers+((a-TeamChoice)%2?1:-1))%maxPlayers;
+        } else if(a>=Swatch && a<Swatch+maxPlayers*setup.players) {
+            auto& color=setup.colors[(a-Swatch)/maxPlayers];
+            const int next=(a-Swatch)%maxPlayers;
+            // Keep the entire palette a permutation, even for inactive slots.
+            auto other=std::find(setup.colors.begin(),setup.colors.end(),next);
+            if(other!=setup.colors.end()) std::swap(*other,color);
+        } else if(a==Fewer || a==More) setup.players=std::clamp(setup.players+(a==More?1:-1),2,maxPlayers);
+        else if(a==StartMatch) {
+            if(setup.valid()) { reset(arenaChoice,false,setup); audio.play(Cue::Deploy); }
+            else audio.play(Cue::Invalid);
+        } else if(a==CancelMatch) panel=previous;
+        return true;
+    }
+    const bool buildingTool=a>=RepairTool && a<=PowerTool;
+    if((buildingTool || a==AttackMove || a==Stop || a==Queue || (a>=Card && a<Card+cardCount(tab))) && battle.autoplay[0]) {
         commandMessage("Press Tab to take command");
         return true;
     }
+    if(a==DeployHQ || a==MineDrop) {
+        const auto* u=LayoutUI(*this).context(*this,a);
+        if(!u) return true;
+        const int id=u->id;
+        if(const auto* issue=a==DeployHQ?battle.deployHQ(id):battle.layMines(selected)) {
+            commandMessage(issue,true);
+            return true;
+        }
+        if(a==DeployHQ) {
+            std::erase(selected,id);
+            selectedBuilding=battle.buildings.back().id;
+            for(auto& group:groups) std::erase(group,id);
+        }
+        staging=attackMode=false;
+        placing=Structure::Count;
+        tool=None;
+        noticeTime=0;
+        audio.play(Cue::Order);
+        return true;
+    }
+    if(a==Disembark || a==SiegeMode) {
+        if(battle.autoplay[0]) {commandMessage("Press Tab to take command");return true;}
+        if(!LayoutUI(*this).context(*this,a)) return true;
+        const bool ok=a==SiegeMode?battle.toggleSiege(selected):battle.unload(selected);
+        if(ok) {
+            staging=false;
+            attackMode=false;
+            placing=Structure::Count;
+            tool=None;
+            audio.play(Cue::Select);
+        } else commandMessage(a==Disembark?"No landing space":"Invalid order",true);
+        return true;
+    }
+    if(a==Refit) {
+        if(battle.autoplay[0]) commandMessage("Press Tab to take command");
+        else if(refitTarget()) {refitting=refitPad=-1;noticeTime=0;}
+        else chooseRefit();
+        return true;
+    }
+    if(buildingTool) {
+        refitting=refitPad=-1;
+        tool=tool==a?None:a;
+        attackMode=false;
+        placing=Structure::Count;
+        noticeTime=0;
+        cancelDrag();
+        audio.play(Cue::Select);
+        return true;
+    }
+    if(a==AttackMove || a==Stop || a==All || (a>=Category && a<Edit+plansPerPage)) tool=None;
     if(a>=LanguageChoice && a<LanguageChoice+int(Language::Count)) chooseLanguage(Language(a-LanguageChoice));
-    else if(a>=Part && a<Part+12) {
-        const int i=a-Part;
-        auto& d=draft.design;
-        int* settings[]={&d.hull,&d.left,&d.right,&d.roof};
-        if(i<4) d.drive=i;
-        else *settings[(i-4)/2]=i%2;
+    else if(a>=Group && a<Group+10) key('0'+a-Group,false,false);
+    else if(a>=SelectedType) {
+        selectType(a-SelectedType,false);
+        audio.play(Cue::Select);
+    }
+    else if(a>=Part && a<Part+partsAvailable(draft.design)) {
+        draft.design=changePart(draft.design,a-Part);
         confirmDelete=typing=false;
         audio.play(Cue::Select);
     }
-    else if(a>=DrillGo && a<DrillGo+3) camera.center(battle.relays[a-DrillGo].pos);
-    else if(a>=Change && a<Change+arenaCount) reset(Arena(a-Change));
+    else if(a>=DrillGo && a<DrillGo+drillCount) camera.center(battle.relays[a-DrillGo].pos);
     else if(a>=Category && a<Category+4) {
+        refitting=refitPad=-1;
         tab=Tab(a-Category);
         attackMode=false;
         placing=Structure::Count;
     } else if(a>=Edit && a<Edit+plansPerPage) openWorkshop(page*plansPerPage+a-Edit);
-    else if(a>=Card && a<Card+10) {
+    else if(a>=Card && a<Card+cardCount(tab)) {
         int i=a-Card;
-        if(tab==Tab::Designs) {
-            int id=page*plansPerPage+i;
-            if(id<int(profile.plans.size())) {
-                const auto& plan=profile.plans[id];
-                produce(Role::Custom,plan.design,plan.name);
-            }
-        } else if(tab==Tab::Units) produce(Role(i));
+        if(tab==Tab::Units || tab==Tab::Designs) orderCard(i);
         else {
-            auto type=Structure(i+(tab==Tab::Defense?10:0));
+            auto type=Structure(i+(tab==Tab::Defense?baseCards:0));
+            if(auto msg=battle.techIssue(type)) {commandMessage(msg,true);return true;}
             if(spec(type).cost>battle.credits[0]) {commandMessage("Insufficient credits",true);return true;}
+            wallAnchor=-1;
             placing=placing==type?Structure::Count:type;
             if(placing==Structure::Shipyard) {
                 berths=battle.berths();
@@ -359,7 +908,7 @@ bool Client::activate(int a) {
     } else switch(a) {
         case Block:break;
         case Begin:staging=false;break;
-        case ChooseMap:togglePanel(Panel::Maps);break;
+        case SetupGame:case ChooseMap:togglePanel(Panel::Maps);break;
         case Languages:togglePanel(Panel::Languages);break;
         case Help:togglePanel(Panel::Help);break;
         case Pause:panel=Panel::Pause;break;
@@ -367,8 +916,8 @@ bool Client::activate(int a) {
             if(panel==Panel::Result) togglePanel(Panel::Maps);
             else panel=panel==Panel::Help?previous:Panel::None;
             break;
-        case Restart:reset(battle.arena);break;
-        case Auto:reset(battle.arena,true);break;
+        case Restart:reset(battle.arena,false,battle.settings);break;
+        case Auto:reset(battle.arena,true,battle.settings);break;
         case Exit:quit=true;break;
         case Home:camera.center(battle.bases[0]);break;
         case Center:focusSquad();break;
@@ -376,11 +925,21 @@ bool Client::activate(int a) {
         case Stop:battle.stop(selected);attackMode=false;audio.play(Cue::Order);break;
         case All:selectAll();break;
         case Workshop:openWorkshop();break;
+        case CombatPlan:case HarvesterPlan:case ShipPlan:case AirPlan:
+            if(draft.design.platform!=(a==ShipPlan?1:a==AirPlan?2:0)) {
+                draft.design={};
+                draft.design.platform=a==ShipPlan?1:a==AirPlan?2:0;
+            }
+            draft.design.harvester=a==HarvesterPlan;
+            if(draft.design.harvester) draft.design.left=draft.design.right=draft.design.roof=0;
+            confirmDelete=typing=false;
+            audio.play(Cue::Select);
+            break;
         case Name:typing=replaceName=true;confirmDelete=false;break;
         case Save:savePlan();break;
         case CopyPlan:savePlan(true);break;
         case DeletePlan:removePlan();break;
-        case Back:panel=Panel::None;typing=false;break;
+        case Back:panel=mainBackground?Panel::Main:Panel::None;typing=false;break;
         case PrevPage:page=std::max(0,page-1);break;
         case NextPage:if((page+1)*plansPerPage<int(profile.plans.size())) ++page;break;
         case Queue:
@@ -394,56 +953,218 @@ bool Client::activate(int a) {
     }
     return true;
 }
-void Client::order(Vec2 p,bool engage) {
+// Cursor feedback and the eventual command must resolve the same target,
+// including overlapping radar icons and enemies outside radar coverage.
+Client::Aim Client::aim(Vec2 p,bool map) const {
+    if(!map) {
+        if(auto u=battle.find(hit(p,-1));u && !battle.allied(0,u->team)) return {centerOfUnit(*u),u->id};
+        if(auto u=battle.find(hit(p,0));u && u->hp<u->maxHp) {
+            Aim target{centerOfUnit(*u),-1,u->id};
+            if(support(target)==Support::RepairUnit) return target;
+        }
+        auto b=battle.building(hitBuilding(p,-1));
+        if(b && !battle.allied(0,b->team)) return {b->pos,b->id};
+        if(!b && hit(p,-1)<0) if(int i=hitCity(p);i>=0 && !battle.city[i].open)
+            return {onGround(battle.arena,coverFor(battle.arena)[i].center),-1,-1,i};
+        return {camera.pick(p,battle.arena),-1,b?b->id:-1};
+    }
+    Aim result{mapPosition(p)};
+    float closest=1.e6f;
+    const RadarProjection radar(camera,minimap());
+    auto consider=[&](Vec3 pos,float radius,int enemy=-1,int friendly=-1,int city=-1) {
+        const float distance=length(radar.project(pos)-p)/scale();
+        if(distance>radius || distance>=closest) return;
+        closest=distance;
+        result={pos,enemy,friendly,city};
+    };
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& site=battle.city[i];
+        if(!(site.depot && site.hp>0) && !(site.bridge && !site.open)) continue;
+        const auto& box=coverFor(battle.arena)[i];
+        auto point=box.center;
+        if(site.bridge && box.kind==CoverKind::WestApproach && i+1<citySiteCount)
+            point=lerp(point,coverFor(battle.arena)[i+1].center,.5f);
+        if(battle.canSee(0,box.center)) consider(point,site.depot?6.f:4.f,-1,-1,i);
+    }
+    for(const auto& r:battle.relays) if(battle.explored(0,r.pos)) consider(r.pos,9.f);
+    for(const auto& field:battle.fields) if(field.amount && battle.canSee(0,field.pos)) consider(field.pos,2.f);
+    for(const auto& b:battle.buildings) {
+        const bool hq=b.type==Structure::HQ;
+        const bool enemy=!battle.allied(0,b.team);
+        if(enemy && (!battle.canSee(0,b.pos) || (!hq && !battle.radar[0] && !battle.defeated[0]))) continue;
+        consider(b.pos,hq?6.f:3.f,enemy?b.id:-1,b.team?-1:b.id);
+    }
+    for(const auto& u:battle.units) {
+        if(u.team) {
+            if(battle.allied(0,u.team)) consider(u.pos,3.f);
+            else if((battle.radar[0] || battle.defeated[0]) && battle.canSeeUnit(0,u)) consider(u.pos,3.f,u.id);
+        } else if(u.hp<u.maxHp && length(radar.project(u.pos)-p)<3.f*scale() &&
+                  support({u.pos,-1,u.id})==Support::RepairUnit) {
+            consider(u.pos,3.f,-1,u.id);
+        }
+    }
+    return result;
+}
+Client::Support Client::support(const Aim& target) const {
+    if(target.friendly<0 && target.enemy<0) return Support::None;
+    const auto* site=battle.building(target.enemy>=0?target.enemy:target.friendly);
+    const auto* vehicle=target.friendly<0?nullptr:battle.find(target.friendly);
+    if(!site && !vehicle) return Support::None;
+    for(int id:selected) if(auto u=battle.find(id)) {
+        if(vehicle && canService(*u,*vehicle)) return Support::RepairUnit;
+        if(site && u->role==Role::Engineer && site->progress>=1) {
+            if(site->team) return battle.allied(0,site->team)?Support::None:Support::Capture;
+            if(site->hp<site->maxHp) return Support::RepairBuilding;
+        }
+    }
+    return Support::None;
+}
+const Mineral* Client::oreAt(Vec3 p) const {
+    if(!battle.canSee(0,p)) return nullptr;
+    const float h=.5f*buildCell;
+    for(const auto& field:battle.fields) if(field.amount>0) {
+        const auto d=p-field.pos;
+        if(d.x>=-h && d.x<h && d.z>=-h && d.z<h) return &field;
+    }
+    return nullptr;
+}
+bool Client::canCommand() const {
+    if(selected.empty() || battle.autoplay[0] || tool || buildingMode() || panel!=Panel::None ||
+       dragging || panning || mapping || cursor.x<0 || cursor.y<0 ||
+       cursor.x>=camera.width || cursor.y>=camera.height) return false;
+    const int button=action(cursor);
+    return button==None || button==Mini;
+}
+bool Client::attackCursor() const {
+    if(!canCommand()) return false;
+    const auto pick=aim(cursor,onMap(cursor));
+    if(pick.city>=0) {
+        const auto& site=battle.city[pick.city];
+        if(site.bridge || (site.depot && (!attackMode || battle.allied(0,site.owner)))) return false;
+    } else if(pick.enemy<0 || (!attackMode && support(pick)==Support::Capture)) return false;
+    const auto* enemy=battle.find(pick.enemy);
+    const bool airborne=enemy && mobility(*enemy)==Mobility::Air;
+    return std::any_of(selected.begin(),selected.end(),[&](int id) {
+        const auto* u=battle.find(id);
+        return u && u->range>0 && (!airborne || canAttackAir(*u));
+    });
+}
+void Client::order(Vec2 p,bool engage,bool ctrl) {
     attackMode=false;
     if(battle.autoplay[0]) { commandMessage("Press Tab to take command");return; }
     if(selected.empty()) {commandMessage("Select a unit first",true);return;}
-    const bool map=!hideUI && minimap().contains(p);
-    int target=map?-1:hit(p,1);
-    auto structure=battle.building(map?-1:hitBuilding(p,-1));
-    marker=map?mapPosition(p):camera.pick(p,battle.arena);
-    if(map) for(auto& b:battle.buildings)
-        if(length(mini(b.pos)-p)<8*scale()) structure=&b;
-    bool hostile=target>=0 || (structure && structure->team);
-    if(target>=0) {
-        battle.attack(selected,target);
-        marker=centerOfUnit(*battle.find(target));
-    } else if(structure && structure->team) {
-        battle.attack(selected,structure->id);
-        marker=structure->pos;
-    } else if(structure && battle.repair(selected,structure->id)) {
-        marker=structure->pos;
+    const bool map=onMap(p);
+    const auto pick=aim(p,map);
+    auto destination=pick.point;
+    const bool hostile=pick.enemy>=0;
+    if(!engage && !map) if(const auto* transport=battle.find(hit(p,0));
+       transport && transportCapacity(transport->role) && std::any_of(selected.begin(),selected.end(),[&](int id){
+           const auto* u=battle.find(id);
+           return u && infantry(u->role) && !includes(selected,transport->id);
+       })) {
+        if(!battle.embark(selected,transport->id)) {commandMessage("Cannot board",true);return;}
+        staging=false;
+        marker=transport->pos;markerAge=0;markerTeam=0;
+        audio.play(Cue::Select);
+        return;
+    }
+    if(!engage && pick.friendly>=0) if(auto pad=battle.building(pick.friendly);
+        pad && pad->type==Structure::Repair && !pad->team && pad->progress>=1) {
+        const auto* u=selected.size()==1?battle.find(selected.front()):nullptr;
+        if(u && isVehicle(u->role) && u->role!=Role::Strider && (ctrl || u->hp>=u->maxHp)) {
+            chooseRefit(pad->id);
+            return;
+        }
+        if(std::any_of(selected.begin(),selected.end(),[&](int id) {
+            const auto* v=battle.find(id);return v && unitSize(*v)>2 && v->hp<v->maxHp;
+        })) {
+            if(const auto* why=battle.queueRepair(selected,pad->id)) {commandMessage(why,true);return;}
+            staging=false;
+            marker=pad->pos;markerAge=0;markerTeam=0;
+            commandMessage("Repair queue");
+            audio.play(Cue::Select);
+            return;
+        }
+    }
+    // A normal click prioritizes support. An explicit attack-move can
+    // still focus fire when an engineer is part of the selected group.
+    const auto task=engage?Support::None:support(pick);
+    if(pick.city>=0) {
+        const auto& site=battle.city[pick.city];
+        if(site.depot && !engage) {
+            if(auto issue=battle.approachDepot(selected,pick.city)) {commandMessage(issue,true);return;}
+        } else if(!battle.cityOrder(selected,pick.city)) {
+            commandMessage(site.bridge?"Rebuild crossing":"Invalid order",true);
+            return;
+        }
+        destination=onGround(battle.arena,destination);
+    } else if(task!=Support::None) {
+        const int id=hostile?pick.enemy:pick.friendly;
+        if(!battle.repair(selected,id)) {
+            commandMessage("No route",true);
+            return;
+        }
+        if(auto site=battle.building(id)) destination=site->pos;
+    } else if(hostile) {
+        if(!battle.attack(selected,pick.enemy)) {
+            commandMessage("Invalid order",true);
+            return;
+        }
+        if(auto u=battle.find(pick.enemy)) destination=centerOfUnit(*u);
     } else {
-        for(const auto& r:battle.relays) {
-            auto label=camera.screen(r.pos+Vec3{0,11,0})-Vec2{0,13*scale()};
-            if((map && length(p-mini(r.pos))<10*scale()) || (!map && length(p-label)<20*scale())) marker=r.pos;
+        if(!map) for(const auto& r:battle.relays) {
+            if(!battle.explored(0,r.pos)) continue;
+            auto label=camera.screen(r.pos+relayLabel)-Vec2{0,13*scale()};
+            if(length(p-label)<20*scale()) destination=r.pos;
         }
-        marker.x=std::clamp(marker.x,-114.f,114.f);
-        marker.z=std::clamp(marker.z,-114.f,114.f);
-        marker=onGround(battle.arena,marker);
+        destination.x=std::clamp(destination.x,-kLimit+6.f,kLimit-6.f);
+        destination.z=std::clamp(destination.z,-kLimit+6.f,kLimit-6.f);
+        destination=onGround(battle.arena,destination);
         bool assigned=false;
-        for(auto& field:battle.fields) if(field.amount && length(field.pos-marker)<10) {
-            assigned=battle.harvest(selected,field.pos);
-            if(assigned) marker=field.pos;
-            break;
+        if(auto field=oreAt(destination)) {
+            assigned=battle.harvest(selected,field->pos);
+            if(assigned) destination=field->pos;
         }
-        if(!assigned) if(auto reason=battle.move(selected,marker,engage)) {
+        if(!assigned) if(auto reason=battle.move(selected,destination,engage)) {
             commandMessage(reason,true);
             return;
         }
     }
     staging=false;
+    marker=destination;
     markerAge=0;
-    markerTeam=hostile?1:engage?-1:0;
+    markerTeam=engage?-1:0;
+    if(pick.city>=0 && !battle.city[pick.city].depot && !battle.city[pick.city].bridge) markerTeam=-1;
+    if(hostile) {
+        if(auto u=battle.find(pick.enemy)) markerTeam=u->team;
+        else if(auto site=battle.building(pick.enemy)) markerTeam=site->team;
+    }
     audio.play(Cue::Order);
 }
 void Client::pointer(Vec2 p) {
     if(mapping) camera.center(mapPosition(p));
-    if(panning) camera.pan(last-p);
+    if(panning) camera.drag(last,p,dragHeight);
     if(spinning) spin+=(p.x-last.x)*.009f;
     last=cursor=p;
 }
-void Client::press(int button,bool shift) {
+int Client::toolTarget() const {
+    // Match the highlighted target even when it overlaps a factory exit.
+    if(tool==RepairTool) if(auto u=battle.find(hit(cursor,0));u && !infantry(u->role))
+        return u->id;
+    return hitBuilding(cursor,-1);
+}
+const char* Client::toolIssue(int id) const {
+    if(tool==RepairTool) if(auto u=battle.find(id);u && !u->team)
+        return u->hp>=u->maxHp?"Full health":nullptr;
+    const auto site=battle.building(id);
+    if(!site || site->team) return tool==RepairTool?"Choose a building or vehicle":"Choose your building";
+    if(site->progress<1) return "Under construction";
+    if(tool==RepairTool && !site->repairing && site->hp>=site->maxHp) return "Full health";
+    if(tool==SellTool && !battle.saleValue(id)) return "Keep one headquarters";
+    if(tool==PowerTool && spec(site->type).power>=0) return "No power demand";
+    return nullptr;
+}
+void Client::press(int button,bool shift,bool ctrl) {
     const int a=action(cursor);
     if(panel==Panel::Workshop) {
         if(button==0) {
@@ -453,11 +1174,29 @@ void Client::press(int button,bool shift) {
         }
         return;
     }
-    if(button==1 && panel==Panel::None && (buildingMode() || attackMode)) {
+    if(button==1 && panel==Panel::None && (buildingMode() || attackMode || tool)) {
+        tool=None;
         placing=Structure::Count;
         attackMode=false;
         return;
     }
+    if(button!=0 || a!=None || shift || attackMode || tool || buildingMode()) lastUnit=-1;
+    if(panel==Panel::None && tool==RepairTool && (a!=None || button!=0)) {
+        tool=None;
+        if(a==RepairTool || button!=0) return;
+    }
+    if(panel==Panel::None && button==1 && refitTarget()) {
+        refitting=refitPad=-1;
+        noticeTime=0;
+        return;
+    }
+    if(panel==Panel::None && button==0 && a>=Card && a<Card+cardCount(tab) &&
+       (tab==Tab::Units || tab==Tab::Designs) && (shift || ctrl)) {
+        tool=None;
+        orderCard(a-Card,shift,ctrl);
+        return;
+    }
+    if(button==0 && a>=Group && a<Group+10 && shift) {key('0'+a-Group,false,true);return;}
     if(button==0 && activate(a)) return;
     if(panel!=Panel::None) return;
     if(a==Queue && button==1 && !battle.autoplay[0]) {
@@ -465,10 +1204,52 @@ void Client::press(int button,bool shift) {
         return;
     }
     if(a!=None && a!=Mini) return;
-    if(button==2) { panning=true; return; }
+    if(button==2) {
+        dragHeight=camera.pick(cursor,battle.arena).y;
+        panning=true;
+        return;
+    }
     if(button==0 && a==Mini && !attackMode) {mapping=true;camera.center(mapPosition(cursor));return;}
+    if(button==0 && tool) {
+        const int id=toolTarget();
+        const auto issue=toolIssue(id);
+        const int operation=tool;
+        if(operation==RepairTool) tool=None;
+        if(issue) {commandMessage(issue,true);return;}
+        if(auto unit=battle.find(id);operation==RepairTool && unit) {
+            if(auto error=battle.sendToRepair(id)) {
+                // In the absence of a reachable site, dispatch one idle field crew.
+                const Unit* helper=nullptr;
+                for(auto& u:battle.units) if(canService(u,*unit) && u.repairId<0 && u.crossing<0 && u.path.empty() &&
+                    (!helper || length(u.pos-unit->pos)<length(helper->pos-unit->pos))) helper=&u;
+                if(!helper || !battle.repair({helper->id},id)) {commandMessage(error,true);return;}
+            }
+        } else {
+            const bool ok=operation==RepairTool?battle.toggleRepair(id):
+                operation==SellTool?battle.sell(id):battle.togglePower(id);
+            if(!ok) {commandMessage("Invalid order",true);return;}
+            if(operation==SellTool && id==selectedBuilding) selectedBuilding=-1;
+        }
+        if(!shift) tool=None;
+        staging=false;
+        noticeTime=0;
+        audio.play(Cue::Order);
+        return;
+    }
     if(button==0 && buildingMode()) {
         auto p=buildPoint();
+        if(placing==Structure::Wall) {
+            const int existing=wallAt(p);
+            if(existing>=0) wallAnchor=existing;
+            else {
+                if(auto why=battle.wallPlan(wallAnchor,p).issue) {commandMessage(why,true);return;}
+                wallAnchor=battle.extendWall(wallAnchor,p);
+                audio.play(Cue::Queue);
+                staging=false;
+            }
+            noticeTime=0;
+            return;
+        }
         if(auto why=battle.canBuild(placing,p)) {commandMessage(why,true);return;}
         if(battle.build(placing,p)) {
             staging=false;
@@ -479,9 +1260,58 @@ void Client::press(int button,bool shift) {
         }
         return;
     }
-    if(button==1 || (button==0 && attackMode)) {order(cursor,shift||attackMode);return;}
+    if(button==1 || (button==0 && attackMode)) {order(cursor,shift||attackMode,ctrl);return;}
     dragging=true;
     origin=cursor;
+}
+std::vector<Client::Selection> Client::composition() const {
+    std::vector<Selection> result;
+    if(selected.empty()) return result;
+    const std::unordered_set<int> chosen(selected.begin(),selected.end());
+    for(const auto& u:battle.units) if(!u.team && chosen.contains(u.id)) {
+        const int kind=unitClass(u);
+        auto it=std::find_if(result.begin(),result.end(),[&](const Selection& entry){return entry.kind==kind;});
+        if(it==result.end()) {
+            result.push_back({kind,0,&u});
+            it=result.end()-1;
+        }
+        it->count++;
+        it->hp+=u.hp;
+        it->maxHp+=u.maxHp;
+    }
+    return result;
+}
+void Client::selectType(int kind,bool allVisible) {
+    selectedBuilding=-1;
+    tool=None;
+    attackMode=false;
+    placing=Structure::Count;
+    if(!allVisible) {
+        std::erase_if(selected,[&](int id) {
+            const auto* u=battle.find(id);
+            return !u || unitClass(*u)!=kind;
+        });
+        return;
+    }
+    selected.clear();
+    for(const auto& u:battle.units) if(!u.team && u.role!=Role::Carrier && unitClass(u)==kind) {
+        const auto center=centerOfUnit(u);
+        if(camera.clipW(center)<Camera::minW) continue;
+        const auto p=camera.screen(center);
+        if(p.x>=0 && p.y>=0 && p.x<camera.width-camera.sidebar && p.y<camera.height)
+            selected.push_back(u.id);
+    }
+}
+void Client::keepHarvestersSeparate() {
+    // A double-click or a saved industrial group can contain several trucks.
+    if(selected.size()<2 || std::all_of(selected.begin(),selected.end(),[&](int id) {
+        const auto* u=battle.find(id);
+        return u && u->role==Role::Harvester;
+    })) return;
+    std::erase_if(selected,[&](int id) {
+        const auto* u=battle.find(id);
+        return u && u->role==Role::Harvester;
+    });
 }
 void Client::release(int button,bool shift) {
     if(!button && dragging && panel==Panel::None) {
@@ -490,29 +1320,45 @@ void Client::release(int button,bool shift) {
         if(length(cursor-origin)<6*scale()) {
             int id=hit(cursor,0);
             if(id>=0) {
-                if(includes(selected,id)) std::erase(selected,id);
-                else selected.push_back(id);
+                const auto now=GetTickCount64();
+                if(!shift && id==lastUnit && now-lastUnitClick<=GetDoubleClickTime() &&
+                   length(cursor-lastUnitAt)<=std::max(7.f*scale(),float(GetSystemMetrics(SM_CXDOUBLECLK)))) {
+                    selectType(unitClass(*battle.find(id)),true);
+                    lastUnit=-1;
+                } else {
+                    if(includes(selected,id)) std::erase(selected,id);
+                    else selected.push_back(id);
+                    lastUnit=shift?-1:id;
+                    lastUnitClick=now;
+                    lastUnitAt=cursor;
+                }
             } else if(!shift) {
+                lastUnit=-1;
                 selectedBuilding=hitBuilding(cursor,0);
                 if(auto b=battle.building(selectedBuilding)) {
                     if(b->type==Structure::HQ) tab=Tab::Base;
-                    else for(int i=0;i<10;i++) if(producer(Role(i))==b->type) tab=Tab::Units;
+                    else for(int i=0;i<unitCards;i++) if(producer(Role(i))==b->type) tab=Tab::Units;
                 }
             }
         } else {
-            for(auto& u:battle.units) if(!u.team && !includes(selected,u.id)) {
+            lastUnit=-1;
+            for(auto& u:battle.units) if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester && !includes(selected,u.id)) {
                 Vec2 p=camera.screen(centerOfUnit(u));
                 if((p.x-origin.x)*(p.x-cursor.x)<=0 && (p.y-origin.y)*(p.y-cursor.y)<=0)
                     selected.push_back(u.id);
             }
         }
+        keepHarvestersSeparate();
         if(!selected.empty() || selectedBuilding>=0) audio.play(Cue::Select);
     }
     cancelDrag();
 }
 void Client::cancelDrag() { panning=mapping=dragging=spinning=false; }
 void Client::key(int k,bool ctrl,bool shift) {
+    lastUnit=-1;
     if(k==VK_F12) {screenshot=true;return;}
+    if(showingFinalBlast()) return;
+    if(frontKey(k)) return;
     if(panel==Panel::Workshop) {
         if(k==VK_ESCAPE) activate(Back);
         else if(k==VK_RETURN) savePlan();
@@ -530,19 +1376,28 @@ void Client::key(int k,bool ctrl,bool shift) {
     }
     if(k=='M') { audio.mute(muted=!muted); commandMessage(muted?"Audio muted":"Audio on");return; }
     if(k==VK_F3) {reportFPS=!reportFPS;return;}
+    if(k==VK_ESCAPE && panel==Panel::None && refitTarget()) {
+        refitting=refitPad=-1;
+        noticeTime=0;
+        return;
+    }
     if(k==VK_ESCAPE || k==VK_SPACE) {
         if(panel==Panel::Result) {togglePanel(Panel::Maps);return;}
         if(panel!=Panel::None) {panel=panel==Panel::Pause?Panel::None:previous;return;}
-        if(attackMode || buildingMode()) {attackMode=false;placing=Structure::Count;return;}
+        if(attackMode || buildingMode() || tool) {tool=None;attackMode=false;placing=Structure::Count;return;}
         if(k==VK_SPACE && staging) {staging=false;return;}
         cancelDrag();panel=Panel::Pause;return;
     }
     if(k==VK_F2) {togglePanel(Panel::Maps);return;}
-    if(k==VK_F1 && battle.winner<0) {togglePanel(Panel::Help);return;}
+    if(k==VK_F1 && (mainBackground || battle.winner<0)) {togglePanel(Panel::Help);return;}
     if(k==VK_F6) {togglePanel(Panel::Languages);return;}
-    if(panel==Panel::Maps && k>='1' && k<='6') {reset(Arena(k-'1'));return;}
+    if(panel==Panel::Maps) {
+        if(k>='1' && k<'1'+arenaCount) activate(Change+k-'1');
+        if(k==VK_RETURN) activate(StartMatch);
+        return;
+    }
     if(panel!=Panel::None) {
-        if(k=='R' && (panel==Panel::Pause||panel==Panel::Result)) reset(battle.arena);
+        if(k=='R' && (panel==Panel::Pause||panel==Panel::Result)) reset(battle.arena,false,battle.settings);
         return;
     }
     if(k>='0' && k<='9') {
@@ -551,10 +1406,14 @@ void Client::key(int k,bool ctrl,bool shift) {
         else {
             std::erase_if(group,[&](int id){return !battle.find(id);});
             if(group.empty()) { commandMessage("Group is empty");return; }
+            tool=None;
+            attackMode=false;
+            placing=Structure::Count;
             if(selected==group) focusSquad();
             if(!shift) selected.clear();
             selectedBuilding=-1;
             for(auto id:group) if(!includes(selected,id)) selected.push_back(id);
+            keepHarvestersSeparate();
         }
         audio.play(Cue::Select);
         return;
@@ -572,10 +1431,16 @@ void Client::key(int k,bool ctrl,bool shift) {
     if(k=='H') camera.center(battle.bases[0]);
     if(k=='F') focusSquad();
     if(k=='G' || (ctrl && k=='A')) selectAll();
+    if(k=='U') activate(Disembark);
+    if(k=='R') activate(SiegeMode);
+    if(k=='N') activate(MineDrop);
+    if(k=='J') activate(DeployHQ);
     if(k=='T') activate(AttackMove);
     if(k=='B') activate(Stop);
-    if(k==VK_F5) {hideUI=!hideUI;placing=Structure::Count;}
+    if(k==VK_F5) {refitting=refitPad=-1;hideUI=!hideUI;tool=None;placing=Structure::Count;attackMode=false;}
     if(k==VK_TAB) {
+        refitting=refitPad=-1;
+        tool=None;
         attackMode=false;
         placing=Structure::Count;
         battle.autoplay[0]=!battle.autoplay[0];
@@ -585,7 +1450,7 @@ void Client::key(int k,bool ctrl,bool shift) {
         }
         staging=false;
         if(!battle.autoplay[0]) {selectAll();commandMessage("Manual control");}
-        else {selected.clear();selectedBuilding=-1;camera.center({});camera.span=233;}
+        else {selected.clear();selectedBuilding=-1;}
     }
 }
 
@@ -596,6 +1461,7 @@ void Client::chooseLanguage(Language value) {
 }
 void Client::openWorkshop(int index) {
     cancelDrag();
+    tool=None;
     placing=Structure::Count;
     attackMode=false;
     editing=index;
@@ -605,8 +1471,10 @@ void Client::openWorkshop(int index) {
     if(index>=0) draft=profile.plans.at(index);
     else {
         draft={"TC-"+std::to_string(profile.plans.size()+1),{2,1,1,0,0}};
-        if(selected.size()==1)
-            if(auto u=battle.find(selected.front());u && isVehicle(u->role)) draft.design=u->design;
+        if(!mainBackground && selected.size()==1)
+            if(auto u=battle.find(selected.front());u && ((isVehicle(u->role) && u->role!=Role::Strider) ||
+                u->role==Role::Harvester || u->role==Role::Gunboat || u->role==Role::Helicopter))
+                draft.design=u->design;
     }
     panel=Panel::Workshop;
 }
@@ -625,15 +1493,15 @@ void Client::savePlan(bool duplicate) {
     Profile next=profile;
     const int index=duplicate || editing<0 ? int(next.plans.size()):editing;
     if(index==int(next.plans.size())) {
-        if(std::any_of(next.plans.begin(),next.plans.end(),[&](auto& p){return p.name==draft.name;}))
-            draft.name+=" #"+std::to_string(index+1);
-        next.plans.push_back(draft);
+        auto plan=draft;
+        plan.name=next.uniqueName(draft.name);
+        next.plans.push_back(std::move(plan));
     } else next.plans[index]=draft;
     if(!next.write()) {commandMessage("Cannot save designs",true);return;}
     profile=std::move(next);
     page=index/plansPerPage;
     tab=Tab::Designs;
-    panel=Panel::None;
+    panel=mainBackground?Panel::Main:Panel::None;
     audio.play(Cue::Ready);
     commandMessage("Design saved");
 }
@@ -645,7 +1513,7 @@ void Client::removePlan() {
     if(!next.write()) {commandMessage("Cannot save designs",true);return;}
     profile=std::move(next);
     page=std::min(page,std::max(0,int(profile.plans.size())-1)/plansPerPage);
-    panel=Panel::None;
+    panel=mainBackground?Panel::Main:Panel::None;
     commandMessage("Design removed");
 }
 } // namespace tc

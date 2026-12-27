@@ -1,0 +1,251 @@
+#include "battle.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+using namespace tc;
+void check(bool ok,const char* why) {
+    if(!ok) {
+        std::fprintf(stderr,"Veterancy: %s\n",why);
+        std::exit(EXIT_FAILURE);
+    }
+}
+bool close(float a,float b) {return std::abs(a-b)<.002f;}
+void run(Battle& b,int frames) {
+    for(int i=0;i<frames;++i) b.step();
+}
+Battle setup() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    b.effects.clear();
+    return b;
+}
+Vec3 lane(const Battle& b) {
+    for(float x=-400;x<=200;x+=10) for(float z=-310;z<=350;z+=20) {
+        const Vec3 p{x,0,z};
+        if(b.traversable(p+Vec3{0,0,20},p-Vec3{0,0,110})) return p;
+    }
+    check(false,"open test lane");
+    return {};
+}
+Unit make(Role role,int id,int team,Vec3 p) {
+    const auto bp=spec(role);
+    Unit u;
+    u.id=id;
+    u.role=role;
+    u.team=team;
+    u.pos=p;
+    u.design=bp.design;
+    u.kit=bp.kit;
+    u.speed=bp.speed;
+    u.range=bp.range;
+    u.hp=u.maxHp=bp.hp;
+    if(mobility(u)==Mobility::Air) u.pos.y=24.f;
+    return u;
+}
+
+void actualLoss() {
+    auto b=setup();
+    const auto p=lane(b);
+    b.units={make(Role::Minelayer,501,0,p),make(Role::Minelayer,502,0,p+Vec3{0,0,12}),
+             make(Role::Minelayer,503,1,p-Vec3{0,0,28})};
+    b.units.back().hp=200;
+    b.dealDamage(501,0,503,300);
+    b.dealDamage(502,0,503,100);
+    b.dealDamage(-1,0,503,100);
+    b.step();
+    check(!b.find(503) && close(b.find(501)->damageDealt,120) &&
+          close(b.find(502)->damageDealt,40),"simultaneous overkill shares actual HP with defensive fire");
+
+    auto depot=std::find_if(b.city.begin(),b.city.end(),[](const CitySite& site){return site.depot;});
+    check(depot!=b.city.end() && depot->owner==-1,"neutral depot");
+    const int id=cityTargetBase+int(depot-b.city.begin());
+    b.dealDamage(501,0,id,75);
+    b.dealDamage(501,0,502,200);
+    b.step();
+    check(close(b.find(501)->damageDealt,120) && b.find(502)->hp==b.find(502)->maxHp &&
+          depot->hp==depot->maxHp-75,"neutral collateral and friendlies earn nothing");
+    depot->owner=1;
+    b.dealDamage(501,0,id,80);
+    b.step();
+    check(close(b.find(501)->damageDealt,200),"hostile captured post counts as an enemy building");
+
+    auto teams=setup();
+    teams.reset(Arena::Pier,preset(4,2));
+    teams.autoplay={};
+    teams.units={make(Role::Tank,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,20})};
+    teams.dealDamage(501,0,502,1000);
+    teams.step();
+    check(teams.find(501)->damageDealt==0 && teams.find(502)->hp==teams.find(502)->maxHp,"allied armies");
+}
+
+void ranks() {
+    auto b=setup();
+    const auto p=lane(b);
+    const int hq=b.buildings[1].id;
+    b.units={make(Role::Tank,501,0,p)};
+    b.units[0].hp=625;
+    auto hit=[&](float damage,int stars,float health) {
+        b.dealDamage(501,0,hq,damage);
+        b.step();
+        const auto& u=*b.find(501);
+        check(u.stars==stars && close(u.maxHp,health) && close(u.hp,health*.5f) &&
+              close(firepower(u),1.f+.10f*stars),"rank bonuses preserve damage fraction and do not compound");
+    };
+    hit(499,0,1250);
+    hit(1,1,1375);
+    hit(1000,2,1500);
+    hit(1500,3,1625);
+    hit(500,3,1625);
+    b.units.push_back(make(Role::Minelayer,502,1,p-Vec3{0,0,30}));
+    b.updateSight();
+    check(b.attack({501},502),"veteran line tank attack");
+    b.step();
+    check(close(b.find(501)->damageDealt,3630) && close(b.find(502)->maxHp-b.find(502)->hp,130),
+          "three-star cannon deals 130 actual damage");
+    b.units.push_back(make(Role::Heavy,503,0,p+Vec3{0,0,16}));
+    b.dealDamage(503,0,hq,4000);
+    b.dealDamage(502,1,503,b.find(503)->maxHp);
+    b.step();
+    check(!b.find(503),"earning a promotion cannot cancel lethal incoming fire");
+}
+
+void weapons() {
+    for(Role role:{Role::Tank,Role::Heavy}) {
+        auto b=setup();
+        const Vec3 p=lane(b);
+        b.units={make(role,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,36})};
+        b.updateSight();
+        const bool heavy=role==Role::Heavy;
+        const float damage=heavy?22.f:100.f;
+        check(!canAttackAir(b.units[0]) && b.attack({501},502),"ground-only direct fire");
+        run(b,heavy?15:75);
+        check(close(b.find(501)->damageDealt,damage),"base shot damage and cooldown");
+        b.step();
+        check(close(b.find(501)->damageDealt,2.f*damage),"second shot at expected tick");
+
+        // Build a real wall, then stage it and the shooter on the test lane.
+        bool placed=false;
+        for(int z=-40;z<=40 && !placed;z+=10) for(int x=-40;x<=40 && !placed;x+=10)
+            placed=b.build(Structure::Wall,b.bases[1]+Vec3{float(x),0,float(z)},1);
+        check(placed,"enemy wall construction");
+        auto& wall=b.buildings.back();
+        check(wall.team==1,"wall ownership");
+        wall.progress=1;
+        wall.pos=p-Vec3{0,0,32};
+        wall.hp=wall.maxHp=spec(Structure::Wall).hp;
+        b.units={make(role,501,0,p)};
+        b.updateSight();
+        check(b.attack({501},wall.id),"attack wall");
+        b.step();
+        const float effective=heavy?3.3f:100.f;
+        check(close(wall.maxHp-wall.hp,effective) && close(b.find(501)->damageDealt,effective),
+              "walls resist bullets, take full cannon damage, award only effective damage");
+    }
+}
+
+void areaWeapons() {
+    auto b=setup();
+    const auto p=lane(b);
+    b.units={make(Role::FlameTank,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,26}),
+             make(Role::Rifleman,503,1,p-Vec3{0,0,16})};
+    b.units[2].range=0;
+    b.updateSight();
+    check(b.attack({501},502),"flame attack");
+    b.step();
+    check(close(b.find(501)->damageDealt,81) && close(b.find(502)->maxHp-b.find(502)->hp,39) &&
+          close(b.find(503)->maxHp-b.find(503)->hp,42),"flame jet and incidental burn both credited");
+
+    b.units={make(Role::Artillery,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,73}),
+             make(Role::Minelayer,503,1,p-Vec3{0,0,85})};
+    b.effects.clear();
+    b.updateSight();
+    check(b.attack({501},502),"artillery attack");
+    b.step();
+    check(b.effects.size()==1 && b.effects[0].kind==Fx::Shell && b.effects[0].shooter==501 &&
+          b.find(501)->damageDealt==0,"launch alone earns nothing");
+    b.dealDamage(501,0,b.buildings[1].id,500);
+    run(b,120);
+    const float direct=b.find(502)->maxHp-b.find(502)->hp;
+    const float splash=b.find(503)->maxHp-b.find(503)->hp;
+    check(close(direct,176.f) && splash>0 && close(b.find(501)->damageDealt,500+direct+splash),
+          "launch power survives promotion in flight and every enemy splash counts");
+
+    b.units={make(Role::Helicopter,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,10})};
+    b.effects.clear();
+    auto& aircraft=b.units[0];
+    aircraft.design.left=2;
+    aircraft.bombs=1;
+    aircraft.range=13;
+    b.updateSight();
+    check(b.attack({501},502),"bombing order");
+    run(b,40);
+    check(b.find(501)->damageDealt>200 &&
+          close(b.find(501)->damageDealt,b.find(502)->maxHp-b.find(502)->hp),"delayed bomb credit");
+}
+
+void mineCredit() {
+    auto b=setup();
+    const auto p=lane(b);
+    b.units={make(Role::Minelayer,501,0,p)};
+    check(!b.layMines({501}),"arm mine");
+    b.units[0].pos=p-Vec3{0,0,45};
+    b.units.push_back(make(Role::Minelayer,502,1,p));
+    b.dealDamage(501,0,b.buildings[1].id,500);
+    run(b,2*tickRate);
+    check(b.mines.empty() && close(b.find(501)->damageDealt,1400.f) &&
+          close(b.find(502)->maxHp-b.find(502)->hp,900),"mine uses firepower at planting");
+    run(b,mineReload);
+    b.units[0].pos=p-Vec3{0,0,28};
+    check(!b.layMines({501}),"new veteran mine");
+    b.units[0].pos=p;
+    b.units[1].pos=p-Vec3{0,0,28};
+    b.units[1].hp=b.units[1].maxHp;
+    run(b,2*tickRate);
+    check(close(b.find(501)->damageDealt,2390.f) && b.find(501)->stars==2 &&
+          close(b.find(502)->maxHp-b.find(502)->hp,990),"mine damage contributes to next rank");
+}
+
+void storedVeteran() {
+    auto b=setup();
+    const auto p=lane(b);
+    b.units={make(Role::APC,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,60})};
+    auto& craft=b.units[0];
+    // Hold a rocketeer in a transport when a delayed attack
+    // lands. Its experience belongs to the original ID, not to the carrier.
+    craft.passengers.push_back(make(Role::Rocketeer,503,0,p));
+    b.dealDamage(503,0,502,600);
+    b.step();
+    check(b.find(501)->damageDealt==0 && !b.find(503) && b.find(501)->passengers.front().stars==1 &&
+          close(b.find(501)->passengers.front().damageDealt,600),"airborne or embarked source keeps credit");
+
+    b=setup();
+    b.units.push_back(make(Role::Brawler,501,0,b.bases[0]-Vec3{0,0,35}));
+    b.dealDamage(501,0,b.buildings[1].id,3100);
+    b.step();
+    bool placed=false;
+    for(int z=-45;z<=45 && !placed;z+=10) for(int x=-85;x<=85 && !placed;x+=10)
+        placed=b.build(Structure::Repair,b.bases[0]+Vec3{float(x),0,float(z)});
+    check(placed,"place refit workshop");
+    run(b,8*tickRate);
+    const auto health=b.find(501)->maxHp;
+    check(!b.refit(501,{2,1,1,0,0},"Veteran"),"start refit");
+    run(b,35*tickRate);
+    const auto* u=b.find(501);
+    check(u && u->role==Role::Custom && u->stars==3 && close(u->damageDealt,3100) &&
+          close(health,u->maxHp) && close(health,spec(Role::Brawler).hp*1.3f),"refit preserves all three stars");
+}
+}
+int main() {
+    actualLoss();
+    ranks();
+    weapons();
+    areaWeapons();
+    mineCredit();
+    storedVeteran();
+    std::puts("Veterancy, real damage, indirect weapons, wall armor and refit continuity passed.");
+}

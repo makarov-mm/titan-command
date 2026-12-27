@@ -1,0 +1,196 @@
+#include <windows.h>
+#include <dxgi1_4.h>
+#include <wrl/client.h>
+#include <psapi.h>
+#include "client.hpp"
+#include "developed.hpp"
+#include "graphics.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <iomanip>
+#include <stdexcept>
+
+namespace {
+using namespace tc;
+
+void check(bool value,const char* why) {
+    if(!value) throw std::runtime_error(why);
+}
+
+void casualties(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    BattleFixture::develop(b);
+    b.autoplay={};
+    Unit tank=*std::find_if(b.units.begin(),b.units.end(),[](const Unit& u){return u.role==Role::Flanker;});
+    const auto p=tank.pos;
+    c.camera.focus=p;
+    Unit infantry=tank;
+    infantry.id=100;
+    infantry.role=Role::Rifleman;
+    infantry.design={};
+    infantry.incoming=infantry.maxHp*2;
+    infantry.pos+=Vec3{1.5f,0,-2.62f};
+    b.units={tank,infantry};
+    for(int i=0;i<tickRate;++i) c.stepWorld();
+    check(b.units.size()==1 && b.remains.size()==1 && b.remains.front().fallenSoldier(),
+          "fallen infantry did not outlive the impact");
+    check(b.scars.empty(),"infantry death left a crater");
+    b.units.front().pos.x+=3;
+    for(int i=0;i<6;++i) c.stepWorld();
+    check(!c.trails.empty() && c.trails.back().blood>0,"tread passing over infantry left no stain");
+    c.groundMarks(b,c.camera,false);
+    const auto end=c.frame.ground.begin()+int(c.frame.ground.front().z);
+    check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,end,[](Vec4 v){return v.z< -300;}),
+          "missing ground pool");
+    check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,end,[](Vec4 v){return v.z>172;}),
+          "missing stained tread");
+    for(int j=0;j<7;++j) {
+        b.units.front().pos.x+=3;
+        for(int i=0;i<6;++i) c.stepWorld();
+    }
+    check(c.trails.back().blood==0,"tread did not run clean");
+    b.units.front().incoming=tank.maxHp*2;
+    c.stepWorld();
+    check(b.scars.size()==1,"missing vehicle scar");
+    for(int i=0;i<tickRate*3;++i) c.stepWorld();
+    check(b.effects.empty() && b.remains.size()==2,"resting debris expired with the explosion");
+    for(int i=0;i<tickRate*7;++i) c.stepWorld();
+    check(b.remains.empty() && c.trailOrigins.empty() && c.trails.empty(),"post-battle records leaked");
+    check(b.scars.size()==1,"long-lived crater lost with debris");
+    auto site=std::find_if(b.buildings.begin(),b.buildings.end(),[](const Building& a){
+        return a.type==Structure::Factory && !a.team;
+    });
+    site->incoming=site->maxHp*2;
+    c.stepWorld();
+    check(std::any_of(b.scars.begin(),b.scars.end(),[](const Scar& s){return s.foundation && s.halfX==15;}),
+          "3x3 construction site left no foundation");
+}
+
+void boundedHistory(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    b.autoplay={};
+    b.units.clear();
+    check(b.remains.empty() && b.scars.empty(),"new match retained old damage");
+    // Generate many independent artillery contacts without engaging the AI.
+    // The local contact grid is offset in each pass to move the eviction ring.
+    const auto bombard=[&](int offset) {
+        b.effects.clear();
+        for(int i=0;i<64*64;++i) {
+            const Vec3 point{float((i%64)*10-320+offset),0,float((i/64)*10-320)};
+            b.effects.push_back({Fx::Cannon,point,point,0,.55f,1.f});
+        }
+        b.step();
+    };
+    bombard(0);
+    check(b.scars.size()==scarBudget,"scar stress did not reach cap");
+    const auto* memory=b.scars.data();
+    for(int n=1;n<5;++n) bombard(n*4);
+    check(b.scars.size()==scarBudget && b.scars.data()==memory,"scar memory grew with bombardment");
+    b.effects.clear();
+    for(int round=0;round<100;++round) {
+        const auto* previous=b.remains.data();
+        for(int i=0;i<512;++i)
+            b.effects.push_back({Fx::Wreck,{},{},0,1.9f,1.85f,Role::Brawler});
+        b.retireEffects(1.f/tickRate);
+        check(b.effects.empty() && b.remains.size()==remainsBudget,"resting wreck cap failed");
+        check(!round || b.remains.data()==previous,"resting poses reallocated");
+    }
+    b.retireEffects(7.f);
+    check(b.remains.empty(),"survivors after lifetime expiry");
+    // Reserved overlay buffers can stay warm. Their capacity must stop
+    // growing even if the whole history is in the camera frustum.
+    c.hud.vertices=&c.frame.overlay;
+    const auto p=b.bases[0];
+    c.camera.focus=p;
+    c.trails.assign(4096,Client::Trail{p,{2.4f,0,0},1,b.ticks-13,.71f});
+    c.drawDust(b,c.camera,false);
+    check(c.frame.overlay.size()==900*6,"dust vertex cap");
+    const auto capacity=c.frame.overlay.capacity();
+    for(int pass=0;pass<150;++pass) {
+        c.frame.overlay.clear();
+        c.drawDust(b,c.camera,false);
+        check(c.frame.overlay.size()==5400 && c.frame.overlay.capacity()==capacity,"dust buffer grew");
+    }
+    c.frame.overlay.clear();
+    c.trails.assign(1,Client::Trail{p,{0,0,2.9f},2,b.ticks-7,1});
+    c.drawDust(b,c.camera,false);
+    check(c.frame.overlay.size()==6,"walker foot did not kick up dust");
+    c.frame.overlay.clear();
+    c.trails.front().tick=b.ticks-2*tickRate;
+    c.drawDust(b,c.camera,false);
+    check(c.frame.overlay.empty(),"old contact still emitted dust");
+    std::cout<<"20,480 impact events, 51,200 wrecks, 150 saturated dust frames. "
+             <<scarBudget<<" scars, "<<remainsBudget<<" resting poses, "<<capacity<<" reserved overlay vertices.\n";
+}
+
+// Optional hardware run. Replay one deterministic engagement twice on a
+// single device to separate first-use caches from per-battle growth.
+void renderStress(Client& c,const std::filesystem::path& bin,const std::filesystem::path& shot) {
+    using Microsoft::WRL::ComPtr;
+    Graphics request{};
+    request.api=Api::Vulkan;
+    const auto cfg=candidates(request).front();
+    Renderer renderer(nullptr,bin,c.hud.makeAtlas(bin),cfg);
+    c.renderer=&renderer;
+    c.camera.resize(1280,720);
+    c.audio.mute(true);
+    c.reset(Arena::Pier);
+    ComPtr<IDXGIFactory1> factory;
+    ComPtr<IDXGIAdapter1> gpu;
+    ComPtr<IDXGIAdapter3> adapter;
+    if(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && cfg.adapter>=0 &&
+       SUCCEEDED(factory->EnumAdapters1(UINT(cfg.adapter),&gpu))) gpu.As(&adapter);
+    std::cout<<std::fixed<<std::setprecision(1);
+    std::cout<<"pass sec privateMiB gpuLocalMiB marksCapacity overlayCapacity trailOrigins scars remains\n";
+    for(int pass=1;pass<=2;++pass) {
+        c.exhibition.reset();
+        c.menuOrigins.clear();
+        c.menuTrails.clear();
+        c.goHome(false);
+        for(int frame=1;frame<=900;++frame) {
+            c.update(.1f);
+            c.compose();
+            const auto& battle=c.exhibition->battle;
+            check(battle.remains.size()<=remainsBudget && battle.scars.size()<=scarBudget &&
+                  c.menuTrails.size()<=4096,"live history exceeded limits");
+            check(renderer.draw(c.frame,{})==DrawResult::Presented,"offscreen presentation failed");
+            if(frame%150) continue;
+            PROCESS_MEMORY_COUNTERS_EX memory{};
+            check(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+                                       sizeof(memory))!=FALSE,"process memory counters unavailable");
+            DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+            const bool local=adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info));
+            std::cout<<pass<<' '<<frame/10<<' '<<memory.PrivateUsage/1048576.<<' '
+                     <<(local?info.CurrentUsage/1048576.:-1.)<<' '<<c.frame.ground.capacity()<<' '
+                     <<c.frame.overlay.capacity()<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
+                     <<battle.remains.size()<<'\n';
+        }
+    }
+    std::cout<<renderer.gpuName()<<'\n';
+    if(!shot.empty()) check(renderer.draw(c.frame,shot)==DrawResult::Presented,"offscreen PNG failed");
+    c.renderer=nullptr;
+}
+}
+
+int wmain(int argc,wchar_t** argv) {
+    try {
+        auto client=std::make_unique<tc::Client>();
+        casualties(*client);
+        boundedHistory(*client);
+        if(argc>1) {
+            check((argc==3 || argc==4) && std::wstring_view(argv[1])==L"--render",
+                  "usage: effects_tests --render bin-directory [image.png]");
+            check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)),"COM initialization failed");
+            renderStress(*client,argv[2],argc==4?argv[3]:L"");
+            CoUninitialize();
+        }
+    } catch(const std::exception& e) {
+        std::cerr<<e.what()<<'\n';
+        return 1;
+    }
+    return 0;
+}

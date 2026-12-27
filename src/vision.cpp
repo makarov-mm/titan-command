@@ -1,0 +1,171 @@
+#include "battle.hpp"
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+namespace tc {
+namespace {
+constexpr int N=Battle::sightSide, sightCells=N*N;
+constexpr float pitch=2*titan::kLimit/N;
+int cell(float x) {return std::clamp(int((x+titan::kLimit)/pitch),0,N-1);}
+int indexOf(Vec3 p) {return cell(p.z)*N+cell(p.x);}
+
+// Rasterize in runs, including cells touched by a sensor on the boundary.
+void disk(std::vector<unsigned char>& bits,Vec3 p,float radius,unsigned char viewers) {
+    const float x=(p.x+titan::kLimit)/pitch-.5f,z=(p.z+titan::kLimit)/pitch-.5f;
+    const float r=radius/pitch+.48f;
+    for(int row=std::max(0,int(std::ceil(z-r))); row<=std::min(N-1,int(z+r)); ++row) {
+        const float reach=std::sqrt(std::max(0.f,r*r-(row-z)*(row-z)));
+        const int lo=std::max(0,int(std::ceil(x-reach))), hi=std::min(N-1,int(x+reach));
+        for(int col=lo;col<=hi;++col) bits[row*N+col]|=viewers;
+    }
+}
+}
+void Battle::updateSight() {
+    // Stamp previously visible cells when they disappear. No timers run in
+    // wall time and previously scouted ground survives a temporary blackout.
+    if(lastSeen.empty()) lastSeen.assign(settings.players*sightCells,-1);
+    std::array<unsigned char,maxPlayers> friends{};
+    for(int a=0;a<settings.players;++a)for(int b=0;b<settings.players;++b)
+        if(allied(a,b)) friends[a]|=static_cast<unsigned char>(1<<b);
+    const auto jam=[&](int owner,Vec3 p,float radius) {
+        disk(interference,p,radius,static_cast<unsigned char>(~friends[owner]));
+    };
+    interference.assign(sightCells,0);
+    bool active=false;
+    for(const auto& site:buildings)
+        if(site.type==Structure::Jammer && site.hp>0 && site.progress>=1 && !site.disabled &&
+           power[site.team]>=demand[site.team]) {
+            jam(site.team,site.pos,jammerRadius); active=true;
+        }
+    for(const auto& u:units) if(u.hp>0 && mobileJammer(u)) {
+        jam(u.team,u.pos,mobileJammerRadius); active=true;
+    }
+    std::vector<unsigned char> current(sightCells), close;
+    if(active) close.resize(sightCells);
+    for(const auto& site:buildings) if(site.hp>0 && site.type!=Structure::Wall){
+        const bool online=site.progress>=1 && !site.disabled;
+        const bool antenna=online && site.type==Structure::Radar && radar[site.team];
+        const float radius=antenna?202.f:!online?42.f:site.type==Structure::HQ?157.f:
+            std::max(94.f,spec(site.type).range+30.f);
+        disk(current,site.pos,radius,friends[site.team]);
+        if(active)disk(close,site.pos,38,friends[site.team]);
+    }
+    std::vector<Unit*> submarines;
+    for(auto& u:units) if(u.hp>0){
+        if(u.role==Role::Submarine) {
+            u.sonarContacts=0;
+            submarines.push_back(&u);
+        }
+        const float visual=u.role==Role::Submarine?sonarRange:
+            u.role==Role::Helicopter?143.f:u.role==Role::Gunboat?127.f:
+            u.role==Role::Flanker?151.f:u.role==Role::Harvester?92.f:110.f;
+        disk(current,u.pos,std::max(visual,unitRange(u)+20.f),friends[u.team]);
+        if(active)disk(close,u.pos,68,friends[u.team]);
+    }
+    // Sonar is a contact on one hull, not a way to uncover the entire
+    // sea. Rebuild the masks each tick so a lost escort cannot spot for us.
+    for(size_t i=0;i<submarines.size();++i) for(size_t j=0;j<i;++j) {
+        auto& a=*submarines[i];
+        auto& b=*submarines[j];
+        if(allied(a.team,b.team) || lengthSq(a.pos-b.pos)>sonarRange*sonarRange) continue;
+        a.sonarContacts|=friends[b.team];
+        b.sonarContacts|=friends[a.team];
+    }
+    // The five sectors partition the square, coast included. Build the map
+    // once, then change only the alliance masks as drills change hands.
+    std::array<unsigned char,drillCount> viewers{};
+    bool uplink=false;
+    for(int j=0;j<drillCount;++j) if(relays[j].owner>=0) {
+        viewers[j]=friends[relays[j].owner];
+        uplink=true;
+    }
+    if(uplink) {
+        if(drillSector.empty()) {
+            drillSector.resize(sightCells);
+            for(int z=0;z<N;++z) for(int x=0;x<N;++x) {
+                const float px=(x+.5f)*pitch-titan::kLimit,pz=(z+.5f)*pitch-titan::kLimit;
+                float best=10*titan::kLimit*titan::kLimit;
+                for(int j=0;j<drillCount;++j) {
+                    const float dx=relays[j].pos.x-px,dz=relays[j].pos.z-pz;
+                    const float d=dx*dx+dz*dz;
+                    if(d<best) {
+                        best=d;
+                        drillSector[z*N+x]=static_cast<unsigned char>(j);
+                    }
+                }
+            }
+        }
+        // Jammer masks below apply equally to radar and direct sensors.
+        for(int i=0;i<sightCells;++i) current[i]|=viewers[drillSector[i]];
+    }
+    for(int i=0;i<citySiteCount;++i) if(city[i].depot && city[i].hp>0 && city[i].owner>=0)
+        disk(current,titan::coverFor(arena)[i].center,76,friends[city[i].owner]);
+    if(active) for(int i=0;i<sightCells;++i) {
+        interference[i]&=static_cast<unsigned char>(~close[i]);
+        current[i]&=static_cast<unsigned char>(~interference[i]);
+    }
+    if(!sight.empty()) for(int i=0;i<sightCells;++i) {
+        unsigned lost=sight[i]&~current[i];
+        while(lost) {
+            lastSeen[std::countr_zero(lost)*sightCells+i]=ticks;
+            lost&=lost-1;
+        }
+    }
+    sight.swap(current);
+    knownOre.resize(fields.size(),-1);
+    for(size_t i=0;i<fields.size();i++) if(canSee(0,fields[i].pos)) knownOre[i]=fields[i].amount;
+}
+
+bool Battle::canSee(int team,Vec3 p) const {
+    // Model fixtures have no deployed sector or sight grid.
+    return sight.empty() || (team>=0 && team<settings.players && (sight[indexOf(p)]&(1<<team)));
+}
+bool Battle::canSeeUnit(int team,const Unit& u) const {
+    if(u.hp<=0 || team<0 || team>=settings.players) return false;
+    if(allied(team,u.team)) return true;
+    if(!canSee(team,u.pos)) return false;
+    return u.role!=Role::Submarine || ticks<u.revealedUntil || (u.sonarContacts&(1<<team));
+}
+bool Battle::jammed(int team,Vec3 p) const {
+    return !interference.empty() && team>=0 && team<settings.players && (interference[indexOf(p)]&(1<<team));
+}
+bool Battle::explored(int team,Vec3 p) const {
+    return canSee(team,p) || (team>=0 && team<settings.players && !jammed(team,p) &&
+                              lastSeen[team*sightCells+indexOf(p)]>=0);
+}
+namespace {
+float dimming(int age) {
+    // Retain a clean ground image for 2 s and lose contrast over the next 3 s.
+    return .64f*titan::smoothstep(2.f*tickRate,5.f*tickRate,float(age));
+}
+}
+float Battle::fog(int team,Vec3 p) const {
+    if(canSee(team,p)) return 0;
+    if(!explored(team,p)) return 1;
+    return dimming(ticks-lastSeen[team*sightCells+indexOf(p)]);
+}
+void Battle::packFog(std::vector<titan::Vec4>& ground) const {
+    if(ground.empty() || sight.empty()) return;
+    // The unused two components of the first tile point past all variable
+    // length marks. Four cells per record, shared by terrain and minimap.
+    const size_t start=ground.size();
+    ground.front().z=float(start);
+    ground.front().w=N;
+    ground.resize(start+(sightCells+3)/4);
+    // Filter the presentation only. Targeting and exploration keep sharp limits.
+    std::array<float,sightCells> raw,pass;
+    for(int i=0;i<sightCells;++i) {
+        raw[i]=(sight[i]&1)?0.f:(interference[i]&1)||lastSeen[i]<0?1.f:dimming(ticks-lastSeen[i]);
+    }
+    const auto smooth=[](const auto& a,int base,int stride,int p) {
+        const auto read=[&](int d){return a[base+stride*std::clamp(p+d,0,N-1)];};
+        return (read(-2)+read(2)+4*(read(-1)+read(1))+6*read(0))*(1.f/16);
+    };
+    for(int z=0;z<N;++z) for(int x=0;x<N;++x) pass[z*N+x]=smooth(raw,z*N,1,x);
+    for(int z=0;z<N;++z) for(int x=0;x<N;++x) {
+        const int i=z*N+x;
+        ground[start+i/4][i%4]=smooth(pass,x,N,z);
+    }
+}
+} // namespace tc

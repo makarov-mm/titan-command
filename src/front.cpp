@@ -1,0 +1,284 @@
+#include <windows.h>
+#include <algorithm>
+#include <cmath>
+#include "layout_ui.hpp"
+
+namespace tc {
+namespace {
+constexpr const char* actions[]={"Skirmish","Workshop","Settings","Controls","Quit game","Resume"};
+constexpr const char* labels[]={"Language","Display mode","Graphics on restart","Ray tracing","Show FPS",
+                                "Camera speed","Mouse speed","Master volume","Battle sounds","Interface sounds","Ambience","Menu music"};
+static_assert(std::size(labels)==optionCount);
+constexpr Ink panelColor=rgb(0x0a1922,246);
+}
+void Client::applyPreferences() {
+    const auto& p=profile.prefs;
+    reportFPS=p.fps;
+    audio.levels(p.master,p.effects,p.interfaceLevel,p.ambience,p.music);
+}
+void Client::goHome(bool keepMatch) {
+    cancelDrag();
+    tool=None; placing=Structure::Count; attackMode=false;
+    mainBackground=true;
+    if(!exhibition) exhibition=std::make_unique<Exhibition>(battle.arena);
+    audio.menu(true);
+    canContinue=keepMatch && battle.winner<0;
+    focusMenu=canContinue?5:0;
+    noticeTime=0;
+    previous=panel=Panel::Main;
+    ambienceDelay=0;
+}
+void Client::showSettings() {
+    cancelDrag();
+    optionsReturn=panel;
+    profile.prefs.fps=reportFPS;
+    panel=Panel::Settings;
+    focusMenu=0;
+}
+int Client::frontAction(Vec2 pos) const {
+    LayoutUI l(*this);
+    if(panel==Panel::Main) {
+        for(int i=0;i<5+int(canContinue);++i)
+            if(l.box(FrontBattle+i).contains(pos)) return FrontBattle+i;
+    } else {
+        for(int i=0;i<optionCount;i++) for(int a:{OptionLeft+i,OptionRight+i})
+            if(l.box(a).contains(pos)) return a;
+        for(int a:{OptionsBack,OptionsReset}) if(l.box(a).contains(pos)) return a;
+    }
+    return Block;
+}
+bool Client::frontActivate(int a) {
+    if(a==Block || a==None) return true;
+    if(panel==Panel::Maps) {
+        if(a>SkillChoice && a<SkillChoice+setup.players) {
+            auto& d=setup.difficulty[a-SkillChoice];
+            d=Difficulty((int(d)+1)%int(Difficulty::Count));
+        } else if(a>StyleChoice && a<StyleChoice+setup.players) {
+            auto& s=setup.tactic[a-StyleChoice];
+            s=Tactic((int(s)+1)%int(Tactic::Count));
+        } else return false;
+        audio.play(Cue::Select);
+        return true;
+    }
+    if(panel==Panel::Settings) {
+        if(a==OptionsBack) {
+            panel=optionsReturn;
+            focusMenu=2;
+            audio.play(Cue::Order);
+            return true;
+        }
+        auto& p=profile.prefs;
+        const int change=a>=OptionRight?1:-1;
+        if(a==OptionsReset) p=Preferences{};
+        else if((a>=OptionLeft && a<OptionLeft+optionCount) || (a>=OptionRight && a<OptionRight+optionCount)) {
+            focusMenu=a-(a>=OptionRight?OptionRight:OptionLeft);
+            auto adjust=[&](int& v,int low=0,int high=100) {v=std::clamp(v+10*change,low,high);};
+            switch(focusMenu) {
+            case 0: profile.language=Language((int(profile.language)+int(Language::Count)+change)%int(Language::Count));break;
+            case 1: p.fullscreen=!p.fullscreen;break;
+            case 2: p.graphics=(p.graphics+graphicsCount+change)%graphicsCount;break;
+            case 3: p.rt=!p.rt;break;
+            case 4: p.fps=!p.fps;break;
+            case 5: adjust(p.panSpeed,50,180);break;
+            case 6: adjust(p.mouseSpeed,50,300);break;
+            case 7: adjust(p.master);break;
+            case 8: adjust(p.effects);break;
+            case 9: adjust(p.interfaceLevel);break;
+            case 10: adjust(p.ambience);break;
+            case 11: adjust(p.music);break;
+            }
+        } else return false;
+        applyPreferences();
+        if(!profile.file.empty() && !profile.write()) commandMessage("Cannot save settings",true);
+        audio.play(focusMenu==8?Cue::Gun:focusMenu==10?Cue::Wind:Cue::Select);
+        return true;
+    }
+    if(a==ReturnHome) {goHome(panel==Panel::Pause);return true;}
+    if(a==OpenSettings) {showSettings();return true;}
+    if(panel!=Panel::Main) return false;
+    audio.play(Cue::Order);
+    switch(a) {
+    case FrontBattle:togglePanel(Panel::Maps);break;
+    case FrontSettings:showSettings();break;
+    case FrontHelp:togglePanel(Panel::Help);break;
+    case FrontQuit:quit=true;break;
+    case FrontWorkshop:openWorkshop();break;
+    case FrontResume:
+        if(canContinue) {
+            mainBackground=canContinue=false;
+            audio.menu(false);
+            exhibition.reset(); menuTrails.clear(); menuOrigins.clear();
+            panel=previous=Panel::None;
+            ambienceDelay=0;
+        }
+        break;
+    }
+    return true;
+}
+bool Client::frontKey(int k) {
+    if(panel!=Panel::Main && panel!=Panel::Settings) return false;
+    if(k=='M') { audio.mute(muted=!muted);return true; }
+    if(panel==Panel::Settings) {
+        if(k==VK_ESCAPE || k==VK_RETURN) frontActivate(OptionsBack);
+        else if(k==VK_UP || k==VK_DOWN) focusMenu=(focusMenu+(k==VK_UP?optionCount-1:1))%optionCount;
+        else if(k==VK_LEFT || k==VK_RIGHT) frontActivate((k==VK_LEFT?OptionLeft:OptionRight)+focusMenu);
+        return true;
+    }
+    const int count=canContinue?6:5;
+    switch(k) {
+    case VK_UP:case VK_DOWN:focusMenu=(focusMenu+(k==VK_UP?count-1:1))%count;audio.play(Cue::Select);break;
+    case VK_RETURN:case VK_SPACE:frontActivate(FrontBattle+focusMenu);break;
+    case VK_F1:frontActivate(FrontHelp);break;
+    case VK_F2:frontActivate(FrontBattle);break;
+    case VK_F4:frontActivate(FrontWorkshop);break;
+    case VK_F6:togglePanel(Panel::Languages);break;
+    case VK_ESCAPE:if(canContinue) frontActivate(FrontResume);break;
+    }
+    return true;
+}
+
+void Client::drawFront() {
+    const LayoutUI ui(*this);
+    const float s=ui.s,w=ui.w,h=ui.h,x=w/2,y=h/2;
+    const auto box=[&](Rect r,Ink c){hud.rect(ui.px(r),c);};
+    const auto fit=[&](Rect r,float size,std::string_view str,Ink c,float align=0.f,float track=0.f) {
+        const float width=hud.measure(size,str,true,track);
+        if(width>r.w) size*=r.w/width;
+        hud.text((r.x+align*r.w)*s,(r.y+.5f*(r.h-size))*s,size*s,str,c,align,true,track*s);
+    };
+    const int hover=action(cursor);
+    const auto face=[&](Rect r,Ink a,Ink b,float d=8.f){hud.plate(ui.px(r),a,b,d*s);};
+    const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
+    if(panel==Panel::Main) {
+        const float left=ui.box(FrontBattle).x;
+        box({0,0,w,h},rgb(0x030f19,23));
+        hud.gradient(ui.px({0,0,left+444,h}),rgb(0x02101a,241),rgb(0x041524,178),true);
+        hud.gradient(ui.px({left+444,0,290,h}),rgb(0x041524,178),rgb(0x041524,0),true);
+        // The title is a stencil. Its diagonal cuts follow the armor seams.
+        const float top=y-282;
+        const auto stencil=[&](Ink ink,float off) {
+            auto bar=[&](float a,float b,float width,float height) {
+                box({left+5+a,top+b+off,width,height},ink);
+            };
+            for(float pos:{0.f,110.f}) {
+                bar(pos,0,67,17);bar(pos+24,17,19,64);
+            }
+            bar(78,0,19,81);
+            auto slash=[&](Vec2 a,Vec2 b,float width) {
+                Vec2 p{left+5,top+off};
+                hud.tri((p+a)*s,(p+b)*s,(p+a+Vec2{width,0})*s,ink);
+                hud.tri((p+b)*s,(p+b+Vec2{width,0})*s,(p+a+Vec2{width,0})*s,ink);
+            };
+            slash({199,0},{166,81},21);
+            slash({207,0},{240,81},21);
+            bar(192,51,43,14);
+            bar(271,0,18,81);bar(335,0,18,81);
+            slash({272,0},{331,81},21);
+        };
+        stencil(rgb(0x305261),3);
+        stencil(white,0);
+        fit({left+6,top+93,355,40},31,"COMMAND",ice,0,34.f);
+        const int active=hover>=FrontBattle && hover<=FrontResume?hover:FrontBattle+focusMenu;
+        for(int i=0;i<5+int(canContinue);++i) {
+            const int a=FrontBattle+i;
+            auto r=ui.box(a);
+            const bool hot=a==active;
+            face(r,hot?rgb(0xd0ffff):rgb(0x547686),hot?rgb(0x12647b):rgb(0x10232f),11);
+            face({r.x+1,r.y+1,r.w-2,r.h-3},hot?rgb(0x89faff):rgb(0x193442),hot?rgb(0x36cee7):rgb(0x0b1c28),10);
+            const Ink stroke=hot?rgb(0x0a2836):rgb(0x84b9cc);
+            auto ox=r.x+32,oy=r.y+27;
+            auto line=[&](float x1,float y1,float x2,float y2){edge({ox+x1,oy+y1},{ox+x2,oy+y2},2.4f,stroke);};
+            if(i==0) {
+                for(float step:{-5.f,2.f}) {line(-11,step+6,0,step);line(0,step,11,step+6);}
+            } else if(i==1) {
+                hud.ring(Vec2{ox,oy}*s,8*s,3*s,stroke);
+                for(int t=0;t<8;t++) {
+                    const float u=t*kPi<float>*.25f;
+                    line(8*std::sin(u),8*std::cos(u),12*std::sin(u),12*std::cos(u));
+                }
+                hud.circle(Vec2{ox,oy}*s,2.7f*s,stroke);
+            } else if(i==2) {
+                for(int k=-1;k<=1;k++) {
+                    float d=k?5.f:-4.f;
+                    line(-12,k*8.f,12,k*8.f);line(d,k*8.f-3,d,k*8.f+3);
+                }
+            } else if(i==3) {
+                hud.outline(ui.px({ox-12,oy-9,24,18}),stroke,2*s);
+                for(int k=-1;k<=1;k++)line(k*6.f-1, -3,k*6.f+1,-3);
+                line(-6,3,6,3);
+            } else if(i==4) {
+                hud.ring(Vec2{ox,oy+1}*s,9*s,2.6f*s,stroke);
+                box({ox-5,oy-11,10,8},hot?rgb(0x70eff9):rgb(0x15303f));
+                line(0,-12,0,1);
+            } else hud.tri({(ox-6)*s,(oy-10)*s},{(ox+10)*s,oy*s},{(ox-6)*s,(oy+10)*s},stroke);
+            box({r.x+61,r.y+11,1,32},alpha(stroke,.35f));
+            fit({r.x+80,r.y-1,r.w-152,r.h},22,t(actions[i]),hot?panelColor:white);
+            if(hot) {
+                for(int j=0;j<3;j++)
+                    edge({r.x+r.w-46+j*9.f,r.y+35},{r.x+r.w-38+j*9.f,r.y+18},4,alpha(stroke,.37f+.28f*j));
+            } else {
+                const char* shortcut[]={"F2","F4","","F1","","Esc"};
+                fit({r.x+r.w-73,r.y,52,r.h},14,shortcut[i],dim,1);
+            }
+        }
+        fit({left,h-66,400,32},14,"0.13.0     /     "+std::string(languageName(profile.language)),dim,0,1);
+        if(noticeTime>0) fit({left,y+294,415,36},18,t(notice),ice);
+        if((reportFPS || software) && renderer && fps>0) {
+            face({w-536,16,520,36},panelColor,panelColor);
+            fit({w-524,16,492,36},17,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,1);
+        }
+        if(muted) fit({left+285,h-66,188,32},15,t("Audio muted"),gold,1);
+    } else if(panel==Panel::Settings) {
+        box({0,0,w,h},rgb(0x030b14,135));
+        face({x-549,y-302,1098,608},rgb(0x7793a1),rgb(0x1c3744),26);
+        face({x-547,y-300,1094,604},rgb(0x172f3d),rgb(0x06121b),25);
+        box({x-546,y-300,162,4},ice);
+        fit({x-514,y-281,306,52},34,t("Settings"),white);
+        if(noticeTime>0 || muted) fit({x-120,y-281,628,52},16,t(noticeTime>0?notice:"Audio muted"),gold,1);
+        else if(renderer) fit({x-120,y-281,628,52},15,renderer->gpuName(),dim,1,1);
+        for(int j=0;j<2;j++) {
+            float left=j?x+22:x-514;
+            fit({left,y-224,450,32},17,t(j?"Audio":"Graphics"),ice,0,1);
+            box({left,y-187,492,1},rgb(0x486573));
+        }
+        const auto& p=profile.prefs;
+        const std::string values[]={languageName(profile.language),std::string(t(p.fullscreen?"Fullscreen":"Windowed")),
+            p.graphics?graphicsNames[p.graphics]:std::string(t("Automatic")),std::string(t(p.rt?"On":"Off")),
+            std::string(t(p.fps?"On":"Off")),std::to_string(p.panSpeed)+"%",std::to_string(p.mouseSpeed)+"%",
+            std::to_string(p.master)+"%",std::to_string(p.effects)+"%",std::to_string(p.interfaceLevel)+"%",
+            std::to_string(p.ambience)+"%",std::to_string(p.music)+"%"};
+        for(int i=0;i<optionCount;i++) {
+            Rect r=ui.box(OptionLeft+i);
+            const bool hot=hover==OptionLeft+i || hover==OptionRight+i || focusMenu==i;
+            const auto ink=hot?ice:white;
+            const float ox=r.x-216;
+            hud.gradient(ui.px({ox,r.y,492,42}),hot?rgb(0x1d4858):rgb(0x10222e),rgb(0x091923),true);
+            if(hot) box({ox,r.y,3,42},ice);
+            fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
+            fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
+            if(i>=5) {
+                const float fill=i==5?(p.panSpeed-50)/130.f:i==6?(p.mouseSpeed-50)/250.f:std::stoi(values[i])*.01f;
+                box({r.x+47,r.y+38,182,2},rgb(0x294351));
+                box({r.x+47,r.y+38,182*fill,2},hot?ice:rgb(0x3da3b8));
+            }
+            for(int j:{OptionLeft+i,OptionRight+i}) {
+                auto k=ui.box(j);
+                face(k,j==hover?ice:rgb(0x2a4655),j==hover?rgb(0x35b9cf):rgb(0x152d3a),6);
+                Vec2 p1{k.x+20,k.y+21};
+                for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
+                    p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?panelColor:ice);
+            }
+        }
+        face({x+22,y+86,492,88},rgb(0x0c1d27),rgb(0x08151f),8);
+        fit({x+40,y+95,451,32},16,t("Restart to apply graphics changes"),gold);
+        fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Vulkan, DX12",dim,0,.65f);
+        box({x-514,y+197,1028,1},rgb(0x385461));
+        for(int a:{OptionsReset,OptionsBack}) {
+            Rect r=ui.box(a);
+            const bool done=a==OptionsBack;
+            face(r,done?(hover==a?white:rgb(0x9cfdff)):(hover==a?rgb(0x476879):rgb(0x324d59)),done?rgb(0x39cfe8):rgb(0x1d333e));
+            fit({r.x+8,r.y,r.w-16,r.h},18,t(done?"Back":"Restore defaults"),done?panelColor:white,.5f);
+        }
+    }
+}
+} // namespace tc

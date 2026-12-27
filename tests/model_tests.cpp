@@ -1,4 +1,6 @@
 #include "models.hpp"
+#include "battery.hpp"
+#include "gunboat.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -10,6 +12,25 @@ using namespace tc;
 
 void check(bool valid,const char* message) {
     if (!valid) throw std::runtime_error(message);
+}
+
+void scaledNormals() {
+    const Vec3 tangent{1,.5f,-.7f}, bitangent{-.3f,1,.65f};
+    const auto normal=normalize(cross(tangent,bitangent));
+    for (float sign:{1.f,-1.f}) {
+        const auto basis=art::T({-7,1,3})*art::ry(.62f)*
+                         Mat4::scale({3.4f*sign,.14f,1.8f})*art::rx(-.37f);
+        const auto n=surfaceNormal(basis,normal);
+        check(std::abs(length(n)-1)<1e-5f,"Non-unit normal under scaling");
+        for(const auto& edge:{tangent,bitangent})
+            check(std::abs(dot(n,normalize(transformVector(basis,edge))))<1e-5f,
+                  "Scaled normal is not perpendicular to transformed tangent");
+        check(dot(n,transformVector(basis,normal))>0,"Mirrored surface normal faces inward");
+        MeshBuilder mesh;
+        mesh.transform=basis;
+        const auto id=mesh.vertex({},normal,{});
+        check(length(unpackNormal(mesh.mesh.vertices[id])-n)<4e-5f,"Baked vertex lost normal transform");
+    }
 }
 
 using Parts=std::vector<uint32_t>;
@@ -58,6 +79,7 @@ Unit sample(Role role,int team,Design design={}) {
     u.role=role;
     u.team=team;
     u.design=bp.design;
+    u.hp=u.maxHp=bp.hp;
     u.kit=bp.kit;
     u.velocity={4,0,-6};
     u.baseYaw=.74f;
@@ -72,18 +94,41 @@ Unit sample(Role role,int team,Design design={}) {
     return u;
 }
 
-Design combination(int n) { return {n&3,n>>2&1,n>>3&1,n>>4&1,n>>5&1}; }
+Design combination(int n) { return {n&3,n>>2&1,n>>3&1,n>>4&1,n>>5}; }
 
 void units(const Fixture& f) {
-    for (int team:{0,1}) for (bool fine:{false,true}) {
+    for (int team=0;team<maxPlayers;++team) for (bool fine:{false,true}) {
         std::set<Parts> variants;
-        for (int n=0;n<64;++n) {
+        for (int n=0;n<96;++n) {
             Frame frame;
             const auto u=sample(Role::Custom,team,combination(n));
             f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
+            for(const auto& part:frame.draws)
+                check(part.params.z==team,"Workshop parts lost their owner");
             variants.insert(f.validate(frame));
         }
-        check(variants.size()==64,"Two workshop loadouts resolved to the same parts");
+        check(variants.size()==96,"Two workshop loadouts resolved to the same parts");
+        for(int platform:{1,2}) {
+            std::set<Parts> fleet;
+            for(int drive:{0,1}) for(int payload:{0,1,2}) {
+                Unit u=sample(platform==1?Role::Gunboat:Role::Helicopter,team);
+                u.design={drive,0,payload,0,0,false,platform};
+                u.bombs=3;
+                Frame frame;
+                f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
+                fleet.insert(f.validate(frame));
+            }
+            check(fleet.size()==6,"Missing platform or payload geometry");
+        }
+        std::set<Parts> loads;
+        for(int rich:{0,60,cargoCapacity}) {
+            Unit u=sample(Role::Harvester,team);
+            u.richCargo=rich;
+            Frame frame;
+            f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
+            loads.insert(f.validate(frame));
+        }
+        check(loads.size()==3,"Missing mixed, rich or normal cargo");
         std::set<Parts> roles;
         for (int i=0;i<int(Role::Custom);i++) {
             Frame frame;
@@ -94,8 +139,185 @@ void units(const Fixture& f) {
     }
 }
 
+bool painted(const MeshData& mesh, MeshRange range) {
+    for (uint32_t i=0;i<range.indexCount;++i) {
+        const auto index=mesh.indices.at(range.firstIndex+i);
+        if(mesh.vertices.at(index).color.a==art::Hull) return true;
+    }
+    return false;
+}
+
+void liveries(const Fixture& f) {
+    Battle b;
+    b.settings.players=maxPlayers;
+    Frame original;
+    f.models.setColors(original,b);
+    for(int id=0;id<maxPlayers;++id) {
+        const auto& paint=original.scene.paint[id];
+        for(int prev=0;prev<id;++prev) {
+            const auto& other=original.scene.paint[prev];
+            check(length(paint.hull.xyz()-other.hull.xyz())>.1f,"Duplicate player paint");
+            check(length(paint.lamp.xyz()-other.lamp.xyz())>.1f,"Duplicate ring color");
+        }
+    }
+    const auto& mesh=f.world.mesh;
+    for(int id:{0,maxPlayers-1}) for(int role=0;role<int(Role::Custom);++role) {
+        Frame frame;
+        f.models.drawUnit(frame,f.world,sample(Role(role),id),Arena::Pier,0);
+        bool found=false;
+        for(const auto& part:frame.draws)
+            if(painted(mesh,part.mesh)) { found=true; break; }
+        check(found,"Unit has no paintable hull");
+    }
+    std::reverse(b.settings.colors.begin(),b.settings.colors.end());
+    auto& plant=b.buildings.emplace_back();
+    plant.team=maxPlayers-1;
+    plant.type=Structure::Power;
+    plant.progress=1;
+    plant.disabled=true;
+    b.relays[0].owner=plant.team;
+    b.relays[1].owner=-1;
+    Frame frame;
+    f.models.draw(frame,f.world,b,Camera{});
+    f.validate(frame);
+    for(int id=0;id<maxPlayers;++id)
+        check(length(frame.scene.paint[id].hull.xyz()-original.scene.paint[maxPlayers-1-id].hull.xyz())==0,
+              "Changing player colors failed to update scene paint");
+    check(frame.draws.size()>=2+2*drillCount,"Missing plant or drill assembly");
+    const size_t drills=frame.draws.size()-2*drillCount;
+    check(painted(mesh,frame.draws[0].mesh),"Power plant has no owner paint");
+    for(size_t i=0;i<drills;++i)
+        check(frame.draws[i].params.z==plant.team && frame.draws[i].params.w<0,"Power-down state lost");
+    check(painted(mesh,frame.draws[drills].mesh) && frame.draws[drills].params.z==plant.team,"Drill ignored owner");
+    check(!painted(mesh,frame.draws[drills+2].mesh) && frame.draws[drills+2].params.z<0,"Neutral drill took player paint");
+}
+
+void machinery(const Fixture& f) {
+    auto show=[&](const Unit& u,float t=1.f) {
+        Frame frame;
+        f.models.drawUnit(frame,f.world,u,Arena::Pier,t);
+        f.validate(frame);
+        return frame.draws;
+    };
+    for(auto role:{Role::Brawler,Role::Harvester,Role::Gunboat,Role::Helicopter,Role::RepairTruck}) {
+        auto machine=sample(role,0);
+        machine.maxHp=800;
+        machine.hp=399;
+        const auto worn=show(machine);
+        machine.hp=30;
+        const auto critical=show(machine);
+        machine.hp=400;
+        const auto repaired=show(machine);
+        check(!worn.empty() && worn.size()==critical.size() && worn.size()==repaired.size(),
+              "Wear changed assembly visibility");
+        for(size_t i=0;i<worn.size();++i) {
+            const float intact=repaired[i].params.w;
+            check(intact==std::floor(intact) && intact<worn[i].params.w &&
+                  worn[i].params.w<critical[i].params.w && critical[i].params.w<intact+.5f,
+                  "Health did not change surface wear independently of the paint mode");
+        }
+    }
+    for(int team:{0,1}) {
+        std::set<Parts> carriers;
+        for(int drive=0;drive<4;drive++) for(int heavy:{0,1}) {
+            auto truck=sample(Role::Harvester,team);
+            truck.pos={};
+            truck.baseYaw=0;
+            truck.design={drive,heavy,0,0,0,true};
+            truck.extraction=1;
+            truck.cargo=0;
+            const auto empty=show(truck);
+            Parts ids;
+            for (const auto& d:empty) ids.push_back(d.mesh.firstIndex);
+            carriers.insert(ids);
+            const auto& drum=empty.back();
+            Aabb drumBox;
+            for(uint32_t j=0;j<drum.mesh.indexCount;j++) {
+                const auto ix=f.world.mesh.indices[drum.mesh.firstIndex+j];
+                drumBox.add(transformPoint(drum.model,f.world.mesh.vertices[ix].position));
+            }
+            check(drumBox.extent().x>4.1f && drumBox.lo.y<.34f && drumBox.lo.y>-.1f,
+                  "Collector fails to sweep the ground");
+            const auto moving=show(truck,1.2f);
+            check(length(moving.back().model.col[1].xyz()-drum.model.col[1].xyz())>.5f,
+                  "Collector does not rotate during extraction");
+            truck.cargo=cargoCapacity/2;
+            const auto half=show(truck);
+            truck.cargo=cargoCapacity;
+            const auto full=show(truck);
+            check(half.size()==empty.size()+1 && full.size()==half.size() &&
+                  half.back().mesh.firstIndex==full.back().mesh.firstIndex &&
+                  length(half.back().model.col[1].xyz()*2.f-full.back().model.col[1].xyz())<.001f,
+                  "Hopper level does not reflect cargo");
+        }
+        check(carriers.size()==8,"Missing industrial carrier or heavy armor variant");
+        auto service=sample(Role::RepairTruck,team);
+        service.pos={};
+        service.yaw=service.baseYaw=0;
+        const auto stowed=show(service);
+        service.servicing=true;
+        const auto working=show(service);
+        const auto tip=transformPoint(working.back().model,{0,-3,0});
+        check(stowed.back().model.col[3].z>3 && tip.z< -6 && std::abs(tip.y-5)<.44f,
+              "Repair crane cannot reach the work point");
+        const auto drone=show(sample(Role::Helicopter,team));
+        check(std::count_if(drone.begin(),drone.end(),[](auto& d){return !d.shadow;})==4,
+              "Quad aircraft lost a rotor");
+        auto tank=sample(Role::FlameTank,team);
+        const auto flame=show(tank);
+        const Vec3 direction{std::sin(tank.yaw)*std::cos(tank.pitch),std::sin(tank.pitch),
+                            -std::cos(tank.yaw)*std::cos(tank.pitch)};
+        check(length(transformPoint(flame.back().model,{0,0,-6.8f})-centerOfUnit(tank)-direction*6.8f)<.001f,
+              "Flame jet detached from nozzle");
+    }
+}
+
+void debris(const Fixture& f) {
+    Battle b;
+    b.settings.players=maxPlayers;
+    Camera camera;
+    camera.focus={};
+    const auto at=[&](const Effect& wreck) {
+        Frame frame;
+        b.effects={wreck};
+        f.models.draw(frame,f.world,b,camera);
+        f.validate(frame);
+        return frame.draws;
+    };
+    for(int team=0;team<maxPlayers;++team) {
+        for(int i=0;i<int(Structure::Count);i++) {
+            Effect wreck{Fx::Wreck,{},{},team,.19f,2.45f};
+            wreck.structure=Structure(i);
+            check(at(wreck).size()==drillCount*2,"Unbuilt structure produced a full wreck");
+            wreck.phase=1;
+            check(at(wreck).size()>drillCount*2+1,"Missing structural debris");
+        }
+        for(int i=0;i<=int(Role::Custom);i++) {
+            Effect wreck{Fx::Wreck,{},{},team,0,1.85f,Role(i)};
+            wreck.design=spec(wreck.role).design;
+            const auto initial=at(wreck);
+            wreck.age=.6f;
+            const auto burst=at(wreck);
+            const auto frozen=at(wreck);
+            if (wreck.role>=Role::Rifleman && wreck.role<=Role::Engineer) continue;
+            check(burst.size()>drillCount*2+1 && frozen.size()==burst.size() && initial.size()==burst.size(),
+                  "Missing vehicle debris");
+            for(size_t j=drillCount*2;j<burst.size();j++)
+                check(length(frozen[j].model.col[3].xyz()-burst[j].model.col[3].xyz())<.001f,
+                      "Paused fragments moved");
+            if (wreck.role==Role::Brawler) {
+                std::size_t links=0;
+                for(size_t j=drillCount*2;j<burst.size();j++)
+                    if (length(burst[j].model.col[3].xyz()-initial[j].model.col[3].xyz())>1) ++links;
+                check(links>=10,"Titan did not separate into articulated links");
+            }
+        }
+    }
+}
+
 void structures(const Fixture& f) {
     Battle b;
+    b.settings.players=maxPlayers;
     b.arena=Arena::Desert;
     b.power={200,200};
     b.time=1.78f;
@@ -122,7 +344,7 @@ void structures(const Fixture& f) {
             }
             check(-bottom>=relief,"Foundation misses downhill terrain");
         }
-        for (int team:{0,1}) {
+        for (int team=0;team<maxPlayers;++team) {
             auto& building=b.buildings.emplace_back();
             building.type=type;
             building.team=team;
@@ -139,8 +361,16 @@ void structures(const Fixture& f) {
         const auto ids=f.validate(frame);
         for (const auto& parts:previews)
             check(std::find(ids.begin(),ids.end(),parts.front())!=ids.end(),"Preview and site models differ");
-        check(std::count_if(frame.draws.begin(),frame.draws.end(),[](auto& d){return d.params.x==5;})==3,
-              "Missing mineral fields");
+        std::vector<uint32_t> ore;
+        for(const auto& d:frame.draws) if (d.params.x==5) {
+            ore.push_back(d.mesh.indexCount);
+            for(uint32_t j=0;j<d.mesh.indexCount;j++) {
+                const auto ix=f.world.mesh.indices[d.mesh.firstIndex+j];
+                check(f.world.mesh.vertices[ix].position.y<1.f,"Ore exceeds a wheel hub");
+            }
+        }
+        check(ore.size()==3 && ore[0]<ore[1] && ore[1]<ore[2],
+              "Mineral cell does not visibly deplete");
     }
 }
 
@@ -171,11 +401,87 @@ void shipyardFacing(const Fixture& f) {
     }
 }
 
+void defenses(const Fixture& f) {
+    Battle b;
+    auto& site=b.buildings.emplace_back();
+    site.progress=1;
+    site.pos={31,2,9};
+    for (Structure type:{Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret})
+    for (int team:{0,1}) for (float pitch:{-.31f,.42f,1.14f}) {
+        site.type=type;
+        site.team=team;
+        site.yaw=team?-.74f:2.24f;
+        site.pitch=pitch;
+        const Vec3 direction{std::sin(site.yaw)*std::cos(pitch),std::sin(pitch),
+                             -std::cos(site.yaw)*std::cos(pitch)};
+        Vec3 ready{};
+        for (float recoil:{0.f,1.f}) {
+            site.recoil=recoil;
+            Frame frame;
+            f.models.draw(frame,f.world,b,Camera{});
+            f.validate(frame);
+            const auto& gun=frame.draws.at(2);
+            check(length(transformVector(gun.model,{0,0,-1})-direction)<.001f,
+                  "Defense barrel missed its aim direction");
+            const Vec3 muzzle=batteryMuzzle(site,17);
+            // The simulation's emission point must sit inside the visible muzzle ring.
+            int rim=0;
+            for (unsigned j=0;j<gun.mesh.indexCount;++j) {
+                const auto ix=f.world.mesh.indices[gun.mesh.firstIndex+j];
+                const Vec3 delta=transformPoint(gun.model,f.world.mesh.vertices[ix].position)-muzzle;
+                if (std::abs(dot(delta,direction))<.001f && length(delta)<.5f) ++rim;
+            }
+            check(rim>=8,"Shot origin detached from barrel");
+            if (!recoil) ready=muzzle;
+            else check(dot(ready-muzzle,direction)>.1f,"Missing defense recoil");
+        }
+    }
+}
+
+void cutter(const Fixture& f) {
+    auto boat=sample(Role::Gunboat,5);
+    boat.pos={4,0,7};
+    boat.id=63;
+    for (float time:{0.f,1.f,1.7f}) for (float recoil:{0.f,.48f,1.f}) {
+        boat.recoil=recoil;
+        Frame frame;
+        f.models.drawUnit(frame,f.world,boat,Arena::Pier,time);
+        f.validate(frame);
+        check(frame.draws.size()==4,"Gunboat lost a moving part");
+        const auto& barrels=frame.draws[2];
+        const auto muzzle=gunboatMuzzle(boat,time);
+        int rim=0;
+        for(unsigned j=0;j<barrels.mesh.indexCount;++j) {
+            const auto v=f.world.mesh.indices[barrels.mesh.firstIndex+j];
+            const Vec3 delta=transformPoint(barrels.model,f.world.mesh.vertices[v].position)-muzzle;
+            if(length(delta)<.3f && std::abs(dot(delta,barrels.model.col[2].xyz()))<.001f) ++rim;
+        }
+        check(rim>=10,"Gunboat shot origin detached from recoil pose");
+    }
+}
+
+void visibility(const Fixture& f) {
+    Battle b;
+    Camera camera;
+    const Vec3 far=camera.right()*530.f;
+    auto& site=b.buildings.emplace_back();
+    site.type=Structure::Factory;
+    site.progress=1;
+    for(auto& relay:b.relays) relay.pos=far;
+    site.pos=far;
+    Frame away;
+    f.models.draw(away,f.world,b,camera);
+    check(away.draws.empty(),"Offscreen buildings or drills submitted");
+    camera.focus=far;
+    Frame visible;
+    f.models.draw(visible,f.world,b,camera);
+    check(visible.draws.size()>2*drillCount,"Camera recenter skipped visible structures");
+}
+
 void largeArmy(const Fixture& f) {
     Battle b;
     Camera camera;
     camera.focus={};
-    camera.span=310;
     Frame frame, expected;
     f.models.draw(expected,f.world,b,camera);
     for (int i=0;i<128;i++) {
@@ -192,14 +498,21 @@ void largeArmy(const Fixture& f) {
 } // namespace
 
 int main() try {
+    scaledNormals();
     Fixture f;
+    liveries(f);
     structures(f);
+    defenses(f);
+    machinery(f);
+    cutter(f);
     // Match the desktop client's post-upload lifetime.
     f.world.mesh={};
     units(f);
+    debris(f);
+    visibility(f);
     shipyardFacing(f);
     largeArmy(f);
-    std::cout << "All structure previews, unit roles and 64 designs passed on both teams.\n";
+    std::cout << "Structures, debris, vehicles and 96 combat designs passed for all eight player slots.\n";
 } catch (const std::exception& e) {
     std::cerr << "Model check failed: " << e.what() << '\n';
     return 1;

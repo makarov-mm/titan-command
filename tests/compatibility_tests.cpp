@@ -1,0 +1,81 @@
+#include <windows.h>
+#include "graphics.hpp"
+#include "pointer.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace tc;
+namespace {
+void require(bool valid,const char* why) {if(!valid)throw std::runtime_error(why);}
+void selection() {
+    require(compatibilityGpu("AMD Radeon(TM) Vega 3 Graphics",0x1002,4096),"Vega 3 before VRAM heuristics");
+    require(compatibilityGpu("AMD Radeon(TM) 610M",0x1002,512),"low memory 610M");
+    require(compatibilityGpu("Intel(R) UHD Graphics",0x8086,4096),"shared integrated graphics");
+    require(!compatibilityGpu("NVIDIA GeForce RTX 4060 Laptop GPU",0x10de,7956),"discrete path");
+    Graphics request{};
+    require(request.rt,"automatic startup requests ray tracing");
+    constexpr Api expected[]={Api::Auto,Api::Safe,Api::Safe,Api::Vulkan,Api::DX12,Api::OpenGL,Api::Warp};
+    for(int i=0;i<int(std::size(expected));++i) {
+        applyPreset(request,i);
+        require(request.api==expected[i] && request.lite==(i==2),"preset clears stale Lite flag");
+    }
+    const std::vector<Api> safe{Api::DX11,Api::Warp}, full{Api::Vulkan,Api::DX11,Api::Warp};
+    require(sequence(Api::Auto,false)==full && sequence(Api::Auto,true)==safe,"ordered fallback");
+    require(sequence(Api::Safe,false)==safe && sequence(Api::Safe,true)==safe,"Safe bypasses Vulkan on both GPU tiers");
+    for(auto api:{Api::DX11,Api::Warp,Api::Vulkan,Api::DX12,Api::OpenGL})
+        require(sequence(api,false)==std::vector{api} && sequence(api,true)==std::vector{api},"forced backend isolation");
+    require(sequence(Api::Auto,compatibilityGpu("AMD Radeon(TM) Vega 3 Graphics",0x1002,4096))==safe,
+            "Vega 3 starts with hardware DX11 and retains WARP");
+}
+void mouse() {
+    auto ptr=std::make_unique<Client>();
+    auto& c=*ptr;
+    c.audio.mute(true);
+    require(c.profile.prefs.fullscreen,"fullscreen by default");
+    for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1369}}) {
+        c.camera.resize(size.x,size.y);
+        auto edge=[&](float x,float y){c.pointer({x,y});return edgeScroll(c);};
+        require(edge(0,200).x==-1 && edge(size.x-1,200).x==1,"left/right");
+        require(edge(200,0).y==-1 && edge(200,size.y-1).y==1,"top/bottom");
+        require(!length(edge(-1,-1)) && !length(edge(size.x/2,size.y/2)),"outside and center");
+        c.panel=Panel::Main;
+        require(!length(edge(0,0)),"menu suppresses panning");
+        c.panel=Panel::None;
+        c.dragging=true;
+        require(!length(edge(0,0)),"selection rectangle suppresses panning");
+        c.dragging=false;
+        c.hud.vertices=&c.frame.overlay;
+        for(int i=0;i<3;i++) {
+            c.targeting=i==1;
+            c.tool=i==2?RepairTool:None;
+            c.frame.overlay.clear(); drawPointer(c);
+            require(!c.frame.overlay.empty(),"fullscreen software cursor");
+        }
+    }
+}
+void exhibition() {
+    for(int i=0;i<arenaCount;i++) {
+        Exhibition show{Arena(i)};
+        int action=0,shots=0,casualties=0,central=0;
+        constexpr int seconds=90;
+        for(int t=0;t<seconds*10;t++) {
+            show.advance(.1f);
+            const auto& b=show.battle;
+            require(b.winner==-1 && b.count(0)>0 && b.count(1)>0 && b.units.size()<=54,"no title victory or runaway spawning");
+            bool busy=false;
+            for(const auto& e:b.effects) {
+                if(e.kind==Fx::Spawn) continue;
+                if(e.kind==Fx::Wreck) {++casualties; continue;}
+                ++shots;
+                if(length(e.to-show.focus)<86) {++central;busy=true;}
+            }
+            action+=int(busy);
+        }
+        std::cout<<"Sector "<<i<<" reinforcements "<<show.serial[0]-24<<"/"<<show.serial[1]-24
+            <<", central fighting "<<action/10.f<<" s, central effects "<<100*central/std::max(1,shots)<<"%\n";
+        require(action>seconds*4 && shots && central>.75f*shots && casualties>0,"continuous fighting near the center");
+        require(show.serial[0]>35 && show.serial[1]>35,"reinforcements on both sides");
+    }
+}
+}
+int main() try {selection();mouse();exhibition();}
+catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

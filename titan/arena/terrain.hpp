@@ -1,25 +1,36 @@
 #pragma once
-#include "water.hpp"
+#include "arena/sector.hpp"
+#include "core/random.hpp"
 
 namespace titan {
 
 constexpr bool hasTerrain(Arena arena) {
-    return arena==Arena::Jungle || arena==Arena::Desert;
+    return arena!=Arena::Pier && arena!=Arena::Count;
 }
-
-// Shared by battlefield deployment and the terrain mesh. Both bays face inward.
-inline constexpr std::array<Vec3,2> foundrySites{{{0,0,104}, {33,0,-100}}};
 
 // The mesh, foot placement and projectile sweeps use the same two triangles
 // per cell. Build once per landscape, independently of renderer lifetime.
 struct Terrain {
-    static constexpr int cells=120;
+    static constexpr int cells=int(kLimit/2);
     static constexpr float step=2*kLimit/cells;
     std::array<std::array<float,cells+1>,cells+1> grid{};
     float peak{};
     Layout cover;
 
     static float elevation(float x,float z,Arena arena) {
+        // Keep the quays, markings and road beds level. Away from the cut
+        // shoulders the same ridges drive shading, cursor picks and ballistics.
+        if (arena==Arena::Polar || arena==Arena::Canyon || arena==Arena::Wind) {
+            const float dx=std::abs(std::remainder(x-13.f*int(arena),200.f));
+            const float dz=std::abs(z)>400 ? std::abs(z-std::copysign(460.f,z)-13.f)
+                                          : std::abs(std::remainder(z-9.f*int(arena),160.f));
+            const float verge=smoothstep(12.f,37.f,std::min(dx,dz));
+            const float u=.8f*x+.6f*z,v=.8f*z-.6f*x;
+            if (arena==Arena::Polar)
+                return verge*(2.25f+4.4f*fbm(u/96,v/28,3,259)+.68f*std::cos(v*.23f));
+            if (arena==Arena::Wind) return verge*(1.9f+3.2f*fbm(x/63,z/47,3,14));
+            return verge*(.48f+6.6f*ridged(u/83,v/49,3,824)+1.2f*fbm(x/41,z/64,3,583));
+        }
         if (arena==Arena::Desert) {
             // Wind bends long crests across the approaches. Skew the wave
             // towards the lee side and leave broad troughs between dunes.
@@ -28,11 +39,13 @@ struct Terrain {
             const float amplitude=9.6f+2.6f*std::cos(x*.046f-z*.013f);
             return amplitude*ridge+1.6f*std::sin(x*.066f+z*.023f)-.65f;
         }
-        // Separate round knolls with lower, damp passages in the forest.
-        float y=-1.25f;
-        for (const Vec3 hill : {Vec3{9,13,39}, {-63,11,9}, {67,12,79}, {-49,9,83},
-                               {49,14,-49}, {-25,12,-70}, {95,8,-2}, {-85,9,-77}}) {
-            const float r2=sq((x-hill.x)/23)+sq((z-hill.z)/20);
+        // Interleave ridges and clearings across the whole jungle. The
+        // different wavelengths keep neighboring valleys from lining up.
+        float y=3.f+3.1f*std::cos(.025f*x+.014f*z)
+            +2.7f*std::sin(.042f*z+.012f*x)+1.6f*std::cos(.046f*x-.052f*z);
+        for(Vec3 hill:{Vec3{9,9,39},{-324,9,-146},{165,10,277},{-401,8,309},
+                       {113,12,-260},{-214,10,-329},{-95,10,211},{-515,6,-432}}) {
+            const float r2=sq((x-hill.x)/39)+sq((z-hill.z)/36);
             y+=hill.y*std::exp(-.5f*r2);
         }
         return y+.78f*std::sin(.093f*x)*std::cos(.085f*z);
@@ -52,25 +65,27 @@ struct Terrain {
         }
         // Grade the foundry and the apron in front of its doors. An extra
         // cell keeps triangles at the edge under the whole foundation level.
-        for (Vec3 site:foundrySites) {
-            const float rear=9+step;
-            const float pad=std::min(height(site),.38f*(kLimit-std::abs(site.z)-rear));
-            const float facing=site.z>0?-1.f:1.f;
+        for (Vec3 site:deploymentSites(arena)) {
             for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
                 const float x=i*step-kLimit,z=j*step-kLimit;
-                const float forward=(z-site.z)*facing;
-                const float outside=std::max({std::abs(x-site.x)-14-step,
-                                              forward-18-step,-forward-rear});
-                if (outside>=14) continue;
-                const float target=std::min(pad,.38f*(kLimit-std::abs(z)));
-                grid[j][i]=lerp(target,grid[j][i],smoothstep(0.f,14.f,outside));
+                const float outside=std::max(std::abs(x-site.x)-76,std::abs(z-site.z)-66);
+                grid[j][i]*=smoothstep(0.f,42.f,outside);
             }
         }
-        // Taper hills and dunes into a level foreshore. Two metres of flat
+        // Taper hills and dunes into a level foreshore. Six metres of flat
         // bank keep water level across both triangles of every shoreline cell.
         for(int j=0;j<=cells;++j) for(int i=0;i<=cells;++i) {
             const Vec3 p{i*step-kLimit,0,j*step-kLimit};
-            grid[j][i]*=smoothstep(3.f,21.f,-waterDepth(arena,p));
+            grid[j][i]*=smoothstep(6.f,31.f,-waterDepth(arena,p));
+        }
+        // Grade the earth beneath the paired approach ramps. Their deck
+        // ends must line up across the gap, including on the desert dunes.
+        for (const auto& c:cover) if(c.kind==CoverKind::WestApproach) {
+            for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
+                const float x=i*step-kLimit,z=j*step-kLimit;
+                float outside=std::max(std::abs(x-c.center.x-34)-55,std::abs(z-c.center.z)-13);
+                grid[j][i]*=smoothstep(0.f,20.f,outside);
+            }
         }
         for (const auto& row:grid) peak=std::max(peak,*std::max_element(row.begin(),row.end()));
         // Extend masonry into the hillside. A single level roof stays aligned
@@ -97,12 +112,13 @@ struct Terrain {
 };
 
 inline const Terrain& terrainFor(Arena arena) {
-    if (arena==Arena::Jungle) {
-        static const Terrain jungle(Arena::Jungle);
-        return jungle;
+    switch(arena) {
+        case Arena::Canyon: { static const Terrain t(Arena::Canyon); return t; }
+        case Arena::Polar:  { static const Terrain t(Arena::Polar); return t; }
+        case Arena::Wind:   { static const Terrain t(Arena::Wind); return t; }
+        case Arena::Jungle: { static const Terrain t(Arena::Jungle); return t; }
+        default: { static const Terrain t(Arena::Desert); return t; }
     }
-    static const Terrain desert(Arena::Desert);
-    return desert;
 }
 
 inline float groundHeight(Arena arena,Vec3 p) {

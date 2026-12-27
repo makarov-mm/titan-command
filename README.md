@@ -1,77 +1,244 @@
 # Titan Command
 
-Build a base, design combat vehicles and fight over mineral routes by land and water in a single-player isometric RTS. Destroy the opponent's last completed Headquarters to win. Both armies have the same roster, with every part available from the start. There are no factions, research prerequisites, population caps or production queue limits.
+**0.13.0 · Windows x64 · C++20 · Vulkan · Direct3D 11 / 12 · OpenGL**
 
-**0.3.0 · Windows x64 · C++20 · Vulkan 1.3**
+Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS for one local commander and up to seven computer players. The last alliance with a completed Headquarters wins. Everyone uses the same catalog. Income and production capacity determine army size.
 
-[Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md)
+[Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [AI playtests](docs/tactics.md) · [Audit follow-up](docs/verification.md#audit-follow-up)
 
-![A Gunboat and a custom hovercraft departing Pier 07](preview/Harbor.png)
+**New in 0.13.0** — Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
+
+![Titan Command main menu](preview/Title.png)
 
 ## Play
 
-**Portable archive** — Extract the folder and launch `play\TitanCommand.exe`. Keep the adjacent `assets` and `shaders` folders. A Windows x64 desktop and a Vulkan 1.3 driver with dynamic rendering are required. The portable game runs offline without a developer SDK.
+**Portable release** — Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. The game runs offline. Keep the `assets` and `shaders` folders beside the EXE.
+
+The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
+
+**Display** — The first launch opens in borderless fullscreen. While the game has focus, it stays on top and draws the pointer itself. The hidden Windows pointer stays in the center. Alt+Tab or minimizing releases it. Use **Settings → Display mode** to keep a windowed preference, or launch `TitanCommand-Windowed.cmd` for a window.
 
 **Source checkout** — Run `run.bat` after installing the [build prerequisites](#build-from-source). It launches `build\Release\bin\TitanCommand.exe` and builds it if missing.
 
-**Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice and your designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Documentation is in English.
+**Settings** — Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the Windows pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
 
-## Take to the water
+**Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Documentation is in English.
 
-1. Choose **Base → Shipyard**. Green markers show open shoreline sites on the battlefield and minimap. Move the preview onto a bank. The arrow shows the launch direction. Click to build for **360 credits**.
-2. After 11 seconds, choose **Units → Gunboat**. The first boat costs 160 credits and takes nine seconds with full power. If the queue shows **Waiting for clear water**, move vessels away from the slip. The paid order launches automatically.
-3. Select the Gunboat and right-click water or a blue part of the minimap. It steers around islands, headlands and docks. Right-click a hostile coastal target to approach a firing position without beaching the hull.
-4. For a landing party, open **F4 → Hover**, choose the other parts and save a design. Order it from **Designs**. A Factory builds it. Right-click across the bank to cross in either direction. A hovercraft can capture the shore drill while the boat provides cover.
+Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. You can also set any player count from two through eight and choose teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
 
-In a mixed selection, only units that can travel to the requested surface take the move order. Other units retain their orders. Infantry, trucks, wheels, tracks and walkers stay on dry ground. Gunboats stay afloat. Hovercraft use both surfaces, and helicopters fly above them.
+From pause, **Main menu** keeps the current match in memory. **Resume** returns to the same battle. Deploying a new match or closing the game ends the previous one.
 
-| Place a Shipyard | Support the landing |
+| [Match setup](preview/Setup.png) | [Settings](preview/Settings.png) |
 |---|---|
-| ![Valid shore placement with launch arrow and minimap](preview/Placement.png) | ![Gunboat engaging a position across the channel](preview/Clash.png) |
+| ![Per-player teams, difficulty, tactics and colors](preview/Setup.png) | ![Display, controls and five volume controls](preview/Settings.png) |
 
-## Your first minute
+## GPU compatibility
 
-1. **Secure a drill.** You start with six combat vehicles selected, a working Harvester and 1,400 credits. Right-click drill **B** on the minimap to send the squad and start the clock. Hold the ring uncontested for five seconds to earn five credits per second until the enemy takes it.
-2. **Protect the mineral route.** The gold diamonds mark eight finite fields. Your Harvester automatically brings loads of up to 220 credits to the Refinery. Select the truck and right-click another field to reroute it. Order a second truck from **Units** if the road is safe.
-3. **Expand the base.** Click **Base → Barracks**, then click a clear site within 54 m of any completed friendly structure. Use **Defense** to cover the approach. Hold Shift to place another copy. Watch the power meter. A deficit slows production and shuts down defenses, radar and vehicle repairs.
-4. **Train and attack.** Order Riflemen to guard the drill. Select the main force and Shift + right-click to advance while engaging enemies. Right-click a specific enemy unit or structure to focus fire. A raid on the enemy power grid can clear a path through the defenses.
+Use **Windows 10 or 11 x64** with a working graphics driver. The hardware compatibility path requires Direct3D 11 feature level 11_0 and Shader Model 5.0. No SDK or shader compiler is needed to play.
 
-The right sidebar combines a north-up minimap, storage and power meters, four production tabs, the active queue and the Workshop. An operational Radar reveals enemy units and secondary structures on the minimap. Enemy headquarters remain marked even when radar is offline.
+**One download for all GPUs.** Extract `TitanCommand-0.13.0-Universal-Win64.zip` and double-click `TitanCommand.exe`. With default settings on a performance GPU, the game tries Vulkan 1.3 with ray tracing. On integrated or low-memory adapters, Automatic starts with hardware DX11 to protect older systems. If Vulkan fails to start, Automatic tries DX11 and finally the Windows software driver (WARP).
 
-![Opening deployment and construction sidebar on Pier 07](preview/Pier07.png)
+Choose **Settings → Graphics on restart** to switch directly between Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL and WARP. You can select Vulkan even when DX11 Lite is running. **Ray tracing** is on by default. Change it in the same panel and relaunch the game to apply either graphics setting. Vulkan and DX12 fall back to raster lighting on the same API when ray queries are unavailable. Ray tracing adds contact shadows, local occlusion and reflections on water, wet terrain and polished metal.
 
-## Design a vehicle
+* **F3** shows the active mode, device, internal scene size and FPS. Copy `TitanCommand.log` before restarting. It is beside the EXE or in `%LOCALAPPDATA%\TitanCommand`.
+* Use `--vulkan`, `--dx12`, `--opengl` (4.3 core) or `--dx11` to test one API. Add `--rt off` or `--rt on` to control hardware rays. Use `--adapter N` to choose a DXGI hardware index except on OpenGL.
+* `TitanCommand-Safe.cmd` starts with DX11 and allows WARP fallback. `TitanCommand-Lite.cmd` reduces the scene pixel budget and keeps the HUD at native resolution. `TitanCommand-CPU.cmd` forces WARP for diagnostics. Expect slow frames on the CPU.
 
-![A heavy walker with a laser, rotary gun and rocket rack in the Workshop](preview/Workshop.png)
+### Compare the renderers
 
-1. Press **F4** or click **Workshop**. Select one combat vehicle first to start from its parts. Time stops while you design.
-2. Choose wheels, tracks, legs or hover propulsion, then a light or heavy hull. Fit a rotary gun or laser on each side and rockets or a howitzer on the roof. These five choices give **64 configurations**. Drag the model to rotate it and compare cost, health, speed, range and build time.
-3. Click the name field, type a name and press **Enter** or **Save blueprint**. Click its **Designs** card to order it at a Factory. The shortest compatible queue takes the order. Multiple factories work in parallel.
-4. **Edit** a design to modify it, save a copy or remove it. Queued and deployed vehicles keep the name and parts they had when ordered. The four standard vehicle cards have separate balance values.
+These archived 0.11.0 PNGs show the same Jungle Ruins 4v4 skirmish at tick 5750. Each image is 3440 × 1440 at the previous camera height. The last three modes reconstruct a lower-resolution scene under a native HUD.
 
-See the [field guide](docs/field-guide.md) for all ten base structures, three defensive weapons, infantry, support units, standard vehicles and custom design formulas.
+| [Vulkan RT](preview/VulkanRT.png) | [DX12 RT](preview/DX12RT.png) |
+|---|---|
+| ![Jungle Ruins with Vulkan ray queries](preview/VulkanRT.png) | ![The same scene with DXR](preview/DX12RT.png) |
+
+| Renderer | Hardware | Internal scene |
+|---|---|---|
+| [Vulkan raster](preview/Vulkan.png) · [DX12 raster](preview/DX12.png) · [DX11](preview/DX11.png) · [OpenGL](preview/OpenGL.png) | GeForce RTX 4060 Laptop | 3440 × 1440 |
+| [DX11 Automatic](preview/DX11Integrated.png) | Radeon 610M | 2226 × 932 |
+| [DX11 Lite](preview/DX11Lite.png) | Radeon 610M | 1669 × 699 |
+| [WARP](preview/WARP.png) | CPU | 1335 × 559 |
+
+See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, startup paths, ray tracing requirements and hardware limitations. Physical Vega 3 testing is still pending.
+
+## Field operations
+
+| [Recovery flight and repair queue](preview/Recovery.png) | [Submarine contacts and landing craft](preview/Fleet.png) |
+|---|---|
+| ![A Carrier approaches an occupied Repair pad with a tank](preview/Recovery.png) | ![A surfaced submarine and a submerged contact near the shipyard](preview/Fleet.png) |
+
+* Complete a **Repair pad** for one free Carrier. The aircraft stays off the map until a ground vehicle falls to 30% health or less. It carries the vehicle to an available pad and circles above a busy one. Protect the incoming flight. A destroyed Carrier loses its cargo.
+* Select damaged vehicles and **right-click a Repair pad**. They enter one at a time, then park nearby. A new order removes a vehicle from the queue. Each pad restores 85 HP/s. Extra Carriers require a Helipad and a Repair pad. Every 30 seconds the recovery service can replace a loss up to the number of completed pads.
+* Select infantry and right-click an **APC** (6 seats), **Dropship** (8) or **Landing craft** (12). Select the transport and press **U** or click **Unload** on suitable terrain. Bring the boat close to shore.
+* **Submarines** detect one another within 120 m. A shot exposes the attacker for 2.5 seconds after its latest launch. Ordinary sight alone cannot track a silent boat.
+* Build a Radar and a **3 × 3 Technology center** for the **Bastion**. Press **R** to deploy or pack up in 2.5 seconds. Its 64 m mobile gun becomes a 34–145 m siege weapon. A move order automatically retracts the supports.
+
+[Base expansion, Silo gauge and siege mode](preview/Frontier.png) · [Boarding and unloading](preview/Infantry.png) · [Red Canyon battle damage](preview/Aftermath.png) · [Full rules and statistics](docs/field-guide.md#recovery-flights-and-repair-queues)
+
+## Computer commanders
+
+**Easy**, **Normal** and **Hard** commanders reassess the battle every four, two and one seconds respectively. All use the same starting forces, credits and combat rules. Hard commanders also react to threats near home and send damaged vehicles for service.
+
+| Tactics | Opening |
+|---|---|
+| Balanced | Contest drills and prepare a coordinated attack. |
+| Fortress | Fortify the base, patrol the approaches and keep part of the army at home. |
+| Economy | Expand mining, add storage and prioritize technology. |
+| Rush | Buy fast reinforcements and send the opening force out early. |
+
+See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for examples.
+
+## First minute
+
+1. Start with **1,400 credits**. A Power plant (220), Refinery (400), Factory (480) and Barracks (180) leave 120. Keep the south side of the Refinery clear. Its included Harvester leaves through the striped bay and starts mining automatically.
+2. Select the two Line tanks. Press **Ctrl + 1**. Send them to a drill with **Shift + right-click**. Hold its ring for five uncontested seconds to earn five credits per second, build nearby and reveal the sector to your alliance.
+3. Train a Medic to support the three Riflemen. Build a Radar for longer sight and advanced weapons. Place defenses along the approach. A one-cell alley is wide enough for a vehicle.
+4. To attack a building, right-click it with armed units. An Engineer can capture a building after five uninterrupted seconds. Protect the Engineer until the transfer completes.
+
+![Starting force and build menu on Pier 07](preview/Opening.png)
+
+## Veterans and field construction
+
+A unit earns a star after dealing **500**, **1,500** and **3,000** damage to enemy units and structures. Each star adds 10% of its base health and weapon damage. Hover over the unit for progress. A three-star **Veteran** has a 30% bonus. Medics treat nearby wounded infantry, including Heavy infantry. Right-click a wounded soldier to send a Medic after them.
+
+* **J** turns the selected HQ crawler into a completed Headquarters on a free 3 × 3 site. The Factory charges for the whole conversion up front.
+* **N** drops a pressure mine beneath each ready Minelayer. The charge arms after two seconds. A new charge takes six seconds.
+* Select **Defense → Wall** and place one cell. Move the pointer along either grid axis to preview up to seven more cells and their combined price. Click to build, or right-click to finish. A destroyed segment opens a gap immediately.
+
+| [Line tank with three stars](preview/Veteran.png) | [Wall placement](preview/Wall.png) |
+|---|---|
+| ![Veteran, medic and heavy infantry](preview/Veteran.png) | ![Translucent wall preview and total cost](preview/Wall.png) |
+
+### Weather on Wind Cape
+
+The same view shows snow settling, a thaw and dry pavement later in the match. Snow records wheels, treads, boots and walker feet. Meltwater turns soil into mud while paved roads stay passable. [Map climates and test commands](docs/weather.md)
+
+| Snow | Thaw | Dry ground |
+|---|---|---|
+| ![Snow on Wind Cape](preview/WindSnow.png) | ![Wet asphalt and mud](preview/WindThaw.png) | ![After the ground dries](preview/WindDry.png) |
+
+## Command by portrait
+
+The sidebar uses pictures rendered from the game models. Hover over a square for its name, build time, statistics and any missing requirement. A gray padlock means a building or technology is missing. A red price means you need more credits. Click **Repair** above the tabs. The cursor becomes a wrench until the next click. Click a damaged building to toggle paid repairs or a damaged vehicle to send it for service. If no suitable repair site is reachable, an idle Engineer or repair truck can come to the vehicle. Right-click or **Esc** cancels targeting. **Sell** and **Power** manage existing buildings.
+
+### Mixed production queues
+
+Each operational Barracks, Factory, Shipyard, Helipad and Refinery can run one order at a time. Two Barracks can train two infantry at once. Idle compatible producers can take the oldest waiting job from a busy line. The sidebar splits the production meter into one segment per busy line.
+
+Click any **Units** or **Designs** portrait to order one. **Shift + click** orders up to five. Alternate cards to mix different types. Each badge includes work in progress across compatible producers. **Ctrl + click** refunds the newest matching job. **Ctrl + Shift + click** cancels up to five matching orders. Other orders keep their position.
+
+![Wet streets and the expanded production catalog on Pier 07](preview/Industry.png)
+
+Double-click a unit to select other units of its type in the current view. Harvesters across every drive and hull form one type. Aircraft and ships match by mission module. Click a selection portrait at the bottom to isolate its type. **Ctrl + 0–9** stores a group, and its portrait shows how many members survive. Press its number or click its portrait to recall it. Repeat to center. **F1** shows the command list.
+
+![The units tab, four numbered groups and selection counts below the battle](preview/Groups.png)
+
+## Workshop
+
+![Design a twin-arm walker in the Workshop](preview/Workshop.png)
+
+Press **F4** to design a unit. You can start from a selected machine, rotate the model, name the design and save it for future skirmishes. Order a saved plan from **Designs**. A queued unit keeps its original parts even if you revise the plan. The Workshop supports **116 combinations**.
+
+| Family | Variants | Producer | Parts |
+|---|---:|---|---|
+| Combat | 96 | Factory | Wheels, tracks, legs or hover, light or heavy hull, two independent side weapons, rockets, howitzer or jammer on the roof |
+| Harvester | 8 | Refinery | All four drives and both hulls, with a collection drum and cargo bed |
+| Naval | 6 | Shipyard | Light or heavy deck with cannon, missiles or jammer |
+| Air | 6 | Helipad | Four or six fans with a rotary gun, laser or three bombs |
+
+| [Mistral missile corvette](preview/Naval.png) | [Kestrel heavy bomber](preview/Air.png) |
+|---|---|
+| ![Heavy naval deck and missile launcher](preview/Naval.png) | ![Six-fan aircraft with bomb racks](preview/Air.png) |
+
+**Shipyard or hovercraft?** Build a Shipyard across the shoreline, with dry land behind the slip and water in front. Keep the launch channel clear. The Gunboat and Corvette are ready-made orders. The heavy deck trades speed for 750 more HP, and missiles reach 78 m before the Radar bonus. A jammer ship screens its escorts but carries no gun. A Factory-built hovercraft can cross the beach and capture a drill. Ships stay afloat and support the landing from offshore.
+
+**Bombing runs.** After the third bomb the aircraft seeks the nearest available Helipad. It can divert to another pad or wait for a replacement. Reloading takes three seconds. If the assigned enemy survives, the bomber heads back to the last contact and resumes tracking on sight.
+
+### Change weapons in the field
+
+1. Select one Brawler, Flanker, Marksman, Artillery vehicle or custom ground combat unit. Open **F4**, keep its hull and drive, replace a weapon and save a new plan.
+2. Build and power a **Repair pad**. Ctrl + right-click it with the original vehicle selected, or click **Refit** on the **Designs** tab to let the vehicle find a pad.
+3. Pick a compatible plan. Fitting takes six seconds at the pad. The same vehicle keeps its damage and control groups. Replacing a single rotary gun with a laser costs 45 credits. **B** cancels the order and refunds the fee.
+
+[Choose a replacement kit](preview/Refit.png) · [Refit rules and pricing](docs/field-guide.md#refitting-weapons)
+
+## Technology and power
+
+| Keep these buildings enabled | New options |
+|---|---|
+| Radar | Technology center, Missile battery, Marksman, Artillery, second laser, howitzer, heavy deck, naval missiles and air laser |
+| Radar and Technology center | Reactor, Jammer, Strider, Bastion, heavy airframe, bombs and mobile jammer modules |
+
+Each unit also needs its production facility. You can save a plan before its parts unlock. Losing the last required building locks the whole plan and pauses affected construction and production. Restoring access resumes paid work. Finished units stay in service.
+
+The **Reactor** costs 760 credits, occupies 3 × 3 cells and supplies 410 power. The **Strider** is a slow four-legged assault mech with two lasers, a howitzer and 3,100 HP. Its 24-second production time gives opponents a chance to disrupt the Factory.
+
+[Compare saved designs with unavailable parts](preview/Plans.png) · [Inspect a mobile jammer](preview/Signal.png)
+
+## Reconnaissance and mining
+
+Unexplored terrain is black. Enemy contacts disappear as soon as allied sight ends. Terrain remains bright for two seconds and fades over the following three. Previously spotted ore retains its last observed quantity. A powered Radar extends sight and shows visible enemy contacts on the minimap.
+
+A captured drill's miniature radar immediately reveals every cell closer to that drill than the other four. The signal follows ownership. Enemy jammers can block it.
+
+A stationary Jammer masks 126 m around a site. A ground or naval jammer masks 94 m on the move. Select one to inspect its radius. Scouts can still see within 68 m and buildings within 38 m. Send a fast unit ahead of artillery to find the source.
+
+Each of the 24 deposits contains 40 traversable cells. The center holds more crystals than the fringe. Rich seams mix subdued red and blue crystals with the usual gold in the field and the Harvester bed. A 220-unit truckload earns **220 credits in gold ore or 660 in colored ore**. The cargo bed fills with the ore you collect. If storage fills, the truck keeps any unpaid balance until space opens up.
+
+| Rich seam on Pier 07 | Ruined blocks on Wind Cape |
+|---|---|
+| ![A Harvester working a colored seam outside the base](preview/Mining.png) | ![Allied and enemy patrols in the city](preview/Wind.png) |
+
+## Combat and field signs
+
+A Silo's amber gauges show the fraction of total credit storage in use. Point to a Silo to see the percentage. [Vehicle tracks, dust, fallen infantry, crater lifetimes and storage limits](docs/effects.md) describe what remains after a fight.
+
+To shoot down aircraft, bring a Missile battery, Rocketeers, a rocket-equipped ground vehicle, a missile ship or a gun or laser drone. Bombers only strike ground and surface targets. The restriction applies to each weapon independently. A mech with a rocket pod and two guns can fire the pod at aircraft.
+
+Watch the ground for paired tire marks, track impressions and alternating footprints. Soft ground makes them more distinct. Machines below half health develop scorched panels, smoke and intermittent sparks.
+
+| [Capturing a drill](preview/Drill.png) | [Damage and movement](preview/Damage.png) |
+|---|---|
+| ![Polar Station radar mast and capture ring](preview/Drill.png) | ![A wounded formation on Pier 07](preview/Damage.png) |
+
+## Fight for the streets
+
+Every map has two neutral **Repair depots**. Right-click one with ground forces or hovercraft and hold the 30 m ring uncontested for five seconds to capture it. Halt wounded vehicles within 36 m. The depot restores 70 HP per second to one allied vehicle at a time for free. Enemy troops inside the ring interrupt repairs and can take over. **T** then click a hostile or neutral depot to demolish it permanently.
+
+Right-click an apartment block with armed units to cut a lane through cover. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. The reopened road stays usable by both sides.
+
+| [Forward repairs](preview/Depot.png) | [Rebuilding a junction](preview/Crossing.png) |
+|---|---|
+| ![An allied repair crew working on a vehicle](preview/Depot.png) | ![Engineer protected by an escort at Wind Cape](preview/Crossing.png) |
+
+[Urban warfare guide with destruction stages](docs/city.md)
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| Left-click or drag | Select a unit, building or group. Shift toggles a unit or adds a rectangle. |
-| Right-click | Move, attack a target, assign a Harvester to a field or send an Engineer to repair a building. |
-| Shift + right-click or T then click | Attack-move. |
-| B / G or Ctrl + A / F | Stop, select the army except Harvesters, or center the selection. |
+| Left-click or drag | Select a unit, building or group. Shift extends a selection. Select Harvesters individually or by double-click. |
+| Right-click | Move, attack a target, assign a Harvester, repair a vehicle, or send an Engineer to repair or take a building. |
+| Right-click a transport with infantry / U | Board / unload into free space. |
+| Right-click a Repair pad / Ctrl + right-click | Queue damaged vehicles / refit one compatible vehicle. |
+| J / N | Deploy a mobile Headquarters / lay mines at the selected vehicles. |
+| R in battle | Deploy or pack up selected Bastions. |
+| Shift + right-click or T then click | Attack-move on terrain. Force an attack when an Engineer is selected with armed units. |
+| B / G or Ctrl + A / F | Stop, select the army except Harvesters and automatic Carriers, or center the selection. |
 | Ctrl + 0–9 / 0–9 | Save or recall a group. Recall again to center it. |
 | Z / X / C / V | Queue Brawler, Flanker, Marksman or Artillery. |
+| Shift + click / Ctrl + click a unit or plan | Order up to five or cancel the latest matching order. Hold both to cancel up to five. |
 | Left-click / right-click the production queue | Jump to its producer or cancel its newest order for a refund. |
-| Right-click during placement | Cancel the pending structure. |
-| WASD, arrows or middle drag | Pan. Shift speeds up keyboard movement. |
-| Wheel / Q or E | Zoom at the cursor or rotate by a quarter turn. |
+| Right-click during placement or tool use | Cancel the pending action. |
+| WASD, arrows, screen edge or middle drag | Pan. Shift speeds up keyboard and edge movement. Middle drag holds the terrain point under the cursor. |
+| Q / E | Rotate the battlefield by a quarter turn. |
 | H / click a drill letter above the battlefield | Jump to your starting headquarters or a drill. |
 | Left drag / right-click on the minimap | Move the camera or issue an order. |
 | Space / Esc | Start or pause, cancel a pending action or close a panel. |
 | R while paused or after a result | Restart the current sector. |
-| F1 / F2 / F4 / F6 | Open help, choose a map, design a vehicle or change languages. |
-| Tab / M | Toggle autopilot or mute game audio. |
-| F3 / F5 / F12 | Show adapter and FPS, hide the HUD or save a PNG in `captures` beside the executable. |
+| F1 / F2 / F4 / F6 | Open help, configure a skirmish, open the Workshop or change languages. |
+| Tab / M | Toggle autopilot or mute game audio. Autopilot restores power to buildings you switched off. |
+| F3 / F5 / F12 | Show renderer, adapter, scene size and FPS, hide the HUD or save a PNG in `captures` beside the executable. |
 
 ## Battlefields
 
@@ -84,25 +251,36 @@ See the [field guide](docs/field-guide.md) for all ten base structures, three de
 | Wind Cape | The western cape shelters a drill between battery banks | `wind` |
 | Sahara | A flooded wadi bends around the western ruins and a sandbar | `desert` |
 
-| Sahara | Jungle Ruins |
-|---|---|
-| ![Gunboats passing the ruins of the wadi](preview/Sahara.png) | ![A fight in the eastern lagoon](preview/Jungle.png) |
+Ruined buildings, fractured outcrops and broken viaducts provide cover on all six maps. Roads pass through the gaps between collapsed spans. Engineers can reopen the blocked approaches at road level. Surface type affects traction. Wheels excel on roads, tracks handle mud and hovercraft can take water shortcuts. Water shading combines reflections, wakes and overlapping wave patterns at different scales and directions.
+
+The battlefield always spans **208 m vertically at the focus plane**. Wider windows show more to either side. Use the same fixed height for all gameplay recordings.
+
+[See a coastal skirmish in Jungle Ruins](preview/Jungle.png)
 
 ## Build from source
 
-Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Windows SDK and C++ CMake tools for Windows including Ninja. Install a Vulkan SDK containing `glslc` and set `VULKAN_SDK` to its root. The build scripts use `vswhere` to locate MSVC. All model code and game assets are in this repository.
+Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Windows SDK with FXC and C++ CMake tools for Windows including Ninja. Install a Vulkan SDK containing `glslc` and set `VULKAN_SDK` to its root. Include DXC with Shader Model 6.5 support for DirectX Raytracing. The DX12 raster path also builds without DXC. The build scripts use `vswhere` to locate MSVC. All model code and game assets are in this repository.
 
 ```powershell
 .\tests.bat
+.\build\Release\bin\TitanCommand.exe --safe
 .\run.bat
-.\run.bat --arena jungle --demo
+.\run.bat --options
+.\run.bat --arena jungle --players 4
+.\run.bat --arena pier --teams 1122 --colors 3471
+.\run.bat --arena polar --teams 1222
+.\run.bat --arena canyon --teams 11112222 --maps
+.\run.bat --arena polar --demo
 .\run.bat --shipyard
-.\run.bat --demo --ticks 2010 --turn 1 --focus 78 87 --span 120 --units
+.\run.bat --demo --ticks 3900 --turn 1 --focus 339 464 --units
 .\run.bat --lang uk --workshop
 ```
 
-`tests.bat` builds Release and runs six test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional Vulkan checks and command-line captures. The portable copy in the archive stays separate from developer builds.
+`--players N` creates a free-for-all. Each digit of `--teams` sets a slot’s team from 1 to 8. `--colors` accepts one unique digit per active slot in palette order. Specify the roster before its colors.
+
+`tests.bat` builds Release and runs 23 test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional graphics checks and command-line captures. Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`.
+
 
 ## Current scope
 
-Skirmishes are local against the computer. The main battlefield is fully visible. Each map has a connected coastal route with fixed banks. The Gunboat is the first dedicated naval unit. The game has no troop transports, multiplayer, campaigns or in-progress match saves. Large formations can congest narrow routes. Army size depends on income and production capacity in play, with practical performance limits determined by the machine.
+Skirmishes run locally. The game has no factions, separate research queue, global strike weapons, network play, campaigns or in-progress match saves. Large formations can congest narrow routes.

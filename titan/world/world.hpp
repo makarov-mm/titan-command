@@ -4,7 +4,6 @@
 #include <array>
 #include <vector>
 
-#include "world/daylight.hpp"
 #include "world/mesh.hpp"
 
 
@@ -14,24 +13,15 @@ struct MeshRange {
     std::uint32_t firstIndex{}, indexCount{};
 };
 
-// A piece of static geometry: the unit of culling and detail selection.
 struct DrawChunk {
-    std::array<MeshRange, 3> lods{};  // an empty level is replaced by the previous one
+    MeshRange mesh;
     Aabb bounds;
     bool castsShadow{true};
-    float lodDistance{120};           // distance to the first simplification, the second is three times farther
-    float maxDistance{1e9f};
-};
-
-// Levels and layers of one texture: levels[mip * layers + layer].
-struct TextureData {
-    std::uint32_t width{}, height{}, layers{1}, mips{1};
-    std::vector<std::vector<std::uint8_t>> levels;
 };
 
 struct StaticLight {
-    Vec3 position, color, direction;
-    float radius{}, innerCosine{1}, outerCosine{-2};
+    Vec3 position, color;
+    float radius{};
 };
 
 inline constexpr std::size_t kMechCount = 2;  // chassis types, shared by all units
@@ -41,16 +31,17 @@ struct MechModel {
     Aabb bounds;                        // bounds in chassis space
 };
 
+struct CityLot {
+    int index{};
+    std::array<MeshRange,4> stages{};
+};
+
 struct WorldData {
     MeshData mesh;
     std::vector<DrawChunk> chunks;
+    std::vector<CityLot> cityLots;
     std::vector<StaticLight> lights;
     std::array<MechModel, kMechCount> mechs;
-
-    TextureData font, insignia;
-    Vec3 sunDirection;
-    Daylight daylight{}, nightLight{};
-
 };
 
 }  // namespace titan

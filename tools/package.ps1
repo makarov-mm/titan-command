@@ -1,0 +1,40 @@
+[CmdletBinding()]
+param(
+    [string]$Output = "$PSScriptRoot\..\build\packages",
+    [Alias('Universal')]
+    [string]$Bin = "$PSScriptRoot\..\build\Release\bin"
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$binRoot = (Resolve-Path -LiteralPath $Bin).Path
+$version = (Get-Item -LiteralPath "$binRoot\TitanCommand.exe").VersionInfo
+if (!$version.ProductVersion) { throw 'Missing executable version' }
+$name = "TitanCommand-$($version.ProductVersion)-Universal-Win64"
+$folder = Join-Path ([IO.Directory]::CreateDirectory($Output).FullName) $name
+$zip = "$folder.zip"
+if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $zip)) {
+    throw "Choose a fresh output directory with -Output. Already exists: $folder"
+}
+
+# Package only runtime files. All launchers use the same executable.
+$files = @('TitanCommand.exe', 'assets\arenas.bmp', 'assets\command.pcm')
+foreach ($stage in 'hud.frag','hud.vert','scene.frag','scene.rt.frag','scene.vert','reflection.frag','reflection.vert','shadow.vert') {
+    $files += "shaders\$stage.spv"
+}
+foreach ($mode in 'DX11','CPU','Safe','Lite','Windowed','Vulkan','DX12','OpenGL') {
+    $files += "TitanCommand-$mode.cmd"
+}
+foreach ($file in $files) {
+    if (!(Test-Path -LiteralPath (Join-Path $binRoot $file) -PathType Leaf)) {
+        throw "Missing runtime file: $file"
+    }
+}
+foreach ($file in $files) {
+    $path = Join-Path $folder $file
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    [IO.File]::Copy((Join-Path $binRoot $file), $path)
+}
+$info = [IO.File]::ReadAllText("$PSScriptRoot\..\launch\README-RU.txt")
+[IO.File]::WriteAllText("$folder\README-RU.txt", ($info -replace '\r?\n', "`r`n"), [Text.UTF8Encoding]::new($true))
+[IO.Compression.ZipFile]::CreateFromDirectory($folder, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+Get-FileHash -LiteralPath $zip -Algorithm SHA256

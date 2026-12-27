@@ -3,13 +3,20 @@
 #include "battle.hpp"
 #include "hud.hpp"
 #include "models.hpp"
+#include "exhibition.hpp"
 #include "profile.hpp"
+#include <deque>
+#include <unordered_map>
 
 namespace tc {
-enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages };
+enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings };
 enum class Tab { Base, Defense, Units, Designs };
 struct Client {
     Battle battle;
+    std::unique_ptr<Exhibition> exhibition;
+    Skirmish setup;
+    Arena arenaChoice=Arena::Pier;
+    int tool{};
     Camera camera;
     WorldData world;
     Models models;
@@ -25,42 +32,96 @@ struct Client {
     float spin{}, clock{};
     Tab tab=Tab::Base;
     Structure placing=Structure::Count;
-    std::array<std::vector<Vec4>,256> tiles;
+    int wallAnchor{-1};
+    int wallAt(Vec3 p) const;
+    std::array<std::vector<Vec4>,groundTiles*groundTiles> tiles;
+    struct Trail { Vec3 mid,delta; int drive,tick; float strength; float blood{},snow{}; };
+    struct TrailOrigin { Vec3 pos; int step; float blood{}; int lastSeen{}; };
+    std::deque<Trail> trails;
+    std::unordered_map<int,TrailOrigin> trailOrigins;
     std::vector<int> selected;
     std::vector<Vec3> berths;
     int nextBerthCheck{};
     std::array<std::vector<int>,10> groups;
+    struct Selection {
+        int kind, count{};
+        const Unit* exemplar;
+        float hp{}, maxHp{};
+    };
+    std::vector<Selection> composition() const;
+    void selectType(int kind,bool allVisible);
+    int lastUnit=-1;
+    Vec2 lastUnitAt{};
+    std::uint64_t lastUnitClick{};
     Panel panel = Panel::None, previous = Panel::None;
     Vec2 cursor{-1,-1}, origin{}, last{};
+    float dragHeight{};
     Vec3 marker{};
     float markerAge = 2, noticeTime{}, fps{};
     std::string notice;
     bool dragging{}, panning{}, mapping{}, muted{}, hideUI{}, reportFPS{}, attackMode{}, staging=true;
-    bool quit{}, screenshot{};
+    bool quit{}, screenshot{}, targeting{};
     int markerTeam{}, hoverId{-1};
 
-    void reset(Arena arena,bool demo=false);
+    void reset(Arena arena,bool demo=false,Skirmish options={});
     void update(float seconds);
+    void stepWorld();
     void tick();
     void compose();
-    void groundMarks();
+    std::deque<Trail> menuTrails;
+    std::unordered_map<int,TrailOrigin> menuOrigins;
+    void groundMarks(const Battle&,const Camera&,bool title);
+    void drawDust(const Battle&,const Camera&,bool title);
+    void drawWeather(const Battle&,const Camera&);
     void drawHud();
     void drawPanel();
+    bool software=false, mainBackground=false, canContinue=false;
+    int focusMenu=0;
+    Panel optionsReturn=Panel::Main;
+    void goHome(bool keepMatch);
+    void showSettings();
+    void applyPreferences();
+    void drawFront();
+    bool frontKey(int k);
+    int frontAction(Vec2 pos) const;
+    bool frontActivate(int a);
+    void soundscape(float seconds);
+    float ambienceDelay{},mechanicalDelay{},impactGuard{};
     void drawWorkshop();
     void pointer(Vec2 p);
-    void press(int button,bool shift);
+    void press(int button,bool shift,bool ctrl=false);
     void release(int button,bool shift);
     void key(int key,bool ctrl,bool shift);
     void character(wchar_t ch);
     void cancelDrag();
+    const char* toolIssue(int id) const;
+    void prepareSetup();
     void togglePanel(Panel target);
     void selectAll();
-    void produce(Role role,Design design={},std::string planName={});
-    void order(Vec2 p,bool engage);
+    void produce(Role role,Design design={},std::string planName={},int quantity=1,bool cancel=false);
+    int refitting=-1, refitPad=-1;
+    const Unit* refitTarget() const;
+    void chooseRefit(int pad=-1);
+    void orderCard(int i,bool batch=false,bool cancel=false);
+    int toolTarget() const;
+    int hitCity(Vec2 p) const;
+    struct Aim {
+        Vec3 point{};
+        int enemy=-1, friendly=-1, city=-1;
+    };
+    enum class Support { None, RepairUnit, RepairBuilding, Capture };
+    Aim aim(Vec2 p,bool map) const;
+    Support support(const Aim& target) const;
+    const Mineral* oreAt(Vec3 point) const;
+    bool canCommand() const;
+    bool attackCursor() const;
+    void order(Vec2 p,bool engage,bool ctrl=false);
+    void keepHarvestersSeparate();
     void focusSquad();
     void commandMessage(std::string s,bool error=false);
     float scale() const { return std::min(camera.width/1390.f,camera.height/820.f); }
     Rect minimap() const;
+    bool onMap(Vec2 p) const;
     Vec2 mini(Vec3 p) const;
     Vec3 mapPosition(Vec2 p) const;
     int hit(Vec2 p,int team) const;
@@ -68,6 +129,7 @@ struct Client {
     int action(Vec2 p) const;
     bool activate(int button);
     bool playing() const { return panel==Panel::None && !staging; }
+    bool showingFinalBlast() const;
     bool buildingMode() const { return placing!=Structure::Count; }
     Vec3 buildPoint() const;
     void openWorkshop(int index=-1);
