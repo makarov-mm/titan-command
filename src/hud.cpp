@@ -1,0 +1,542 @@
+#include "hud.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <initializer_list>
+#include <stdexcept>
+
+namespace tc {
+namespace {
+constexpr float lineHeight = 40.f;
+constexpr int cellWidth = 56, cellHeight = 52, columns = Atlas::width / cellWidth;
+constexpr int sheetHeight = 9 * cellHeight;
+constexpr Vec2 solid{.5f / Atlas::width, .5f / Atlas::height};
+constexpr int previewWidth = 3 * 416, previewTop = 608;
+static_assert(columns * 9 >= 2 * Hud::maxGlyphs);
+static_assert(sheetHeight + sheetHeight/4 <= previewTop);
+static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
+
+// ASCII, Latin-1, Russian, Ukrainian and the punctuation used by the interface.
+constexpr std::wstring_view extras = L"ЁёЄєІіЇїҐґŒœŸẞŠšŽžʼ‘’“”„–—‑…•−←→↑↓↔✓★№™€";
+constexpr int glyphCount = 95 + 96 + 64 + int(extras.size());
+static_assert(glyphCount <= Hud::maxGlyphs);
+constexpr wchar_t letterAt(int i) {
+    if (i < 95) return wchar_t(i + 32);
+    if (i < 191) return wchar_t(i - 95 + 160);
+    if (i < 255) return wchar_t(i - 191 + 0x410);
+    return extras[i-255];
+}
+
+int glyphIndex(char32_t c) {
+    if (c >= 32 && c <= 126) return int(c) - 32;
+    if (c == 0xa0 || c == 0x202f || c == '\t') return 0;
+    if (c >= 160 && c <= 255) return int(c) - 160 + 95;
+    if (c >= 0x410 && c < 0x450) return int(c) - 0x410 + 191;
+    if (c <= 0xffff) {
+        const auto i = extras.find(wchar_t(c));
+        if (i != extras.npos) return 255 + int(i);
+    }
+    return '?' - 32;
+}
+
+// Consume one UTF-8 scalar. A malformed lead byte cannot swallow the next
+// valid character or address a glyph outside the atlas.
+char32_t nextLetter(std::string_view& text) {
+    const auto first = static_cast<unsigned char>(text.front());
+    text.remove_prefix(1);
+    if (first < 128) return first;
+    if (first < 0xc2 || first > 0xf4) return 0xfffd;
+    const int count = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+    char32_t cp = first & (0x3fu >> count);
+    for (int i = 0; i < count; ++i) {
+        if (text.empty() || (text.front() & 0xc0) != 0x80) return 0xfffd;
+        cp = (cp << 6) | (text.front() & 63);
+        text.remove_prefix(1);
+    }
+    if ((count == 2 && cp < 0x800) || (count == 3 && cp < 0x10000) ||
+        (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) return 0xfffd;
+    return cp;
+}
+
+struct FontSheet {
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP image{};
+    HFONT fonts[2]{};
+    ~FontSheet() {
+        if (dc) DeleteDC(dc);
+        if (image) DeleteObject(image);
+        for (auto font : fonts) if (font) DeleteObject(font);
+    }
+};
+
+// The three-by-two arena sheet is a bottom-up, 24-bit BGR bitmap.
+void loadPreviews(Atlas& atlas, const std::filesystem::path& path) {
+    constexpr int width = previewWidth, height = 2 * 208;
+    static_assert(width <= Atlas::width && previewTop + height == Atlas::height);
+    std::ifstream file(path, std::ios::binary);
+    BITMAPFILEHEADER header{};
+    BITMAPINFOHEADER info{};
+    file.read(reinterpret_cast<char*>(&header), sizeof(header));
+    file.read(reinterpret_cast<char*>(&info), sizeof(info));
+    if (!file || header.bfType != 0x4d42 || info.biWidth != width || info.biHeight != height ||
+        info.biBitCount != 24 || info.biCompression != BI_RGB)
+        throw std::runtime_error("Missing or invalid arena previews in assets/arenas.bmp");
+    file.seekg(header.bfOffBits);
+    std::array<unsigned char, width * 3> row{};
+    for (int y = Atlas::height - 1; y >= previewTop; --y) {
+        if (!file.read(reinterpret_cast<char*>(row.data()), row.size()))
+            throw std::runtime_error("Incomplete arena preview sheet");
+        auto* dst = atlas.pixels.data() + y * Atlas::width;
+        for (int x = 0; x < width; ++x) {
+            const auto* p = &row[3*x];
+            dst[x] = 0xff000000u | (p[0] << 16) | (p[1] << 8) | p[2];
+        }
+    }
+}
+
+void quad(std::vector<OverlayVertex>& out, OverlayVertex a, OverlayVertex b,
+          OverlayVertex c, OverlayVertex d) {
+    out.insert(out.end(), {a, b, c, a, c, d});
+}
+} // namespace
+
+Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
+    Atlas atlas;
+    atlas.pixels.resize(Atlas::width * Atlas::height, 0x00ffffffu);
+    loadPreviews(atlas, folder / "assets" / "arenas.bmp");
+
+    FontSheet sheet;
+    auto dc = sheet.dc;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = Atlas::width;
+    info.bmiHeader.biHeight = -sheetHeight;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits{};
+    sheet.image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dc || !sheet.image || !SelectObject(dc, sheet.image))
+        throw std::runtime_error("Could not create the HUD character sheet");
+    PatBlt(dc, 0, 0, Atlas::width, sheetHeight, BLACKNESS);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255,255,255));
+    SetTextAlign(dc, TA_LEFT | TA_BASELINE);
+    for (int face = 0; face < 2; ++face) {
+        sheet.fonts[face] = CreateFontW(-38, 0, 0, 0, face ? FW_BOLD : FW_SEMIBOLD, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
+            face ? L"Bahnschrift" : L"Segoe UI");
+        if (!sheet.fonts[face] || !SelectObject(dc, sheet.fonts[face]))
+            throw std::runtime_error("Could not select the HUD font");
+        for (int c = 0; c < glyphCount; ++c) {
+            const wchar_t letter = letterAt(c);
+            const int cell = face * glyphCount + c;
+            const int x = cell % columns * cellWidth;
+            const int y = cell / columns * cellHeight;
+            const RECT clip{x,y,x+cellWidth,y+cellHeight};
+            WORD glyph{};
+            if (face && GetGlyphIndicesW(dc, &letter, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR &&
+                glyph == 0xffff) {
+                glyphs[face][c] = glyphs[0][c];
+                continue;
+            }
+            SIZE extent{};
+            if (!GetTextExtentPoint32W(dc, &letter, 1, &extent) ||
+                !ExtTextOutW(dc, x+4, y+39, ETO_CLIPPED, &clip, &letter, 1, nullptr))
+                throw std::runtime_error("Could not rasterize a HUD character");
+            // Pad the bearings and descenders without changing the pen advance.
+            const int w = std::min(cellWidth, (int(extent.cx)+11) & ~3);
+            glyphs[face][c] = {float(x), float(y), float(w), float(cellHeight), float(extent.cx)};
+        }
+    }
+    GdiFlush();
+
+    // Store two smaller, area-filtered copies below the original. This keeps
+    // small labels stable when a single screen pixel covers several texels.
+    const auto* source = static_cast<const uint32_t*>(bits);
+    for (int scale : {1, 2, 4}) {
+        const int left = scale == 2 ? previewWidth : 0;
+        const int top = scale == 1 ? 0 : sheetHeight;
+        for (int y = 0; y < sheetHeight / scale; ++y) {
+            auto* dst = atlas.pixels.data() + (top+y) * Atlas::width + left;
+            for (int x = 0; x < Atlas::width / scale; ++x) {
+                unsigned coverage = 0;
+                for (int j = 0; j < scale; ++j)
+                    for (int i = 0; i < scale; ++i)
+                        coverage += source[(y*scale+j)*Atlas::width+x*scale+i] & 255u;
+                dst[x] |= ((coverage + scale*scale/2) / (scale*scale)) << 24;
+            }
+        }
+    }
+    atlas.pixels.front() = 0xffffffffu;
+    return atlas;
+}
+
+void Hud::tri(Vec2 a, Vec2 b, Vec2 c, Ink ink) {
+    vertices->insert(vertices->end(), {{a,solid,ink}, {b,solid,ink}, {c,solid,ink}});
+}
+
+void Hud::line(Vec2 a, Vec2 b, float width, Ink ink) {
+    const Vec2 d = b-a;
+    if (width <= 0 || dot(d,d) <= .000001f) return;
+    const Vec2 n = normalize(Vec2{-d.y,d.x}) * (.5f*width);
+    quad(*vertices, {a-n,solid,ink}, {b-n,solid,ink}, {b+n,solid,ink}, {a+n,solid,ink});
+}
+
+void Hud::circle(Vec2 p, float radius, Ink ink) {
+    ring(p, radius*.5f, radius, ink);
+}
+
+void Hud::ring(Vec2 p, float radius, float width, Ink ink, float progress) {
+    if (radius <= 0 || width <= 0 || progress <= 0) return;
+    const float outer = radius + width*.5f;
+    const float inner = std::max(0.f, radius - width*.5f);
+    const float fraction = saturate(progress);
+    const int steps = int(std::ceil(fraction * std::clamp(7.f*std::sqrt(outer), 12.f, 192.f)));
+    Vec2 a{0,-1};
+    for (int i = 1; i <= steps; ++i) {
+        const float angle = 2*kPi<float>*fraction*float(i)/float(steps);
+        const Vec2 b{std::sin(angle), -std::cos(angle)};
+        if (inner > 0) {
+            quad(*vertices, {p+a*inner,solid,ink}, {p+a*outer,solid,ink},
+                            {p+b*outer,solid,ink}, {p+b*inner,solid,ink});
+        } else tri(p, p+a*outer, p+b*outer, ink);
+        a = b;
+    }
+}
+
+void Hud::rect(Rect r, Ink ink) {
+    if (r.w <= 0 || r.h <= 0) return;
+    quad(*vertices, {{r.x,r.y},solid,ink}, {{r.x+r.w,r.y},solid,ink},
+                    {{r.x+r.w,r.y+r.h},solid,ink}, {{r.x,r.y+r.h},solid,ink});
+}
+
+void Hud::outline(Rect r, Ink ink, float width) {
+    if (width <= 0) return;
+    if (2*width >= std::min(r.w,r.h)) return rect(r,ink);
+    rect({r.x,r.y,r.w,width},ink);
+    rect({r.x,r.y+r.h-width,r.w,width},ink);
+    rect({r.x,r.y+width,width,r.h-2*width},ink);
+    rect({r.x+r.w-width,r.y+width,width,r.h-2*width},ink);
+}
+
+void Hud::image(Rect r, Rect uv, Ink ink) {
+    if (r.w <= 0 || r.h <= 0) return;
+    const float u = uv.x/Atlas::width, v = uv.y/Atlas::height;
+    const float endU = (uv.x+uv.w)/Atlas::width, endV = (uv.y+uv.h)/Atlas::height;
+    quad(*vertices, {{r.x,r.y},{u,v},ink}, {{r.x+r.w,r.y},{endU,v},ink},
+                    {{r.x+r.w,r.y+r.h},{endU,endV},ink}, {{r.x,r.y+r.h},{u,endV},ink});
+}
+
+bool Hud::supports(std::string_view text) {
+    while (!text.empty()) {
+        const auto c = nextLetter(text);
+        if (c != '?' && c != '\n' && c != '\r' && glyphIndex(c) == '?' - 32) return false;
+    }
+    return true;
+}
+
+float Hud::measure(float size, std::string_view s, bool bold, float tracking) const {
+    float width = 0, widest = 0;
+    bool first = true;
+    while (!s.empty()) {
+        const char32_t c = nextLetter(s);
+        if (c == '\r') continue;
+        if (c == '\n') {
+            widest = std::max(widest, width);
+            width = 0;
+            first = true;
+        } else {
+            width += glyphs[bold][glyphIndex(c)].advance * (size/lineHeight) + (first ? 0 : tracking);
+            first = false;
+        }
+    }
+    return std::max(widest, width);
+}
+
+void Hud::text(float x, float y, float size, std::string_view s, Ink ink, float align, bool bold, float tracking) {
+    if (size <= 0) return;
+    const float k = size / lineHeight;
+    const float mip = size < 11.5f ? .25f : size < 28 ? .5f : 1.f;
+    const float u = mip == .5f ? float(previewWidth) : 0.f;
+    const float v = mip == 1 ? 0.f : float(sheetHeight);
+    while (!s.empty()) {
+        const auto end = s.find('\n');
+        auto row = s.substr(0,end);
+        float pen = align == 0 ? x : x - measure(size,row,bold,tracking) * align;
+        while (!row.empty()) {
+            const char32_t c = nextLetter(row);
+            if (c == '\r') continue;
+            const int slot = glyphIndex(c);
+            const Glyph& g = glyphs[bold][slot];
+            if (slot) image({pen-4*k,y-6*k,g.w*k,g.h*k},
+                {u+g.x*mip,v+g.y*mip,g.w*mip,g.h*mip},ink);
+            pen += g.advance*k + tracking;
+        }
+        if (end == s.npos) break;
+        s.remove_prefix(end+1);
+        y += size;
+    }
+}
+
+namespace {
+// A 42-unit stencil grid. Open slots remain transparent over selected
+// and idle cards. Each plate is a convex fan.
+struct Stencil {
+    Hud& hud;
+    Vec2 center;
+    float scale;
+    Ink ink;
+    bool mirror = false;
+    Vec2 point(Vec2 p) const {
+        if (mirror) p.x = 42-p.x;
+        return center + (p-Vec2{21,21}) * scale;
+    }
+    void plate(std::initializer_list<Vec2> polygon) {
+        const Vec2 a = point(*polygon.begin());
+        for (auto i = polygon.begin()+2; i < polygon.end(); ++i)
+            hud.tri(a,point(i[-1]),point(*i),ink);
+    }
+    void bar(float x, float y, float w, float h) {
+        hud.rect({center.x+((mirror ? 42-x-w : x)-21)*scale,center.y+(y-21)*scale,w*scale,h*scale},ink);
+    }
+    void stroke(Vec2 a, Vec2 b, float weight = 3) { hud.line(point(a),point(b),weight*scale,ink); }
+    void dot(Vec2 p, float radius) { hud.circle(point(p),radius*scale,ink); }
+    void loop(Vec2 p, float radius, float width) { hud.ring(point(p),radius*scale,width*scale,ink); }
+    void roleIcon(int role);
+    void buildingIcon(int index);
+};
+
+void Stencil::roleIcon(int role) {
+    switch (role) {
+    case 0: // Brawler. Recessed visor, twin cannon jackets and armored boots.
+        plate({{15,10},{17,6},{25,6},{27,10}});
+        plate({{12,12},{30,12},{28,21},{25,23},{17,23},{14,21}});
+        bar(15,25,12,3);
+        for (bool flip : {false,true}) {
+            mirror = flip;
+            bar(3,3,6,4);
+            bar(4,8,4,5);
+            plate({{1,15},{3,13},{10,13},{12,22},{9,25},{1,25}});
+            plate({{10,27},{17,27},{17,34},{8,34}});
+            plate({{8,35},{17,35},{17,39},{5,39}});
+        }
+        break;
+    case 1: // Flanker. Plan view with split tread blocks and swept bow.
+        bar(19,1,4,11);
+        plate({{12,15},{21,9},{30,15},{30,19},{12,19}});
+        plate({{12,21},{30,21},{30,28},{21,33},{12,28}});
+        for (bool flip : {false,true}) {
+            mirror = flip;
+            plate({{3,15},{6,10},{10,10},{10,17},{3,17}});
+            for (int n = 0; n < 3; ++n) bar(3,19.f+5*n,7,3);
+            plate({{3,34},{10,34},{10,40},{6,40}});
+            plate({{12,31},{20,35},{20,39},{12,35}});
+        }
+        break;
+    case 2: // Marksman. Narrow shoulders, rangefinder and outboard laser rails.
+        bar(24,1,2,7);
+        plate({{17,9},{18,4},{23,4},{25,9}});
+        plate({{14,11},{28,11},{25,20},{21,23},{17,20}});
+        for (bool flip : {false,true}) {
+            mirror = flip;
+            plate({{6,14},{12,10},{14,16},{10,22},{4,20}});
+            plate({{4,22},{8,23},{3,34},{1,33}});
+            plate({{15,21},{20,24},{16,30},{11,30}});
+            plate({{11,31},{16,31},{15,37},{12,37}});
+            bar(8,38,8,3);
+        }
+        break;
+    case 3: // Artillery. Side elevation with a long barrel and muzzle brake.
+        plate({{19,17},{33,6},{36,10},{23,21}});
+        plate({{33,4},{38,1},{42,7},{37,10}});
+        plate({{5,17},{9,13},{17,13},{24,22},{22,25},{5,25}});
+        plate({{2,27},{32,27},{38,31},{2,31}});
+        plate({{2,33},{38,33},{34,39},{6,39}});
+        break;
+    case 4: // Rifleman
+        plate({{7,14},{9,7},{13,4},{21,4},{25,7},{27,14}});
+        bar(5,14,24,3);
+        plate({{10,19},{24,19},{21,25},{14,25}});
+        plate({{3,31},{12,26},{20,29},{16,38},{3,38}});
+        stroke({21,38},{33,16},6);
+        stroke({33,16},{39,5},3);
+        bar(28,30,7,5);
+        break;
+    case 5: // Rocketeer
+        plate({{3,28},{5,20},{10,17},{15,17},{21,23},{16,28}});
+        plate({{6,30},{15,30},{12,36},{7,36}});
+        stroke({11,39},{28,17},7);
+        plate({{21,14},{30,4},{40,1},{39,11},{30,21}});
+        plate({{21,23},{29,22},{28,29}});
+        plate({{23,31},{31,28},{37,39},{19,39}});
+        break;
+    case 6: // Engineer with hard hat and open spanner
+        bar(13,3,5,11);
+        plate({{4,14},{6,8},{11,5},{11,14}});
+        plate({{20,5},{25,8},{27,14},{20,14}});
+        bar(2,14,27,3);
+        plate({{7,19},{23,19},{20,26},{11,26}});
+        plate({{2,38},{3,31},{10,28},{21,29},{15,38}});
+        stroke({21,39},{34,21},6);
+        plate({{28,23},{28,16},{34,12},{31,20}});
+        plate({{28,23},{31,20},{33,25}});
+        plate({{30,25},{33,20},{37,20},{41,16},{40,24},{35,27}});
+        break;
+    case 7: // Harvester
+        plate({{1,9},{25,9},{25,23},{9,23}});
+        plate({{27,10},{35,10},{40,19},{40,23},{27,23}});
+        bar(4,25,36,4);
+        for (float x : {10.f,21.f,33.f}) dot({x,34},4.4f);
+        plate({{5,7},{12,2},{18,2},{22,7}});
+        break;
+    case 8: // Gunboat
+        plate({{1,24},{41,24},{32,33},{7,33}});
+        plate({{7,22},{10,14},{20,14},{23,22}});
+        bar(12,4,3,10);
+        bar(9,7,9,2);
+        bar(26,18,8,4);
+        stroke({31,18},{40,13});
+        for (float x : {4.f,17.f,30.f}) bar(x,36,9,2.5f);
+        break;
+    case 9: // Helicopter
+        bar(8,6,33,3);
+        bar(23,9,4,5);
+        plate({{13,21},{17,14},{29,14},{27,25},{18,25}});
+        plate({{31,14},{40,21},{40,25},{29,25}});
+        plate({{4,15},{16,17},{14,21},{4,19}});
+        bar(3,10,3,14);
+        bar(0,15,9,3);
+        stroke({22,27},{19,32});
+        stroke({31,27},{34,32});
+        bar(13,32,24,3);
+        stroke({36,34},{40,31});
+        break;
+    case 10: // Editable blueprint
+        bar(4,3,28,3);
+        bar(4,6,3,33);
+        bar(7,36,25,3);
+        bar(29,6,3,6);
+        bar(10,11,13,3);
+        bar(10,17,8,3);
+        plate({{16,27},{30,13},{36,19},{22,33},{15,34}});
+        stroke({35,14},{39,10},8);
+        break;
+    }
+}
+
+void Stencil::buildingIcon(int index) {
+    switch (index) {
+    case 0: // Headquarters
+        bar(19,1,3,13);
+        plate({{22,2},{34,4},{32,10},{22,9}});
+        plate({{13,17},{21,12},{29,17},{29,24},{13,24}});
+        for (bool flip : {false,true}) {
+            mirror = flip;
+            bar(3,21,8,17);
+            bar(13,26,6,12);
+        }
+        break;
+    case 1: // Power plant
+        plate({{21,2},{33,2},{22,21},{7,23}});
+        plate({{17,18},{35,18},{12,41}});
+        break;
+    case 2: // Refinery
+        bar(3,15,10,23);
+        bar(4,9,8,4);
+        bar(16,3,9,5);
+        bar(15,10,11,28);
+        plate({{28,21},{31,17},{36,17},{39,21}});
+        bar(28,23,11,15);
+        break;
+    case 3: // Barracks
+        plate({{1,20},{17,6},{25,6},{41,20}});
+        bar(5,22,32,4);
+        bar(5,26,11,11);
+        bar(26,26,11,11);
+        break;
+    case 4: // Factory
+        plate({{3,22},{15,14},{15,22}});
+        plate({{15,22},{27,14},{27,22}});
+        bar(30,4,8,6);
+        bar(30,12,8,10);
+        bar(3,22,35,5);
+        for (float x : {3.f,13.f,23.f,33.f}) bar(x,27,5,6);
+        bar(3,33,35,5);
+        break;
+    case 5: // Silo
+        plate({{8,11},{15,4},{27,4},{34,11}});
+        bar(8,13,26,14);
+        plate({{8,29},{34,29},{24,35},{18,35}});
+        bar(8,29,4,10);
+        bar(30,29,4,10);
+        break;
+    case 6: // Radar
+        plate({{4,5},{32,28},{21,29},{11,25},{5,17}});
+        stroke({19,15},{28,6});
+        dot({29,5},3);
+        plate({{16,27},{22,28},{26,36},{12,36}});
+        bar(7,36,24,3);
+        break;
+    case 7: // Repair pad
+        bar(16,4,10,9);
+        bar(7,13,28,10);
+        bar(16,23,10,9);
+        bar(3,35,36,4);
+        break;
+    case 8: // Shipyard
+        bar(3,9,36,4);
+        bar(5,13,6,20);
+        stroke({8,9},{17,3});
+        stroke({17,3},{34,9});
+        bar(29,13,3,7);
+        loop({30.5f,22},3,2.5f);
+        plate({{15,28},{41,28},{36,33},{19,33}});
+        for (float x : {1.f,15.f,29.f}) bar(x,36,11,3);
+        break;
+    case 9: // Helipad
+        loop({21,21},17,4);
+        bar(12,11,5,20);
+        bar(25,11,5,20);
+        bar(17,18.5f,8,5);
+        break;
+    case 10: // Twin machine gun turret
+        for (float x : {11.f,25.f}) {
+            bar(x,3,6,4);
+            bar(x+1,8,4,10);
+        }
+        plate({{6,25},{9,18},{33,18},{36,25},{32,30},{10,30}});
+        plate({{9,32},{33,32},{39,39},{3,39}});
+        break;
+    case 11: // Cannon emplacement
+        stroke({15,22},{34,7},7);
+        stroke({33,8},{38,4},10);
+        plate({{6,30},{9,21},{15,19},{23,25},{25,30}});
+        plate({{7,32},{31,32},{39,39},{2,39}});
+        break;
+    case 12: // Missile battery
+        for (float x : {4.f,17.f,30.f}) {
+            const float top = x == 17 ? 1.f : 7.f;
+            plate({{x,top+9},{x+4,top},{x+8,top+9}});
+            bar(x,top+11,8,20-top);
+        }
+        bar(2,33,38,5);
+        break;
+    }
+}
+} // namespace
+
+void Hud::roleIcon(int role, Vec2 center, float size, Ink ink) {
+    if (size > 0) Stencil{*this,center,size/42,ink}.roleIcon(role);
+}
+
+void Hud::buildingIcon(int index, Vec2 center, float size, Ink ink) {
+    if (size > 0) Stencil{*this,center,size/42,ink}.buildingIcon(index);
+}
+
+} // namespace tc
