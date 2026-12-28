@@ -14,11 +14,16 @@ vec3 relief(vec2 p) {
 // main view. Clear pixels contain transparent black, so interpolate the
 // premultiplied silhouettes against a sky gradient after distortion.
 vec3 poolColor(vec2 offset,vec3 sky) {
+#if defined(TC_METAL) && (defined(TC_RAYS) || defined(TC_SURFACE))
+    // The Metal lighting pass replaces the planar mirror.
+    return sky;
+#else
     vec2 uv=gl_FragCoord.xy/scene.viewport.xy;
     vec2 edge=min(uv,1.-uv);
     vec4 reflected=textureLod(mirrorImage,uv+offset/(metresPerPixel()*scene.viewport.xy),0.);
     float fade=smoothstep(.001,.024,min(edge.x,edge.y));
     return mix(sky,reflected.rgb+sky*(1.-reflected.a),fade);
+#endif
 }
 
 const mat2 windAxis=mat2(.8,-.6,.6,.8);

@@ -1,5 +1,9 @@
 #include "mixer.hpp"
 
+#ifdef __APPLE__
+#include <AudioToolbox/AudioToolbox.h>
+#include <chrono>
+#else
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -7,6 +11,7 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -211,6 +216,47 @@ void Mixer::mute(bool value) {
 }
 } // namespace sound
 
+#ifdef __APPLE__
+struct Audio::Impl {
+    std::mutex mutex;
+    sound::Mixer mixer;
+    AudioQueueRef queue{};
+    static constexpr unsigned frames=512;
+
+    ~Impl() {
+        if(queue) AudioQueueDispose(queue,true);
+    }
+    static void fill(void* context,AudioQueueRef output,AudioQueueBufferRef buffer) {
+        auto& self=*static_cast<Impl*>(context);
+        {
+            std::lock_guard lock(self.mutex);
+            self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
+        }
+        buffer->mAudioDataByteSize=frames*8;
+        AudioQueueEnqueueBuffer(output,buffer,0,nullptr);
+    }
+    // Called on the game thread. Silent captures and tests never open a device.
+    void startOutput() {
+        if(queue) return;
+        AudioStreamBasicDescription fmt{sound::rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,
+                                        8,1,8,2,32,0};
+        if(AudioQueueNewOutput(&fmt,fill,this,nullptr,nullptr,0,&queue)) return;
+        for(int i=0;i<3;++i) {
+            AudioQueueBufferRef buffer{};
+            if(AudioQueueAllocateBuffer(queue,frames*8,&buffer)) {
+                AudioQueueDispose(queue,true);
+                queue=nullptr;
+                return;
+            }
+            fill(this,queue,buffer);
+        }
+        if(AudioQueueStart(queue,nullptr)) {
+            AudioQueueDispose(queue,true);
+            queue=nullptr;
+        }
+    }
+};
+#else
 namespace {
 using Microsoft::WRL::ComPtr;
 struct CloseEvent {
@@ -252,6 +298,8 @@ struct Audio::Impl {
     sound::Mixer mixer;
     Event wake{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
     std::jthread worker;
+
+    void startOutput() { if(wake) SetEvent(wake.get()); }
 
     Impl() {
         if (!wake) return;
@@ -318,14 +366,26 @@ struct Audio::Impl {
     }
 };
 
+#endif
+
 Audio::Audio() : impl_(std::make_unique<Impl>()) {}
 Audio::~Audio() = default;
 
 void Audio::play(Cue cue,float pan,float volume) {
     auto& m=*impl_;
+#ifdef __APPLE__
+    using namespace std::chrono;
+    const auto now=duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    {
+        std::lock_guard lock(m.mutex);
+        if(!m.mixer.play(cue,pan,volume,now)) return;
+    }
+    m.startOutput();
+#else
     if (!m.worker.joinable()) return;
     std::lock_guard lock(m.mutex);
     if (m.mixer.play(cue,pan,volume,GetTickCount64())) SetEvent(m.wake.get());
+#endif
 }
 
 void Audio::theme(const std::filesystem::path& path) {
@@ -343,23 +403,28 @@ void Audio::theme(const std::filesystem::path& path) {
 }
 
 void Audio::menu(bool show) {
-    std::lock_guard lock(impl_->mutex);
+    std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.onTitle=show;
-    if(show && !m.muted && m.master && m.music && !m.track.empty() && impl_->wake)
-        SetEvent(impl_->wake.get());
+    const bool start=show && !m.muted && m.master && m.music && !m.track.empty();
+    lock.unlock();
+    if(start) impl_->startOutput();
 }
 
 void Audio::levels(int master,int effects,int ui,int ambience,int music) {
     const auto level=[](int v){return std::clamp(v,0,100)*.01f;};
-    std::lock_guard lock(impl_->mutex);
+    std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
-    if(m.onTitle && !m.muted && m.master && m.music && impl_->wake) SetEvent(impl_->wake.get());
+    const bool start=m.onTitle && !m.muted && m.master && m.music;
+    lock.unlock();
+    if(start) impl_->startOutput();
 }
 void Audio::mute(bool value) {
-    std::lock_guard lock(impl_->mutex);
+    std::unique_lock lock(impl_->mutex);
     impl_->mixer.mute(value);
-    if(!value && impl_->mixer.onTitle && impl_->wake) SetEvent(impl_->wake.get());
+    const bool start=!value && impl_->mixer.onTitle;
+    lock.unlock();
+    if(start) impl_->startOutput();
 }
 } // namespace tc

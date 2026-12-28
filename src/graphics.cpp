@@ -84,7 +84,7 @@ void startLog(const fs::path& root,const fs::path& local,bool interactive) {
     ));
 }
 std::string apiName(Api api) {
-    constexpr const char* names[]={"Auto","Vulkan","DX11","DX12","OpenGL","Safe","WARP"};
+    constexpr const char* names[]={"Auto","Vulkan","DX11","DX12","OpenGL","Safe","WARP","Metal"};
     return names[int(api)];
 }
 void applyPreset(Graphics& cfg,int preset) {

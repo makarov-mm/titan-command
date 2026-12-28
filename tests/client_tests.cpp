@@ -1,4 +1,4 @@
-#include <windows.h>
+#include "keys.hpp"
 #include "layout_ui.hpp"
 #include "developed.hpp"
 #include <iostream>
@@ -639,7 +639,7 @@ void urbanOrders(Client& c) {
 }
 void blueprintTest(Client& c) {
     namespace fs=std::filesystem;
-    const auto path=fs::current_path()/("blueprints-test-"+std::to_string(GetCurrentProcessId())+".txt");
+    const auto path=fs::current_path()/("blueprints-test-"+std::to_string(tc::processId())+".txt");
     yard(c);
     c.profile.read(path);
     click(c,buttonCenter(c,Languages));

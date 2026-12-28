@@ -1,5 +1,5 @@
 #version 460
-#ifdef TC_RAYS
+#if defined(TC_RAYS) && !defined(TC_METAL)
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference2 : require
 #endif
@@ -11,10 +11,16 @@ layout(location=3) flat in vec4 params;
 layout(location=4) in vec3 localPos;
 layout(location=5) in vec3 localNormal;
 layout(location=0) out vec4 color;
+#ifdef TC_METAL
+layout(set=0,binding=1) uniform sampler2DShadow shadow;
+#else
 layout(set=0,binding=1) uniform sampler2D shadow;
+#endif
 layout(set=0,binding=4) uniform sampler2D mirrorImage;
 #include "fog.glsl"
-#ifdef TC_RAYS
+#if defined(TC_RAYS) && defined(TC_METAL)
+#include "metal_lighting.glsl"
+#elif defined(TC_RAYS)
 #include "rays.glsl"
 #endif
 
@@ -37,6 +43,18 @@ float lightSample(vec3 N) {
     vec2 grid=uv/texel-.5;
     vec2 f=fract(grid);
     vec2 originUV=(floor(grid)+.5)*texel;
+#ifdef TC_METAL
+    // Combine neighbouring taps into hardware bilinear depth comparisons.
+    // The four original weights along an axis are 1-f, 2-f, 1+f, f.
+    vec2 a=3.-2.*f, b=1.+2.*f;
+    vec2 lo=originUV-texel*(1.-f)/a;
+    vec2 hi=originUV+texel*(1.+f/b);
+    float z=coord.z+.000075;
+    float visibility=(a.x*a.y*texture(shadow,vec3(lo,z))+
+                      b.x*a.y*texture(shadow,vec3(hi.x,lo.y,z))+
+                      a.x*b.y*texture(shadow,vec3(lo.x,hi.y,z))+
+                      b.x*b.y*texture(shadow,vec3(hi,z)))/16.;
+#else
     float lit=0.;
     for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++) {
         vec2 delta=vec2(x,y);
@@ -44,11 +62,16 @@ float lightSample(vec3 N) {
         lit+=w.x*w.y*step(texture(shadow,originUV+delta*texel).r,coord.z+.000075);
     }
     float visibility=lit/16.;
+#endif
 #ifdef TC_RAYS
     // Resolve sub-texel contacts with the real articulated meshes, retaining
     // some filtered coverage for fine railings at the outer shadow edge.
+#ifdef TC_METAL
+    visibility=mix(visibility,textureLod(rayLight,lightUV(),0.).r,.79*coverage());
+#else
     vec3 origin=world+.036*N+.019*scene.sun.xyz;
     visibility=mix(visibility,visibilityRay(origin,scene.sun.xyz,156.),.79);
+#endif
 #endif
     return visibility;
 }
@@ -379,6 +402,9 @@ vec3 channel(vec2 p,float d,int arena,float cloud,out vec3 normal) {
     vec2 tilt=longWave.yz*.074+crossSea.yz*.059+chop.yz*(.078*detail)+cap.yz*(.052*fine);
     tilt*=(.57+.80*wind)*mix(.74,1.,smoothstep(0.,18.,bank));
     normal=normalize(vec3(tilt.x,1.,tilt.y));
+#ifdef TC_SURFACE
+    return vec3(0.);
+#else
     vec3 deep=vec3(.005,.047,.096), shallow=vec3(.026,.346,.352);
     if(arena==1) {deep=vec3(.011,.096,.141); shallow=vec3(.146,.52,.39);}
     if(arena==2) {deep=vec3(.024,.081,.196); shallow=vec3(.193,.58,.77);}
@@ -398,7 +424,11 @@ vec3 channel(vec2 p,float d,int arena,float cloud,out vec3 normal) {
                     scene.view[0].y*tilt.x+scene.view[2].y*tilt.y);
     vec3 image=poolColor(shift*(2.15/length(vec2(scene.view[0].x,scene.view[2].x))),sky);
 #ifdef TC_RAYS
+#ifdef TC_METAL
+    image=filteredReflection(sky,waveSurface,vec3(0,1,0));
+#else
     image=tracedReflection(world+vec3(0,.045,0),skyDir,sky);
+#endif
     water=mix(water,image,clamp(fresnel+.225+.21*shoal,0.,.86));
 #else
     water=mix(water,image,fresnel+.168+.16*shoal);
@@ -421,14 +451,41 @@ vec3 channel(vec2 p,float d,int arena,float cloud,out vec3 normal) {
     water*=1.-.52*smoothstep(scene.grid.x-4.,scene.grid.x,rim);
     water+=vec3(.66,.38,.07)*band(rim-scene.grid.x+1.6,.11)*step(.68,fract((p.x+p.y)*.25));
     return water;
+#endif
 }
+#ifdef TC_SURFACE
+layout(location=1) out vec4 surfaceNormals;
+vec2 encode(vec3 v) {
+    v/=abs(v.x)+abs(v.y)+abs(v.z);
+    return v.z>=0.?v.xy:(1.-abs(v.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(v.xy,vec2(0)));
+}
+#endif
+#if defined(TC_METAL) && (defined(TC_SURFACE) || defined(TC_RAYS))
+// Specialize away discard for solid geometry so hidden surfaces can be culled.
+layout(constant_id=0) const bool fading=false;
+#endif
 void main() {
     // Negative flash represents fading debris. Stable coverage dither
     // avoids sorting several hundred overlapping articulated fragments.
+#if defined(TC_METAL) && (defined(TC_SURFACE) || defined(TC_RAYS))
+    if(fading && params.y<0.) {
+#else
     if(params.y<0.) {
+#endif
         float sampleMask=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
         if(sampleMask< -params.y) discard;
     }
+#ifdef TC_METAL
+    if(params.x!=6. && fogAt(.5+world.xz/(2.*scene.grid.x))>=.99) {
+#ifdef TC_SURFACE
+        color=vec4(0.);
+        surfaceNormals=vec4(0.);
+#else
+        color=vec4(vec3(.022,.055,.083)+vec3(.016,.029,.035)*noise(world.xz*.048),1.);
+#endif
+        return;
+    }
+#endif
     int m=int(tint.a+.5);
     int arena=int(scene.sun.w+.5);
     bool mech=params.x==1.;
@@ -446,6 +503,13 @@ void main() {
     float detail=1.-smoothstep(.21,.88,metresPerPixel());
     float grain=(noise(q*1.67)-.5)*detail;
     float stains=mix(.28+.44*noise(q*.018),.45*noise(q*.065)+.3*noise(q*.27)+.25*noise(q*1.25),detail);
+#ifdef TC_SURFACE
+    if(params.x==6.) {
+        color=vec4(world,1.);
+        surfaceNormals=vec4(encode(N),vec2(0.));
+        return;
+    }
+#else
     if(params.x==6.) {
         float r=length(p);
         vec2 grid=abs(fract(p*.5)-.5);
@@ -460,6 +524,7 @@ void main() {
         color=vec4(pow(studio,vec3(.47)),1);
         return;
     }
+#endif
     if(mech) {
         spec=.33; gloss=44.;
         if(m==1 || m==2 || m==3 || m==16) {
@@ -489,7 +554,10 @@ void main() {
         spec=n.w>0.?.127:.12;
         gloss=n.w>0.?275.:38.;
         ao=1.;
+#ifndef TC_SURFACE
+        // Reflections use the wave normal before applying wake decals.
         markings(base,emission,ao,N,n.w>0.);
+#endif
     } else if(sea) {
         vec2 drift=vec2(-.49,.18)*scene.eye.w;
         vec2 seaUV=p+2.6*vec2(stains,noise(p*.042+drift*.14));
@@ -577,6 +645,20 @@ void main() {
         emission*=1.-.79*soot;
         spec*=1.-.82*soot+.78*chips;
     }
+#ifdef TC_SURFACE
+    // Record the actual material normal for reflections, and the geometric
+    // normal for contact shadows. Unexplored terrain needs no rays.
+    int flags=1;
+    if(!sea && m!=254 && params.x!=7.) flags|=2;
+    if(mech) flags|=4;
+    if(!deck && !sea && m!=254 && spec>.095) flags|=8;
+    if(m==254 && n.w>0.) flags|=8|16;
+    if(film>.001) flags|=8|32;
+    if(params.x==7.) flags=0;
+    color=vec4(world,float(flags));
+    surfaceNormals=vec4(encode(geometric),encode(N));
+    return;
+#endif
     float light=lightSample(geometric);
     float lambert=max(0.,dot(N,L));
     float shine=pow(max(0.,dot(N,normalize(L+V))),gloss)*spec;
@@ -632,7 +714,11 @@ void main() {
         vec3 skyFilm=mix(vec3(.116,.188,.259),vec3(.24,.35,.459),clamp(irradiance,0.,1.));
         vec3 image=poolColor(vec2(N.x,N.z)*1.14,skyFilm);
 #ifdef TC_RAYS
+#ifdef TC_METAL
+        image=filteredReflection(skyFilm,wetFilm,geometric);
+#else
         image=tracedReflection(world+.044*geometric,reflect(-V,N),skyFilm);
+#endif
 #else
         image=mix(image,skyFilm,smoothstep(.06,.48,world.y));
 #endif
@@ -646,7 +732,11 @@ void main() {
         float fresnel=pow(1.-clamp(dot(N,V),0.,1.),4.);
 #ifdef TC_RAYS
         if(dot(R,geometric)>.025)
+#ifdef TC_METAL
+            env=filteredReflection(env,polishedMetal,geometric);
+#else
             env=tracedReflection(world+geometric*.032,R,env);
+#endif
         result+=env*spec*(.145+.68*fresnel)*ao*(.65+.35*light);
 #else
         result+=env*spec*(.09+.61*fresnel)*ao*(.49+.51*light);

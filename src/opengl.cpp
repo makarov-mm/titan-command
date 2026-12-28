@@ -1,5 +1,10 @@
+#ifdef __APPLE__
+#import <Cocoa/Cocoa.h>
+#include <OpenGL/gl3.h>
+#else
 #include <windows.h>
 #include <gl/GL.h>
+#endif
 #include "backend.hpp"
 #include "glsl.hpp"
 #include <format>
@@ -28,17 +33,28 @@ void checked(const char* stage) {
  X(int,GetUniformLocation,GLuint,const char*) X(void,UniformMatrix4fv,int,int,GLboolean,const float*) X(void,Uniform4fv,int,int,const float*) \
  X(void,ActiveTexture,GLenum) X(void,GenFramebuffers,int,GLuint*) X(void,BindFramebuffer,GLenum,GLuint) \
  X(void,FramebufferTexture2D,GLenum,GLenum,GLenum,GLuint,int) X(GLenum,CheckFramebufferStatus,GLenum) \
- X(void,GetInternalformativ,GLenum,GLenum,GLenum,int,GLint*) \
  X(void,GenRenderbuffers,int,GLuint*) X(void,DeleteRenderbuffers,int,const GLuint*) X(void,BindRenderbuffer,GLenum,GLuint) \
  X(void,RenderbufferStorageMultisample,GLenum,int,GLenum,int,int) X(void,FramebufferRenderbuffer,GLenum,GLenum,GLenum,GLuint) \
  X(void,BlitFramebuffer,int,int,int,int,int,int,int,int,GLbitfield,GLenum) X(void,BlendFuncSeparate,GLenum,GLenum,GLenum,GLenum)
 struct GL final:Backend {
+#ifdef __APPLE__
+#define DECL(ret,name,...) static constexpr auto name=&gl##name;
+#else
+    using QueryFormats=void(APIENTRY*)(GLenum,GLenum,GLenum,int,GLint*);
+    QueryFormats GetInternalformativ{};
 #define DECL(ret,name,...) using name##Type=ret(APIENTRY*)(__VA_ARGS__); name##Type name{};
+#endif
     GL_API(DECL)
 #undef DECL
+#ifdef __APPLE__
+    NSOpenGLContext* context{};
+    GLuint grid{};
+    GLint maxGrid{};
+#else
     HDC dc{};
     HWND window{};
     HGLRC context{};
+#endif
     bool hidden{};
     GLuint vaos[2]{},buffers[5]{},targets[3]{},maps[6]{};
     GLuint multi[2]{},resolved{};
@@ -47,6 +63,11 @@ struct GL final:Backend {
     struct Program {GLuint id{}; int model{},params{};};
     Program shadow,reflection,scene,hud;
     ~GL() override {
+#ifdef __APPLE__
+        [NSOpenGLContext clearCurrentContext];
+        [context clearDrawable];
+    }
+#else
         // Each instance has one private, non-shared context. WGL releases
         // all of its objects together, including partial initialization.
         if(context) {wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context);}
@@ -59,6 +80,7 @@ struct GL final:Backend {
         static_assert(sizeof(p)==sizeof(fn));
         std::memcpy(&fn,&p,sizeof(p));
     }
+#endif
     Program program(const char* name,const char* vs,const char* ps=nullptr) {
         gpuLog(std::string("OpenGL: compiling ")+name);
         const GLuint p=CreateProgram();
@@ -72,9 +94,20 @@ struct GL final:Backend {
             AttachShader(p,shader);DeleteShader(shader);
         };
         stage(0x8b31,vs);
+#ifdef __APPLE__
+        // Apple's core profile requires a fragment stage for depth-only draws.
+        if(!ps) ps="#version 410 core\nvoid main(){}";
+#endif
         if(ps) stage(0x8b30,ps);
         LinkProgram(p);GetProgramiv(p,0x8b82,&ok);
         if(!ok) {GetProgramInfoLog(p,sizeof(log),nullptr,log);check(false,log);}
+#ifdef __APPLE__
+        UseProgram(p);
+        glUniform1i(GetUniformLocation(p,"shadow"),1);
+        glUniform1i(GetUniformLocation(p,"atlas"),2);
+        glUniform1i(GetUniformLocation(p,"groundGrid"),3);
+        glUniform1i(GetUniformLocation(p,"mirrorImage"),4);
+#endif
         return {p,GetUniformLocation(p,"obj.model"),GetUniformLocation(p,"obj.params")};
     }
     static void texture(GLuint id,int x,int y,bool depth,const void* source=nullptr) {
@@ -97,6 +130,12 @@ struct GL final:Backend {
     // GL_SAMPLES gives the exact renderbuffer counts for each format.
     // The global limit alone does not guarantee a matching color/depth pair.
     int sampleMask(GLenum format) {
+#ifdef __APPLE__
+        // GL 4.1 lacks glGetInternalformativ. sceneTarget verifies each pair.
+        GLint limit{};
+        glGetIntegerv(GL_MAX_SAMPLES,&limit);
+        return limit>=4?6:limit>=2?2:0;
+#else
         GLint count{};
         GetInternalformativ(renderbuffer,format,0x9380,1,&count); // GL_NUM_SAMPLE_COUNTS
         if(count<=0)return 0;
@@ -105,6 +144,7 @@ struct GL final:Backend {
         int mask=0;
         for(auto n:rates)if(n==4 || n==2)mask|=n;
         return mask;
+#endif
     }
     void sceneTarget() {
         // Release both large attachments before allocating their replacements.
@@ -145,8 +185,30 @@ struct GL final:Backend {
         VertexAttribPointer(slot,dim,type,type==GL_FLOAT?GL_FALSE:GL_TRUE,stride,reinterpret_cast<void*>(offset));
     }
     void init(const DeviceRequest& r,const Atlas& atlas) {
-        gpuLog("OpenGL: creating WGL drawable and context");
         hidden=!r.window;
+#ifdef __APPLE__
+        NSOpenGLPixelFormatAttribute attrs[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion4_1Core,
+            NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorSize,24,0};
+        auto format=[[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
+        check(format!=nil,"4.1 core pixel format unavailable");
+        context=[[NSOpenGLContext alloc] initWithFormat:format shareContext:nil];
+        check(context!=nil,"4.1 core context unavailable");
+        if(!hidden) {
+            auto parent=(__bridge NSView*)r.window;
+            auto view=[[NSOpenGLView alloc] initWithFrame:parent.bounds pixelFormat:format];
+            check(view!=nil,"cannot create OpenGL view");
+            view.wantsBestResolutionOpenGLSurface=YES;
+            view.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+            view.openGLContext=context;
+            [parent addSubview:view];
+        }
+        [context makeCurrentContext];
+        GLint interval=1;
+        [context setValues:&interval forParameter:NSOpenGLContextParameterSwapInterval];
+        glGenTextures(1,&grid);
+        glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&maxGrid);
+#else
+        gpuLog("OpenGL: creating WGL drawable and context");
         window=hidden?CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,16,16,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr):r.window;
         check(window!=nullptr,"no drawable");
         dc=GetDC(window);
@@ -165,11 +227,14 @@ struct GL final:Backend {
         check(core!=nullptr,"4.3 core required");
         wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context);context=core;
         check(wglMakeCurrent(dc,context)!=0,"cannot activate core context");
-        device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-        gpuLog("OpenGL: "+device+" "+reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+        load(GetInternalformativ,"glGetInternalformativ");
 #define GET(ret,name,...) load(name,"gl" #name);
         GL_API(GET)
 #undef GET
+#endif
+        check(glGetString(GL_RENDERER)!=nullptr,"no current renderer");
+        device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        gpuLog("OpenGL: "+device+" "+reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 #undef GL_API
         shadow=program("shadow",glsl::shadow_vert);
         reflection=program("reflection",glsl::reflection_vert,glsl::reflection_frag);
@@ -217,10 +282,16 @@ struct GL final:Backend {
         }
     }
     DrawResult draw(const Frame& f,const std::filesystem::path& path) override {
+#ifdef __APPLE__
+        if(NSOpenGLContext.currentContext!=context) [context makeCurrentContext];
+#endif
         auto view=f.scene;
         const int width=int(view.viewport.x),height=int(view.viewport.y);
         if(width<=0 || height<=0)return DrawResult::Skipped;
         if(w!=width || h!=height) {
+#ifdef __APPLE__
+            if(!hidden) [context update];
+#endif
             w=width;h=height;
             gpuLog(std::format("OpenGL: resizing to {}x{} + reflection",w,h));
             target(1,(w+1)/2,(h+1)/2);sceneTarget();
@@ -228,9 +299,19 @@ struct GL final:Backend {
         if(!f.ground.empty())view.reconnaissance={f.ground.front().z,f.ground.front().w,0,0};
         BindBuffer(uniformBuffer,buffers[3]);BufferData(uniformBuffer,sizeof(view),&view,0x88e0);
         BindBufferBase(uniformBuffer,0,buffers[3]);
+#ifdef __APPLE__
+        check(f.ground.size()<=size_t(maxGrid),"terrain data exceeds texture buffer limit");
+        ActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_BUFFER,grid);
+        BindBuffer(GL_TEXTURE_BUFFER,buffers[4]);
+        BufferData(GL_TEXTURE_BUFFER,std::max<size_t>(16,f.ground.size()*sizeof(Vec4)),
+            f.ground.empty()?nullptr:f.ground.data(),GL_STREAM_DRAW);
+        glTexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32F,buffers[4]);
+#else
         BindBuffer(storage,buffers[4]);BufferData(storage,std::max<size_t>(16,f.ground.size()*sizeof(Vec4)),
             f.ground.empty()?nullptr:f.ground.data(),0x88e0);
         BindBufferBase(storage,3,buffers[4]);
+#endif
         glEnable(GL_DEPTH_TEST);glEnable(GL_POLYGON_OFFSET_FILL);
         objects(f,shadow,0,shadowSize,shadowSize);
         glDisable(GL_POLYGON_OFFSET_FILL);objects(f,reflection,1,(w+1)/2,(h+1)/2);
@@ -255,7 +336,11 @@ struct GL final:Backend {
         if(!hidden) {
             BindFramebuffer(drawFB,0);
             BlitFramebuffer(0,0,w,h,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+#ifdef __APPLE__
+            [context flushBuffer];
+#else
             check(SwapBuffers(dc)!=0,"SwapBuffers failed");
+#endif
         }
         checked("drawing");
         if(!path.empty()) {
@@ -266,7 +351,10 @@ struct GL final:Backend {
         }
         return DrawResult::Presented;
     }
-    std::string gpuName() const override {return std::format("OpenGL | {} | {}x{}",device,w,h);}
+    std::string gpuName() const override {
+        if(!w) return "OpenGL | "+device;
+        return std::format("OpenGL | {} | {}x{}",device,w,h);
+    }
 };
 }
 std::unique_ptr<Backend> makeGL(const DeviceRequest& r,const Atlas& atlas) {

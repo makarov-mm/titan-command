@@ -1,0 +1,43 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#include "common.glsl"
+#include "rays.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,rgba32f) readonly uniform image2D surface;
+layout(binding=1,rgba16f) readonly uniform image2D normals;
+layout(binding=2,rg8) writeonly uniform image2D visibility;
+layout(binding=3,rgba16f) writeonly uniform image2D radiance;
+
+layout(binding=9,std430) readonly buffer LightMask { uint cells[]; };
+vec3 decode(vec2 p) {
+    vec3 n=vec3(p,1.-abs(p.x)-abs(p.y));
+    n.xy-=mix(vec2(-1),vec2(1),greaterThanEqual(n.xy,vec2(0)))*max(0.,-n.z);
+    return normalize(n);
+}
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(pixel,imageSize(surface)))) return;
+    vec4 point=imageLoad(surface,pixel);
+    int flags=int(point.w);
+    vec2 light=vec2(1.);
+    vec4 image=vec4(0.);
+    if(flags!=0) {
+        vec4 packedNormals=imageLoad(normals,pixel);
+        vec3 N=decode(packedNormals.xy);
+        vec3 p=point.xyz;
+        vec3 L=scene.sun.xyz;
+        ivec2 tile=clamp(ivec2(((scene.light*vec4(p,1.)).xy+1.)*64.),ivec2(0),ivec2(127));
+        uint mask=cells[tile.y*128+tile.x];
+        if((mask&1u)!=0u) light.x=visibilityRay(p+.036*N+.019*L,L,156.);
+        if((mask&2u)!=0u && (flags&2)!=0) light.y=skyAccess(p+.047*N,N,(flags&4)!=0?2.45:5.7);
+        if((flags&8)!=0) {
+            vec3 V=normalize(scene.eye.xyz+(scene.lens.xyz-p)*scene.lens.w);
+            vec3 dir=reflect(-V,decode(packedNormals.zw));
+            vec3 offset=(flags&16)!=0?vec3(0,.045,0):N*((flags&32)!=0?.044:.032);
+            if(dot(dir,N)>.025 || (flags&48)!=0) image=reflectionHit(p+offset,dir);
+        }
+    }
+    imageStore(visibility,pixel,vec4(light,0.,0.));
+    // Premultiply before filtering so a nearby miss contributes only sky.
+    imageStore(radiance,pixel,vec4(image.rgb*image.a,image.a));
+}

@@ -1,6 +1,6 @@
 # Titan Command
 
-**0.13.1 · Windows x64 · C++20 · Vulkan · Direct3D 11 / 12 · OpenGL**
+**0.13.1 · Windows x64 · macOS · C++20 · Metal · Vulkan · Direct3D 11 / 12 · OpenGL**
 
 Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS for one local commander and up to seven computer players. The last alliance with a completed Headquarters wins. Everyone uses the same catalog. Income and production capacity determine army size.
 
@@ -14,17 +14,19 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Pr
 
 ## Play
 
-**Portable release** — Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. The game runs offline. Keep the `assets` and `shaders` folders beside the EXE.
+**macOS** — Follow the [macOS build steps](#macos), then run `./run.sh`. Automatic mode starts with Metal and retries with OpenGL 4.1 if initialization fails. Use `./run.sh --windowed` for a resizable window.
+
+**Windows portable release** — Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. The game runs offline. Keep the `assets` and `shaders` folders beside the EXE.
 
 The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
 
-**Display** — The first launch opens in borderless fullscreen. While the game has focus, it stays on top and draws the pointer itself. The hidden Windows pointer stays in the center. Alt+Tab or minimizing releases it. Use **Settings → Display mode** to keep a windowed preference, or launch `TitanCommand-Windowed.cmd` for a window.
+**Windows display** — The first launch opens in borderless fullscreen. While the game has focus, it stays on top and draws the pointer itself. The hidden Windows pointer stays in the center. Alt+Tab or minimizing releases it. Use **Settings → Display mode** to keep a windowed preference, or launch `TitanCommand-Windowed.cmd` for a window.
 
-**Source checkout** — Run `run.bat` after installing the [build prerequisites](#build-from-source). It launches `build\Release\bin\TitanCommand.exe` and builds it if missing.
+**Windows source checkout** — Run `run.bat` after installing the [build prerequisites](#build-from-source). It launches `build\Release\bin\TitanCommand.exe` and builds it if missing.
 
-**Settings** — Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the Windows pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+**Settings** — Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
 
-**Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Documentation is in English.
+**Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
 Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. You can also set any player count from two through eight and choose teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
 
@@ -35,6 +37,24 @@ From pause, **Main menu** keeps the current match in memory. **Resume** returns 
 | ![Per-player teams, difficulty, tactics and colors](preview/Setup.png) | ![Display, controls and five volume controls](preview/Settings.png) |
 
 ## GPU compatibility
+
+On macOS, **Settings → Graphics on restart** offers Automatic, Metal and OpenGL. The MSAA and ray tracing settings are independent and take effect on restart. A command-line renderer flag forces that API for the session.
+
+Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing support (M3 and newer). Rays add contact shadows, indirect sky occlusion and reflections of scene geometry in water, wet ground and polished surfaces. Other Macs and OpenGL use shadow maps and planar reflections.
+
+| Ray tracing | Launch for one session | Lighting resolution |
+| --- | --- | --- |
+| Balanced (default) | `./run.sh --metal --rt on` | Targets 60 FPS. World and ray resolution adapt to GPU time. The HUD stays at display resolution. |
+| Full resolution | `./run.sh --metal --rt full` | One lighting sample per display pixel. Best for screenshots, especially on Retina displays. |
+| Off | `./run.sh --metal --rt off` | Raster lighting with the selected MSAA setting. |
+
+Balanced uses up to 900,000 lighting pixels. Under load it scales the 3D scene, lighting and shadow map to fit the frame budget. It filters the scene back to display size before drawing the UI. The camera and field of view stay fixed. Single-frame `--capture` renders at the requested size with up to 810,000 lighting pixels in Balanced. Use Full resolution for native-resolution rays.
+
+To measure presentation on a Mac, run `./run.sh --metal --rt on --windowed --demo --arena pier --ticks 460 --width 960 --height 540 --benchmark 600`. Window dimensions are in points. Check the first-frame log for the actual pixel dimensions. Keep the window visible for the test. The Display line reports intervals between frames shown by Metal after warm-up, including the 95th and 99th percentiles. The Benchmark line measures frame submission. A background window may not present every frame.
+
+Use `--lite` to disable both MSAA and ray tracing. OpenGL is deprecated by Apple and requires a working 4.1 core context.
+
+### Windows graphics
 
 Use **Windows 10 or 11 x64** with a working graphics driver. The hardware compatibility path requires Direct3D 11 feature level 11_0 and Shader Model 5.0. No SDK or shader compiler is needed to play.
 
@@ -273,6 +293,27 @@ The battlefield always spans **208 m vertically at the focus plane**. Wider wind
 [See a coastal skirmish in Jungle Ruins](preview/Jungle.png)
 
 ## Build from source
+
+### macOS
+
+Install Xcode or the Command Line Tools with a C++20 compiler and macOS SDK. The build uses CMake 3.25 or newer, Ninja, glslang and SPIRV-Cross. With Homebrew, run these commands from the repository root.
+
+```sh
+brew install cmake ninja glslang spirv-cross
+./build.sh
+./run.sh
+./run.sh --metal --windowed
+./run.sh --opengl --windowed
+./run.sh --metal --arena pier --demo --ticks 120 --capture battle.png
+```
+
+`./build.sh` defaults to Release. Run it again after changing code or shaders. `./run.sh` builds Release if the executable is missing and passes arguments to `build/macOS/Release/bin/TitanCommand`. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
+
+Run `./build.sh Release test` for the CPU suites or `./build.sh Release gpu-test` to also check both renderers, window resizing, PNG capture and automatic fallback in a graphical session. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+
+Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys. **F12** saves screenshots in the executable’s `captures` folder.
+
+### Windows
 
 Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Windows SDK with FXC and C++ CMake tools for Windows including Ninja. Install a Vulkan SDK containing `glslc` and set `VULKAN_SDK` to its root. Include DXC with Shader Model 6.5 support for DirectX Raytracing. The DX12 raster path also builds without DXC. The build scripts use `vswhere` to locate MSVC. All model code and game assets are in this repository.
 

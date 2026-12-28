@@ -1,12 +1,24 @@
 // Ray-query variant only. Physical storage pointers address the same
 // 32-byte vertices and uint32 indices used by indexed raster draws.
 layout(set=0,binding=5) uniform accelerationStructureEXT geometry;
+#ifdef TC_METAL
+// Bind the same packed mesh buffers directly. The user instance ID is
+// the first triangle, while the instance index selects a paint record.
+layout(set=0,binding=6,std430) readonly buffer MaterialMap { vec4 instances[]; } hitTable;
+layout(set=0,binding=7,std430) readonly buffer VertexWords { uint data[]; } metalVertices;
+layout(set=0,binding=8,std430) readonly buffer IndexWords { uint data[]; } metalIndices;
+#define vertexWords metalVertices.data
+#define indexWords metalIndices.data
+#else
 layout(buffer_reference,std430,buffer_reference_align=4) readonly buffer Words { uint data[]; };
 layout(set=0,binding=6,std430) readonly buffer MaterialMap {
     Words vertices;
     Words indices;
     vec4 instances[];
 } hitTable;
+#define vertexWords hitTable.vertices.data
+#define indexWords hitTable.indices.data
+#endif
 
 float visibilityRay(vec3 p,vec3 direction,float reach) {
     rayQueryEXT q;
@@ -34,12 +46,21 @@ float skyAccess(vec3 p,vec3 normal,float reach) {
     return 1.-.145*loss;
 }
 
+#ifdef TC_METAL
+layout(set=0,binding=4) uniform sampler2DShadow reflectedShadow;
+vec4 reflectionHit(vec3 origin,vec3 direction) {
+#else
 vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
+#endif
     rayQueryEXT q;
     rayQueryInitializeEXT(q,geometry,gl_RayFlagsOpaqueEXT,255,origin,.018,direction,112.);
     while(rayQueryProceedEXT(q)) {}
     if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)
+#ifdef TC_METAL
+        return vec4(0.);
+#else
         return environment;
+#endif
     uint triangle=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)+rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
     int id=rayQueryGetIntersectionInstanceIdEXT(q,true);
     vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
@@ -48,10 +69,10 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     vec3 albedo=vec3(0);
     float lamp=0.;
     for(uint i=0;i<3;i++) {
-        uint off=hitTable.indices.data[3u*triangle+i]*8u;
-        normal+=weights[i]*vec3(unpackSnorm2x16(hitTable.vertices.data[off+3]),
-                                unpackSnorm2x16(hitTable.vertices.data[off+4]).x);
-        vec4 c=livery(unpackUnorm4x8(hitTable.vertices.data[off+7]),hitTable.instances[id]);
+        uint off=indexWords[3u*triangle+i]*8u;
+        normal+=weights[i]*vec3(unpackSnorm2x16(vertexWords[off+3]),
+                                unpackSnorm2x16(vertexWords[off+4]).x);
+        vec4 c=livery(unpackUnorm4x8(vertexWords[off+7]),hitTable.instances[id]);
         albedo+=c.rgb*weights[i];
         if(c.a==15. || c.a==17. || c.a==21.) lamp+=weights[i];
     }
@@ -59,6 +80,18 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     normal=surfaceNormal(mat3(basis),normal);
     float distance=rayQueryGetIntersectionTEXT(q,true);
     float sun=max(0.,dot(normal,scene.sun.xyz));
+#ifdef TC_METAL
+    // Shade the actual hit, including occluders between it and the sun.
+    vec3 at=origin+direction*distance+normal*(.052*scene.grid.w);
+    vec3 coord=(scene.light*vec4(at,1.)).xyz;
+    if(all(lessThan(abs(coord.xy),vec2(.998))) && coord.z>0. && coord.z<1.)
+        sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075),0.);
+    if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
+#endif
     vec3 radiance=albedo*(vec3(.29,.38,.5)*(.82+.26*normal.y)+vec3(1.19,1.08,.86)*sun+1.5*lamp);
+#ifdef TC_METAL
+    return vec4(radiance,1.-smoothstep(42.,112.,distance));
+#else
     return mix(radiance,environment,smoothstep(42.,112.,distance));
+#endif
 }

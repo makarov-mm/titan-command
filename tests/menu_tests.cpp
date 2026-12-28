@@ -1,4 +1,4 @@
-#include <windows.h>
+#include "keys.hpp"
 #include "layout_ui.hpp"
 #include <iostream>
 #include <memory>
@@ -9,6 +9,7 @@ namespace {
 void require(bool ok,const char* message) {
     if(!ok) throw std::runtime_error(message);
 }
+#ifdef _WIN32
 void resources() {
     HMODULE game=LoadLibraryExW(L"bin/TitanCommand.exe",nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     require(game!=nullptr,"open executable resources");
@@ -26,8 +27,9 @@ void resources() {
     DestroyCursor(wrench);
     FreeLibrary(game);
 }
+#endif
 struct Scratch {
-    std::filesystem::path file=std::filesystem::current_path()/("menu-"+std::to_string(GetCurrentProcessId())+".txt");
+    std::filesystem::path file=std::filesystem::current_path()/("menu-"+std::to_string(tc::processId())+".txt");
     ~Scratch() { std::error_code ec; std::filesystem::remove(file,ec); }
 };
 void click(Client& c,int button) {
@@ -47,9 +49,16 @@ void settings(Client& c) {
     auto adjusted=defaults;
     adjusted.fullscreen=false;
     adjusted.graphics=1;
+#ifdef __APPLE__
+    adjusted.msaa=false;
+    adjusted.rayQuality=2;
+    require(defaults.rayQuality==1,"balanced Metal lighting by default");
+    require(defaults.mouseSpeed==150 && defaults.msaa,"default sensitivity and antialiasing");
+#else
     adjusted.rt=false;
-    adjusted.mouseSpeed+=10;
     require(defaults.mouseSpeed==150 && defaults.rt,"default sensitivity and ray tracing");
+#endif
+    adjusted.mouseSpeed+=10;
     adjusted.panSpeed+=10;
     adjusted.fps=true;
     adjusted.master+=10;
@@ -87,12 +96,18 @@ void settings(Client& c) {
         saved.read(c.profile.file);
         require(saved.prefs.graphics==i%graphicsCount,"all renderer presets selectable and saved");
     }
-    for(int i=0;i<18;i++) click(c,OptionRight+6);
+#ifdef __APPLE__
+    click(c,OptionLeft+int(OptRays));
+    saved.read(c.profile.file);
+    require(saved.prefs.rayQuality==0 && saved.prefs.msaa,"disable ray tracing independently of MSAA");
+    click(c,OptionRight+int(OptRays));
+#endif
+    for(int i=0;i<18;i++) click(c,OptionRight+int(OptMouse));
     require(c.profile.prefs.mouseSpeed==300,"mouse speed ceiling");
-    for(int i=0;i<28;i++) click(c,OptionLeft+6);
+    for(int i=0;i<28;i++) click(c,OptionLeft+int(OptMouse));
     require(c.profile.prefs.mouseSpeed==50,"mouse speed floor");
-    click(c,OptionLeft+4);
-    click(c,OptionLeft+8);
+    click(c,OptionLeft+int(OptFPS));
+    click(c,OptionLeft+int(OptBattle));
     click(c,OptionsReset);
     saved.read(c.profile.file);
     require(c.profile.prefs==defaults && saved.prefs==defaults && saved.plans==c.profile.plans,"restore defaults");
@@ -168,7 +183,9 @@ void play(int width,int height) {
 }
 }
 int main() try {
+#ifdef _WIN32
     resources();
+#endif
     play(960,540);
     play(1920,1080);
     play(3440,1369);

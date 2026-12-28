@@ -1,6 +1,31 @@
 # Share the editable GLSL with Vulkan. The WGL path keeps all FBOs in
 # top-down logical order and flips once at presentation. Its depth range
 # requires a clip-space remap. A uniform struct replaces push constants.
+if(APPLE)
+    find_program(GLSLANG NAMES glslangValidator glslang REQUIRED)
+    find_program(SPIRV_CROSS spirv-cross REQUIRED)
+    function(metal_stage shader source)
+        set(input "${CMAKE_CURRENT_BINARY_DIR}/generated/${shader}")
+        set(output "${BIN}/shaders/${shader}.metal")
+        set(version 20100)
+        if(shader STREQUAL "lighting.comp")
+            set(version 20400)
+            set(flags --target-env vulkan1.2)
+        elseif(shader STREQUAL "surface.frag")
+            set(flags -DTC_SURFACE=1 -Os)
+        elseif(shader STREQUAL "scene.rt.frag")
+            set(flags -DTC_RAYS=1)
+        endif()
+        file(GENERATE OUTPUT "${input}" CONTENT "${source}")
+        add_custom_command(OUTPUT "${output}" BYPRODUCTS "${input}.spv"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${BIN}/shaders"
+            COMMAND "${GLSLANG}" -DTC_METAL=1 -V ${flags} "${input}" -o "${input}.spv"
+            COMMAND "${SPIRV_CROSS}" "${input}.spv" --msl --msl-version ${version}
+                --msl-decoration-binding --flip-vert-y --output "${output}"
+            DEPENDS "${input}" "${CMAKE_CURRENT_LIST_FILE}" VERBATIM)
+        set(metal_sources ${metal_sources} "${output}" PARENT_SCOPE)
+    endfunction()
+endif()
 set(gl_header "${CMAKE_CURRENT_BINARY_DIR}/generated/glsl.hpp")
 set(gl_text "#pragma once\nnamespace tc::glsl {\n")
 foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag shadow.vert hud.vert hud.frag)
@@ -13,6 +38,36 @@ foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag sh
         file(READ "${file}" body)
         string(REPLACE "#include \"${dep}.glsl\"" "${body}" src "${src}")
     endforeach()
+    if(APPLE)
+        # Reserve vertex buffer 1 for the per-object transform.
+        string(REPLACE "layout(push_constant)" "layout(set=0,binding=1,std140)" msl_input "${src}")
+        metal_stage("${shader}" "${msl_input}")
+        if(shader STREQUAL "scene.frag")
+            metal_stage(surface.frag "${msl_input}")
+            set(dir "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+            foreach(dep IN ITEMS lighting.comp metal_lighting.glsl common.glsl rays.glsl)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${dir}/${dep}")
+            endforeach()
+            file(READ "${dir}/metal_lighting.glsl" lighting)
+            string(REPLACE "#include \"metal_lighting.glsl\"" "${lighting}" rt_input "${msl_input}")
+            metal_stage(scene.rt.frag "${rt_input}")
+            file(READ "${dir}/lighting.comp" compute)
+            foreach(dep IN ITEMS common rays)
+                file(READ "${dir}/${dep}.glsl" body)
+                string(REPLACE "#include \"${dep}.glsl\"" "${body}" compute "${compute}")
+            endforeach()
+            metal_stage(lighting.comp "${compute}")
+        endif()
+
+        # Apple exposes GL 4.1. Bind samplers by name and fetch the variable
+        # length grid from a texture buffer instead of an SSBO.
+        string(REGEX REPLACE "#version 4[56]0" "#version 410 core" src "${src}")
+        string(REPLACE "layout(set=0,binding=0,std140)" "layout(std140)" src "${src}")
+        string(REGEX REPLACE "layout\\(set=0,binding=[0-9]+\\)" "" src "${src}")
+        string(REPLACE "layout(set=0,binding=3,std430) readonly buffer GroundGrid { vec4 mark[]; };"
+            "uniform samplerBuffer groundGrid;" src "${src}")
+        string(REGEX REPLACE "mark\\[([^]]+)\\]" "texelFetch(groundGrid,\\1)" src "${src}")
+    endif()
     string(REPLACE "#version 460" "#version 430 core" src "${src}")
     string(REPLACE "#version 450" "#version 430 core" src "${src}")
     string(REPLACE "layout(set=0," "layout(" src "${src}")
@@ -26,3 +81,12 @@ foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag sh
 endforeach()
 file(GENERATE OUTPUT "${gl_header}" CONTENT "${gl_text}}\n")
 target_include_directories(desktop PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+if(APPLE)
+    foreach(shader IN ITEMS scale.vert scale.frag)
+        set(file "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+        file(READ "${file}" src)
+        metal_stage("${shader}" "${src}")
+    endforeach()
+    add_custom_target(shaders DEPENDS ${metal_sources})
+endif()

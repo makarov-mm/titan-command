@@ -1,7 +1,9 @@
+#ifdef _WIN32
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <psapi.h>
+#endif
 #include "client.hpp"
 #include "developed.hpp"
 #include "graphics.hpp"
@@ -129,6 +131,7 @@ void boundedHistory(Client& c) {
 
 // Optional hardware run. Replay one deterministic engagement twice on a
 // single device to separate first-use caches from per-battle growth.
+#ifdef _WIN32
 void renderStress(Client& c,const std::filesystem::path& bin,const std::filesystem::path& shot) {
     using Microsoft::WRL::ComPtr;
     Graphics request{};
@@ -174,13 +177,19 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
     if(!shot.empty()) check(renderer.draw(c.frame,shot)==DrawResult::Presented,"offscreen PNG failed");
     c.renderer=nullptr;
 }
+#endif
 }
 
+#ifdef _WIN32
 int wmain(int argc,wchar_t** argv) {
+#else
+int main() {
+#endif
     try {
         auto client=std::make_unique<tc::Client>();
         casualties(*client);
         boundedHistory(*client);
+#ifdef _WIN32
         if(argc>1) {
             check((argc==3 || argc==4) && std::wstring_view(argv[1])==L"--render",
                   "usage: effects_tests --render bin-directory [image.png]");
@@ -188,6 +197,7 @@ int wmain(int argc,wchar_t** argv) {
             renderStress(*client,argv[2],argc==4?argv[3]:L"");
             CoUninitialize();
         }
+#endif
     } catch(const std::exception& e) {
         std::cerr<<e.what()<<'\n';
         return 1;

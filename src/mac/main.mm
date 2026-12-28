@@ -1,0 +1,361 @@
+#import <Cocoa/Cocoa.h>
+#include <mach-o/dyld.h>
+#include <Carbon/Carbon.h>
+#include <chrono>
+#include <format>
+#include "keys.hpp"
+#include "launch.hpp"
+#include "graphics.hpp"
+#include "pointer.hpp"
+
+@interface TitanWindow : NSWindow
+@end
+@implementation TitanWindow
+- (BOOL)canBecomeKeyWindow {return YES;}
+- (BOOL)canBecomeMainWindow {return YES;}
+@end
+
+namespace {
+using namespace tc;
+namespace fs=std::filesystem;
+using Clock=std::chrono::steady_clock;
+
+Options arguments(int count,char** argv) {
+    std::vector<std::wstring> values;
+    for(int i=0;i<count;++i) values.push_back(fs::path(argv[i]).wstring());
+    std::vector<const wchar_t*> args;
+    for(auto& value:values) args.push_back(value.c_str());
+    return parseOptions(count,args.data());
+}
+
+int gameKey(unsigned code) {
+    // Use physical positions so changing the input language keeps WASD and shortcuts.
+    constexpr unsigned letters[]={
+        kVK_ANSI_A,kVK_ANSI_B,kVK_ANSI_C,kVK_ANSI_D,kVK_ANSI_E,kVK_ANSI_F,kVK_ANSI_G,
+        kVK_ANSI_H,kVK_ANSI_I,kVK_ANSI_J,kVK_ANSI_K,kVK_ANSI_L,kVK_ANSI_M,kVK_ANSI_N,
+        kVK_ANSI_O,kVK_ANSI_P,kVK_ANSI_Q,kVK_ANSI_R,kVK_ANSI_S,kVK_ANSI_T,kVK_ANSI_U,
+        kVK_ANSI_V,kVK_ANSI_W,kVK_ANSI_X,kVK_ANSI_Y,kVK_ANSI_Z};
+    constexpr unsigned digits[]={kVK_ANSI_0,kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,
+        kVK_ANSI_5,kVK_ANSI_6,kVK_ANSI_7,kVK_ANSI_8,kVK_ANSI_9};
+    for(int i=0;i<26;++i) if(letters[i]==code) return 'A'+i;
+    for(int i=0;i<10;++i) if(digits[i]==code) return '0'+i;
+    switch(code) {
+        case kVK_Delete:return VK_BACK;
+        case kVK_Tab:return VK_TAB;
+        case kVK_Return:case kVK_ANSI_KeypadEnter:return VK_RETURN;
+        case kVK_Space:return VK_SPACE;
+        case kVK_Escape:return VK_ESCAPE;
+        case kVK_LeftArrow:return VK_LEFT;
+        case kVK_RightArrow:return VK_RIGHT;
+        case kVK_UpArrow:return VK_UP;
+        case kVK_DownArrow:return VK_DOWN;
+        case kVK_F1:return VK_F1;
+        case kVK_F2:return VK_F2;
+        case kVK_F3:return VK_F3;
+        case kVK_F4:return VK_F4;
+        case kVK_F5:return VK_F5;
+        case kVK_F6:return VK_F6;
+        case kVK_F12:return VK_F12;
+        default:return 0;
+    }
+}
+
+struct Window {
+    TitanWindow* win;
+    NSRect saved{};
+    bool fullscreen=false,locked=false,focused=false;
+    std::array<bool,128> held{};
+    unsigned buttons=0;
+    static constexpr auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|
+        NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
+
+    explicit Window(const Options& opts) {
+        auto area=NSScreen.mainScreen.visibleFrame;
+        auto rect=NSMakeRect(0,0,std::min<double>(opts.width,area.size.width-24),
+                                  std::min<double>(opts.height,area.size.height-52));
+        win=[[TitanWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        if(!win) throw std::runtime_error("Cannot create the game window");
+        win.releasedWhenClosed=NO;
+        win.title=@"Titan Command";
+        win.acceptsMouseMovedEvents=YES;
+        win.contentMinSize=NSMakeSize(960,540);
+        win.collectionBehavior=NSWindowCollectionBehaviorFullScreenNone;
+        [win center];
+    }
+    ~Window() {
+        unlock();
+        if(fullscreen) NSApp.presentationOptions=NSApplicationPresentationDefault;
+        [win close];
+    }
+    void unlock() {
+        if(!locked) return;
+        CGAssociateMouseAndMouseCursorPosition(true);
+        [NSCursor unhide];
+        locked=false;
+    }
+    void display(bool request) {
+        if(request==fullscreen) return;
+        unlock();
+        if(request) {
+            saved=win.frame;
+            const NSRect frame=win.screen.frame;
+            NSApp.presentationOptions=NSApplicationPresentationAutoHideMenuBar|NSApplicationPresentationAutoHideDock;
+            win.styleMask=NSWindowStyleMaskBorderless;
+            [win setFrame:frame display:YES];
+        } else {
+            NSApp.presentationOptions=NSApplicationPresentationDefault;
+            win.styleMask=style;
+            [win setFrame:saved display:YES];
+        }
+        fullscreen=request;
+    }
+    void focus(Client& c) {
+        const bool active=win.keyWindow && NSApp.active && !win.miniaturized;
+        if(!active) {
+            unlock();
+            if(focused) {
+                held.fill(false);
+                buttons=0;
+                c.cancelDrag();
+                if(c.playing() && !c.battle.autoplay[0]) c.panel=Panel::Pause;
+            }
+        } else if(fullscreen && !locked && hasFrame()) {
+            if(CGAssociateMouseAndMouseCursorPosition(false)==kCGErrorSuccess) {
+                [NSCursor hide];
+                locked=true;
+                if(c.cursor.x<0 || c.cursor.y<0) c.pointer(c.camera.origin());
+            }
+        }
+        focused=active;
+    }
+
+    Vec2 position(NSPoint pos,const Camera& cam) const {
+        auto view=win.contentView;
+        const auto p=[view convertPoint:pos fromView:nil];
+        auto size=view.bounds.size;
+        return {float(p.x*cam.width/size.width),float((size.height-p.y)*cam.height/size.height)};
+    }
+    bool handle(NSEvent* event,Client& c) {
+        if(event.window!=win) return false;
+        auto flags=event.modifierFlags;
+        bool ctrl=flags&NSEventModifierFlagControl,shift=flags&NSEventModifierFlagShift;
+        if(event.type==NSEventTypeKeyDown || event.type==NSEventTypeKeyUp) {
+            const int key=gameKey(event.keyCode);
+            if(event.type==NSEventTypeKeyUp) {
+                held[key]=false;
+                return true;
+            }
+            if(flags&NSEventModifierFlagCommand) {
+                if(key=='Q' || key=='W') c.quit=true;
+                else if(key=='M') [win miniaturize:nil];
+                else return false;
+                return true;
+            }
+            if(key && (!event.isARepeat || key==VK_BACK)) c.key(key,ctrl,shift);
+            if(!ctrl && c.typing && key<VK_F1) {
+                NSString* text=event.characters;
+                for(NSUInteger i=0;i<text.length;++i) c.character([text characterAtIndex:i]);
+            }
+            held[key]=true;
+            return true;
+        }
+
+        bool press=false,release=false;
+        switch(event.type) {
+            case NSEventTypeLeftMouseDown:case NSEventTypeRightMouseDown:case NSEventTypeOtherMouseDown:
+                press=true;break;
+            case NSEventTypeLeftMouseUp:case NSEventTypeRightMouseUp:case NSEventTypeOtherMouseUp:
+                release=true;break;
+            case NSEventTypeMouseMoved:case NSEventTypeLeftMouseDragged:
+            case NSEventTypeRightMouseDragged:case NSEventTypeOtherMouseDragged:break;
+            default:return false;
+        }
+        if(!focused) return false;
+        if(locked) {
+            if(!press && !release) {
+                auto p=c.cursor+Vec2{float(event.deltaX),float(event.deltaY)}*
+                    float(win.backingScaleFactor*c.profile.prefs.mouseSpeed*.01);
+                c.pointer({std::clamp(p.x,0.f,c.camera.width-1),std::clamp(p.y,0.f,c.camera.height-1)});
+            }
+        } else {
+            auto p=position(event.locationInWindow,c.camera);
+            if(!buttons && (p.x<0 || p.y<0 || p.x>=c.camera.width || p.y>=c.camera.height)) return false;
+            c.pointer(p);
+        }
+        if(press || release) {
+            const auto button=event.buttonNumber;
+            if(button<0 || button>2) return false;
+            if(press) {
+                buttons|=1u<<button;
+                c.press(int(button),shift,ctrl);
+            } else if(buttons&(1u<<button)) {
+                buttons&=~(1u<<button);
+                c.release(int(button),shift);
+            }
+        }
+        return true;
+    }
+
+    void pan(Client& c,float elapsed) {
+        if(!focused) return;
+        if(!locked && !buttons) {
+            auto pos=position(win.mouseLocationOutsideOfEventStream,c.camera);
+            if(pos.x<0 || pos.y<0 || pos.x>=c.camera.width || pos.y>=c.camera.height) c.pointer({-1,-1});
+            else c.pointer(pos);
+        }
+        auto flags=NSEvent.modifierFlags;
+        if(c.panel!=Panel::None || (flags&NSEventModifierFlagControl)) return;
+        auto move=edgeScroll(c);
+        if(held['D'] || held[VK_RIGHT]) move.x=1;
+        if(held['A'] || held[VK_LEFT]) move.x=-1;
+        if(held['W'] || held[VK_UP]) move.y=-1;
+        if(held['S'] || held[VK_DOWN]) move.y=1;
+        c.camera.scroll(move,elapsed*c.profile.prefs.panSpeed*.01f,flags&NSEventModifierFlagShift);
+    }
+};
+
+void run(const Options& opts,const fs::path& root) {
+    auto client=std::make_unique<Client>();
+    auto& c=*client;
+    std::unique_ptr<Window> window;
+    if(opts.capture.empty()) window=std::make_unique<Window>(opts);
+    auto view=window?window->win.contentView:nil;
+    Renderer renderer((__bridge void*)view,root,c.hud.makeAtlas(root),opts.graphics);
+    prepareGame(c,renderer,opts,root);
+    if(!window) return;
+    auto win=window->win;
+    if(opts.benchmark && opts.windowed) [win orderFront:nil];
+    else if(opts.smoke) [win orderBack:nil];
+    else {
+        window->display(c.profile.prefs.fullscreen);
+        [win makeKeyAndOrderFront:nil];
+        [NSApp activate];
+    }
+    auto prev=Clock::now(),benchStart=prev;
+    auto lastFrame=prev;
+    std::vector<double> timings;
+    if(opts.benchmark) timings.reserve(opts.benchmark);
+    double accumulator=0;
+    int frames=0;
+    while(!c.quit && (win.visible || win.miniaturized)) @autoreleasepool {
+        if(!opts.smoke) window->focus(c);
+        while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
+                                                  inMode:NSDefaultRunLoopMode dequeue:YES]) {
+            if(!window->handle(event,c)) [NSApp sendEvent:event];
+        }
+        [NSApp updateWindows];
+        if(c.quit || (!win.visible && !win.miniaturized)) break;
+        if(win.miniaturized) {
+            [NSThread sleepForTimeInterval:.05];
+            prev=Clock::now();
+            continue;
+        }
+        if(!opts.smoke) window->display(c.profile.prefs.fullscreen);
+        auto size=[view convertRectToBacking:view.bounds].size;
+        c.camera.resize(float(size.width),float(size.height));
+        c.camera.sidebar=c.hideUI?0:330*c.scale();
+        const auto now=Clock::now();
+        const float elapsed=std::min(.15f,std::chrono::duration<float>(now-prev).count());
+        prev=now;
+        if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
+        window->pan(c,elapsed);
+        c.update(elapsed);
+        accumulator=c.playing()?accumulator+elapsed:0.;
+        while(accumulator>=1./tickRate && c.playing()) {
+            c.tick();
+            accumulator-=1./tickRate;
+        }
+        c.compose();
+        if(window->locked) drawPointer(c);
+        else if(window->focused && c.cursor.x>=0)
+            [(c.panel==Panel::None && (c.targeting || c.tool==RepairTool)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
+        fs::path save;
+        if(c.screenshot) {
+            std::error_code ec;
+            fs::create_directories(root/"captures",ec);
+            if(ec) {
+                c.screenshot=false;
+                c.commandMessage("Cannot save screenshot",true);
+            } else save=root/"captures"/("Titan-"+std::to_string(now.time_since_epoch().count())+".png");
+        }
+        auto result=renderer.draw(c.frame,save);
+        if(result==DrawResult::Skipped) {
+            if(opts.smoke) throw std::runtime_error("Cannot acquire drawable");
+            continue;
+        }
+        if(c.screenshot) {
+            c.screenshot=false;
+            bool failed=result==DrawResult::CaptureFailed;
+            c.commandMessage(failed?"Cannot save screenshot":"Screenshot saved",failed);
+        }
+        if(opts.smoke) {
+            if(++frames==5) benchStart=lastFrame=Clock::now();
+            if(opts.benchmark && frames>5) {
+                auto end=Clock::now();
+                timings.push_back(std::chrono::duration<double,std::milli>(end-lastFrame).count());
+                lastFrame=end;
+            }
+            if(frames==opts.smoke) {
+                if(!timings.empty()) {
+                    const double seconds=std::chrono::duration<double>(lastFrame-benchStart).count();
+                    std::sort(timings.begin(),timings.end());
+                    const size_t n=timings.size();
+                    gpuLog(std::format("Submission time (ms): median {:.2f}, p95 {:.2f}, p99 {:.2f}",
+                                       timings[n/2],timings[(95*n-1)/100],timings[(99*n-1)/100]));
+                    gpuLog(std::format("Benchmark: {} frames, {:.2f} FPS",frames-5,(frames-5)/seconds));
+                }
+                break;
+            }
+            if(!opts.benchmark && frames==opts.smoke/2) [win setContentSize:NSMakeSize(1024,640)];
+        }
+    }
+    if(opts.smoke && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
+}
+}
+
+int main(int argc,char** argv) {
+    @autoreleasepool {
+        try {
+            auto opts=arguments(argc,argv);
+            opts.graphics.measureDisplay=opts.benchmark && opts.windowed;
+            const bool lite=opts.graphics.lite;
+            uint32_t size=0;
+            _NSGetExecutablePath(nullptr,&size);
+            std::vector<char> file(size);
+            if(_NSGetExecutablePath(file.data(),&size)) throw std::runtime_error("Cannot locate executable");
+            const auto root=fs::canonical(file.data()).parent_path();
+            if(opts.capture.empty() && !opts.smoke) {
+                Profile profile;
+                profile.read(Profile::defaultPath());
+                if(!opts.explicitAPI && profile.prefs.graphics)
+                    opts.graphics.api=profile.prefs.graphics==1?Api::Metal:Api::OpenGL;
+                if(!opts.explicitRT) {
+                    opts.graphics.rt=profile.prefs.rayQuality!=0;
+                    opts.graphics.fullRT=profile.prefs.rayQuality==2;
+                }
+                if(!profile.prefs.msaa) opts.graphics.lite=true;
+            }
+            if(lite) opts.graphics.rt=false;
+            if(opts.capture.empty()) {
+                [NSApplication sharedApplication];
+                [NSApp setActivationPolicy:opts.smoke?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
+                [NSApp finishLaunching];
+            }
+            const bool fallback=!opts.explicitAPI || opts.graphics.api==Api::Auto;
+            if(opts.graphics.api==Api::Auto) opts.graphics.api=Api::Metal;
+            try {
+                if(opts.simulate) throw std::runtime_error("Simulated initialization failure");
+                run(opts,root);
+            } catch(const std::exception& e) {
+                if(!fallback || hasFrame()) throw;
+                opts.graphics.api=opts.graphics.api==Api::Metal?Api::OpenGL:Api::Metal;
+                gpuLog(std::string(e.what())+"; retrying with "+(opts.graphics.api==Api::Metal?"Metal":"OpenGL"));
+                run(opts,root);
+            }
+            return 0;
+        } catch(const std::exception& e) {
+            gpuLog(std::string("Fatal: ")+e.what());
+            return 1;
+        }
+    }
+}

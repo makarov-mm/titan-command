@@ -1,4 +1,8 @@
-#include <windows.h>
+#include "keys.hpp"
+#ifdef __APPLE__
+#include <chrono>
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 #include "layout_ui.hpp"
 #include "arena/arena.hpp"
 #include "world/materials.hpp"
@@ -1350,9 +1354,17 @@ void Client::release(int button,bool shift) {
         if(length(cursor-origin)<6*scale()) {
             int id=hit(cursor,0);
             if(id>=0) {
+#ifdef __APPLE__
+                using namespace std::chrono;
+                const auto now=duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+                constexpr int interval=500, distance=4;
+#else
                 const auto now=GetTickCount64();
-                if(!shift && id==lastUnit && now-lastUnitClick<=GetDoubleClickTime() &&
-                   length(cursor-lastUnitAt)<=std::max(7.f*scale(),float(GetSystemMetrics(SM_CXDOUBLECLK)))) {
+                const auto interval=GetDoubleClickTime();
+                const int distance=GetSystemMetrics(SM_CXDOUBLECLK);
+#endif
+                if(!shift && id==lastUnit && now-lastUnitClick<=interval &&
+                   length(cursor-lastUnitAt)<=std::max(7.f*scale(),float(distance))) {
                     selectType(unitClass(*battle.find(id)),true);
                     lastUnit=-1;
                 } else {
@@ -1524,7 +1536,16 @@ void Client::openWorkshop(int index) {
 void Client::character(wchar_t ch) {
     if(panel!=Panel::Workshop || !typing || ch<32 || ch==127) return;
     char data[4]{};
+#ifdef __APPLE__
+    if(ch>0xffff || (ch>=0xd800 && ch<=0xdfff)) return;
+    const UniChar code=UniChar(ch);
+    CFStringRef letter=CFStringCreateWithCharacters(nullptr,&code,1);
+    CFIndex n=0;
+    CFStringGetBytes(letter,CFRangeMake(0,1),kCFStringEncodingUTF8,0,false,reinterpret_cast<UInt8*>(data),4,&n);
+    CFRelease(letter);
+#else
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,&ch,1,data,4,nullptr,nullptr);
+#endif
     if(!n || !Hud::supports(std::string_view(data,n))) return;
     if(replaceName) draft.name.clear();
     replaceName=false;

@@ -1,5 +1,10 @@
+#ifdef __APPLE__
+#include <unistd.h>
+#include <cstdlib>
+#else
 #include <windows.h>
 #include <shlobj.h>
+#endif
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -23,12 +28,26 @@ std::string Profile::uniqueName(const std::string& base) const {
     }
 }
 
+unsigned long processId() {
+#ifdef __APPLE__
+    return getpid();
+#else
+    return GetCurrentProcessId();
+#endif
+}
+
 fs::path Profile::defaultPath() {
+#ifdef __APPLE__
+    const auto home=std::getenv("HOME");
+    if(!home || !*home) return {};
+    return fs::path(home)/"Library"/"Application Support"/"TitanCommand"/"blueprints.txt";
+#else
     PWSTR local=nullptr;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))) return {};
     fs::path result=fs::path(local)/"TitanCommand"/"blueprints.txt";
     CoTaskMemFree(local);
     return result;
+#endif
 }
 void Profile::read(const fs::path& path) {
     file=path;
@@ -60,9 +79,14 @@ void Profile::read(const fs::path& path) {
                     int graphics;
                     if(input>>graphics) {
                         q.graphics=std::clamp(graphics,0,graphicsCount-1);
-                        int speed,rt;
+                        int speed,quality;
                         if(input>>speed) q.mouseSpeed=std::clamp(speed,50,300);
-                        if(input>>rt) q.rt=rt!=0;
+#ifdef __APPLE__
+                        if(input>>quality) q.msaa=quality!=0;
+                        if(input>>quality) q.rayQuality=std::clamp(quality,0,2);
+#else
+                        if(input>>quality) q.rt=quality!=0;
+#endif
                     }
                     else q.fullscreen=true; // First launch with a legacy preferences record.
                 }
@@ -96,19 +120,31 @@ bool Profile::write() const {
     if(!file.parent_path().empty()) fs::create_directories(file.parent_path(),ec);
     if(ec) return false;
     auto tmp=file;
-    tmp+=L".tmp-"+std::to_wstring(GetCurrentProcessId());
+    tmp+=".tmp-"+std::to_string(processId());
     std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
     if(!out) return false;
     out<<"TITAN-COMMAND 1\n"<<localeCodes[int(language)]<<'\n';
     out<<"options "<<prefs.master<<' '<<prefs.effects<<' '<<prefs.interfaceLevel<<' '<<prefs.ambience
-       <<' '<<prefs.panSpeed<<' '<<int(prefs.fullscreen)<<' '<<int(prefs.fps)<<' '<<prefs.music<<' '<<prefs.graphics<<' '<<prefs.mouseSpeed<<' '<<int(prefs.rt)<<'\n';
+       <<' '<<prefs.panSpeed<<' '<<int(prefs.fullscreen)<<' '<<int(prefs.fps)<<' '<<prefs.music<<' '<<prefs.graphics<<' '<<prefs.mouseSpeed<<' '
+#ifdef __APPLE__
+       <<int(prefs.msaa)<<' '<<prefs.rayQuality<<'\n';
+#else
+       <<int(prefs.rt)<<'\n';
+#endif
     for(auto& p:plans) {
         const auto& d=p.design;
         out<<d.drive<<' '<<d.hull<<' '<<d.left<<' '<<d.right<<' '<<d.roof<<' '<<std::quoted(p.name)
            <<(d.platform==1?" ship":d.platform==2?" air":d.harvester?" harvester":"")<<'\n';
     }
     out.close();
+#ifdef __APPLE__
+    if(out) {
+        fs::rename(tmp,file,ec);
+        if(!ec) return true;
+    }
+#else
     if(out && MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
+#endif
     fs::remove(tmp,ec);
     return false;
 }

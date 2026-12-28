@@ -1,8 +1,11 @@
 #pragma once
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include "layout_ui.hpp"
 
 namespace tc {
+#ifdef _WIN32
 // Only the focused borderless window owns the system cursor. Absolute
 // devices can send normalized coordinates instead of a mouse delta.
 class PointerLock {
@@ -71,6 +74,7 @@ public:
     }
 };
 
+#endif
 inline Vec2 edgeScroll(const Client& c) {
     const auto p=c.cursor;
     const auto& cam=c.camera;

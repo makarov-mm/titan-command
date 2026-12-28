@@ -19,7 +19,14 @@ inline constexpr int cardCount(Tab tab) {
 }
 inline constexpr const char* difficulties[]={"Easy","Normal","Hard"};
 inline constexpr const char* tactics[]={"Balanced","Fortress","Economy","Rush"};
-inline constexpr int optionCount=12;
+enum OptionRow {
+    OptLanguage, OptDisplay, OptGraphics, OptRays,
+#ifdef __APPLE__
+    OptMSAA,
+#endif
+    OptFPS, OptPan, OptMouse, OptMaster, OptBattle, OptInterface, OptAmbience, OptMusic
+};
+inline constexpr int optionCount=int(OptMusic)+1;
 enum FrontAction { FrontBattle=500, FrontWorkshop, FrontSettings, FrontHelp, FrontQuit, FrontResume,
                   ReturnHome, OpenSettings, OptionsBack, OptionsReset, OptionLeft=520, OptionRight=536,
                   SkillChoice=550, StyleChoice=560 };
@@ -97,8 +104,9 @@ struct LayoutUI {
             const bool next=a>=OptionRight;
             const int row=a-(next?OptionRight:OptionLeft);
             const float top=h/2-177;
-            if(row>=7) return {w/2+(next?473.f:238.f),top+52*(row-7),41,42};
-            return {w/2+(next?-63.f:-298.f),top+52*row,41,42};
+            if(row>=OptMaster) return {w/2+(next?473.f:238.f),top+52*(row-OptMaster),41,42};
+            constexpr float spacing=OptMaster==8?46.f:52.f;
+            return {w/2+(next?-63.f:-298.f),top+spacing*row,41,42};
         }
         if(a>=SkillChoice && a<SkillChoice+maxPlayers)
             return {w/2+198,h/2-151+(a-SkillChoice)*49.f,98,38};

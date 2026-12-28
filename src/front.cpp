@@ -1,4 +1,4 @@
-#include <windows.h>
+#include "keys.hpp"
 #include <algorithm>
 #include <cmath>
 #include "layout_ui.hpp"
@@ -6,7 +6,12 @@
 namespace tc {
 namespace {
 constexpr const char* actions[]={"Skirmish","Workshop","Settings","Controls","Quit game","Resume"};
-constexpr const char* labels[]={"Language","Display mode","Graphics on restart","Ray tracing","Show FPS",
+constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
+                                "Ray tracing",
+#ifdef __APPLE__
+                                "MSAA",
+#endif
+                                "Show FPS",
                                 "Camera speed","Mouse speed","Master volume","Battle sounds","Interface sounds","Ambience","Menu music"};
 static_assert(std::size(labels)==optionCount);
 constexpr Ink panelColor=rgb(0x0a1922,246);
@@ -74,23 +79,28 @@ bool Client::frontActivate(int a) {
             focusMenu=a-(a>=OptionRight?OptionRight:OptionLeft);
             auto adjust=[&](int& v,int low=0,int high=100) {v=std::clamp(v+10*change,low,high);};
             switch(focusMenu) {
-            case 0: profile.language=Language((int(profile.language)+int(Language::Count)+change)%int(Language::Count));break;
-            case 1: p.fullscreen=!p.fullscreen;break;
-            case 2: p.graphics=(p.graphics+graphicsCount+change)%graphicsCount;break;
-            case 3: p.rt=!p.rt;break;
-            case 4: p.fps=!p.fps;break;
-            case 5: adjust(p.panSpeed,50,180);break;
-            case 6: adjust(p.mouseSpeed,50,300);break;
-            case 7: adjust(p.master);break;
-            case 8: adjust(p.effects);break;
-            case 9: adjust(p.interfaceLevel);break;
-            case 10: adjust(p.ambience);break;
-            case 11: adjust(p.music);break;
+            case OptLanguage: profile.language=Language((int(profile.language)+int(Language::Count)+change)%int(Language::Count));break;
+            case OptDisplay: p.fullscreen=!p.fullscreen;break;
+            case OptGraphics: p.graphics=(p.graphics+graphicsCount+change)%graphicsCount;break;
+#ifdef __APPLE__
+            case OptRays: p.rayQuality=(p.rayQuality+3+change)%3;break;
+            case OptMSAA: p.msaa=!p.msaa;break;
+#else
+            case OptRays: p.rt=!p.rt;break;
+#endif
+            case OptFPS: p.fps=!p.fps;break;
+            case OptPan: adjust(p.panSpeed,50,180);break;
+            case OptMouse: adjust(p.mouseSpeed,50,300);break;
+            case OptMaster: adjust(p.master);break;
+            case OptBattle: adjust(p.effects);break;
+            case OptInterface: adjust(p.interfaceLevel);break;
+            case OptAmbience: adjust(p.ambience);break;
+            case OptMusic: adjust(p.music);break;
             }
         } else return false;
         applyPreferences();
         if(!profile.file.empty() && !profile.write()) commandMessage("Cannot save settings",true);
-        audio.play(focusMenu==8?Cue::Gun:focusMenu==10?Cue::Wind:Cue::Select);
+        audio.play(focusMenu==OptBattle?Cue::Gun:focusMenu==OptAmbience?Cue::Wind:Cue::Select);
         return true;
     }
     if(a==ReturnHome) {goHome(panel==Panel::Pause);return true;}
@@ -243,10 +253,17 @@ void Client::drawFront() {
         }
         const auto& p=profile.prefs;
         const std::string values[]={languageName(profile.language),std::string(t(p.fullscreen?"Fullscreen":"Windowed")),
-            p.graphics?graphicsNames[p.graphics]:std::string(t("Automatic")),std::string(t(p.rt?"On":"Off")),
+            p.graphics?graphicsNames[p.graphics]:std::string(t("Automatic")),
+#ifdef __APPLE__
+            std::string(t(p.rayQuality==2?"Full resolution":p.rayQuality==1?"Balanced":"Off")),
+            std::string(t(p.msaa?"On":"Off")),
+#else
+            std::string(t(p.rt?"On":"Off")),
+#endif
             std::string(t(p.fps?"On":"Off")),std::to_string(p.panSpeed)+"%",std::to_string(p.mouseSpeed)+"%",
             std::to_string(p.master)+"%",std::to_string(p.effects)+"%",std::to_string(p.interfaceLevel)+"%",
             std::to_string(p.ambience)+"%",std::to_string(p.music)+"%"};
+        static_assert(std::size(values)==optionCount);
         for(int i=0;i<optionCount;i++) {
             Rect r=ui.box(OptionLeft+i);
             const bool hot=hover==OptionLeft+i || hover==OptionRight+i || focusMenu==i;
@@ -256,8 +273,8 @@ void Client::drawFront() {
             if(hot) box({ox,r.y,3,42},ice);
             fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
             fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
-            if(i>=5) {
-                const float fill=i==5?(p.panSpeed-50)/130.f:i==6?(p.mouseSpeed-50)/250.f:std::stoi(values[i])*.01f;
+            if(i>=OptPan) {
+                const float fill=i==OptPan?(p.panSpeed-50)/130.f:i==OptMouse?(p.mouseSpeed-50)/250.f:std::stoi(values[i])*.01f;
                 box({r.x+47,r.y+38,182,2},rgb(0x294351));
                 box({r.x+47,r.y+38,182*fill,2},hot?ice:rgb(0x3da3b8));
             }
@@ -271,7 +288,11 @@ void Client::drawFront() {
         }
         face({x+22,y+86,492,88},rgb(0x0c1d27),rgb(0x08151f),8);
         fit({x+40,y+95,451,32},16,t("Restart to apply graphics changes"),gold);
+#ifdef __APPLE__
+        fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Metal",dim,0,.65f);
+#else
         fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Vulkan, DX12",dim,0,.65f);
+#endif
         box({x-514,y+197,1028,1},rgb(0x385461));
         for(int a:{OptionsReset,OptionsBack}) {
             Rect r=ui.box(a);

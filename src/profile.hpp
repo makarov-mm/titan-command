@@ -13,13 +13,23 @@ struct Plan {
     bool operator==(const Plan&) const = default;
 };
 
+unsigned long processId();
+#ifdef __APPLE__
+inline constexpr const char* graphicsNames[]={"Automatic","Metal","OpenGL"};
+#else
 inline constexpr const char* graphicsNames[]={"Automatic","DX11","DX11 Lite","Vulkan","DX12","OpenGL","WARP"};
+#endif
 inline constexpr int graphicsCount=int(std::size(graphicsNames));
 struct Preferences {
     int master=80, effects=85, interfaceLevel=75, ambience=55, music=60;
     int panSpeed=100;
     int graphics=0, mouseSpeed=150;
+#ifdef __APPLE__
+    bool msaa=true;
+    int rayQuality=1; // Off, balanced, full resolution
+#else
     bool rt=true;
+#endif
     bool fullscreen=true, fps=false;
     bool operator==(const Preferences&) const = default;
 };

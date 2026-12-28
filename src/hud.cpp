@@ -1,10 +1,14 @@
 #include "hud.hpp"
 #include "water.hpp"
 
+#ifdef __APPLE__
+#include <CoreText/CoreText.h>
+#else
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -102,6 +106,44 @@ char32_t nextLetter(std::string_view& text) {
     return cp;
 }
 
+#ifdef __APPLE__
+// Core Text resolves fallback fonts per scalar, including Cyrillic and symbols.
+std::vector<uint32_t> renderLetters(Hud& hud) {
+    std::vector<uint32_t> pixels(Atlas::width*sheetHeight);
+    auto space=CGColorSpaceCreateDeviceRGB();
+    auto ctx=CGBitmapContextCreate(pixels.data(),Atlas::width,sheetHeight,8,Atlas::width*4,
+                                   space,kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if(!ctx) throw std::runtime_error("Cannot allocate the HUD character sheet");
+    CGContextSetRGBFillColor(ctx,1,1,1,1);
+    CGContextSetShouldSmoothFonts(ctx,false);
+    for(int face=0;face<2;++face) {
+        auto base=CTFontCreateWithName(face?CFSTR("HelveticaNeue-Bold"):CFSTR("HelveticaNeue-Medium"),38,nullptr);
+        for(int i=0;i<glyphCount;++i) {
+            const UniChar ch=UniChar(letterAt(i));
+            auto str=CFStringCreateWithCharacters(nullptr,&ch,1);
+            auto font=CTFontCreateForString(base,str,CFRangeMake(0,1));
+            CFRelease(str);
+            CGGlyph glyph{};
+            CTFontGetGlyphsForCharacters(font,&ch,&glyph,1);
+            const float advance=CTFontGetAdvancesForGlyphs(font,kCTFontOrientationHorizontal,&glyph,nullptr,1);
+            const int cell=face*glyphCount+i;
+            const int x=cell%columns*cellWidth,y=cell/columns*cellHeight;
+            const CGPoint origin=CGPointMake(x+4,sheetHeight-y-39);
+            CGContextSaveGState(ctx);
+            CGContextClipToRect(ctx,CGRectMake(x,sheetHeight-y-cellHeight,cellWidth,cellHeight));
+            CTFontDrawGlyphs(font,&glyph,&origin,1,ctx);
+            CGContextRestoreGState(ctx);
+            CFRelease(font);
+            const int w=std::min(cellWidth,(int(std::ceil(advance))+11)&~3);
+            hud.glyphs[face][i]={float(x),float(y),float(w),float(cellHeight),advance};
+        }
+        CFRelease(base);
+    }
+    CGContextRelease(ctx);
+    return pixels;
+}
+#else
 struct FontSheet {
     HDC dc = CreateCompatibleDC(nullptr);
     HBITMAP image{};
@@ -113,19 +155,21 @@ struct FontSheet {
     }
 };
 
+#endif
+
 // The three-by-two arena sheet is a bottom-up, 24-bit BGR bitmap.
 void loadPreviews(Atlas& atlas, const std::filesystem::path& path) {
     constexpr int width = previewWidth, height = 2 * 208;
     static_assert(width <= Atlas::width && previewTop + height <= Atlas::height);
     std::ifstream file(path, std::ios::binary);
-    BITMAPFILEHEADER header{};
-    BITMAPINFOHEADER info{};
-    file.read(reinterpret_cast<char*>(&header), sizeof(header));
-    file.read(reinterpret_cast<char*>(&info), sizeof(info));
-    if (!file || header.bfType != 0x4d42 || info.biWidth != width || info.biHeight != height ||
-        info.biBitCount != 24 || info.biCompression != BI_RGB)
+    std::array<unsigned char,54> header{};
+    file.read(reinterpret_cast<char*>(header.data()),header.size());
+    const auto word=[&](int i) {return uint32_t(header[i]) | (uint32_t(header[i+1])<<8);};
+    const auto dword=[&](int i) {return word(i) | (word(i+2)<<16);};
+    if (!file || word(0)!=0x4d42 || dword(18)!=width || dword(22)!=height ||
+        word(28)!=24 || dword(30)!=0)
         throw std::runtime_error("Missing or invalid arena previews in assets/arenas.bmp");
-    file.seekg(header.bfOffBits);
+    file.seekg(dword(10));
     std::array<unsigned char, width * 3> row{};
     for (int y = previewTop + height - 1; y >= previewTop; --y) {
         if (!file.read(reinterpret_cast<char*>(row.data()), row.size()))
@@ -224,6 +268,10 @@ Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
     loadPreviews(atlas, folder / "assets" / "arenas.bmp");
     makeRadarMaps(atlas);
 
+#ifdef __APPLE__
+    const auto sheet=renderLetters(*this);
+    const auto* bits=sheet.data();
+#else
     FontSheet sheet;
     auto dc = sheet.dc;
     BITMAPINFO info{};
@@ -268,6 +316,7 @@ Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
         }
     }
     GdiFlush();
+#endif
 
     // Store two smaller, area-filtered copies below the original. This keeps
     // small labels stable when a single screen pixel covers several texels.

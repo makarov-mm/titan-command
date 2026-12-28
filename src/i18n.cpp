@@ -137,6 +137,7 @@ constexpr Row rows[] = {
     {{"Fortress", "Festung", "Forteresse", "Fortaleza", "Fortezza", "Оборона", "Оборона"}},
     {{"Free for all", "Jeder gegen jeden", "Chacun pour soi", "Todos contra todos", "Tutti contro tutti", "Все против всех", "Усі проти всіх"}},
     {{"Full health", "Unbeschädigt", "Intact", "Sin daños", "Nessun danno", "Повреждений нет", "Пошкоджень немає"}},
+    {{"Full resolution", "Volle Auflösung", "Pleine résolution", "Resolución completa", "Risoluzione piena", "Полное разрешение", "Повна роздільність"}},
     {{"Fullscreen", "Vollbild", "Plein écran", "Pantalla completa", "Schermo intero", "Во весь экран", "На весь екран"}},
     {{"G", "G", "G", "G", "G", "G", "G"}},
     {{"Game over", "Spiel vorbei", "Fin de partie", "Fin de la partida", "Partita finita", "Игра окончена", "Гру завершено"}},

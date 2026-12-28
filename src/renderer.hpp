@@ -6,7 +6,12 @@
 #include <memory>
 #include <vector>
 
+#ifdef _WIN32
 struct HWND__;
+using NativeWindow=HWND__*;
+#else
+using NativeWindow=void*; // NSView, borrowed for the renderer lifetime
+#endif
 namespace tc {
 inline constexpr int groundTiles=64;
 inline constexpr float groundTileSize=2.f*kLimit/groundTiles;
@@ -50,20 +55,24 @@ struct Frame {
 
 enum class DrawResult { Presented, Skipped, CaptureFailed };
 
-enum class Api { Auto, Vulkan, DX11, DX12, OpenGL, Safe, Warp };
+enum class Api { Auto, Vulkan, DX11, DX12, OpenGL, Safe, Warp, Metal };
 struct Graphics {
     Api api=Api::Auto;
     int adapter=-1;
     bool lite=false;
     uint32_t luidLow{},luidHigh{};
     bool rt=true;
+#ifdef __APPLE__
+    bool fullRT=false;
+    bool measureDisplay=false;
+#endif
 };
 struct Backend;
 class Renderer {
     std::unique_ptr<Backend> backend;
     bool first=true;
 public:
-    Renderer(HWND__* window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
+    Renderer(NativeWindow window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
     ~Renderer();
     void upload(const MeshData& mesh);
     // Without a window the same pipelines render to an offscreen color attachment.
