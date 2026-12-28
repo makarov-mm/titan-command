@@ -20,7 +20,6 @@ struct Row { Text label[count]; };
 constexpr Row rows[] = {
     {{"0 - 9", "0 - 9", "0 - 9", "0 - 9", "0 - 9", "0 - 9", "0 - 9"}},
     {{"2 HP per credit", "2 TP pro Credit", "2 PV par crédit", "2 PV por crédito", "2 PS per credito", "2 ед. прочности за кредит", "2 од. міцності за кредит"}},
-    {{"AI", "KI", "IA", "IA", "IA", "ИИ", "ШІ"}},
     {{"APC", "Schützenpanzer", "Blindé de transport", "Transporte blindado", "Trasporto blindato", "БТР", "БТР"}},
     {{"Add or remove a unit", "Einheit an- oder abwählen", "Ajouter ou retirer une unité", "Añadir o quitar una unidad", "Aggiungi o rimuovi un’unità", "Изменить состав группы", "Змінити склад групи"}},
     {{"Air", "Luft", "Air", "Aire", "Aria", "Авиация", "Авіація"}},
@@ -54,7 +53,6 @@ constexpr Row rows[] = {
     {{"Brawler", "Brecher", "Pugiliste", "Luchador", "Lottatore", "Штурмовик", "Штурмовик"}},
     {{"Build near your base or a held drill", "An Basis oder eigener Bohrstelle bauen", "Construisez près de votre base ou de votre foreuse", "Construye cerca de tu base o de tu perforadora", "Costruisci vicino alla base o a una tua trivella", "Стройте у своей базы или буровой", "Будуйте біля своєї бази чи бурової"}},
     {{"Build on land", "An Land bauen", "Construisez à terre", "Construye en tierra", "Costruisci a terra", "Стройте на суше", "Будуйте на суші"}},
-    {{"Build radius", "Bauradius", "Rayon de construction", "Radio de construcción", "Raggio di costruzione", "Радиус застройки", "Радіус забудови"}},
     {{"Build shipyards on the coast. Green markers show available sites.", "Baue Werften an der Küste. Grüne Markierungen zeigen freie Bauplätze.", "Construisez les chantiers navals sur la côte. Les repères verts indiquent les sites libres.", "Construye astilleros en la costa. Las marcas verdes indican dónde puedes construir.", "Costruisci i cantieri navali sulla costa. I segni verdi indicano gli spazi disponibili.", "Стройте верфи на берегу. Зелёные метки показывают подходящие места.", "Будуйте верфі на березі. Зелені позначки вказують на придатні місця."}},
     {{"Build time", "Bauzeit", "Durée", "Tiempo de obra", "Tempo di costruzione", "Время сборки", "Час збирання"}},
     {{"Building captured", "Gebäude erobert", "Bâtiment capturé", "Edificio capturado", "Edificio conquistato", "Здание захвачено", "Будівлю захоплено"}},
@@ -82,7 +80,6 @@ constexpr Row rows[] = {
     {{"Click to return", "Klicken, um zurückzukehren", "Cliquez pour revenir", "Haz clic para volver", "Fai clic per tornare", "Нажмите, чтобы вернуться", "Натисніть, щоб повернутися"}},
     {{"Color", "Farbe", "Couleur", "Color", "Colore", "Цвет", "Колір"}},
     {{"Combat", "Kampf", "Combat", "Combate", "Combattimento", "Боевая машина", "Бойова машина"}},
-    {{"Command", "Befehl", "Ordre", "Orden", "Ordine", "Приказ", "Наказ"}},
     {{"Construction complete", "Bau abgeschlossen", "Construction terminée", "Construcción terminada", "Costruzione ultimata", "Строительство завершено", "Будівництво завершено"}},
     {{"Controls", "Steuerung", "Commandes", "Controles", "Comandi", "Управление", "Керування"}},
     {{"Corvette", "Korvette", "Corvette", "Corbeta", "Corvetta", "Корвет", "Корвет"}},
@@ -130,10 +127,8 @@ constexpr Row rows[] = {
     {{"F6", "F6", "F6", "F6", "F6", "F6", "F6"}},
     {{"Factory", "Fabrik", "Usine", "Fábrica", "Fabbrica", "Завод", "Завод"}},
     {{"Fast on roads, slow in mud", "Schnell auf Straßen, langsam im Schlamm", "Rapide sur route, lent dans la boue", "Rápido en carretera, lento en barro", "Veloce su strada, lento nel fango", "Высокая скорость на дороге, пробуксовка в грязи", "Висока швидкість на дорозі, пробуксовування в багні"}},
-    {{"Fire tank", "Flammpanzer", "Char LF", "Tanque ígneo", "Carro di fuoco", "Огнетанк", "Вогнетанк"}},
     {{"Flame tank", "Flammpanzer", "Char lance-flammes", "Tanque lanzallamas", "Carro lanciafiamme", "Огнемётный танк", "Вогнеметний танк"}},
     {{"Flame turret", "Flammenwerferturm", "Tourelle lance-flammes", "Torreta lanzallamas", "Torretta lanciafiamme", "Огнемётная турель", "Вогнеметна турель"}},
-    {{"Flamer", "Flammenwerfer", "Lance-flammes", "Lanzallamas", "Lanciafiamme", "Огнемёт", "Вогнемет"}},
     {{"Flanker", "Flankierer", "Voltigeur", "Flanqueador", "Incursore", "Рейдер", "Рейдер"}},
     {{"Fortress", "Festung", "Forteresse", "Fortaleza", "Fortezza", "Оборона", "Оборона"}},
     {{"Free for all", "Jeder gegen jeden", "Chacun pour soi", "Todos contra todos", "Tutti contro tutti", "Все против всех", "Усі проти всіх"}},
@@ -148,7 +143,6 @@ constexpr Row rows[] = {
     {{"Group is empty", "Gruppe ist leer", "Groupe vide", "Grupo vacío", "Gruppo vuoto", "Группа пуста", "Група порожня"}},
     {{"Gunboat", "Kanonenboot", "Canonnière", "Cañonera", "Cannoniera", "Канонерка", "Канонерка"}},
     {{"Gunboats stay on water. Hovercraft can cross the shoreline.", "Kanonenboote bleiben im Wasser. Luftkissenfahrzeuge fahren auch an Land.", "Les canonnières restent sur l’eau. Les aéroglisseurs peuvent aussi circuler à terre.", "Las cañoneras solo navegan por agua. Los aerodeslizadores también circulan por tierra.", "Le cannoniere navigano solo in acqua. Gli hovercraft si muovono anche sulla terraferma.", "Канонерки ходят только по воде. Машины на воздушной подушке могут выходить на сушу.", "Канонерки ходять лише по воді. Машини на повітряній подушці можуть виїжджати на сушу."}},
-    {{"HQ", "HQ", "QG", "CG", "QG", "Штаб", "Штаб"}},
     {{"HQ crawler", "Mobile Zentrale", "QG mobile", "Cuartel móvil", "Comando mobile", "Мобильный штаб", "Мобільний штаб"}},
     {{"Half the value at current health", "Halber Wert je nach Zustand", "Moitié de la valeur en l’état", "Mitad del valor en su estado actual", "Metà del valore in base ai danni", "Полцены с учётом повреждений", "Пів ціни з урахуванням пошкоджень"}},
     {{"Hard", "Schwer", "Difficile", "Difícil", "Difficile", "Сложно", "Складно"}},
@@ -189,7 +183,6 @@ constexpr Row rows[] = {
     {{"Line tank", "Kampfpanzer", "Char de ligne", "Tanque de línea", "Carro di linea", "Линейный танк", "Лінійний танк"}},
     {{"Low power", "Strommangel", "Énergie faible", "Falta energía", "Poca energia", "Мало энергии", "Мало енергії"}},
     {{"M", "M", "M", "M", "M", "M", "M"}},
-    {{"MG turret", "MG-Turm", "Mitrailleuse", "Ametralladora", "Mitragliatrice", "Пулемёт", "Кулемет"}},
     {{"MSAA", "MSAA", "MSAA", "MSAA", "MSAA", "MSAA", "MSAA"}},
     {{"Machine gun turret", "MG-Turm", "Tourelle à mitrailleuse", "Torreta de ametralladora", "Torretta mitragliatrice", "Пулемётная турель", "Кулеметна турель"}},
     {{"Main menu", "Hauptmenü", "Menu principal", "Menú principal", "Menu principale", "Главное меню", "Головне меню"}},
@@ -267,7 +260,6 @@ constexpr Row rows[] = {
     {{"Remove design", "Entwurf löschen", "Supprimer le modèle", "Eliminar diseño", "Elimina modello", "Удалить проект", "Видалити проєкт"}},
     {{"Repair", "Reparieren", "Réparer", "Reparar", "Ripara", "Ремонт", "Ремонт"}},
     {{"Repair - uses engineer", "Reparieren - verbraucht Pionier", "Réparer - consomme l’ingénieur", "Reparar - consume al ingeniero", "Ripara - consuma il geniere", "Ремонт - инженер будет потрачен", "Ремонт - інженера буде витрачено"}},
-    {{"Repair bay", "Werkstatt", "Réparation", "Taller", "Riparazioni", "Рембаза", "Рембаза"}},
     {{"Repair depot", "Feldwerkstatt", "Atelier de campagne", "Taller de campaña", "Officina da campo", "Ремонтная база", "Ремонтна база"}},
     {{"Repair depot captured", "Feldwerkstatt erobert", "Atelier de campagne capturé", "Taller capturado", "Officina conquistata", "Ремонтная база захвачена", "Ремонтну базу захоплено"}},
     {{"Repair depot lost", "Feldwerkstatt verloren", "Atelier de campagne perdu", "Taller perdido", "Officina persa", "Ремонтная база потеряна", "Ремонтну базу втрачено"}},
@@ -317,7 +309,6 @@ constexpr Row rows[] = {
     {{"Save blueprint", "Bauplan speichern", "Enregistrer le plan", "Guardar plano", "Salva progetto", "Сохранить чертёж", "Зберегти креслення"}},
     {{"Save changes", "Änderungen speichern", "Enregistrer les modifications", "Guardar cambios", "Salva modifiche", "Сохранить изменения", "Зберегти зміни"}},
     {{"Save screenshot", "Screenshot speichern", "Enregistrer une capture", "Guardar captura", "Salva schermata", "Снимок экрана", "Знімок екрана"}},
-    {{"Saved designs", "Gespeicherte Entwürfe", "Modèles enregistrés", "Diseños guardados", "Modelli salvati", "Сохранённые проекты", "Збережені проєкти"}},
     {{"Screenshot saved", "Screenshot gespeichert", "Capture enregistrée", "Captura guardada", "Schermata salvata", "Снимок сохранён", "Знімок збережено"}},
     {{"Seats", "Plätze", "Places", "Plazas", "Posti", "Места", "Місця"}},
     {{"Select a combat vehicle", "Kampffahrzeug auswählen", "Sélectionnez un véhicule de combat", "Elige un vehículo de combate", "Seleziona un mezzo da combattimento", "Выберите боевую машину", "Виберіть бойову машину"}},
@@ -328,10 +319,8 @@ constexpr Row rows[] = {
     {{"Select map", "Karte wählen", "Choisir la carte", "Elegir mapa", "Scegli mappa", "Выбор карты", "Вибір мапи"}},
     {{"Select units", "Einheiten wählen", "Choisir les unités", "Elegir unidades", "Seleziona unità", "Выбрать войска", "Вибрати війська"}},
     {{"Select visible units of this type", "Sichtbare Einheiten dieses Typs wählen", "Sélectionner les unités visibles de ce type", "Seleccionar las unidades visibles de este tipo", "Seleziona le unità visibili di questo tipo", "Выбрать видимые войска этого типа", "Вибрати всі видимі загони цього типу"}},
-    {{"Selected", "Auswahl", "Sélection", "Selección", "Selezione", "Выбрано", "Вибрано"}},
     {{"Sell", "Verkaufen", "Vendre", "Vender", "Vendi", "Продать", "Продати"}},
     {{"Send for repair", "Zur Reparatur schicken", "Envoyer en réparation", "Enviar a reparar", "Invia a riparare", "Отправить в ремонт", "Відправити на ремонт"}},
-    {{"Service truck", "Reparatur", "Dépanneuse", "Taller móvil", "Officina", "Реммашина", "Реммашина"}},
     {{"Settings", "Einstellungen", "Paramètres", "Ajustes", "Impostazioni", "Настройки", "Налаштування"}},
     {{"Shift + LMB", "Shift + Linksklick", "Maj + clic gauche", "Mayús + clic izq.", "Maiusc + clic sx", "Shift + ЛКМ", "Shift + ЛКМ"}},
     {{"Shift + RMB", "Shift + Rechtsklick", "Maj + clic droit", "Mayús + clic der.", "Maiusc + clic dx", "Shift + ПКМ", "Shift + ПКМ"}},
@@ -429,20 +418,6 @@ std::string_view tr(std::string_view key, Language lang) {
     if (unsigned(lang) >= count) return key;
     if (const auto* row = findRow(key)) return row->label[int(lang)];
     return key;
-}
-
-// Compact card labels. Tooltips use the full catalog names.
-std::string_view shortName(std::string_view key, Language lang) {
-    if (key == "Machine gun turret") return tr("MG turret",lang);
-    if (key == "Flame turret" && lang != Language::English) return tr("Flamer",lang);
-    if (key == "Flame tank" && lang != Language::English) return tr("Fire tank",lang);
-    if (key == "Repair truck" && lang != Language::English) return tr("Service truck",lang);
-    if (key == "Missile battery") return tr("Missiles",lang);
-    if (key == "Headquarters" && (lang == Language::Spanish || lang == Language::Italian))
-        return tr("HQ",lang);
-    if (key == "Repair pad" && (lang == Language::French || lang == Language::Spanish || lang == Language::Italian))
-        return tr("Repair bay",lang);
-    return tr(key,lang);
 }
 
 } // namespace tc

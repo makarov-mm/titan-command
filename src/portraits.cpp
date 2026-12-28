@@ -1,12 +1,16 @@
 #include "hud.hpp"
 #include "models.hpp"
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
+#include <system_error>
+#include <thread>
 
 namespace tc {
 namespace {
 // The purchase sheet uses the actual articulated meshes. Render it once on
-// the CPU when constructing the atlas, before the Vulkan device exists.
+// the CPU when constructing the atlas, before the graphics device exists.
 constexpr int tile=144, columns=Atlas::width/tile, startY=1024, size=tile*2;
 constexpr int presets=int(Structure::Count), rigs=presets+int(Role::Custom);
 constexpr int trucks=rigs+96, decks=trucks+8, drones=decks+6, count=drones+6;
@@ -29,32 +33,82 @@ struct Point {
     Vec3 pos, color;
     float height;
 };
+// Filmic response as in shaders/grade.glsl, tabulated for the sum of four
+// samples. Everything above the last entry is white.
+struct Response {
+    static constexpr int entries=4096;
+    static constexpr float range=48.f;
+    std::array<uint8_t,entries> value;
+    Response() {
+        for(int i=0;i<entries;++i) {
+            const float v=(i+.5f)*range/entries*(.25f*.44f);
+            value[i]=uint8_t(255*std::pow(std::clamp(v*(2.51f*v+.03f)/(v*(2.43f*v+.59f)+.14f),0.f,1.f),1/2.2f)+.5f);
+        }
+    }
+    uint32_t operator()(float sum) const {return value[std::clamp(int(sum*(entries/range)),0,entries-1)];}
+};
 struct Sheet {
     std::vector<Point> vertices;
     std::vector<float> depth;
     std::vector<Vec3> pixels;
     int x0{}, y0{};
-    Vec3 light=normalize(Vec3{-.42f,.87f,-.5f});
+    const Response develop;
+    // Spiral of depth taps around a sample for its ambient shade.
+    struct Tap { int x,y,offset; float near_,span,far_,fade; } taps[12];
+
+    Sheet() {
+        for(int i=0;i<12;++i) {
+            const float turn=2.39996f*i, reach=2.5f+1.35f*i;
+            const int x=int(std::cos(turn)*reach), y=int(std::sin(turn)*reach);
+            taps[i]={x,y,y*size+x,.35f*reach,1/(1.05f*reach),4*reach,1/(5*reach)};
+        }
+    }
+    float shade(int x,int y) const {
+        const int at=y*size+x;
+        const bool inside=x>=20 && y>=20 && x<size-20 && y<size-20;
+        float sum=0;
+        for(const auto& t:taps) {
+            if(!inside && (x+t.x<0 || y+t.y<0 || x+t.x>=size || y+t.y>=size)) continue;
+            const float ahead=depth[at+t.offset]-depth[at];
+            if(ahead<=t.near_) continue;
+            const float a=std::min(1.f,(ahead-t.near_)*t.span), b=saturate((ahead-t.far_)*t.fade);
+            sum+=a*a*(3-2*a)*(1-b*b*(3-2*b));
+        }
+        return sum/12.f;
+    }
 
     void triangle(const Point& a,const Point& b,const Point& c,bool clip) {
-        const auto p=a.pos, e=b.pos-p, f=c.pos-p;
+        const auto p=a.pos;
+        const auto row=std::minmax({p.y,b.pos.y,c.pos.y}), column=std::minmax({p.x,b.pos.x,c.pos.x});
+        const int loY=std::max(0,int(std::ceil(row.first))), hiY=std::min(size-1,int(row.second));
+        const int loX=std::max(0,int(std::ceil(column.first))), hiX=std::min(size-1,int(column.second));
+        if(loX>hiX || loY>hiY) return;
+        const auto e=b.pos-p, f=c.pos-p;
         const float det=e.x*f.y-e.y*f.x;
         if(std::abs(det)<.001f)return;
-        const float inv=1.f/det;
-        const int loX=std::max(0,int(std::ceil(std::min({p.x,b.pos.x,c.pos.x}))));
-        const int loY=std::max(0,int(std::ceil(std::min({p.y,b.pos.y,c.pos.y}))));
-        const int hiX=std::min(size-1,int(std::max({p.x,b.pos.x,c.pos.x})));
-        const int hiY=std::min(size-1,int(std::max({p.y,b.pos.y,c.pos.y})));
-        for(int y=loY;y<=hiY;y++) for(int x=loX;x<=hiX;x++) {
-            const float dx=x-p.x,dy=y-p.y;
-            const float u=(f.y*dx-f.x*dy)*inv, v=(e.x*dy-e.y*dx)*inv;
-            if(u<0 || v<0 || u+v>1)continue;
-            const int at=y*size+x;
-            const float z=p.z+u*e.z+v*f.z;
-            if(z<=depth[at])continue;
-            if(clip && a.height*(1-u-v)+b.height*u+c.height*v<-.02f) continue;
-            depth[at]=z;
-            pixels[at]=a.color*(1-u-v)+b.color*u+c.color*v;
+        const float inv=1.f/det, ux=f.y*inv, vx=-e.y*inv;
+        const auto cut=[](float slope) {return slope==0?0.f:-1/slope;};
+        const float cuts[]{cut(ux),cut(vx),cut(-ux-vx)};
+        for(int y=loY;y<=hiY;y++) {
+            // Clip the row against the three edges, then test depth only.
+            const float dy=y-p.y, u0=-f.x*dy*inv, v0=e.x*dy*inv;
+            const float starts[]{u0,v0,1-u0-v0}, slopes[]{ux,vx,-ux-vx};
+            float from=loX-p.x, to=hiX-p.x;
+            for(int i=0;i<3;++i) {
+                if(slopes[i]>0) from=std::max(from,starts[i]*cuts[i]);
+                else if(slopes[i]<0) to=std::min(to,starts[i]*cuts[i]);
+                else if(starts[i]<0) to=from-1;
+            }
+            const int last=int(std::floor(to+p.x));
+            for(int x=std::max(loX,int(std::ceil(from+p.x)));x<=last;++x) {
+                const float dx=x-p.x, u=u0+ux*dx, v=v0+vx*dx;
+                const int at=y*size+x;
+                const float z=p.z+u*e.z+v*f.z;
+                if(z<=depth[at])continue;
+                if(clip && a.height*(1-u-v)+b.height*u+c.height*v<-.02f) continue;
+                depth[at]=z;
+                pixels[at]=a.color*(1-u-v)+b.color*u+c.color*v;
+            }
         }
     }
 
@@ -62,6 +116,8 @@ struct Sheet {
         const bool site=id<presets;
         const Vec3 eye=normalize(site?Vec3{.68f,.78f,1.f}:Vec3{.78f,.61f,-1.f});
         const Vec3 xAxis=normalize(cross(Vec3{0,1,0},eye)), yAxis=cross(xAxis,eye);
+        // The key light comes from the upper left of every card.
+        const Vec3 light=normalize(eye*.42f-xAxis*.75f+Vec3{0,.80f,0});
         Aabb bounds;
         vertices.clear();
         for(const auto& item:frame.draws) {
@@ -71,20 +127,23 @@ struct Sheet {
                 const auto n=surfaceNormal(item.model,unpackNormal(v));
                 const Vec3 q{dot(xAxis,p),dot(yAxis,p),dot(eye,p)};
                 if(!site || p.y>=-.02f) bounds.add(q);
-                Vec3 dye{v.color.r/255.f,v.color.g/255.f,v.color.b/255.f};
+                Vec3 dye{sq(v.color.r/255.f),sq(v.color.g/255.f),sq(v.color.b/255.f)};
+                bool lamp=v.color.a==uint8_t(Material::Neon) || v.color.a==17;
+                // The same scheme as on the battlefield. Team paint covers the
+                // upper plates over dark primer.
+                constexpr Vec3 primer{.075f,.082f,.092f}, coat{.050f,.170f,.400f};
                 switch(v.color.a) {
-                    case art::Hull: dye={.18f,.59f,.93f};break;
-                    case art::Stripe: dye={.99f,.94f,.79f};break;
-                    case art::Lamp: dye={.31f,.96f,1.f};break;
-                    case art::Accent: dye={.04f,.26f,.48f};break;
-                    case art::Visor: dye={1,.41f,.09f};break;
+                    case art::Hull: dye=lerp(lerp(primer,coat,.45f),coat,smoothstep(.2f,.8f,std::abs(n.y)));break;
+                    case art::Stripe: dye={.62f,.60f,.54f};break;
+                    case art::Lamp: dye={.10f,.62f,1.35f};lamp=true;break;
+                    case art::Accent: dye=primer;break;
+                    case art::Visor: dye={1.7f,.52f,.06f};lamp=true;break;
                 }
                 const float rim=1.f-std::abs(dot(n,eye));
                 const float key=std::max(0.f,dot(n,light));
-                const float warmth=std::max(0.f,dot(n,normalize(Vec3{1,.4f,.12f})));
-                Vec3 tint=dye*(.58f+.54f*key+.22f*std::max(n.y,0.f))+
-                           Vec3{.11f,.175f,.19f}*(rim*rim)+Vec3{.16f,.068f,.011f}*warmth;
-                if(v.color.a==art::Lamp || v.color.a==art::Visor)tint=dye*1.28f;
+                Vec3 tint=dye*(Vec3{.40f,.47f,.56f}*(.65f+.35f*n.y)+Vec3{2.75f,2.45f,2.05f}*key)+
+                          Vec3{.05f,.065f,.08f}*(rim*rim*rim);
+                if(lamp) tint=dye*1.6f;
                 vertices.push_back({q,tint,p.y});
             }
         }
@@ -99,22 +158,20 @@ struct Sheet {
         x0=tile*(id%columns); y0=startY+tile*(id/columns);
         for(int y=0;y<tile;++y)for(int x=0;x<tile;++x) {
             const float px=2.f*x/tile-1,py=2.f*y/tile-1;
-            const float pool=std::max(0.f,1.f-px*px*.64f-(py+.2f)*(py+.2f));
-            const Vec3 sky=Vec3{.044f,.100f,.125f}+Vec3{.162f,.225f,.253f}*pool+
-                Vec3{.02f,.027f,.032f}*float(((x+2*y)%37)==0);
+            const float pool=std::max(0.f,1.f-px*px*.70f-(py+.1f)*(py+.1f)*.9f);
+            const Vec3 sky=Vec3{.0085f,.0100f,.0115f}+Vec3{.040f,.045f,.050f}*(pool*pool);
             Vec3 sum{};
             for(int j:{0,1})for(int k:{0,1}) {
                 const int ix=x*2+k,iy=y*2+j,i=iy*size+ix;
                 if(depth[i]<-1.e5f) {
-                    const bool shadow=ix>6 && iy>12 && depth[i-size*12-6]>-1.e5f;
-                    sum+=sky*(shadow?.33f:1.f);
+                    const bool shadow=ix>10 && iy>8 && depth[i-size*8-10]>-1.e5f;
+                    sum+=sky*(shadow?.30f:1.f);
                 } else {
-                    const float seam=ix>1 && iy>1 && (depth[i-size*2]>depth[i]+10 || depth[i-2]>depth[i]+10)?.76f:1.f;
-                    sum+=pixels[i]*seam;
+                    // Anything in front of this point takes some of its sky.
+                    sum+=pixels[i]*(1-.80f*shade(ix,iy));
                 }
             }
-            const auto ink=Color::rgb(.25f*sum.x,.25f*sum.y,.25f*sum.z);
-            atlas.pixels[(y0+y)*Atlas::width+x0+x]=ink.r|(ink.g<<8)|(ink.b<<16)|0xff000000u;
+            atlas.pixels[(y0+y)*Atlas::width+x0+x]=develop(sum.x)|(develop(sum.y)<<8)|(develop(sum.z)<<16)|0xff000000u;
         }
     }
 };
@@ -123,33 +180,44 @@ void bakePortraits(Atlas& atlas) {
     WorldData world;
     Models models;
     models.build(world);
-    Sheet sheet;
-    Frame frame;
-    for(int id=0;id<count;++id){
-        frame.draws.clear();
-        if(id<presets) {
-            models.preview(frame,Structure(id),{},true);
-        } else {
-            Unit u;
-            Design d{};
-            u.role=id<rigs?Role(id-presets):id<trucks?Role::Custom:id<decks?Role::Harvester:
-                   id<drones?Role::Gunboat:Role::Helicopter;
-            if(id<rigs) d=spec(u.role).design;
-            else if(id<trucks) {
-                const int n=id-rigs;
-                d={n%4,(n/4)%2,(n/8)%2,(n/16)%2,n/32};
-            } else if(id<decks) d={(id-trucks)%4,(id-trucks)/4,0,0,0,true};
-            else {
-                const int n=id-(id<drones?decks:drones);
-                d={n/3,0,n%3,0,0,false,id<drones?1:2};
+    // The cards are independent of each other and only read the meshes.
+    std::atomic<int> next{};
+    const auto work=[&] {
+        Sheet sheet;
+        Frame frame;
+        for(int id=next++;id<count;id=next++) {
+            frame.draws.clear();
+            if(id<presets) {
+                models.preview(frame,Structure(id),{},true);
+            } else {
+                Unit u;
+                Design d{};
+                u.role=id<rigs?Role(id-presets):id<trucks?Role::Custom:id<decks?Role::Harvester:
+                       id<drones?Role::Gunboat:Role::Helicopter;
+                if(id<rigs) d=spec(u.role).design;
+                else if(id<trucks) {
+                    const int n=id-rigs;
+                    d={n%4,(n/4)%2,(n/8)%2,(n/16)%2,n/32};
+                } else if(id<decks) d={(id-trucks)%4,(id-trucks)/4,0,0,0,true};
+                else {
+                    const int n=id-(id<drones?decks:drones);
+                    d={n/3,0,n%3,0,0,false,id<drones?1:2};
+                }
+                u.design=d;u.cargo=cargoCapacity;u.bombs=3;
+                u.kit=(id<rigs?spec(u.role):spec(d)).kit;
+                u.phase=.54f;u.elevation=.74f;
+                models.drawUnit(frame,world,u,Arena::Pier,.57f,false);
             }
-            u.design=d;u.cargo=cargoCapacity;u.bombs=3;
-            u.kit=(id<rigs?spec(u.role):spec(d)).kit;
-            u.phase=.54f;u.elevation=.74f;
-            models.drawUnit(frame,world,u,Arena::Pier,.57f,false);
+            sheet.render(atlas,world,frame,id);
         }
-        sheet.render(atlas,world,frame,id);
-    }
+    };
+    std::vector<std::thread> crew;
+    const unsigned limit=std::clamp(std::thread::hardware_concurrency(),1u,8u);
+    try {
+        while(crew.size()+1<limit) crew.emplace_back(work);
+    } catch(const std::system_error&) { /* Fewer hands take a little longer. */ }
+    work();
+    for(auto& worker:crew) worker.join();
 }
 void Hud::portrait(Rect r,Role role,Design design,bool locked) {show(*this,r,portraitId(role,design),locked);}
 void Hud::portrait(Rect r,Structure type,bool locked) {show(*this,r,int(type),locked);}

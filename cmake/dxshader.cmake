@@ -15,19 +15,31 @@ find_program(TC_FXC NAMES fxc.exe HINTS
 set(dx_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/directx")
 file(MAKE_DIRECTORY "${dx_dir}")
 target_include_directories(desktop PRIVATE "${dx_dir}")
-foreach(entry IN ITEMS sceneVS scenePS shadowVS hudVS hudPS postVS postPS)
-    if(entry MATCHES "VS$")
-        set(profile vs_5_0)
-    else()
-        set(profile ps_5_0)
+set(shaders "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+# Direct3D compiles the shared GLSL library through shaders/dialect.hlsli.
+file(GLOB dx_parts CONFIGURE_DEPENDS "${shaders}/*.glsl" "${shaders}/*.hlsli")
+# Source, entry point and an optional suffix of the reduced variant.
+foreach(item IN ITEMS command:shadowVS command:sceneVS command:scenePS command:scenePS:Lite
+                      command:spriteVS command:spritePS command:spritePS:Lite command:hudVS command:hudPS
+                      screen:postVS screen:ambientPS screen:bloomPS screen:finishPS screen:resamplePS)
+    string(REPLACE ":" ";" item "${item}")
+    list(GET item 0 file)
+    list(GET item 1 entry)
+    set(name "${entry}")
+    set(defines)
+    if(item MATCHES "Lite")
+        string(REGEX REPLACE "PS$" "LitePS" name "${entry}")
+        set(defines /D TC_LITE=1)
     endif()
-    set(header "${dx_dir}/tc_${entry}.inc")
-    set(cso "${dx_dir}/${entry}.cso")
+    string(REGEX MATCH "[VP]S$" profile "${entry}")
+    string(TOLOWER "${profile}_5_0" profile)
+    set(header "${dx_dir}/tc_${name}.inc")
+    set(cso "${dx_dir}/${name}.cso")
     add_custom_command(OUTPUT "${header}" BYPRODUCTS "${cso}"
-        COMMAND "${TC_FXC}" /nologo /O3 /WX /Qstrip_reflect /Qstrip_debug /T "${profile}" /E "${entry}"
-            /Fo "${cso}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/command.hlsl"
-        COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=${entry}" -P "${CMAKE_CURRENT_LIST_FILE}"
-        DEPENDS shaders/command.hlsl shaders/land.hlsli shaders/overlay.hlsli "${CMAKE_CURRENT_LIST_FILE}"
+        COMMAND "${TC_FXC}" /nologo /O3 /WX /Qstrip_reflect /Qstrip_debug /T "${profile}" /E "${entry}" ${defines}
+            /Fo "${cso}" "${shaders}/${file}.hlsl"
+        COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=${name}" -P "${CMAKE_CURRENT_LIST_FILE}"
+        DEPENDS "${shaders}/${file}.hlsl" ${dx_parts} "${CMAKE_CURRENT_LIST_FILE}"
         VERBATIM)
     target_sources(desktop PRIVATE "${header}")
 endforeach()
@@ -45,9 +57,9 @@ if(TC_DXC)
         add_custom_command(OUTPUT "${header}" BYPRODUCTS "${cso}"
             COMMAND "${TC_DXC}" -nologo -HV 2018 -O3 -Qstrip_debug -Qstrip_reflect
                 -T "${profile}_6_5" -E "scene${stage}" -DTC_DXR=1
-                -Fo "${cso}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/command.hlsl"
+                -Fo "${cso}" "${shaders}/command.hlsl"
             COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=dxr${stage}" -P "${CMAKE_CURRENT_LIST_FILE}"
-            DEPENDS shaders/command.hlsl shaders/land.hlsli shaders/overlay.hlsli shaders/dxr.hlsli "${CMAKE_CURRENT_LIST_FILE}"
+            DEPENDS "${shaders}/command.hlsl" ${dx_parts} "${CMAKE_CURRENT_LIST_FILE}"
             VERBATIM)
         target_sources(desktop PRIVATE "${header}")
     endforeach()

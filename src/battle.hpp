@@ -126,7 +126,7 @@ struct Building {
     Vec3 rally{};
     bool rallySet{}, rallyBlocked{};
 };
-inline constexpr Vec3 gemColors[]={{.64f,.095f,.075f},{.08f,.245f,.64f},{.81f,.48f,.021f}};
+inline constexpr Vec3 gemColors[]={{.24f,.075f,.52f},{.045f,.23f,.64f},{.03f,.42f,.36f}};
 struct Mine {
     Vec3 pos{};
     int team{}, source{}, armedAt{};
@@ -167,6 +167,10 @@ struct Unit {
     std::array<int,3> ready{};
     float incoming{};
     int cargo{}, field{-1}, repairId{-1}, retry{}, extraction{};
+    int leavingBay{}; // Tick at which a truck stops waiting for the lane beside the bay.
+    // Last point of real progress. Traffic can hold a hull while its tracks turn.
+    Vec3 waypoint{};
+    int stalledAt{}, detours{}, detourUntil{}, squeezeUntil{};
     bool returning{}, gathering{}, manualTravel{};
     bool servicing{}, capturing{}, triage{};
     float serviceProgress{};
@@ -239,7 +243,7 @@ struct Relay {
     int capturing{-1};
     bool contested{};
 };
-enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit };
+enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact };
 struct Effect {
     Fx kind{};
     Vec3 from{}, to{};
@@ -249,6 +253,7 @@ struct Effect {
     Structure structure{Structure::Count};
     Design design{};
     float yaw{}, baseYaw{}, phase{};
+    Vec3 extent{}; // Half the footprint of a block that loses its floors.
     float arc=100.f;
     // Delayed weapons retain the original shooter and its launch-time bonus.
     int shooter{-1};
@@ -397,6 +402,10 @@ public:
     bool traversable(Vec3 a, Vec3 b, Mobility m=Mobility::Land) const;
     std::vector<Vec3> berths(int team=0) const;
     float shipyardYaw(Vec3 pos) const;
+    // A powered Radar extends the reach of every weapon.
+    float sensorBonus(int team) const {
+        return team>=0 && team<settings.players && radar[team]?8.f:0.f;
+    }
     Vec3 launchPoint(Vec3 pos) const;
     bool visible(Vec3 from, Vec3 to) const;
 
@@ -452,7 +461,9 @@ private:
     void place(Structure type, int team, Vec3 position, bool complete);
     bool formation(std::vector<Unit*> squad, Vec3 dest, bool engage);
     void think(int team);
+    bool erect(Structure type,int team,Vec3 wanted);
     void advance(Unit& u);
+    void unjam(Unit& u);
     void updateBoarding();
     std::vector<Vec3> boardingRoute(const Unit& infantry,const Unit& transport) const;
     bool updateSiege(Unit& u);

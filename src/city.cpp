@@ -74,7 +74,9 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
         if(gap<best) {worker=&u;best=gap;}
     }
     if(!worker) return false;
-    if(worker->crossing==index) return true;
+    // Both abutments show the same work order. Selecting the far ramp
+    // must not restart it.
+    if(worker->crossing==index || worker->crossing==peer(box,index)) return true;
     std::vector<Vec3> path;
     if(best>workDistance) {
         float nearest=std::numeric_limits<float>::max();
@@ -126,9 +128,9 @@ void Battle::updateCity() {
         // Keep collateral damage audible and visible only inside allied sight.
         if(canSee(0,plot.center)) {
             const Vec3 origin=base+Vec3{0,height*(.76f-.19f*stage),0};
-            Effect blast{Fx::Explosion,base,origin,0,0,stage==3?2.45f:1.55f};
+            Effect blast{Fx::Explosion,base,origin,0,0,stage==3?4.2f:3.f};
             blast.phase=float(stage);
-            blast.baseYaw=std::min(plot.half.x,plot.half.z);
+            blast.extent=plot.half;
             effects.push_back(blast);
         }
         if(stage==3) changed=true;

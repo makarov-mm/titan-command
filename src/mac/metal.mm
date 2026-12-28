@@ -2,8 +2,9 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "rays.hpp"
-#include <format>
+#include <cstddef>
 #include <cstring>
+#include <format>
 #include <stdexcept>
 
 namespace tc {
@@ -14,6 +15,8 @@ using Pipeline=id<MTLRenderPipelineState>;
 using Command=id<MTLCommandBuffer>;
 using Encoder=id<MTLRenderCommandEncoder>;
 constexpr auto colorFormat=MTLPixelFormatBGRA8Unorm;
+// Linear scene light and world height, then half-resolution sky visibility.
+constexpr auto sceneFormat=MTLPixelFormatRGBA16Float, shadeFormat=MTLPixelFormatRG8Unorm;
 constexpr auto depthFormat=MTLPixelFormatDepth32Float;
 
 void require(bool ok,const std::string& stage,NSError* error=nil) {
@@ -33,14 +36,19 @@ struct Metal final:Backend {
         Command command;
         bool rt{};
         int quality{};
-        Buffer grid,overlay,models;
+        Buffer grid,overlay,models,sprites;
     } frames[metalFrames];
     struct alignas(256) Model { Mat4 transform; Vec4 params; };
     unsigned slot{};
     NSMutableArray<NSNumber*>* presentationTimes;
-    Pipeline shadow,reflection,scene,hud,rayPipeline,surfacePipeline;
-    Pipeline fadingScene,fadingSurface,upscale;
-    Texture worldColor,worldDepth,worldMulti,smallShadow;
+    Pipeline shadow,reflection,scene,sprite,hud,rayPipeline,surfacePipeline;
+    Pipeline fadingScene,fadingSurface;
+    Pipeline ambient,bloom,widen,finishing;
+    // Images of the screen-space passes. They share the size of the world,
+    // which can be smaller than the display.
+    Texture images[post::Display],sceneDepth,sceneMulti,smallShadow;
+    post::Extent world{};
+    bool adaptive=false;
     // Pixel budgets for the world and lighting at each quality step.
     struct Budget { int world,light; };
     static constexpr Budget budgets[]={{640000,280000},{900000,400000},{1250000,540000},
@@ -51,9 +59,9 @@ struct Metal final:Backend {
     Texture surface,normals,surfaceDepth,visibility,radiance;
     std::unique_ptr<MetalRays> rays;
     bool traced=false,fullRT=false;
-    id<MTLDepthStencilState> depth,noDepth;
+    id<MTLDepthStencilState> depth,tested,noDepth;
     id<MTLSamplerState> linear,compare,point;
-    Texture atlas,shadowMap,mirror,mirrorDepth,sceneDepth,multi,offscreen;
+    Texture atlas,shadowMap,mirror,mirrorDepth,multi,offscreen;
     Buffer vertices,indices;
     int width{},height{},samples=1;
     std::filesystem::path folder;
@@ -79,23 +87,29 @@ struct Metal final:Backend {
     }
 
     Pipeline pipeline(const std::string& name,int count=1,bool rt=false,bool fade=false) {
-        const bool overlay=name=="hud";
+        const bool overlay=name=="hud", effect=name=="sprite", light=name=="widen";
+        const bool screen=light || name=="ambient" || name=="bloom" || name=="finish";
         auto desc=[MTLRenderPipelineDescriptor new];
-        desc.vertexFunction=shader(name=="surface"?"scene.vert":name+".vert");
-        desc.depthAttachmentPixelFormat=depthFormat;
+        desc.vertexFunction=shader(screen?"post.vert":name=="surface"?"scene.vert":name+".vert");
+        if(!screen && !overlay) desc.depthAttachmentPixelFormat=depthFormat;
         desc.rasterSampleCount=count;
         auto layout=[MTLVertexDescriptor vertexDescriptor];
         // Vertex slots 0 and 1 hold ViewData and Model in the translated shaders.
-        auto attr=[&](int i,MTLVertexFormat format,int offset) {
+        auto attr=[&](int i,MTLVertexFormat format,size_t offset) {
             layout.attributes[i].format=format;
             layout.attributes[i].offset=offset;
             layout.attributes[i].bufferIndex=2;
         };
-        layout.layouts[2].stride=overlay?sizeof(OverlayVertex):sizeof(titan::Vertex);
+        layout.layouts[2].stride=overlay?sizeof(OverlayVertex):effect?sizeof(SpriteVertex):sizeof(titan::Vertex);
         if(overlay) {
             attr(0,MTLVertexFormatFloat2,0);
             attr(1,MTLVertexFormatFloat2,8);
             attr(2,MTLVertexFormatUChar4Normalized,16);
+        } else if(effect) {
+            attr(0,MTLVertexFormatFloat3,offsetof(SpriteVertex,position));
+            attr(1,MTLVertexFormatFloat2,offsetof(SpriteVertex,uv));
+            attr(2,MTLVertexFormatUChar4Normalized,offsetof(SpriteVertex,color));
+            attr(3,MTLVertexFormatFloat2,offsetof(SpriteVertex,gain));
         } else {
             attr(0,MTLVertexFormatFloat3,0);
             if(name!="shadow") {
@@ -104,21 +118,24 @@ struct Metal final:Backend {
                 attr(3,MTLVertexFormatUChar4Normalized,28);
             }
         }
-        if(name!="scale") desc.vertexDescriptor=layout;
+        if(!screen) desc.vertexDescriptor=layout;
         if(name!="shadow") {
-            desc.fragmentFunction=shader(rt?"scene.rt.frag":name+".frag",fade);
+            desc.fragmentFunction=shader(rt?"scene.rt.frag":light?"bloom.frag":name+".frag",fade);
             auto color=desc.colorAttachments[0];
-            color.pixelFormat=colorFormat;
+            color.pixelFormat=overlay || name=="finish"?colorFormat:name=="ambient"?shadeFormat:sceneFormat;
             if(name=="surface") {
                 color.pixelFormat=MTLPixelFormatRGBA32Float;
                 desc.colorAttachments[1].pixelFormat=MTLPixelFormatRGBA16Float;
             }
-            if(overlay) {
+            if(overlay || effect || light) {
                 color.blendingEnabled=YES;
-                color.sourceRGBBlendFactor=MTLBlendFactorSourceAlpha;
+                color.sourceRGBBlendFactor=overlay?MTLBlendFactorSourceAlpha:MTLBlendFactorOne;
                 color.sourceAlphaBlendFactor=MTLBlendFactorOne;
-                color.destinationRGBBlendFactor=color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+                color.destinationRGBBlendFactor=light?MTLBlendFactorOne:MTLBlendFactorOneMinusSourceAlpha;
+                color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
             }
+            // Alpha of the scene is the height of the opaque surface.
+            if(effect) color.writeMask=MTLColorWriteMaskRed|MTLColorWriteMaskGreen|MTLColorWriteMaskBlue;
         }
         NSError* error=nil;
         auto state=[device newRenderPipelineStateWithDescriptor:desc error:&error];
@@ -150,6 +167,11 @@ struct Metal final:Backend {
         shadow=pipeline("shadow");
         reflection=pipeline("reflection");
         scene=pipeline("scene",samples);
+        sprite=pipeline("sprite",samples);
+        ambient=pipeline("ambient");
+        bloom=pipeline("bloom");
+        widen=pipeline("widen");
+        finishing=pipeline("finish",samples);
         hud=pipeline("hud",samples);
         if(r.rt) {
             if(device.supportsRaytracing && [device supportsFamily:MTLGPUFamilyApple9]) {
@@ -162,7 +184,7 @@ struct Metal final:Backend {
                     rayPipeline=pipeline("scene",samples,true);
                     fadingScene=pipeline("scene",samples,true,true);
                     fadingSurface=pipeline("surface",1,false,true);
-                    if(!fullRT && r.window) upscale=pipeline("scale",samples);
+                    adaptive=!fullRT && r.window;
                 }
                 catch(const std::exception& e) { disableRays(e.what()); }
             } else gpuLog("Metal: ray queries unavailable, using raster lighting");
@@ -170,6 +192,7 @@ struct Metal final:Backend {
         auto z=[MTLDepthStencilDescriptor new];
         noDepth=[device newDepthStencilStateWithDescriptor:z];
         z.depthCompareFunction=MTLCompareFunctionGreaterEqual;
+        tested=[device newDepthStencilStateWithDescriptor:z];
         z.depthWriteEnabled=YES;
         depth=[device newDepthStencilStateWithDescriptor:z];
         auto sampler=[MTLSamplerDescriptor new];
@@ -179,7 +202,7 @@ struct Metal final:Backend {
         compare=[device newSamplerStateWithDescriptor:sampler];
         sampler.compareFunction=MTLCompareFunctionNever;
         linear=[device newSamplerStateWithDescriptor:sampler];
-        require(depth && noDepth && linear && point && compare,"sampler or depth state");
+        require(depth && tested && noDepth && linear && point && compare,"sampler or depth state");
         auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
             width:Atlas::width height:Atlas::height mipmapped:NO];
         desc.usage=MTLTextureUsageShaderRead;
@@ -227,6 +250,11 @@ struct Metal final:Backend {
             reserve(current.overlay,bytes);
             std::memcpy(current.overlay.contents,f.overlay.data(),bytes);
         }
+        if(!f.sprites.empty()) {
+            const size_t bytes=f.sprites.size()*sizeof(SpriteVertex);
+            reserve(current.sprites,bytes);
+            std::memcpy(current.sprites.contents,f.sprites.data(),bytes);
+        }
         reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(Model));
         auto models=static_cast<Model*>(current.models.contents);
         for(size_t i=0;i<f.draws.size();++i) {
@@ -239,11 +267,12 @@ struct Metal final:Backend {
         rays.reset();
         rayPipeline=nil;
         surfacePipeline=nil;
-        fadingSurface=fadingScene=upscale=nil;
-        worldColor=worldDepth=worldMulti=smallShadow=nil;
+        fadingSurface=fadingScene=nil;
+        smallShadow=nil;
         lighting=nil;
         surface=normals=surfaceDepth=visibility=radiance=nil;
-        traced=false;
+        traced=adaptive=false;
+        if(width) worldTargets(width,height);
     }
     void upload(const MeshData& mesh) override {
         drain();
@@ -252,6 +281,15 @@ struct Metal final:Backend {
         vertices=buffer(mesh.vertices);
         indices=buffer(mesh.indices);
     }
+    void worldTargets(int w,int h) {
+        world={uint32_t(w),uint32_t(h)};
+        for(int i=0;i<post::Display;++i) {
+            const auto size=post::extent(i,world);
+            images[i]=target(size.width,size.height,i==post::Shade?shadeFormat:sceneFormat,1,true);
+        }
+        sceneDepth=target(w,h,depthFormat,samples);
+        if(samples>1) sceneMulti=target(w,h,sceneFormat,samples);
+    }
     void qualityTargets() {
         const auto budget=budgets[level];
         const double pixels=double(width)*height;
@@ -259,15 +297,11 @@ struct Metal final:Backend {
             double scale=std::min(1.,std::sqrt(limit/pixels));
             return std::pair{std::max(1,int(std::round(scale*width))),std::max(1,int(std::round(scale*height)))};
         };
-        auto [w,h]=dims(upscale?budget.world:width*height);
+        auto [w,h]=dims(adaptive?budget.world:width*height);
         auto [x,y]=dims(fullRT?width*height:budget.light);
-        if(upscale && level<2 && !smallShadow)
+        if(adaptive && level<2 && !smallShadow)
             smallShadow=target(shadowSize/2,shadowSize/2,depthFormat,1,true);
-        if(w<width || h<height) {
-            worldColor=target(w,h,colorFormat,1,true);
-            worldDepth=target(w,h,depthFormat,samples);
-            if(samples>1) worldMulti=target(w,h,colorFormat,samples);
-        } else worldColor=worldDepth=worldMulti=nil;
+        worldTargets(w,h);
         gpuLog(std::format("Metal RT: {}x{} world, {}x{} lighting",w,h,x,y));
         surface=target(x,y,MTLPixelFormatRGBA32Float,1,true);
         normals=target(x,y,MTLPixelFormatRGBA16Float,1,true);
@@ -288,50 +322,46 @@ struct Metal final:Backend {
         height=h;
         if(layer) layer.drawableSize=CGSizeMake(w,h);
         else offscreen=target(w,h,colorFormat);
-        mirror=target((w+1)/2,(h+1)/2,colorFormat,1,true);
+        mirror=target((w+1)/2,(h+1)/2,sceneFormat,1,true);
         mirrorDepth=target((w+1)/2,(h+1)/2,depthFormat);
-        sceneDepth=target(w,h,depthFormat,samples);
         if(samples>1) multi=target(w,h,colorFormat,samples);
-        if(rayPipeline) {
-            measured=slow=fast=0;
-            lastEnd=0;
-            // Start with a conservative workload until GPU timing is available.
-            level=upscale?2:4;
-            try { qualityTargets(); }
-            catch(const std::exception& e) { disableRays(e.what()); }
-        }
+        if(!rayPipeline) return worldTargets(w,h);
+        measured=slow=fast=0;
+        lastEnd=0;
+        // Start with a conservative workload until GPU timing is available.
+        level=adaptive?2:4;
+        try { qualityTargets(); }
+        catch(const std::exception& e) { disableRays(e.what()); }
     }
-    Encoder pass(Command cmd,Pipeline state,Texture z,Texture color=nil) {
+    // With coverage samples the encoder draws into them and resolves to color.
+    Encoder pass(Command cmd,Pipeline state,Texture z,Texture color=nil,Texture coverage=nil,
+                 MTLLoadAction load=MTLLoadActionClear) {
         auto desc=[MTLRenderPassDescriptor renderPassDescriptor];
-        auto d=desc.depthAttachment;
-        d.texture=z;
-        d.clearDepth=0;
-        d.loadAction=MTLLoadActionClear;
-        d.storeAction=state==shadow?MTLStoreActionStore:MTLStoreActionDontCare;
+        if(z) {
+            auto d=desc.depthAttachment;
+            d.texture=z;
+            d.clearDepth=0;
+            d.loadAction=MTLLoadActionClear;
+            d.storeAction=state==shadow?MTLStoreActionStore:MTLStoreActionDontCare;
+        }
         if(color) {
             auto a=desc.colorAttachments[0];
-            a.loadAction=MTLLoadActionClear;
-            const bool finalPass=state==scene || state==rayPipeline || state==upscale;
+            a.loadAction=load;
+            a.clearColor=MTLClearColorMake(0,0,0,0);
             if(state==surfacePipeline) {
                 auto b=desc.colorAttachments[1];
                 b.loadAction=MTLLoadActionClear;
                 b.storeAction=MTLStoreActionStore;
                 b.texture=normals;
             }
-            a.clearColor=finalPass?MTLClearColorMake(.09,.19,.24,1):MTLClearColorMake(0,0,0,0);
-            if(finalPass && multi) {
-                a.texture=color==worldColor?worldMulti:multi;
-                a.resolveTexture=color;
-                a.storeAction=MTLStoreActionMultisampleResolve;
-            } else {
-                a.texture=color;
-                a.storeAction=MTLStoreActionStore;
-            }
+            a.texture=coverage?coverage:color;
+            if(coverage) a.resolveTexture=color;
+            a.storeAction=coverage?MTLStoreActionMultisampleResolve:MTLStoreActionStore;
         }
         auto encoder=[cmd renderCommandEncoderWithDescriptor:desc];
         require(encoder!=nil,"starting render pass");
         [encoder setRenderPipelineState:state];
-        [encoder setDepthStencilState:depth];
+        [encoder setDepthStencilState:z?depth:noDepth];
         if(state==shadow) [encoder setDepthBias:-1.25f slopeScale:-1.8f clamp:0];
         return encoder;
     }
@@ -396,7 +426,7 @@ struct Metal final:Backend {
         int next=level;
         if(slow>=3) next=std::max(0,level-1);
         else if(measured>=45 && fast>=40 && level+1<int(std::size(budgets)) &&
-                (worldColor || (level<4 && surface.width<NSUInteger(width)))) ++next;
+                (world.width<unsigned(width) || (level<4 && surface.width<NSUInteger(width)))) ++next;
         if(next!=level) {
             // A second submission may still be using the old targets.
             // Ignore its timing instead of stalling the command queue.
@@ -413,7 +443,7 @@ struct Metal final:Backend {
         [completed waitUntilCompleted];
         frame.command=nil;
         if(completed.status==MTLCommandBufferStatusCompleted) {
-            if(frame.rt && upscale && frame.quality==level) adapt(completed);
+            if(frame.rt && adaptive && frame.quality==level) adapt(completed);
             return true;
         }
         if(!frame.rt) require(false,"GPU execution",completed.error);
@@ -471,7 +501,7 @@ struct Metal final:Backend {
             try {
                 if(!rays) rays=std::make_unique<MetalRays>(device);
                 auto light=view.light;
-                const bool reduced=upscale && level<2;
+                const bool reduced=adaptive && level<2;
                 if(reduced) {
                     constexpr float halfMap=shadowSize*.25f;
                     for(int axis:{0,1}) {
@@ -490,25 +520,22 @@ struct Metal final:Backend {
             }
         }
         // Contact rays still resolve near-field detail at the lower shadow budget.
-        auto shadowTexture=traced && upscale && level<2?smallShadow:shadowMap;
+        auto shadowTexture=traced && adaptive && level<2?smallShadow:shadowMap;
         auto e=pass(cmd,shadow,shadowTexture);
         objects(e,f,view,true);
         [e endEncoding];
         auto grid=current.grid;
-        const bool scaled=traced && worldColor;
         const auto native=view;
-        if(scaled) {
-            view.viewport.z*=float(w)/worldColor.width;
-            view.viewport.x=worldColor.width;
-            view.viewport.y=worldColor.height;
-        }
+        view.viewport.z*=float(w)/world.width;
+        view.viewport.x=world.width;
+        view.viewport.y=world.height;
         if(traced) trace(cmd,f,view,grid,shadowTexture);
         else {
             e=pass(cmd,reflection,mirrorDepth,mirror);
             if(!f.ground.empty()) objects(e,f,view,true);
             [e endEncoding];
         }
-        e=pass(cmd,traced?rayPipeline:scene,scaled?worldDepth:sceneDepth,scaled?worldColor:output);
+        e=pass(cmd,traced?rayPipeline:scene,sceneDepth,images[post::Scene],sceneMulti);
         [e setFragmentBytes:&view length:sizeof(view) atIndex:0];
         [e setFragmentBuffer:grid offset:0 atIndex:3];
         [e setFragmentTexture:shadowTexture atIndex:1];
@@ -526,20 +553,33 @@ struct Metal final:Backend {
             [e setFragmentSamplerState:linear atIndex:4];
         }
         objects(e,f,view,false);
-        if(scaled) {
-            [e endEncoding];
-            e=pass(cmd,upscale,sceneDepth,output);
-            [e setDepthStencilState:noDepth];
-            [e setFragmentTexture:worldColor atIndex:0];
-            [e setFragmentSamplerState:linear atIndex:0];
+        if(!f.sprites.empty()) {
+            [e setRenderPipelineState:sprite];
+            [e setDepthStencilState:tested];
+            [e setVertexBuffer:current.sprites offset:0 atIndex:2];
+            [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:f.sprites.size()];
+        }
+        [e endEncoding];
+        const Pipeline stages[]={ambient,bloom,widen,finishing};
+        for(const auto& step:post::passes(view,world,{uint32_t(w),uint32_t(h)})) {
+            const bool last=step.target==post::Display;
+            const auto load=step.shader==post::Shader::Widen?MTLLoadActionLoad:MTLLoadActionDontCare;
+            e=pass(cmd,stages[int(step.shader)],nil,last?output:images[step.target],last?multi:nil,load);
+            const int sources[]={step.source,post::Bloom,post::Shade};
+            for(int i=0;i<(last?3:1);++i) {
+                [e setFragmentTexture:images[sources[i]] atIndex:i];
+                [e setFragmentSamplerState:linear atIndex:i];
+            }
+            [e setFragmentBytes:&step.params length:sizeof(step.params) atIndex:1];
             [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            if(!last) [e endEncoding];
+        }
+        // The interface shares the last pass, at the resolution of the display.
+        if(!f.overlay.empty()) {
+            [e setRenderPipelineState:hud];
             [e setVertexBytes:&native length:sizeof(native) atIndex:0];
             [e setFragmentBytes:&native length:sizeof(native) atIndex:0];
             [e setFragmentBuffer:grid offset:0 atIndex:3];
-        }
-        if(!f.overlay.empty()) {
-            [e setRenderPipelineState:hud];
-            [e setDepthStencilState:noDepth];
             [e setVertexBuffer:current.overlay offset:0 atIndex:2];
             [e setFragmentTexture:atlas atIndex:2];
             [e setFragmentSamplerState:linear atIndex:2];
@@ -565,7 +605,7 @@ struct Metal final:Backend {
                     }
                 }];
             }
-            if(traced && upscale && windowView.window.screen.maximumFramesPerSecond>60)
+            if(traced && adaptive && windowView.window.screen.maximumFramesPerSecond>60)
                 [cmd presentDrawable:drawable afterMinimumDuration:1./60.];
             else [cmd presentDrawable:drawable];
         }

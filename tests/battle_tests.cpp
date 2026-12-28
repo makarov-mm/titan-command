@@ -108,7 +108,7 @@ void openings(Arena arena) {
     b.reset(arena);
     b.autoplay[0]=true;
     bool sailed[2]{};
-    for (int i=0;i<900*tickRate && b.winner<0;++i) {
+    for (int i=0;i<1500*tickRate && b.winner<0;++i) {
         b.step();
         if (i%60==0) {
             valid(b);

@@ -1195,7 +1195,7 @@ void bluff(WorldData& w, Vec3 base, float facing, float width, float depth, floa
             const float stratum=.89f+.11f*std::cos(v.y*.9f+v.x*.067f);
             const float forest=smoothstep(.33f,.83f,n.y+.3f*shadow)*smoothstep(0.f,12.f,v.y);
             const Vec3 granite=Vec3{.31f,.30f,.29f}*stratum;
-            const Vec3 spruce=Vec3{.025f,.14f,.105f};
+            const Vec3 spruce=Vec3{.030f,.070f,.042f};
             b.paint(lerp(granite,spruce,forest)*(.80f+.61f*shadow),M::Concrete);
             b.ao=saturate(.89f+.3f*shadow);
             const auto idx=b.vertex(v,n,{v.x,v.z});
@@ -1543,7 +1543,7 @@ void turbines(Yard& b,Rng& rng) {
     for (int i=0;i<360;++i) {
         Vec3 base{rng.range(-kLimit,kLimit),-6,rng.range(-54,-24)};
         const float h=rng.range(13,31);
-        b.paint({.035f,rng.range(.18f,.38f),.12f},M::Concrete);
+        b.paint(Vec3{.030f,.072f,.040f}*rng.range(.7f,1.6f),M::Concrete);
         for (int j=0;j<3;++j)
             b.cylinder(base+up*(h*.22f*j),base+up*(h*(.57f+.22f*j)),h*(.19f-.03f*j),.06f,7);
     }
@@ -1552,7 +1552,7 @@ void turbines(Yard& b,Rng& rng) {
 void surroundings(WorldData& w,Arena arena) {
     Yard ground;
     ground.paint(arena==Arena::Canyon?sand:arena==Arena::Polar?frost:
-                 arena==Arena::Wind?Vec3{.08f,.28f,.11f}:navy,M::Concrete);
+                 arena==Arena::Wind?Vec3{.088f,.115f,.055f}:navy,M::Concrete);
     ground.box({0,-12,0},{kLimit+1600,7,kLimit+1600});
     chunk(w,ground,false);
     if (arena==Arena::Wind || arena==Arena::Polar) {

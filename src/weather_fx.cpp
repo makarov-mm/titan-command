@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "sprites.hpp"
 #include "core/random.hpp"
 
 namespace tc {
@@ -48,6 +49,7 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
     const float seconds=active.time;
     const float strength=smoothstep(3.2f,8.6f,length(w.wind));
     const float precip=w.snowfall+w.rain;
+    const Sprites fx(frame.sprites,cam);
     if(precip>.01f) {
         const bool snow=w.snowfall>0;
         const float gap=cam.width<1600?12.f:9.6f;
@@ -64,17 +66,8 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
             const float fade=smoothstep(0.f,.14f,phase)*(1-smoothstep(.82f,1.f,phase));
             const float opacity=precip*fade*rng.range(.28f,.86f);
             if(opacity<.02f) return false;
-            const auto tip=cam.screen(p);
-            if(snow) {
-                const float r=std::clamp(cam.ppm(p)*size*.21f,.76f,2.1f);
-                const Vec2 across{r,0},vertical{r*.22f,r*1.3f};
-                hud.tri(tip-across,tip-vertical,tip+across,alpha(white,opacity));
-                hud.tri(tip-across,tip+vertical,tip+across,alpha(white,opacity*.72f));
-            } else {
-                const auto tail=p+(up*31.f-w.wind*.61f)*(.081f*size);
-                hud.line(cam.screen(tail),tip,std::clamp(size*.17f*cam.ppm(p),.74f,1.6f),
-                         alpha(rgb(0xd0e6f4),opacity*.56f));
-            }
+            if(snow) fx.glow(p,.52f*size,{.86f,.93f,1},2.1f*opacity);
+            else fx.ribbon(p+(up*31.f-w.wind*.61f)*(.085f*size),p,.05f,{.60f,.74f,.86f},.62f*opacity,.5f);
             return true;
         });
     }
@@ -90,16 +83,11 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
         p=floor+up*(.43f+loft*loft*(1.f+strength*7.7f));
         const float visibility=strength*(1-.45f*precip)*(.51f+.45f*loft);
         const float size=rng.range(.44f,.98f);
-        const Vec3 fold{std::cos(t)*size,.31f*size*std::sin(t*2),std::sin(t)*size};
-        const Vec3 wing=normalize(cross(fold,up))*(.69f*size*std::cos(2.51f*t))+
-                        up*(.74f*size*std::sin(t*2.51f));
         const bool leaf=organic || rng.unit()<.34f;
-        const auto color=leaf?rgb(0xd29446):rng.unit()<.64f?rgb(0xf4f0dc):rgb(0x91b3c2);
-        const auto shadow=cam.screen(floor);
-        hud.line(shadow,cam.screen(floor+fold),.38f*cam.ppm(p),alpha(rgb(0x12202b),visibility*.32f));
-        const auto a=cam.screen(p-fold),b=cam.screen(p+fold);
-        hud.tri(a,b,cam.screen(p+wing),alpha(color,visibility));
-        hud.tri(a,b,cam.screen(p-wing*.81f-up*.23f),alpha(leaf?rgb(0x79502c):rgb(0xbab9ad),visibility));
+        const Vec3 tint=leaf?Vec3{.36f,.22f,.06f}:rng.unit()<.64f?Vec3{.62f,.60f,.54f}:Vec3{.24f,.32f,.36f};
+        // A tumbling leaf or scrap of paper turns its edge to the viewer.
+        const float face=.35f+.65f*std::abs(std::sin(t*2.51f));
+        fx.billboard(Sprite::Chip,p,.42f*size*face,tint,visibility,0,rng.unit(),t*1.7f);
         return true;
     });
 }

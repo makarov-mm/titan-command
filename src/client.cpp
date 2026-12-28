@@ -9,8 +9,8 @@
 #include <unordered_set>
 
 namespace tc {
-void drawEffects(Hud& hud,const Camera& camera,const Battle& battle);
-float effectRadius(const Effect& effect);
+void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle);
+void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle);
 namespace {
 bool includes(const std::vector<int>& ids, int id) { return std::find(ids.begin(),ids.end(),id)!=ids.end(); }
 // Group vehicles by their job, not by chassis, paint or blueprint name.
@@ -29,7 +29,9 @@ int tile(float coordinate) {
 // Fit daylight to the portion of the map visible in this frame. Padding
 // keeps nearby off-screen shadow casters, the snapped origin avoids shimmer.
 void daylight(Uniforms& scene,const Camera& cam,bool studio) {
-    const auto sun=studio?normalize(Vec3{.32f,1.12f,-.69f}):normalize(Vec3{-.79f,.89f,.38f});
+    // A low sun from the left of the default view. It lights one of the two
+    // visible facades and lays the shadow of each building across the ground.
+    const auto sun=studio?normalize(Vec3{.62f,1.02f,-.34f}):normalize(Vec3{.64f,.62f,.46f});
     Aabb bounds;
     constexpr float border=kLimit+42.f;
     for(float x:{0.f,cam.width-cam.sidebar}) for(float y:{0.f,cam.height}) {
@@ -230,11 +232,15 @@ void Client::tick() {
     std::erase_if(selected,[&](int id){return !battle.find(id);});
     for(auto& group:groups) std::erase_if(group,[&](int id){return !battle.find(id);});
     for(auto& e:battle.effects) if(e.age==0) {
-        if(!battle.allied(0,e.team) && !battle.canSee(0,e.from)) continue;
-        auto p=camera.screen(e.from);
+        // A gun hidden in the dark or inside a jammer stays hidden, but a hit
+        // on a visible target is never silent.
+        const bool known=battle.allied(0,e.team) || battle.canSee(0,e.from);
+        if(!known && !battle.canSee(0,e.to)) continue;
+        const Vec3 soundPosition=known?e.from:e.to;
+        auto p=camera.screen(soundPosition);
         const float field=std::max(1.f,camera.width-camera.sidebar);
         const float pan=std::clamp(p.x/field*2-1,-.94f,.94f);
-        const float distance=length(e.from-camera.focus);
+        const float distance=length(soundPosition-camera.focus);
         const float volume=.88f/(1+distance*distance/34000.f);
         switch(e.kind) {
             case Fx::Refit: case Fx::Spawn:
@@ -243,6 +249,7 @@ void Client::tick() {
                     commandMessage(e.kind==Fx::Refit?"Refit complete":"Reinforcement deployed");
                 }
                 break;
+            case Fx::Impact:break;
             case Fx::Bullet:audio.play(Cue::Gun,pan,volume);break;
             case Fx::Laser:audio.play(Cue::Laser,pan,volume);break;
             case Fx::Flame:audio.play(Cue::Flame,pan,volume);break;
@@ -373,11 +380,20 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         if(stain>0) insert({trail.mid.x,trail.mid.z,100.f+16*(trail.blood<0?4:5)+trail.delta.x,
                             stain*16.f+trail.delta.z},extent,extent);
     }
-    // Negative size bands identify crater, old foundation and blood.
+    // Negative size bands identify craters, old foundations, blood and ore.
     for(const auto& mark:active.scars) {
         if(!visible.intersects(mark.pos,mark.halfX*2) || !active.canSee(0,mark.pos)) continue;
         insert({mark.pos.x,mark.pos.z,(mark.foundation?-200.f:-100.f)-mark.halfX,mark.halfZ},
-               mark.halfX*1.35f,mark.halfZ*1.35f);
+               mark.halfX*1.62f,mark.halfZ*1.62f);
+    }
+    // Fine ore discolors the ground of a mineral field until it is worked
+    // out. The weight adds two for gems to the share that is left.
+    for(size_t i=0;i<active.fields.size();++i) {
+        const auto& ore=active.fields[i];
+        const int amount=i<active.knownOre.size()?active.knownOre[i]:ore.amount;
+        if(amount<=0 || !visible.intersects(ore.pos,12.f) || !active.explored(0,ore.pos)) continue;
+        constexpr float radius=6.6f;
+        insert({ore.pos.x,ore.pos.z,-400.f-radius,saturate(float(amount)/ore.initial)+(ore.rich?2.f:0.f)},radius*1.4f,radius*1.4f);
     }
     const auto pool=[&](const Effect& e) {
         if(!e.fallenSoldier() || !visible.intersects(e.from,6.f) || !active.canSee(0,e.from)) return;
@@ -433,11 +449,6 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover) && lengthSq(u.velocity)>1.f)
             insert({u.pos.x,u.pos.z,0.f,wrapAngle(u.baseYaw)+(u.design.drive==3?12.f:0.f)},22.f,22.f);
     }
-    for(const auto& e:active.effects) if(e.kind==Fx::Flame || e.kind==Fx::Explosion || e.kind==Fx::Wreck) {
-        if(!active.canSee(0,e.to)) continue;
-        const float r=effectRadius(e);
-        if(r>0) insert({e.to.x,e.to.z,0.f,30.f+r},r,r);
-    }
     frame.ground.resize(tiles.size());
     size_t i=0;
     for(auto& bucket:tiles) {
@@ -452,6 +463,7 @@ void Client::compose() {
     targeting=attackCursor();
     frame.draws.clear();
     frame.overlay.clear();
+    frame.sprites.clear();
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};
@@ -521,7 +533,8 @@ void Client::compose() {
                        placing==Structure::Shipyard?active.shipyardYaw(p):0.f);
     }
     drawDust(active,cam,title);
-    drawEffects(hud,cam,active);
+    drawEffects(frame.sprites,cam,active);
+    illuminate(scene,cam,active);
     drawWeather(active,cam);
     if(title || panel==Panel::Settings) {
         drawFront();

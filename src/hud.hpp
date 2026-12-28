@@ -8,7 +8,7 @@ constexpr Ink rgb(uint32_t hex,int a=255) {
     return (hex >> 16) | (hex & 0x00ff00u) | ((hex & 255)<<16) | (uint32_t(a)<<24);
 }
 constexpr Ink alpha(Ink c,float a) { return (c&0xffffffu) | (uint32_t(saturate(a)*255)<<24); }
-constexpr Ink ice=rgb(0x5dedff), red=rgb(0xff6759), gold=rgb(0xfac369), white=rgb(0xf1f8fa), dim=rgb(0x9ab3bf);
+constexpr Ink ice=rgb(0xa8d3df), red=rgb(0xf0644f), gold=rgb(0xf0b04a), white=rgb(0xf0f2f2), dim=rgb(0x9aa4aa);
 inline constexpr Ink palette[]={rgb(0x55a9ff),red,rgb(0x5cdd89),rgb(0xffdb44),
                                 rgb(0xb891ff),rgb(0xff913d),rgb(0x42ebed),rgb(0xff7ac1)};
 constexpr Ink faction(int color) { return color>=0 && color<int(std::size(palette))?palette[color]:gold; }

@@ -19,6 +19,15 @@ inline constexpr int shadowSize=3072;
 // Linear colors for the selected livery of each player. Keep in sync with common.glsl.
 struct Paint { Vec4 hull, stripe, lamp; };
 static_assert(maxPlayers == 8 && sizeof(Paint) == 48);
+// A moving point light. Explosions, fires and muzzle flashes compete for a
+// fixed number of slots, see illuminate() in effects.cpp. The strongest come
+// first, so slower devices light the scene with fewer of them.
+inline constexpr int lampCount=16;
+inline constexpr float reducedLamps=6;
+struct PointLight {
+    Vec4 place; // position, reach in metres
+    Vec4 color; // linear radiance, falloff
+};
 struct Uniforms {
     Mat4 view, light;
     Vec4 eye, sun; // eye.w is elapsed simulation time, sun.w is arena index
@@ -30,6 +39,8 @@ struct Uniforms {
     Vec4 reconnaissance; // sight records offset and grid dimension
     Vec4 weather; // cloud cover, sunlight, settled snow and soil saturation
     Vec4 front; // cloud travel XZ, rainfall and snowfall
+    Vec4 limits; // active lamps and, for Direct3D, the size of a shadow texel
+    PointLight lamps[lampCount];
 };
 struct Draw {
     MeshRange mesh;
@@ -42,6 +53,17 @@ struct OverlayVertex {
     Vec2 uv;
     uint32_t color;
 };
+// World-space effects, drawn after the opaque scene against its depth buffer.
+// Colors premultiply their coverage, so light and smoke share one draw.
+enum class Sprite { Glow, Gas, Streak, Ring, Jet, Chip };
+struct SpriteVertex {
+    Vec3 position;  // normalized device coordinates, reversed depth
+    Vec2 uv;
+    uint32_t color; // squared to linear in the shader, opacity in alpha
+    float gain;     // radiance of a light source, or the heat of a gas
+    float kind;     // Sprite, with a random phase in the fraction
+};
+static_assert(sizeof(SpriteVertex)==32);
 struct Atlas {
     static constexpr int width = 4096, height = 2048;
     std::vector<uint32_t> pixels;
@@ -50,6 +72,7 @@ struct Frame {
     Uniforms scene{};
     std::vector<Draw> draws;
     std::vector<Vec4> ground; // per-tile spans, then a variable number of ground marks
+    std::vector<SpriteVertex> sprites;
     std::vector<OverlayVertex> overlay;
 };
 

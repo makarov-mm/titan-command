@@ -3,8 +3,8 @@
 
 namespace tc {
 namespace {
-constexpr Ink bg=rgb(0x0b161f,243),shade=rgb(0x061017,206),line=rgb(0x3e555f),
-    steel=rgb(0x1b2c37), faint=rgb(0x263e48), active=rgb(0x185265);
+constexpr Ink bg=rgb(0x111416,243),shade=rgb(0x0b0e0f,206),line=rgb(0x44494c),
+    steel=rgb(0x222629), faint=rgb(0x2e3337), active=rgb(0x303b43);
 constexpr Ink mineral=rgb(0x7dffba), richOre=rgb(0x84ace2);
 std::string value(float v) {return std::to_string(int(std::round(v)));}
 std::string sizeLabel(Structure type) {
@@ -51,22 +51,29 @@ struct HudPaint : LayoutUI {
         g.tri(p-a,p-b,p+a,color);
         g.tri(p-a,p+a,p+b,color);
     }
-    void face(Rect r,Ink top,Ink bottom,float cut=7.f) {g.plate(px(r),top,bottom,cut*s);}
+    void face(Rect r,Ink top,Ink bottom,float cut=7.f) {g.plate(px(r),top,bottom,.5f*cut*s);}
     void panel(Rect r,Ink fill=bg) {
-        const float bevel=std::min(10.f,r.h*.18f);
-        face({r.x+1,r.y+3,r.w,r.h},rgb(0x010509,115),rgb(0x010509,60),bevel);
-        face(r,rgb(0x456473),rgb(0x1b303a),bevel);
+        const float bevel=std::min(8.f,r.h*.18f);
+        face({r.x+1,r.y+3,r.w,r.h},rgb(0x040506,90),rgb(0x040506,40),bevel);
+        face(r,rgb(0x434a4f),rgb(0x2a3034),bevel);
         face({r.x+1,r.y+1,r.w-2,r.h-2},fill,fill,bevel-1);
-        g.gradient(px({r.x+2,r.y+1,r.w-bevel-3,r.h*.62f}),rgb(0xbedaff,16),rgb(0xbedaff,0));
     }
-    void screw(Vec2 p) {
-        g.circle((p+Vec2{0,.75f})*s,3.8f*s,rgb(0x4c636b));
-        g.circle(p*s,3.8f*s,rgb(0x050e14));
-        g.circle(p*s,2.4f*s,rgb(0x344c57));
-        stroke(p-Vec2{1.4f,1.4f},p+Vec2{1.4f,1.4f},1.f,bg);
+    // Segmented bar over a unit or building. The dark cells show the loss.
+    void meter(Vec2 top,float width,float value,Ink ink,float height=3.f) {
+        const int cells=std::clamp(int(std::lround(width/7.f)),3,14);
+        const float step=(width+1)/cells, left=top.x-width/2;
+        rect({left-1.5f,top.y-1.5f,width+3,height+3},rgb(0x07090a,224));
+        for(int i=0;i<cells;++i) {
+            const float x=left+i*step, fill=saturate(value*cells-i);
+            if(fill<1) rect({x+(step-1)*fill,top.y,(step-1)*(1-fill),height},rgb(0x3a4043,170));
+            if(fill>0) rect({x,top.y,(step-1)*fill,height},ink);
+        }
     }
+    // Every dialog has one accented button for what it is about.
+    void accent(Rect r,bool hot) {face(r,hot?white:rgb(0xecb051),hot?rgb(0xf4d79a):rgb(0xe79b23));}
+    void button(Rect r,bool hot) {face(r,hot?rgb(0x465056):rgb(0x2b3135),hot?rgb(0x333c42):rgb(0x1f2427));}
     void keycap(Rect r,std::string_view label) {
-        face(r,rgb(0x06121b),rgb(0x122933),4.f);
+        face(r,rgb(0x0d1012),rgb(0x1c2024),4.f);
         fit(r,13,label,dim);
     }
     void relay(const Relay& r,int i,Vec2 p,float size) {
@@ -90,7 +97,7 @@ void minimapContent(Client& c, HudPaint& ui) {
     auto s=ui.s;
     const Rect map=c.minimap();
     const RadarProjection radar(c.camera,map);
-    h.gradient(map,rgb(0x081923),rgb(0x020d14));
+    h.gradient(map,rgb(0x101417),rgb(0x080a0c));
     for(float i=1;i<16;++i) {
         const float u=map.x+i*map.w/16.f;
         h.line({u,map.y},{u,map.y+map.h},.55f*s,alpha(ice,.065f));
@@ -103,7 +110,7 @@ void minimapContent(Client& c, HudPaint& ui) {
     auto corner=radar.project({-kLimit,0,-kLimit});
     for(Vec3 p:{Vec3{kLimit,0,-kLimit},{kLimit,0,kLimit},{-kLimit,0,kLimit},{-kLimit,0,-kLimit}}) {
         const auto next=radar.project(p);
-        h.line(corner,next,1.3f*s,rgb(0x456473));
+        h.line(corner,next,1.3f*s,rgb(0x4f555a));
         corner=next;
     }
     for(int i=1;i<6;i++) {
@@ -116,8 +123,8 @@ void minimapContent(Client& c, HudPaint& ui) {
         if(!b.coverActive(int(&cover-terrain.data()),true)) continue;
         const auto p=radar.project(cover.center);
         const auto x=radar.east*cover.half.x,z=radar.south*cover.half.z;
-        h.tri(p-x-z,p+x-z,p+x+z,rgb(0x44606a));
-        h.tri(p-x-z,p+x+z,p-x+z,rgb(0x44606a));
+        h.tri(p-x-z,p+x-z,p+x+z,rgb(0x4b5155));
+        h.tri(p-x-z,p+x+z,p-x+z,rgb(0x4b5155));
     }
     for(size_t i=0;i<b.fields.size();++i) {
         const auto& f=b.fields[i];
@@ -333,8 +340,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         }
         const float bar=p.y-(site.depot?21:8);
         if(!site.bridge && (hot || site.hp<site.maxHp)) {
-            ui.rect({p.x-32,bar,64,6},bg);
-            ui.rect({p.x-30,bar+2,60*saturate(site.hp/site.maxHp),2},site.depot?owner:gold);
+            ui.meter({p.x,bar+1.5f},60,saturate(site.hp/site.maxHp),site.depot?owner:gold,2.5f);
         }
         if(!site.open && (site.progress>0 || (site.bridge && site.worker>=0))) {
             ui.rect({p.x-37,bar-10,74,8},bg);
@@ -453,8 +459,7 @@ void selection(Client& c,HudPaint& ui) {
         }
         if(chosen || c.hoverId==u.id || u.team || ratio<1 || obscured) {
             float w=std::clamp(4.5f*c.camera.ppm(chest)/s,24.f,55.f);
-            ui.rect({p.x-w/2-2,p.y-9,w+4,7},shade);
-            ui.rect({p.x-w/2,p.y-7,w*ratio,3},ratio<.25f?gold:ui.team(u.team));
+            ui.meter({p.x,p.y-7},w,ratio,ratio<.25f?gold:ui.team(u.team),2.5f);
             if(u.stars) {
                 for(int j=0;j<u.stars;++j) {
                     const auto center=(p+Vec2{w*.5f+8.f+j*9.f,-5.f})*s;
@@ -550,8 +555,7 @@ void selection(Client& c,HudPaint& ui) {
             ui.rect({p.x-120,p.y-58,240,24},bg);
             ui.fit({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
         }
-        ui.rect({p.x-41,p.y-4,82,8},shade);
-        ui.rect({p.x-39,p.y-2,78*(creating?b.progress:saturate(b.hp/b.maxHp)),4},col);
+        ui.meter({p.x,p.y-2},78,creating?b.progress:saturate(b.hp/b.maxHp),col);
         if(status) {
             std::string state;
             if(b.repairing) state=c.t("Repairing");
@@ -640,7 +644,7 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
         const auto label=std::to_string(count);
         float w=std::min(r.w,9.f*label.size()+9.f);
         Rect badge{r.x+r.w-w,r.y+r.h-17,w,17};
-        ui.face(badge,rgb(0x12222f),rgb(0x061018),4);
+        ui.face(badge,rgb(0x1a1e22),rgb(0x0c0e10),4);
         ui.fit({badge.x+2,badge.y,badge.w-4,badge.h},14,label,white);
     };
     for(int key=0;key<10;++key) {
@@ -779,17 +783,17 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     auto& b=c.battle;
     auto& g=c.hud;
     const float x=ui.side,h=ui.h,s=ui.s;
-    g.gradient(ui.px({x-13,0,13,h}),rgb(0x02070a,0),rgb(0x02070a,158),true);
-    g.gradient(ui.px({x,0,330,h}),rgb(0x203644),rgb(0x0b161e));
-    ui.rect({x,0,2,h},rgb(0x415b68));
-    ui.rect({x+3,0,2,h},rgb(0x07121a));
-    ui.face({x+8,6,317,232},rgb(0x101f29),rgb(0x03090d),10);
+    g.gradient(ui.px({x-13,0,13,h}),rgb(0x050607,0),rgb(0x050607,158),true);
+    g.gradient(ui.px({x,0,330,h}),rgb(0x2a2f32),rgb(0x111315));
+    ui.rect({x,0,2,h},rgb(0x494e53));
+    ui.rect({x+3,0,2,h},rgb(0x0d0f12));
+    ui.face({x+8,6,317,232},rgb(0x171b1d),rgb(0x060809),10);
     ui.rect({x+9,7,128,2},b.radar[0]?ice:dim);
     g.buildingIcon(6,Vec2{x+32,28}*s,25*s,b.radar[0]?ice:dim);
     ui.fit({x+54,10,127,38},20,c.t("Radar"),hover==Home?ice:white,0);
     ui.fit({x+181,10,104,38},14,c.t(b.radar[0]?"Online":"Offline"),b.radar[0]?mineral:dim,1);
     for(int i=0;i<4;i++) ui.rect({x+292+i*5.f,31-i*4.f,3,5+i*4.f},b.radar[0]?mineral:i==0?gold:line);
-    ui.face({x+9,239,316,58},rgb(0x0b1b25),rgb(0x12232d),5);
+    ui.face({x+9,239,316,58},rgb(0x131719),rgb(0x1a1d20),5);
     ui.rect({x+164,244,1,47},line);
     minimapContent(c,ui);
     ui.diamond({x+24,254},9,gold);ui.diamond({x+24,254},4,bg);
@@ -804,7 +808,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         float start=x+15+i*167;
         for(int tick=0;tick<23;tick++) {
             Rect cell{start+tick*5.8f,269,4.4f,5};
-            ui.rect(cell,rgb(0x29414d));
+            ui.rect(cell,rgb(0x32373b));
             cell.w*=saturate(23*v-tick);
             ui.rect(cell,i?color:gold);
         }
@@ -815,15 +819,15 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         auto r=ui.box(Category+i);
         bool focus=int(c.tab)==i;
         const bool over=hover==Category+i;
-        ui.face(r,focus?rgb(0x8bf6ff):over?rgb(0x3e6474):rgb(0x213846),
-                focus?rgb(0x3cc7dd):rgb(0x0c1820),6);
+        ui.face(r,focus?rgb(0xecb051):over?rgb(0x4b5359):rgb(0x2b3034),
+                focus?rgb(0xe79b23):rgb(0x121517),6);
         ui.fit({r.x+4,r.y,r.w-8,r.h},16,c.t(headings[i]),focus?bg:over?white:dim);
     }
     auto tooltip=[&](Rect r,std::string name,std::string line1,std::string line2,Ink color,
                      const char* note=nullptr,bool orders=false) {
         float y=std::clamp(r.y-12,120.f,h-215);
         const float height=(note?120.f:96.f)+(orders?52.f:0.f);
-        ui.panel({x-319,y,306,height},rgb(0x09161e,251));
+        ui.panel({x-319,y,306,height},rgb(0x0f1215,251));
         ui.rect({x-319,y,3,height},color);
         ui.fit({x-303,y+10,277,25},20,name,white,0);
         ui.fit({x-303,y+41,277,20},16,line1,dim,0,false);
@@ -840,8 +844,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         const int i=a-RepairTool;
         const auto r=ui.box(a);
         const Ink ink=toolInk[i],fill=c.tool==a?active:hover==a?faint:steel;
-        ui.face(r,rgb(0x537280),rgb(0x020b11),6);
-        ui.face({r.x+1,r.y+1,r.w-2,r.h-3},c.tool==a?active:rgb(0x2a4351),fill,5);
+        ui.face(r,rgb(0x5b6267),rgb(0x07090b),6);
+        ui.face({r.x+1,r.y+1,r.w-2,r.h-3},c.tool==a?active:rgb(0x34393d),fill,5);
         if(c.tool==a || hover==a) ui.rect({r.x+6,r.y+r.h-3,r.w-6,2},ink);
         toolIcon(ui,a,{r.x+17,r.y+r.h*.5f},ink,fill);
         ui.fit({r.x+33,r.y,r.w-39,r.h},15,c.t(toolNames[i]),white,0);
@@ -855,8 +859,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         if(price>0) {
             const float chip=std::min(r.w,21.f+8.f*std::to_string(price).size());
             const float y=r.y+r.h-19;
-            g.gradient(ui.px({r.x,y-5,r.w,24}),rgb(0x02101a,0),rgb(0x02090f,187));
-            ui.face({r.x,y,chip,19},rgb(0x061018,216),rgb(0x03090e,245),5);
+            g.gradient(ui.px({r.x,y-5,r.w,24}),rgb(0x0a0d10,0),rgb(0x060809,187));
+            ui.face({r.x,y,chip,19},rgb(0x0c0e10,216),rgb(0x060809,245),5);
             const auto color=locked?dim:b.credits[0]<price?red:gold;
             ui.diamond({r.x+8,y+9.5f},3.6f,color);
             ui.fit({r.x+15,y,chip-17,19},15,std::to_string(price),color,0);
@@ -875,10 +879,10 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             ui.rect({r.x+1,r.y+1,width,21},ice);
             ui.fit({r.x+3,r.y+1,width-4,21},17,digits,bg);
         }
-        ui.boxLine(r,hot?ice:locked?rgb(0x293a43):rgb(0x4d6572),hot?2.2f:1.f);
+        ui.boxLine(r,hot?ice:locked?rgb(0x2e3235):rgb(0x53585c),hot?2.2f:1.f);
         if(!locked) {
             // Machined corner grips leave the portrait and its price unobstructed.
-            const auto ink=hot?ice:rgb(0x9ab4c2);
+            const auto ink=hot?ice:rgb(0x9aa1a6);
             ui.rect({r.x+r.w-11,r.y,11,1.5f},ink);
             ui.rect({r.x+r.w-1.5f,r.y,1.5f,9},ink);
             ui.rect({r.x,r.y+r.h-8,1.5f,8},ink);
@@ -927,7 +931,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                     traction[p.design.drive];
                 tooltip(r,p.name,std::string(c.t("Health"))+"  "+value(bp.hp)+"   /   "+
                     std::string(c.t(p.design.harvester?"Cargo":"Range"))+"  "+
-                    value(p.design.harvester?float(cargoCapacity):bp.range),
+                    value(p.design.harvester?float(cargoCapacity):bp.range>0?bp.range+b.sensorBonus(0):0.f),
                     issue?std::string(c.t(issue)):vehicle?std::string(c.t("Refit"))+"   "+std::to_string(price):
                         std::string(c.t("Build time"))+"  "+value(bp.buildTime),
                     issue?red:ice,note,!vehicle);
@@ -955,7 +959,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 const int power=unit?0:spec(type).power;
                 std::string more=unit?std::string(c.t(spec(producer(Role(i))).name)):
                     sizeLabel(type)+"     "+std::string(c.t("Power"))+"  "+(power>0?"+":"")+std::to_string(power);
-                if(unit && spec(Role(i)).range>0) more+="     "+std::string(c.t("Range"))+" "+value(spec(Role(i)).range);
+                if(unit && spec(Role(i)).range>0) more+="     "+std::string(c.t("Range"))+" "+value(spec(Role(i)).range+b.sensorBonus(0));
                 if(unit && transportCapacity(Role(i))) more+="     "+std::string(c.t("Seats"))+" "+std::to_string(transportCapacity(Role(i)));
                 if(unit && Role(i)==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
                     std::to_string(b.carrierReady(0))+"/"+std::to_string(b.carrierCount(0));
@@ -982,8 +986,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         }
     }
     auto q=ui.box(Queue);
-    ui.face(q,hover==Queue?steel:rgb(0x07111a),rgb(0x152934),6);
-    ui.rect({q.x+5,q.y+1,q.w-12,1},rgb(0x314854));
+    ui.face(q,hover==Queue?steel:rgb(0x0d0f12),rgb(0x1e2225),6);
+    ui.rect({q.x+5,q.y+1,q.w-12,1},rgb(0x393e42));
     if(auto plant=c.busyBuilding()) {
         auto& job=plant->queue.front();
         ui.fit({q.x+11,q.y+4,205,23},16,title(c,job),white,0);
@@ -1011,13 +1015,12 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         ui.fit({q.x+151,q.y,139,q.h},16,c.t("Idle"),dim,1);
     }
     auto r=ui.box(Workshop);
-    ui.face(r,hover==Workshop?white:rgb(0x5ba5b3),rgb(0x07161d),9);
-    ui.face({r.x+1,r.y+1,r.w-2,r.h-3},hover==Workshop?rgb(0x328095):rgb(0x205065),rgb(0x0e2e3b),8);
+    ui.face(r,hover==Workshop?white:rgb(0xb68735),rgb(0x0e1113),9);
+    ui.face({r.x+1,r.y+1,r.w-2,r.h-3},hover==Workshop?rgb(0x4f5d68):rgb(0x353e46),rgb(0x1c2227),8);
     ui.rect({r.x+48,r.y+9,1,26},alpha(ice,.29f));
     g.roleIcon(int(Role::Custom),Vec2{r.x+28,r.y+25}*s,30*s,ice);
     ui.fit({r.x+56,r.y,182,r.h},20,c.t("Workshop"),white,0);
     ui.keycap({r.x+249,r.y+11,39,24},"F4");
-    for(float y:{298.5f,392.f,h-118.f}) ui.screw({x+4.5f,y});
 }
 } // namespace
 
@@ -1028,7 +1031,7 @@ void Client::drawHud() {
     selection(*this,ui);
     ui.panel(ui.box(ChooseMap),hover==ChooseMap?active:bg);
     const auto team=ui.team(0);
-    ui.face({23,23,47,44},rgb(0x214555),rgb(0x112732),6);
+    ui.face({23,23,47,44},rgb(0x30373d),rgb(0x1b1f23),6);
     ui.fit({23,22,47,41},26,two(int(battle.arena)+1),white);
     for(int j=0;j<5;j++) ui.stroke({30+j*7.f,65},{33+j*7.f,60},3,team);
     ui.text(81,23,12,"TITAN COMMAND",ice,0,true,2.2f);
@@ -1123,7 +1126,7 @@ void Client::drawWorkshop() {
         }
         ui.fit({col+6,h-72,134,31},28,number,i==0?gold:white);
     }
-    hud.gradient(ui.px({x,0,493,h}),rgb(0x182f3d),rgb(0x08131c));
+    hud.gradient(ui.px({x,0,493,h}),rgb(0x23282c),rgb(0x0e1113));
     ui.rect({x,0,1.3f,h},line);
     ui.rect({x+32,0,146,4},ice);
     ui.rect({x+32,76,427,1},line);
@@ -1138,7 +1141,7 @@ void Client::drawWorkshop() {
     for(int a:{CombatPlan,HarvesterPlan,ShipPlan,AirPlan}) {
         const auto r=ui.box(a);
         const bool current=a==activePlan;
-        ui.face(r,current?rgb(0x83f4ff):hover==a?faint:rgb(0x2b4453),current?rgb(0x38c6da):steel);
+        ui.face(r,current?rgb(0xecb051):hover==a?faint:rgb(0x353b3f),current?rgb(0xe79b23):steel);
         ui.fit({r.x+4,r.y,r.w-8,r.h},17,t(tabs[a-CombatPlan]),current?bg:dim);
     }
     const int drive=hover>=Part && hover<Part+(d.platform?2:4)?hover-Part:d.drive;
@@ -1169,9 +1172,9 @@ void Client::drawWorkshop() {
         const auto issue=mainBackground?nullptr:battle.partIssue(changePart(single,i));
         const bool hot=hover==Part+i;
         if(hot) hoveredIssue=issue;
-        const auto color=issue?rgb(0x85909b):chosen?white:dim;
+        const auto color=issue?rgb(0x818588):chosen?white:dim;
         ui.face(r,issue?faint:chosen||hot?ice:line,chosen?ice:bg);
-        ui.face({r.x+1,r.y+1,r.w-2,r.h-2},issue?rgb(0x17222b):chosen?active:hot?faint:rgb(0x243b49),chosen?rgb(0x0b3b4b):rgb(0x101f2a),6);
+        ui.face({r.x+1,r.y+1,r.w-2,r.h-2},issue?rgb(0x1c1f21):chosen?active:hot?faint:rgb(0x2e3337),chosen?rgb(0x202930):rgb(0x171b1e),6);
         if(chosen) ui.rect({r.x+7,r.y+r.h-3,r.w-8,3},issue?dim:ice);
         if(issue) {
             const Vec2 p{r.x+14,r.y+r.h*.5f};
@@ -1201,11 +1204,11 @@ void Client::drawWorkshop() {
     if(requirement) ui.fit({x+32,624,427,30},17,t(requirement),gold,0);
     else if(!d.platform) ui.fit({x+32,624,427,30},17,t(traction[drive]),ice,0);
     auto save=ui.box(Save);
-    ui.face(save,hover==Save?white:rgb(0x96faff),rgb(0x35cee2));
+    ui.accent(save,hover==Save);
     ui.fit({save.x+9,save.y,save.w-18,save.h},20,t(editing>=0?"Save changes":"Save blueprint"),bg);
     if(editing>=0) {
         auto dup=ui.box(CopyPlan);
-        ui.rect(dup,hover==CopyPlan?active:steel);
+        ui.button(dup,hover==CopyPlan);
         ui.fit({dup.x+6,dup.y,dup.w-12,dup.h},17,t("Save as new"));
         auto del=ui.box(DeletePlan);
         ui.rect(del,hover==DeletePlan?steel:bg);
@@ -1219,9 +1222,9 @@ void Client::drawPanel() {
     HudPaint ui(*this);
     float x=ui.w*.5f,y=ui.h*.5f;
     int hover=action(cursor);
-    ui.rect({0,0,ui.w,ui.h},rgb(0x030a0f,182));
+    ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,182));
     if(panel==Panel::Maps) {
-        ui.panel({x-647,y-352,1294,704},rgb(0x0b161f,251));
+        ui.panel({x-647,y-352,1294,704},rgb(0x111416,251));
         ui.rect({x-647,y-352,154,4},ice);
         ui.text(x-617,y-329,14,"TITAN COMMAND",ice,0,true,2.1f);
         ui.fit({x-617,y-308,455,36},29,t("Skirmish"),white,0);
@@ -1277,7 +1280,7 @@ void Client::drawPanel() {
             const bool enabled=i<setup.players;
             const bool ally=setup.alliance[0]==setup.alliance[i];
             const Ink ink=enabled?faction(setup.colors[i]):line;
-            ui.rect({x+5,top-3,612,44},enabled?rgb(0x142530):rgb(0x101e27));
+            ui.rect({x+5,top-3,612,44},enabled?rgb(0x1c2023):rgb(0x161a1c));
             ui.rect({x+5,top-3,4,44},ink);
             ui.fit({x+16,top,26,38},16,two(i+1),ink);
             if(!enabled) {
@@ -1317,9 +1320,10 @@ void Client::drawPanel() {
         ui.rect({x-617,y+252,1234,1},line);
         ui.fit({x-617,y+268,668,54},18,t(valid?"Use the same letter for allies.":"Choose at least two teams."),valid?dim:red,0);
         auto back=ui.box(CancelMatch),start=ui.box(StartMatch);
-        ui.rect(back,hover==CancelMatch?active:steel);
+        ui.button(back,hover==CancelMatch);
         ui.fit({back.x+10,back.y,back.w-20,back.h},18,std::string(t("Cancel"))+"   ["+std::string(t("Esc"))+"]");
-        ui.rect(start,valid?(hover==StartMatch?white:ice):faint);
+        if(valid) ui.accent(start,hover==StartMatch);
+        else ui.rect(start,faint);
         ui.fit({start.x+10,start.y,start.w-20,start.h},19,std::string(t("Deploy"))+"   ["+std::string(t("Enter"))+"]",valid?bg:dim);
     } else if(panel==Panel::Languages) {
         ui.panel({x-199,y-256,398,536});
@@ -1374,13 +1378,14 @@ void Client::drawPanel() {
         ui.fit({x-216,y+8,432,31},17,"F1   "+std::string(t("Controls"))+"      /      F2   "+std::string(t("New battle")),dim);
         for(int a:{OpenSettings,ReturnHome}) {
             auto r=ui.box(a);
-            ui.rect(r,hover==a?active:steel);
-            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==OpenSettings?"Settings":"Main menu"),ice);
+            ui.button(r,hover==a);
+            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==OpenSettings?"Settings":"Main menu"),white);
         }
         for(int a:{Resume,Restart,Exit,Auto}) {
             auto r=ui.box(a);
-            ui.rect(r,hover==a?active:steel);
-            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==Resume?(end?"Skirmish":"Resume"):a==Restart?"Restart":a==Exit?"Quit game":"Watch demo"),a==Resume?ice:white);
+            if(a==Resume) ui.accent(r,hover==a);
+            else ui.button(r,hover==a);
+            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==Resume?(end?"Skirmish":"Resume"):a==Restart?"Restart":a==Exit?"Quit game":"Watch demo"),a==Resume?bg:white);
         }
     }
 }

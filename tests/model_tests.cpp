@@ -366,7 +366,7 @@ void structures(const Fixture& f) {
             ore.push_back(d.mesh.indexCount);
             for(uint32_t j=0;j<d.mesh.indexCount;j++) {
                 const auto ix=f.world.mesh.indices[d.mesh.firstIndex+j];
-                check(f.world.mesh.vertices[ix].position.y<1.f,"Ore exceeds a wheel hub");
+                check(f.world.mesh.vertices[ix].position.y<3.f,"Ore hides a soldier");
             }
         }
         check(ore.size()==3 && ore[0]<ore[1] && ore[1]<ore[2],

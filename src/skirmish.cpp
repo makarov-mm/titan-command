@@ -72,11 +72,14 @@ void Battle::updateDepots() {
         if(!yard.depot) continue;
         yard.contested=false;
         yard.worker=-1;
-        if(yard.hp<=0 || (yard.owner>=0 && defeated[yard.owner])) {
+        if(yard.hp<=0) {
             yard.owner=yard.capturing=-1;
             yard.progress=0;
-            if(yard.hp<=0) continue;
+            continue;
         }
+        // The defeat of an owner frees the post without undoing the work of
+        // another player who is already taking it.
+        if(yard.owner>=0 && defeated[yard.owner]) yard.owner=-1;
         const Vec3 center=lots[i].center;
         int claimant=-1;
         Unit* patient=nullptr;

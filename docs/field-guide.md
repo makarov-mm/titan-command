@@ -142,7 +142,7 @@ Each arena has **24 fields** with 4,800 units of ore apiece. All 40 cells in a f
 | Field | Credits per unit | Full 220-unit load | Whole field |
 |---|---:|---:|---:|
 | Gold | 1 | 220 | 4,800 |
-| Rich (red, blue and gold) | 3 | 660 | 14,400 |
+| Rich (violet, blue and teal) | 3 | 660 | 14,400 |
 
 Duels have six rich fields. Matches with three to eight players have four, near the center. A truck can mix ore grades. The colored crystals in its bed and the colored segment of its cargo bar show the rich fraction. A load of 100 rich and 120 ordinary units pays 420 credits.
 
@@ -319,7 +319,7 @@ Promotion preserves the current health percentage. Repair, lifting, boarding and
 
 **Minelayer.** **N** or **Lay mine** places a mine under each ready vehicle. An amber ring marks a fresh charge. It arms after two seconds, reloads in six seconds and needs 8 m of separation from allied mines. Friendly troops pass safely. Enemy ground units trigger the mine. Aircraft, hovercraft and ships pass over it. The blast deals up to 900 damage, tapering to zero at 13 m. Cover blocks the blast. The mine retains its layer's firepower at planting. Mines remain hidden from enemies and stay armed after losing the vehicle.
 
-**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
+**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. Deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
 
 | [Minelayer and fresh charge](../preview/Minelayer.png) | [HQ deployment grid](../preview/Crawler.png) | [Completed second Headquarters](../preview/ForwardHQ.png) |
 |---|---|---|

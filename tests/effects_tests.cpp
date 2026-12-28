@@ -103,30 +103,29 @@ void boundedHistory(Client& c) {
     }
     b.retireEffects(7.f);
     check(b.remains.empty(),"survivors after lifetime expiry");
-    // Reserved overlay buffers can stay warm. Their capacity must stop
+    // Reserved vertex buffers can stay warm. Their capacity must stop
     // growing even if the whole history is in the camera frustum.
-    c.hud.vertices=&c.frame.overlay;
     const auto p=b.bases[0];
     c.camera.focus=p;
     c.trails.assign(4096,Client::Trail{p,{2.4f,0,0},1,b.ticks-13,.71f});
     c.drawDust(b,c.camera,false);
-    check(c.frame.overlay.size()==900*6,"dust vertex cap");
-    const auto capacity=c.frame.overlay.capacity();
+    check(c.frame.sprites.size()==900*6,"dust vertex cap");
+    const auto capacity=c.frame.sprites.capacity();
     for(int pass=0;pass<150;++pass) {
-        c.frame.overlay.clear();
+        c.frame.sprites.clear();
         c.drawDust(b,c.camera,false);
-        check(c.frame.overlay.size()==5400 && c.frame.overlay.capacity()==capacity,"dust buffer grew");
+        check(c.frame.sprites.size()==5400 && c.frame.sprites.capacity()==capacity,"dust buffer grew");
     }
-    c.frame.overlay.clear();
+    c.frame.sprites.clear();
     c.trails.assign(1,Client::Trail{p,{0,0,2.9f},2,b.ticks-7,1});
     c.drawDust(b,c.camera,false);
-    check(c.frame.overlay.size()==6,"walker foot did not kick up dust");
-    c.frame.overlay.clear();
+    check(c.frame.sprites.size()==6,"walker foot did not kick up dust");
+    c.frame.sprites.clear();
     c.trails.front().tick=b.ticks-2*tickRate;
     c.drawDust(b,c.camera,false);
-    check(c.frame.overlay.empty(),"old contact still emitted dust");
+    check(c.frame.sprites.empty(),"old contact still emitted dust");
     std::cout<<"20,480 impact events, 51,200 wrecks, 150 saturated dust frames. "
-             <<scarBudget<<" scars, "<<remainsBudget<<" resting poses, "<<capacity<<" reserved overlay vertices.\n";
+             <<scarBudget<<" scars, "<<remainsBudget<<" resting poses, "<<capacity<<" reserved effect vertices.\n";
 }
 
 // Optional hardware run. Replay one deterministic engagement twice on a
@@ -148,7 +147,7 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
     if(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && cfg.adapter>=0 &&
        SUCCEEDED(factory->EnumAdapters1(UINT(cfg.adapter),&gpu))) gpu.As(&adapter);
     std::cout<<std::fixed<<std::setprecision(1);
-    std::cout<<"pass sec privateMiB gpuLocalMiB marksCapacity overlayCapacity trailOrigins scars remains\n";
+    std::cout<<"pass sec privateMiB gpuLocalMiB marksCapacity spriteCapacity trailOrigins scars remains\n";
     for(int pass=1;pass<=2;++pass) {
         c.exhibition.reset();
         c.menuOrigins.clear();
@@ -169,7 +168,7 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
             const bool local=adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info));
             std::cout<<pass<<' '<<frame/10<<' '<<memory.PrivateUsage/1048576.<<' '
                      <<(local?info.CurrentUsage/1048576.:-1.)<<' '<<c.frame.ground.capacity()<<' '
-                     <<c.frame.overlay.capacity()<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
+                     <<c.frame.sprites.capacity()<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
                      <<battle.remains.size()<<'\n';
         }
     }

@@ -14,7 +14,7 @@ layout(location=5) out vec3 localNormal;
 void main(){
     vec4 w = obj.model * vec4(p,1);
     world = w.xyz;
-    n = vec4(surfaceNormal(mat3(obj.model),normal.xyz),normal.w);
+    n = vec4(surfaceNormal(obj.model[0].xyz,obj.model[1].xyz,obj.model[2].xyz,normal.xyz),normal.w);
     params = obj.params;
     tint = livery(color,params);
     localPos = p;

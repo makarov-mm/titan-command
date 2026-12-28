@@ -14,11 +14,13 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <mutex>
 #include <fstream>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 namespace tc {
 namespace sound {
@@ -222,39 +224,64 @@ struct Audio::Impl {
     std::mutex mutex;
     sound::Mixer mixer;
     AudioQueueRef queue{};
-    static constexpr unsigned frames=512;
+    static constexpr unsigned frames=512, buffers=3;
+    // Shared with the callback under the mutex. After a second of silence the
+    // callback keeps its buffers here instead of mixing zeros until the exit.
+    std::array<AudioQueueBufferRef,buffers> parked{};
+    unsigned idle{}, quiet{};
+    bool lost{};
 
-    ~Impl() {
+    ~Impl() { close(); }
+    void close() {
+        // Disposal waits for a running callback, so the mutex must be free.
         if(queue) AudioQueueDispose(queue,true);
+        queue=nullptr;
+        idle=quiet=0;
+        lost=false;
     }
     static void fill(void* context,AudioQueueRef output,AudioQueueBufferRef buffer) {
         auto& self=*static_cast<Impl*>(context);
         {
             std::lock_guard lock(self.mutex);
-            self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
+            const bool active=self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
+            self.quiet=active?0:self.quiet+1;
+            if(self.quiet>sound::rate/frames && self.idle<buffers) {
+                self.parked[self.idle++]=buffer;
+                return;
+            }
         }
         buffer->mAudioDataByteSize=frames*8;
-        AudioQueueEnqueueBuffer(output,buffer,0,nullptr);
+        if(AudioQueueEnqueueBuffer(output,buffer,0,nullptr)) {
+            // The output device went away. The next cue opens a new queue.
+            std::lock_guard lock(self.mutex);
+            self.lost=true;
+        }
     }
     // Called on the game thread. Silent captures and tests never open a device.
     void startOutput() {
-        if(queue) return;
+        std::unique_lock lock(mutex);
+        const auto waiting=parked;
+        const auto count=std::exchange(idle,0u);
+        const bool reopen=lost;
+        quiet=0;
+        lock.unlock();
+        if(reopen) close();
+        if(queue) {
+            for(unsigned i=0;i<count;++i) fill(this,queue,waiting[i]);
+            return;
+        }
         AudioStreamBasicDescription fmt{sound::rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,
                                         8,1,8,2,32,0};
         if(AudioQueueNewOutput(&fmt,fill,this,nullptr,nullptr,0,&queue)) return;
-        for(int i=0;i<3;++i) {
+        for(unsigned i=0;i<buffers;++i) {
             AudioQueueBufferRef buffer{};
             if(AudioQueueAllocateBuffer(queue,frames*8,&buffer)) {
-                AudioQueueDispose(queue,true);
-                queue=nullptr;
+                close();
                 return;
             }
             fill(this,queue,buffer);
         }
-        if(AudioQueueStart(queue,nullptr)) {
-            AudioQueueDispose(queue,true);
-            queue=nullptr;
-        }
+        if(AudioQueueStart(queue,nullptr)) close();
     }
 };
 #else

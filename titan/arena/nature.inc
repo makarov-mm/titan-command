@@ -1,7 +1,7 @@
 // Keep tall scenery outside the camera overhang. The ruins use the same
 // terrain-adjusted bounds as the simulation.
-constexpr Vec3 sandstone{.95f,.56f,.23f}, limestone{.43f,.39f,.27f};
-constexpr Vec3 fern{.13f,.46f,.047f}, forest{.034f,.19f,.057f};
+constexpr Vec3 sandstone{.60f,.455f,.30f}, limestone{.345f,.325f,.255f};
+constexpr Vec3 fern{.150f,.235f,.055f}, forest{.040f,.088f,.030f};
 
 Vec3 radial(float a) { return {std::cos(a),0,std::sin(a)}; }
 
@@ -52,7 +52,7 @@ void palm(Yard& b,Vec3 p,float height,Rng& rng,bool detail) {
     fronds(b,last,height*.51f,detail?11:8,detail?5:3,rng);
 }
 
-void canopy(Yard& b,Vec3 p,float r,Rng& rng);
+void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves);
 void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
     const bool jungle=arena==Arena::Jungle;
     const auto base=b.transform;
@@ -157,8 +157,8 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
         for (int tree=0;tree<2+id%6;++tree) {
             const float radius=grove.range(.22f,.46f)*std::min(h.x,h.z);
             Vec3 root{grove.range(-.77f,.77f)*h.x,top,grove.range(-.77f,.77f)*h.z};
-            canopy(b,root+up*radius*.15f,radius,grove);
-            if (tree%2==0) canopy(b,root+radial(tree*2.4f)*radius*.76f+up*radius*.37f,.85f*radius,grove);
+            canopy(b,root+up*radius*.15f,radius,grove,detail?150:40);
+            if (tree%2==0) canopy(b,root+radial(tree*2.4f)*radius*.76f+up*radius*.37f,.85f*radius,grove,detail?120:30);
         }
         for (int i=0;i<2+id%3;++i) {
             const Vec3 foot{h.x*plants.range(-.86f,.86f),top-.3f,h.z*plants.range(-.86f,.86f)};
@@ -264,7 +264,7 @@ void soil(WorldData& w,bool jungle) {
                 b.paint(lerp(tint,high,.52f*smoothstep(3.f,11.f,y))*(1+.25f*grain),M::Deck);
             } else {
                 // Keep variation broader than the coarsest exterior grid interval.
-                const Vec3 backdrop=jungle?Vec3{.054f,.185f,.065f}:Vec3{.78f,.51f,.28f};
+                const Vec3 backdrop=jungle?Vec3{.062f,.092f,.034f}:Vec3{.78f,.51f,.28f};
                 b.paint(backdrop*(1+.47f*fbm(x/163,z/178,2,78)),M::Concrete);
             }
             const auto k=b.vertex({x,y,z},n,{jungle?-1.f:-2.f,0});
@@ -280,15 +280,37 @@ void soil(WorldData& w,bool jungle) {
 }
 
 // Irregular interlocking tree crowns fill the gap between palms and distant hills.
-void canopy(Yard& b,Vec3 p,float r,Rng& rng) {
+// A dark core carries the volume of the crown. Loose sprays of leaves
+// around it break up the outline and catch the light one by one.
+void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
     const Vec3 tint=lerp(forest,fern,rng.range(0,.64f));
+    for (int i=0;i<leaves;++i) {
+        // Even spacing over the upper three quarters of the crown.
+        const float y=1-1.5f*(i+.5f)/leaves;
+        const Vec3 outward=normalize(radial(2.39996f*i+rng.range(-.4f,.4f))*std::sqrt(std::max(0.f,1-y*y))+up*y);
+        const Vec3 at=p+Vec3{outward.x,outward.y*.74f,outward.z}*(r*rng.range(.84f,1.09f));
+        const Vec3 along=normalize(cross(outward,radial(rng.range(0,2*pi)))+outward*rng.range(-.15f,.55f));
+        const Vec3 across=normalize(cross(along,outward));
+        const float size=rng.range(.55f,1.05f)*std::clamp(r*.24f,.8f,2.4f);
+        const Vec3 n=normalize(outward+up*.35f+across*rng.range(-.4f,.4f));
+        const Vec3 hue=lerp(tint,fern,rng.range(0.f,.75f))*(rng.range(.62f,1.30f)*(.72f+.34f*std::max(0.f,y)));
+        b.paint(hue*.72f,M::Concrete);
+        const auto k=b.vertex(at-along*size,n,{});
+        b.paint(hue,M::Concrete);
+        b.vertex(at+across*(size*.52f),n,{});
+        b.vertex(at+along*size,n,{});
+        b.vertex(at-across*(size*.52f),n,{});
+        // Visible from both sides.
+        for(const auto& f:{std::array{0,1,2},std::array{0,2,3},std::array{2,1,0},std::array{3,2,0}})
+            b.triangle(k+f[0],k+f[1],k+f[2]);
+    }
     constexpr int n=8;
     for (int j=0;j<4;++j) {
         const float angle=pi*(.002f+.332f*j);
         for (int i=0;i<n;++i) {
             Vec3 normal=radial(2*pi*i/n)*std::sin(angle)+up*std::cos(angle);
-            b.paint(tint*(1.12f-.24f*j)*rng.range(.65f,1.31f),M::Concrete);
-            Vec3 v=normal*r*rng.range(.79f,1.13f);
+            b.paint(tint*(.74f-.14f*j)*rng.range(.7f,1.2f),M::Concrete);
+            Vec3 v=normal*r*rng.range(.74f,.98f);
             v.y*=.71f;
             auto k=b.vertex(p+v,normal,{0,0});
             if (j) {
@@ -332,7 +354,7 @@ void rainforest(WorldData& w) {
             b.cylinder({x,-4,z},{x,h,z},2.1f,1.3f,6,false);
             for (int k=0;k<4;++k) {
                 Vec3 p{x+rng.range(-7,7),h+rng.range(-9,6),z+rng.range(-7,7)};
-                canopy(b,p,rng.range(9,17),rng);
+                canopy(b,p,rng.range(9,17),rng,22);
             }
         }
         chunk(w,b,false);
@@ -343,7 +365,7 @@ void rainforest(WorldData& w) {
                 const float x=start+j+rng.range(-5,5);
                 const float depth=rng.range(26,42), height=rng.range(9,17);
                 palm(edge,{x,-1,-depth},height,rng,false);
-                canopy(edge,{x,3,-24},rng.range(6,11),rng);
+                canopy(edge,{x,3,-24},rng.range(6,11),rng,40);
             }
             for (float j=2;j<120;j+=5) {
                 const float depth=rng.range(1,5), radius=rng.range(2,5);

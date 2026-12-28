@@ -318,7 +318,7 @@ MeshRange binArmor(WorldData& world,int team) {
 MeshRange load(WorldData& world,int team,float rich) {
     Kit b(team);
     Rng rng(421);
-    const auto baseColor=rich>.5f?metal({.23f,.22f,.26f}):metal({.74f,.38f,.017f});
+    const auto baseColor=rich>.5f?metal({.23f,.22f,.26f}):metal({.42f,.21f,.030f});
     b.plate(baseColor,{0,.71f,0},{2.83f,.71f,2.38f},.27f);
     // Each scoop drops several broken pieces around one impact. Stack inward
     // from the sides so a full load rises in a rough ridge down the center.
@@ -330,9 +330,9 @@ MeshRange load(WorldData& world,int team,float rich) {
             const float y=2.86f-.12f*dx*dx-.14f*dz*dz+rng.range(-.14f,.31f);
             const float r=rng.range(.26f,.58f);
             const bool gem=rng.unit()<rich;
-            const auto pigment=gem?gemColors[(i+j)%3]:Vec3{1,rng.range(.46f,.77f),.03f};
+            const auto pigment=gem?gemColors[(i+j)%3]:Vec3{.70f,rng.range(.29f,.44f),.045f};
             b.at(T({dx,y-.57f,dz})*ry(rng.range(0,2*pi))*rz(rng.range(-.69f,.69f)),[&]{
-                b.stack(metal(pigment),-up*.66f,.91f,r*.85f,r,5);
+                b.stack(metal(pigment*.55f),-up*.66f,.91f,r*.85f,r,5);
                 b.stack(tinted(Material::Neon,pigment*.84f),up*.25f,r*.79f,r,.044f,5);
             });
         }
@@ -1081,14 +1081,14 @@ void Models::setColors(Frame& frame, const Battle& battle) const {
     // Hull paint, contrasting recognition stripes, lights and ground rings.
     // Colors follow the setup menu order. All values here are linear RGB.
     constexpr Paint palette[maxPlayers]{
-        {{.025f,.22f,.63f,0}, {.86f,.90f,.92f,0}, {.042f,.46f,1,0}}, // blue
-        {{.67f,.023f,.017f,0}, {.99f,.53f,.035f,0}, {1,.085f,.046f,0}}, // red
-        {{.017f,.49f,.095f,0}, {.81f,.96f,.86f,0}, {.067f,.92f,.23f,0}}, // green
-        {{.98f,.69f,.021f,0}, {.03f,.043f,.062f,0}, {1,.8f,.056f,0}}, // yellow
-        {{.36f,.063f,.79f,0}, {.87f,.80f,.99f,0}, {.49f,.19f,1,0}}, // violet
-        {{.99f,.225f,.014f,0}, {.064f,.036f,.024f,0}, {1,.32f,.036f,0}}, // orange
-        {{.008f,.71f,.72f,0}, {.019f,.062f,.13f,0}, {.02f,.95f,1,0}}, // cyan
-        {{.87f,.046f,.39f,0}, {.99f,.86f,.91f,0}, {1,.14f,.58f,0}} // pink
+        {{.034f,.145f,.420f,0}, {.62f,.66f,.70f,0}, {.050f,.42f,1,0}}, // blue
+        {{.430f,.028f,.020f,0}, {.72f,.46f,.10f,0}, {1,.085f,.046f,0}}, // red
+        {{.036f,.260f,.062f,0}, {.62f,.72f,.60f,0}, {.075f,.90f,.20f,0}}, // green
+        {{.560f,.360f,.022f,0}, {.045f,.048f,.052f,0}, {1,.68f,.05f,0}}, // yellow
+        {{.205f,.052f,.470f,0}, {.66f,.60f,.76f,0}, {.46f,.18f,1,0}}, // violet
+        {{.580f,.135f,.014f,0}, {.055f,.045f,.040f,0}, {1,.30f,.035f,0}}, // orange
+        {{.016f,.400f,.425f,0}, {.040f,.070f,.085f,0}, {.03f,.88f,1,0}}, // cyan
+        {{.500f,.040f,.215f,0}, {.74f,.64f,.68f,0}, {1,.14f,.52f,0}} // pink
     };
     for(int id=0;id<maxPlayers;++id)
         frame.scene.paint[id]=palette[std::clamp(battle.color(id),0,maxPlayers-1)];
@@ -1106,7 +1106,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         for(int i=0;i<(e.phase==3?29:15);++i) {
             float angle=rng.range(0,2*pi);
             const Vec3 dir{std::sin(angle),0,std::cos(angle)};
-            const auto start=e.to+dir*(e.baseYaw*rng.range(.06f,.76f));
+            const auto start=e.to+Vec3{dir.x*e.extent.x,0,dir.z*e.extent.z}*rng.range(.06f,.86f);
             const float size=rng.range(.32f,1.08f), speed=rng.range(3.43f,13.8f);
             const float lift=rng.range(3.f,16.f);
             const float age=std::max(0.f,e.age-rng.range(0,.15f));

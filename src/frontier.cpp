@@ -23,9 +23,12 @@ const char* Battle::deployIssue(int id) const {
 
 const char* Battle::deployHQ(int id) {
     if(const auto* issue=deployIssue(id)) return issue;
-    const Vec3 p=find(id)->pos;
+    const auto* crawler=find(id);
+    const Vec3 p=crawler->pos;
+    const float health=crawler->hp/crawler->maxHp;
     std::erase_if(units,[id](const Unit& u){return u.id==id;});
     place(Structure::HQ,0,p,true);
+    buildings.back().hp*=health; // Deployment does not repair battle damage.
     buildGraph();
     refresh();
     updateSight();
@@ -113,7 +116,7 @@ void Battle::updateMines() {
             const float edge=std::max(0.f,planar(u.pos,m.pos)-6.f);
             dealDamage(m.source,m.team,u.id,900.f*m.power*(1.f-edge/7.f));
         }
-        effects.push_back({Fx::Explosion,m.pos,m.pos,m.team,0,1.f,Role::Minelayer});
+        effects.push_back({Fx::Explosion,m.pos,m.pos,m.team,0,2.4f,Role::Minelayer});
         return true;
     });
 }

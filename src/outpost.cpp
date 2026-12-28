@@ -725,23 +725,45 @@ void vein(WorldData& world, std::array<MeshRange,37>& veinMesh,bool rich) {
     }
     veinMesh[0]={first,b.mesh.indexCount()};
     // Traverse all 36 stratified samples in a coprime stride. Each clump
-    // disappears as a unit and never rises above a wheel hub.
+    // disappears as a unit. A third are growths with smaller prisms leaning
+    // away from them, then come single shards and low nuggets. The tallest
+    // reach the waist of a soldier, who stays visible between them.
     for (int i=0;i<36;i++) {
-        const int j=i*13%36;
-        const auto jitter=[&](int k) {return 1.53f*(k-2.5f)+rng.range(-.41f,.41f);};
+        const int j=i*13%36, kind=i%3;
+        const auto jitter=[&](int k) {return 1.62f*(k-2.5f)+rng.range(-.62f,.62f);};
         const Vec3 root{jitter(j%6),0,jitter(j/6)};
-        const float h=rng.range(.41f,.89f), r=rng.range(.28f,.53f);
-        b.stack(metal({.46f,.22f,.045f}),root-up*.18f,.31f,r*1.69f,r,6);
-        const auto shard=[&](Vec3 pos,float scale) {
-            b.at(T(pos)*ry(rng.range(0,2*pi))*rz(rng.range(.06f,.53f)),[&]{
-                const float w=r*scale,y=h*scale;
-                const auto gem=gemColors[(j+j/4)%3];
-                b.stack(rich?metal(gem):hazard,-up*.1f,y*.69f+.11f,w,w*.81f,5);
-                b.stack(tinted(Material::Neon,rich?gem:Vec3{.81f,.48f,.021f}),up*(y*.69f),y*.31f,w*.82f,.02f,5);
+        const auto gem=rich?gemColors[(j+j/4)%3]:Vec3{.80f,.36f,.030f};
+        const float turn=rng.range(0,2*pi);
+        const auto shard=[&](Vec3 pos,float h,float w,float heading,float lean) {
+            // Dark at the foot, clear and lit from inside at the tip.
+            b.at(T(pos)*ry(heading)*rz(lean),[&]{
+                b.stack(tinted(Material::PaintedMetal,gem*.16f),-up*.15f,h*.28f+.15f,w*.92f,w,5);
+                b.stack(tinted(Material::PaintedMetal,gem*.58f),up*(h*.28f),h*.34f,w,w*.74f,5);
+                b.stack(tinted(Material::Neon,rich?gem:Vec3{.86f,.47f,.055f}),up*(h*.62f),h*.38f,w*.74f,.03f,5);
             });
         };
-        shard(root,1.f);
-        if (i%3) shard(root+right*(r*.94f)+back*(i%2?.28f:-.28f),.67f);
+        if(kind==0) {
+            const float h=rng.range(1.75f,2.75f), w=rng.range(.42f,.64f);
+            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.46f,w*2.5f,w*1.3f,7);
+            shard(root,h,w,turn,rng.range(.06f,.27f));
+            for(int k=0;k<4;++k) {
+                const float a=turn+1.f+k*1.5f+rng.range(-.35f,.35f), scale=rng.range(.30f,.64f);
+                shard(root+Vec3{std::cos(a),0,-std::sin(a)}*(w*1.2f),h*scale,w*(.35f+.5f*scale),a,rng.range(-.62f,-.30f));
+            }
+        } else if(kind==1) {
+            const float h=rng.range(.95f,1.6f), w=rng.range(.26f,.40f);
+            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.34f,w*2.6f,w*1.3f,6);
+            shard(root,h,w,turn,rng.range(.12f,.40f));
+            const float a=turn+rng.range(2.f,4.f);
+            shard(root+Vec3{std::cos(a),0,-std::sin(a)}*(w*1.4f),h*.55f,w*.72f,a,rng.range(-.55f,-.35f));
+        } else {
+            // Half-buried rock shot through with ore.
+            const float w=rng.range(.34f,.62f);
+            b.at(T(root)*ry(turn)*rz(rng.range(-.3f,.3f)),[&]{
+                b.stack(metal({.105f,.080f,.058f}),-up*.22f,w*.5f+.22f,w*1.2f,w,6);
+                b.stack(tinted(Material::PaintedMetal,gem*.50f),up*(w*.5f),w*.42f,w*.92f,w*.42f,5);
+            });
+        }
         veinMesh[i+1]={first,b.mesh.indexCount()};
     }
     b.appendTo(world);

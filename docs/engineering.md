@@ -21,17 +21,21 @@
 | Fixed camera, projection and cursor rays | [camera.hpp](../src/camera.hpp) |
 | Adapter selection, renderer lifecycle and PNG encoding | [graphics.cpp](../src/graphics.cpp) and [backend.hpp](../src/backend.hpp) |
 | Vulkan and OpenGL | [renderer.cpp](../src/renderer.cpp), [opengl.cpp](../src/opengl.cpp) and [GLSL conversion](../cmake/glshader.cmake) |
-| Direct3D 11, WARP and Direct3D 12 | [d3d11.cpp](../src/d3d11.cpp), [d3d12.cpp](../src/d3d12.cpp) and [HLSL](../shaders/command.hlsl) |
+| Direct3D 11, WARP and Direct3D 12 | [d3d11.cpp](../src/d3d11.cpp), [d3d12.cpp](../src/d3d12.cpp) and the HLSL entry points for the [world and HUD](../shaders/command.hlsl) and for the [screen passes](../shaders/screen.hlsl) |
 | Inline ray queries | [Vulkan geometry](../src/vulkan_rays.inc), [GLSL](../shaders/rays.glsl), [DXR geometry](../src/dxr12.inl) and [HLSL](../shaders/dxr.hlsli) |
-| Terrain materials, bumps and roads | [ground.glsl](../shaders/ground.glsl) |
-| Lighting, water, team colors and ground marks | [scene.frag](../shaders/scene.frag) and [common.glsl](../shaders/common.glsl) |
+| Rules and aliases for shader code shared by all backends | [dialect.glsl](../shaders/dialect.glsl) and [dialect.hlsli](../shaders/dialect.hlsli) |
+| Terrain materials, roads, ground marks and water | [ground.glsl](../shaders/ground.glsl), [marks.glsl](../shaders/marks.glsl) and [water.glsl](../shaders/water.glsl) |
+| Coatings, masonry, rock, wear and illumination | [finish.glsl](../shaders/finish.glsl), [surface.glsl](../shaders/surface.glsl), [light.glsl](../shaders/light.glsl) and [daylight.glsl](../shaders/daylight.glsl) |
+| Common pixel stage and team colors | [shade.glsl](../shaders/shade.glsl) and [common.glsl](../shaders/common.glsl) |
+| Sky visibility, bloom, exposure and grading | [post.glsl](../shaders/post.glsl), [grade.glsl](../shaders/grade.glsl) and the pass list in [backend.hpp](../src/backend.hpp) |
 | Planar reflections | [reflection.vert](../shaders/reflection.vert) and [reflection.frag](../shaders/reflection.frag) |
 | Specialist units, boarding, siege transitions and sonar | [special.cpp](../src/special.cpp), [expedition.inc](../src/expedition.inc), [vision.cpp](../src/vision.cpp) |
 | Automatic recovery, pad approach and bay arbitration | [rescue.cpp](../src/rescue.cpp) |
 | Battlefield history and memory bounds | [aftermath.cpp](../src/aftermath.cpp), [stress test](../tests/effects_tests.cpp), [measurements](effects.md) |
-| Building geometry, terrain placement, units and effects | [outpost.cpp](../src/outpost.cpp), [models.cpp](../src/models.cpp) and [effects.cpp](../src/effects.cpp) |
+| Building geometry, terrain placement and units | [outpost.cpp](../src/outpost.cpp) and [models.cpp](../src/models.cpp) |
+| Smoke, fire, sparks and light from explosions | [effects.cpp](../src/effects.cpp), [sprites.hpp](../src/sprites.hpp) and [sprite.glsl](../shaders/sprite.glsl) |
 | Text, icons, sidebar, Workshop and hit boxes | [hud.cpp](../src/hud.cpp), [interface.cpp](../src/interface.cpp) and [layout_ui.hpp](../src/layout_ui.hpp) |
-| Model portraits and locked cards | [portraits.cpp](../src/portraits.cpp) and [hud.frag](../shaders/hud.frag) |
+| Model portraits and locked cards | [portraits.cpp](../src/portraits.cpp) and [overlay.glsl](../shaders/overlay.glsl) |
 | Language catalog and local persistence | [i18n.cpp](../src/i18n.cpp) and [profile.cpp](../src/profile.cpp) |
 | Procedural audio, WASAPI and AudioQueue output | [mixer.hpp](../src/mixer.hpp) and [audio.cpp](../src/audio.cpp) |
 
@@ -95,18 +99,18 @@ Every pixel defines a ray through the focus plane. Building selection intersects
 
 The five outdoor sectors use physical heightfields. Pier 07 keeps a level industrial quay. [Terrain](../titan/arena/terrain.hpp) divides each 1,200 m square into 300 × 300 cells with two triangles per 4 m cell. The mesh, foot placement, cursor picking and projectile sweeps use the same heights. Generation smooths the grid, levels the eight construction yards and tapers the terrain to a flat bank. Building skirts extend below the center height to meet the downhill side of a foundation. The signed distance to the shoreline uses a separate 1 m grid.
 
-[Ground shading](../shaders/ground.glsl) adds finer detail in world coordinates so adjacent chunks meet cleanly. The `relief` function returns a noise value and its two analytic derivatives. The material combines those slopes with the mesh normal for bump lighting. Fine detail fades as the projected area of a pixel grows. These small surface features affect shading only.
+[Ground shading](../shaders/ground.glsl) adds finer detail in world coordinates so adjacent chunks meet cleanly. The `relief` function returns a noise value and its two analytic derivatives. The material combines those slopes with the mesh normal for bump lighting. `resolved` fades each octave out before it gets smaller than a pixel, and the finest two are skipped entirely at that point. These small surface features affect shading only.
 
 | Sector | Material details |
 |---|---|
-| Pier 07 | Concrete slabs, chipped joints, fractures, drains and worn pedestrian crossings |
-| Red Canyon | Sandstone strata and eroded shelves |
-| Polar Station | Windblown drifts and smoother blue crust |
-| Jungle Ruins | Exposed soil, leaf litter and patches of vegetation |
-| Wind Cape | Graded concrete aprons blending into turf |
-| Sahara | Wind ripples on dune faces and darker sand in troughs |
+| Pier 07 | Concrete slabs of different ages, chipped joints, cracks, oil stains and worn pedestrian crossings |
+| Red Canyon | Sandstone shelves between drifts of coarse red sand, with loose stones |
+| Polar Station | Wind-carved snow over patches of bare blue ice |
+| Jungle Ruins | Tufts of grass, trampled soil and leaf litter |
+| Wind Cape | Concrete aprons with turf growing out of the joints |
+| Sahara | Long dunes with fine ripples on the windward side |
 
-Keep the road centers and moisture function in `roads` aligned with [surfaceAt](../src/logistics.cpp). The simulation uses a 9 m road half-width and a mud threshold of 1.08. The shader blends the shoulders with loose aggregate and adds tire wear, skid arcs, worn paint, gutters, crater scars and puddles. The minimap uses the simulation’s surface classes.
+Keep the road centers and moisture function in `roads` aligned with [surfaceAt](../src/logistics.cpp). The simulation uses a 9 m road half-width and a mud threshold of 1.08. The shader blends the shoulders with loose aggregate and adds tire wear, skid arcs, worn paint, curbs, crater scars and puddles. The minimap uses the simulation’s surface classes.
 
 ### Ruined districts and roads
 
@@ -120,9 +124,9 @@ On a sector change the client builds the arena and model library, uploads vertic
 
 The external art file [arenas.bmp](../assets/arenas.bmp) contains a 3 × 2 sheet of sector previews. Keep the uncompressed 24-bit BGR format and bottom-up row order. [HUD initialization](../src/hud.cpp) combines it with GDI glyphs, model portraits and six generated minimaps in a 4096 × 2048 RGBA8 atlas (32 MiB). The live title scene uses the same procedural world geometry and materials as a match.
 
-[Portrait generation](../src/portraits.cpp) builds an extra model library at HUD initialization. A CPU rasterizer transforms articulated meshes, clips buried building foundations and depth-tests shaded triangles at 288 × 288 pixels. It downsamples each tile to 144 × 144 in the portrait region of the atlas. The sheet includes structures, preset units, 96 custom combat rigs, eight Harvesters and six configurations each for ships and aircraft. Keep `portraitId` and the enumeration in `bakePortraits` consistent when changing parts. Production, selection, control groups and the Workshop share the tiles. `hud.frag` desaturates locked portraits, so they need no duplicate texture.
+[Portrait generation](../src/portraits.cpp) builds an extra model library at HUD initialization. A CPU rasterizer transforms articulated meshes, clips buried building foundations and depth-tests shaded triangles at 288 × 288 pixels. A depth-based ambient shade and the filmic curve of the renderer finish each tile, which is stored at 144 × 144 in the portrait region of the atlas. Up to eight threads share the cards. The sheet includes structures, preset units, 96 custom combat rigs, eight Harvesters and six configurations each for ships and aircraft. Keep `portraitId` and the enumeration in `bakePortraits` consistent when changing parts. Production, selection, control groups and the Workshop share the tiles. [overlay.glsl](../shaders/overlay.glsl) desaturates locked portraits, so they need no duplicate texture, and averages the footprint of an icon drawn below its native size.
 
-The [32-byte vertex](../titan/world/mesh.hpp) contains position, packed normal and ambient occlusion, UV, square-root RGB and a material index. Mesh baking and the shaded vertex stages use signed cofactors to transform normals under nonuniform scales and reflections. Local coordinates keep cladding seams, rust, wear and grime attached to their surfaces. `Paint` entries carry hull, stripe and lamp colors for each owner. Keep [renderer.hpp](../src/renderer.hpp), [common.glsl](../shaders/common.glsl) and [command.hlsl](../shaders/command.hlsl) in sync with the HUD palette.
+The [32-byte vertex](../titan/world/mesh.hpp) contains position, packed normal and ambient occlusion, UV, square-root RGB and a material index. Mesh baking and the shaded vertex stages use signed cofactors to transform normals under nonuniform scales and reflections. Local coordinates keep cladding seams, rust, wear and grime attached to their surfaces. `Paint` entries carry hull, stripe and lamp colors for each owner. The team color covers upper plates and leaves the sides in dark primer. `View` in [common.glsl](../shaders/common.glsl) is the only shader-side copy of `Uniforms` in [renderer.hpp](../src/renderer.hpp). Change both together.
 
 The [Gunboat](../src/gunboat.hpp) has separate transforms for the hull, stabilized turret, twin barrels and rotating scanner. The hull includes a shaped bow, armored jet pods, transom nozzles, rails and a glazed wheelhouse. The wider deck adds pontoons. A missile rack or rotating jammer array can replace the gun mount. Its motion depends on speed and time. The simulation and model use the same barrel transform for elevation, recoil and muzzle position. [Defense mounts](../src/battery.hpp) follow the same principle.
 
@@ -138,9 +142,11 @@ Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%
 | OpenGL 4.1 (macOS) | Native | 3072² | Planar reflections and up to 4× MSAA |
 | Vulkan 1.3 | Native | 3072² | Planar reflections, optional ray queries and up to 4× MSAA |
 | OpenGL 4.3 (Windows) | Native | 3072² | Planar reflections and up to 4× MSAA |
-| [Direct3D 12](dx12.md) | Native or Lite budget of 1440 × 810 | 3072² or 1024² | Optional DXR and up to 4× MSAA at native size, FXAA at both sizes |
-| [Direct3D 11](dx11.md) | Native from 4 GiB dedicated VRAM, otherwise a 1920 × 1080 budget. Lite uses 1440 × 810 | 3072² native or 1024² | Up to 4× MSAA at native size, FXAA |
+| [Direct3D 12](dx12.md) | Native or Lite budget of 1440 × 810 | 3072² or 1024² | Sky reflections, optional DXR and up to 4× MSAA at native size. FXAA in Lite |
+| [Direct3D 11](dx11.md) | Native from 4 GiB dedicated VRAM, otherwise a 1920 × 1080 budget. Lite uses 1440 × 810 | 3072² native or 1024² | Sky reflections and up to 4× MSAA at native size, FXAA below |
 | WARP | 1152 × 648 budget | 512² | Software rasterization with up to 2× MSAA |
+
+The native modes use the [full pipeline](#lighting-and-water) with linear light, bloom and sky visibility. Direct3D 11 below 4 GiB, both Lite modes and WARP finish their colors in the scene shader. This reduced pipeline shares the materials, light and effects, with fewer noise octaves and six point lights.
 
 All paths use the same camera, sight data, selection logic and output-size HUD. The Direct3D paths preserve aspect ratio and use the listed pixel budgets as area limits. An ultrawide frame can therefore exceed the reference width while using fewer rows. The HUD is drawn after reconstruction. DX11 and WARP omit sun shadows when the device lacks depth comparison sampling.
 
@@ -152,23 +158,33 @@ Each ray backend builds acceleration structures from the submitted meshes and cu
 
 The Vulkan renderer matches the requested adapter and checks dynamic rendering and color and depth format support. Windowed rendering also requires a graphics queue that can present to the surface, the swapchain extension, a BGRA8 UNORM surface with an sRGB nonlinear color space and transfer destination support.
 
-The Vulkan command buffer prepares acceleration structures when needed and runs three rendering passes in order. OpenGL uses the same raster material model and pass order, with a clip-depth remap and a vertical flip for presentation.
+Every backend draws a frame in the same order. Vulkan and Direct3D 12 prepare acceleration structures first when ray tracing is on. OpenGL remaps clip depth and flips the finished picture for presentation.
 
-1. **Sun shadow.** A 3072 × 3072 reverse-depth map covers the visible ground with padding for nearby casters. The client snaps the light projection to texels to limit shimmer while panning. The material shader averages a 3 × 3 neighborhood of depth comparisons.
-2. **Planar reflection.** A single-sample color target at half width and half height has its own depth buffer. The vertex shader mirrors shadow-casting geometry across Y = 0.04 m with `y′ = 0.08 − y`. The fragment shader discards submerged geometry. Clear pixels remain transparent. The pass uses simplified lighting and the current player colors. The Workshop skips reflected draws.
-3. **Scene and HUD.** Directional light, cool skylight, warm terrain bounce, contact shadows and material highlights illuminate the scene. The HUD blends over the world. The main pass uses four samples when supported. A resolved BGRA8 image feeds presentation or PNG readback.
+1. **Sun shadow.** A 3072 × 3072 reverse-depth map covers the visible ground with padding for nearby casters. The client snaps the light projection to texels to limit shimmer while panning. The material shader averages a 4 × 4 neighborhood of depth comparisons with tent weights.
+2. **Planar reflection.** Vulkan, OpenGL and Metal draw it when no rays are traced. A single-sample color target at half width and half height has its own depth buffer. The vertex shader mirrors shadow-casting geometry across Y = 0.04 m with `y′ = 0.08 − y`. The fragment shader discards submerged geometry and the terrain itself, whose relief would otherwise shine through puddles on a slope. Clear pixels remain transparent. The Workshop skips reflected draws.
+3. **Scene.** The world goes into a multisampled RGBA16F target in linear light. [encoding.glsl](../shaders/encoding.glsl) stores `c / (1 + max(c))`, so averaging four samples keeps the edges of bright objects clean. Alpha holds the world height of the surface. A surface has an albedo, roughness and metalness. The sun uses a Trowbridge-Reitz lobe, and the sky gradient and bounced ground light differ per sector. Up to sixteen point lights come from explosions, fires, muzzle flashes and welding. Then smoke, fire, sparks and shockwaves blend over the scene against its depth buffer.
+4. **Screen passes.** `post::passes` in [backend.hpp](../src/backend.hpp) lists them once for all backends. Under the fixed camera the world height is enough to recover the position of a pixel, so the half-size sky visibility pass needs no depth resolve. It darkens the ground between houses and the foot of a wall. Six bloom levels spread the light of hot pixels. The last pass applies both, sets the exposure of the sector, runs the filmic curve with split toning and adds a dither below one code value.
+5. **HUD.** The interface is drawn at display resolution over the finished picture, into multisampled display colors where available. The resolved image feeds presentation or PNG readback.
 
-Navigation uses Y = 0. The water surface sits 4 cm above it to cover deck markings. `waveBand` evaluates gradient noise on a triangular lattice and returns height and analytic slopes. Four bands travel along different axes and at different speeds. Broad swells distort the smaller ripples. Local wind strength modulates chop and foam. This breaks up repeating rows of highlights at gameplay height. The combined slopes distort the reflected image. A view-angle term controls the blend with the water color. Uncovered pixels and screen edges fade into a sky gradient. Signed shore distance controls shallows, foam and the transition to deep water. Wet ground near sea level samples the same reflection, fading to sky highlights on higher terrain. The raster path uses one shared height for all puddles. With ray queries active, the shader traces reflections from the surface at each pixel.
+### Shared shader code
+
+The `.glsl` files hold materials, light, effects and screen passes for every backend. Vulkan and OpenGL include them directly and Metal translates them with SPIRV-Cross. Direct3D compiles the same text, because [dialect.hlsli](../shaders/dialect.hlsli) maps the GLSL names to HLSL. That works as long as shared code avoids matrix operators, vector constructors with a single argument, array literals and derivatives inside a branch. [dialect.glsl](../shaders/dialect.glsl) repeats these rules next to the macros that replace such constructs. Constants in a ternary need care too. DXC types an expression like `flag ? 1. : 0.` as double, and some GPUs have no double precision.
+
+Entry points stay separate, as they declare the bindings of their API. [shade.glsl](../shaders/shade.glsl) calls four hooks that each of them supplies: `planarMirror`, or `raySun`, `raySky` and `rayMirror` with ray tracing. `TC_LITE` selects the reduced pipeline of Direct3D.
+
+Navigation uses Y = 0. The water surface sits 4 cm above it to cover deck markings. `waveBand` evaluates gradient noise on a triangular lattice and returns height and analytic slopes. Four bands travel along different axes and at different speeds. Broad swells distort the smaller ripples. Local wind strength modulates chop and foam. This breaks up repeating rows of highlights at gameplay height. The combined slopes distort the reflected image. A Fresnel term controls the blend with the light scattered back out of the water. Uncovered pixels and screen edges fade into a sky gradient. Signed shore distance controls shallows, surf and the transition to deep water. Wet ground near sea level samples the same reflection, fading to sky highlights on higher terrain. The raster path uses one shared height for all puddles. With ray queries active, the shader traces reflections from the surface at each pixel.
 
 ### Ground marks and effects
 
-`Client::groundMarks` divides the battlefield into 64 × 64 tiles of 18.75 m per side. The first 4,096 entries of the storage buffer contain ranges into the remaining records. The shader visits only the marks in its tile. A mark spanning multiple tiles appears in each affected tile. These records drive contact shadows, weapon range and selection rings, lamp illumination, Refinery chevrons, impact heat and oriented wakes from boats and hovercraft. The renderer waits for the frame fence before growing the storage and overlay buffers. It updates the descriptor after storage reallocation.
+`Client::groundMarks` divides the battlefield into 64 × 64 tiles of 18.75 m per side. The first 4,096 entries of the storage buffer contain ranges into the remaining records. The shader visits only the marks in its tile. A mark spanning multiple tiles appears in each affected tile. These records drive contact shadows, craters, blood, the stained ground of mineral fields, weapon range and selection rings, lamp illumination, Refinery chevrons and oriented wakes from boats and hovercraft. The renderer waits for the frame fence before growing the storage, sprite and overlay buffers. It updates the descriptor after storage reallocation.
 
 Every six simulation ticks, `Client::stepWorld` samples land movement. Each trail history keeps up to 4,096 marks for at most nine seconds. Wheels and treads leave continuous strips. Infantry leave alternating boot prints. Walkers stamp the planted foot from the animation rig, including both pairs on a Strider. Mud receives full impressions, soil 71% strength and hard surfaces 37%. The fainter marks fade earlier. Water receives no tracks. The renderer suppresses marks in fog and drops hidden enemy origins to avoid drawing a trail across an unseen route.
 
 Below half health, `damageWear` increases hull weathering, smoke and intermittent sparks on vehicles, boats and aircraft. Repairing a unit to half health or above clears this effect. Infantry are excluded.
 
-[Effects](../src/effects.cpp) projects steam, exhaust, coil arcs, flame jets and blasts. Gas sprites and jets use reserved negative UV ranges in [hud.frag](../shaders/hud.frag). Explosions seed their particles from stable event properties so the final blast continues smoothly while game ticks are frozen. Wrecks preserve the design and pose or the building type and construction progress. Articulated pieces and structural fragments fly, spin and bounce without simulation collisions. A building destroyed at zero progress generates no finished structure.
+[Effects](../src/effects.cpp) builds steam, exhaust, coil arcs, flame jets, sparks, debris and blasts from camera-facing quads in world space. [Sprites](../src/sprites.hpp) projects them and stops at 72,000 vertices per frame. A quad takes its depth from a point in front of its center, so a puff resting on the ground is not cut along a straight line. [sprite.glsl](../shaders/sprite.glsl) shades smoke as a lit volume. Its billows bend the sunlight, and heat makes the thin parts glow before only soot is left. `illuminate` collects the light of the same events and keeps the sixteen strongest in view, sorted by the light that reaches the player. Slower devices use the first six.
+
+Explosions seed their particles from stable event properties so the final blast continues smoothly while game ticks are frozen. Wrecks burn on after the blast. They preserve the design and pose or the building type and construction progress. Articulated pieces and structural fragments fly, spin and bounce without simulation collisions. A building destroyed at zero progress generates no finished structure.
 
 ### Presentation and capture
 
@@ -194,27 +210,36 @@ English strings serve as keys. Supply all six translations in each row of the [l
 
 The macOS client stores preferences, locale and designs in `~/Library/Application Support/TitanCommand/blueprints.txt`. Windows stores them in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Automated captures and smoke tests skip this file for repeatability. The UTF-8 reader accepts an optional byte order mark and either LF or CRLF line endings. The header consists of `TITAN-COMMAND 1` and a locale code on separate lines.
 
-The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, graphics, fullscreen mouse speed and the ray tracing preference. Graphics IDs select Automatic (0), DX11 (1), DX11 Lite (2), Vulkan (3), DX12 (4), OpenGL (5) or WARP (6). The two DX11 preferences use the Safe startup sequence with software fallback. Missing mouse and ray options retain their defaults of 150% and on. Levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent.
+The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, the graphics preset and fullscreen mouse speed. Volume levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent. The mouse speed defaults to 150%.
 
-Each plan line contains five part indices and a quoted design name. A Harvester plan appends the token `harvester` and reserves all three weapon fields as zero. Ship and aircraft plans append `ship` or `air`. They store the deck or airframe in `drive`, the payload in `left` and zero in the other three fields. Ground combat plans keep the original format without a suffix. The reader skips invalid records. When saving a duplicate name, the client leaves room for a unique numeric suffix within the 96-byte limit and truncates at a UTF-8 character boundary. The writer creates a sibling temporary file and uses `MoveFileExW` to replace the saved file.
+| Platform | Graphics preset ID | Fields after mouse speed |
+|---|---|---|
+| Windows | Automatic (0), DX11 (1), DX11 Lite (2), Vulkan (3), DX12 (4), OpenGL (5), WARP (6) | Ray tracing off (0) or on (1, default). Both DX11 presets use Safe startup with software fallback. |
+| macOS | Automatic (0), Metal (1), OpenGL (2) | MSAA flag, then ray quality off (0), balanced (1, default) or full resolution (2). |
+
+Each plan line contains five part indices and a quoted design name. A Harvester plan appends the token `harvester` and reserves all three weapon fields as zero. Ship and aircraft plans append `ship` or `air`. They store the deck or airframe in `drive`, the payload in `left` and zero in the other three fields. Ground combat plans keep the original format without a suffix. The reader skips invalid records. When saving a duplicate name, the client leaves room for a unique numeric suffix within the 96-byte limit and truncates at a UTF-8 character boundary. The writer creates a sibling temporary file and replaces the saved file with `MoveFileExW` on Windows or `std::filesystem::rename` on macOS.
 
 ## Build and test
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 24 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 25 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
 ```powershell
 cmake -S . -B build/gpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DTC_GPU_TESTS=ON
 cmake --build build/gpu --parallel 8
-ctest --test-dir build/gpu --output-on-failure --timeout 120
+ctest --test-dir build/gpu --output-on-failure --timeout 300
 ```
 
-[CMake](../CMakeLists.txt) copies the arena sheet and PCM loop to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds seven Shader Model 5 entry points shared by both Direct3D backends. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles eight Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. Keep the Direct3D shader inputs in sync with changes to the common uniforms, model parameters and ground records.
+[CMake](../CMakeLists.txt) copies the arena sheet and PCM loop to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
 
 | CPU suites | Selected checks |
 |---|---|
 | [battle](../tests/battle_tests.cpp), [logistics](../tests/logistics_tests.cpp) and [navigation](../tests/navigation_tests.cpp) | Combat, resource delivery, service orders and traversable routes |
+| [traffic](../tests/traffic_tests.cpp) | Open factory exits, five trucks sharing a bay, common destinations, narrow lanes, uphill fire, shipyard privacy, mobile HQ damage and depot handovers |
+| [production](../tests/production_tests.cpp) and [rescue](../tests/rescue_tests.cpp) | Parallel production, cancellation, technology gates, recovery flights, pad queues and emergency landings |
+| [special](../tests/special_tests.cpp) | Submarine detection, transports, landing sites and siege deployment |
+| [effects](../tests/effects_tests.cpp) | Bounded particle and terrain history, debris lifetime and resets |
 | [rally](../tests/rally_tests.cpp) | Per-building destinations and launch orders, validation, control at three sizes, mixed production, ship clearance, aircraft and Harvester behavior |
 | [frontier](../tests/frontier_tests.cpp) and [new orders](../tests/new_orders_tests.cpp) | Remote headquarters, medic treatment and pursuit, mine arming and veterancy, wall lines and breaches, three screen sizes, command buttons, hotkeys and groups |
 | [veterancy](../tests/veterancy_tests.cpp) | Shared damage credit, hostile depots, armor, indirect fire, unit recovery, transport and refit continuity |
@@ -229,7 +254,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 120
 | [models](../tests/model_tests.cpp) | Culling, transformed normals, elevated geometry, animated muzzles and wreck fragments |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-`TC_GPU_TESTS=ON` adds **25 tests** for a total of 49. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 17 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Eleven cover title, settings, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+`TC_GPU_TESTS=ON` adds **25 tests** for a total of 50. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 17 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Eleven cover title, settings, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
@@ -265,7 +290,10 @@ Run `tests.bat` or `build.bat Release` first. The [launcher](../run.bat) uses `b
 .\run.bat --teams 1122 --colors 3471 --ticks 450 --width 3440 --height 1369 --capture Allies.png
 .\run.bat --teams 1222 --arena desert --ticks 800 --defense --capture Outnumbered.png
 .\run.bat --players 8 --arena canyon --demo --ticks 410 --capture FreeForAll.png
+.\run.bat --vulkan --rt on --arena jungle --teams 11112222 --demo --ticks 5750 --width 3440 --height 1440 --capture VulkanRT.png
 ```
+
+The [renderer comparison](../README.md#compare-the-renderers) repeats the last line with the switches of the other modes.
 
 The examples use the same fixed battlefield camera as interactive play. Set `--focus` to position the camera in world coordinates. For reproducible comparisons, keep the roster, simulation tick, rotation and resolution the same between builds.
 
@@ -296,4 +324,4 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 
 ## Limitations
 
-Windows uses Win32, GDI, WIC and WASAPI. macOS uses Cocoa, Metal or OpenGL, Core Text and AudioToolbox. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Metal, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. Weather evolves with the simulation tick. Wind, cloud cover and precipitation affect the scene. Most combat particles use the overlay and can appear in front of cover. Flying debris uses the depth-tested world pass. Movement and direct-fire checks use the 3D terrain and obstacles.
+Windows uses Win32, GDI, WIC and WASAPI. macOS uses Cocoa, Metal or OpenGL, Core Text and AudioToolbox. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Metal, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. Weather evolves with the simulation tick. Wind, cloud cover and precipitation affect the scene. Effect sprites are tested against the depth of opaque geometry but not sorted among each other. Sky visibility only knows the surfaces on the screen. Movement and direct-fire checks use the 3D terrain and obstacles.

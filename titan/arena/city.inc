@@ -139,7 +139,7 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
         }
         if(!damage && jungle && rng.chance(.24f)) {
             fronds(b,{px,roof+.5f,pz},rng.range(1.7f,3.8f),7,3,rng);
-            if(i%3==0) canopy(b,{px,roof+.7f,pz},rng.range(1.7f,3.3f),rng);
+            if(i%3==0) canopy(b,{px,roof+.7f,pz},rng.range(1.7f,3.3f),rng,34);
         }
     }
     // Rooftop services on the lift shaft, torn aerials and empty cisterns.

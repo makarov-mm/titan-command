@@ -1,0 +1,22 @@
+// The last step from scene light to the display, shared by the finishing
+// pass and the reduced pipeline that writes display colors directly.
+vec3 filmic(vec3 x) {
+    return clamp((x*(2.51*x+V3(.03)))/(x*(2.43*x+V3(.59))+V3(.14)),V3(0.),V3(1.));
+}
+vec3 develop(vec3 c,int arena) {
+    // Exposure and split toning of each arena. Snow and sand would clip
+    // at the settings that suit asphalt.
+    float exposure=.40, saturation=1.02;
+    vec3 cool=vec3(-.010,.004,.022), warm=vec3(.018,.007,-.016);
+    if(arena==1) {exposure=.40; saturation=.98; cool=vec3(.002,-.002,.016); warm=vec3(.020,.004,-.020);}
+    if(arena==2) {exposure=.30; saturation=.97; cool=vec3(-.012,.002,.030); warm=vec3(.012,.006,-.006);}
+    if(arena==3) {exposure=.60; saturation=.96; cool=vec3(-.010,.008,.012); warm=vec3(.020,.011,-.022);}
+    if(arena==4) {exposure=.46; saturation=.95;}
+    if(arena==5) {exposure=.31; saturation=.96; cool=vec3(.004,-.001,.012); warm=vec3(.016,.006,-.018);}
+    c=filmic(c*exposure);
+    c=pow(c,V3(1./2.2));
+    float l=dot(c,vec3(.2126,.7152,.0722));
+    c=mix(V3(l),c,saturation);
+    float dark=1.-l;
+    return clamp(c+cool*(dark*dark*smoothstep(0.,.18,l)*2.)+warm*(l*l),V3(0.),V3(1.));
+}

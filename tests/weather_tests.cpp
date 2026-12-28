@@ -89,34 +89,33 @@ void particles(Client& c) {
     auto& b=c.battle;
     c.camera.resize(1920,1080);
     c.camera.focus={};
-    c.hud.vertices=&c.frame.overlay;
     const auto draw=[&](Arena arena,int second) {
         b.arena=arena;
         b.time=float(second);
         b.weather=weatherAt(arena,second*tickRate);
-        c.frame.overlay.clear();
+        c.frame.sprites.clear();
         c.drawWeather(b,c.camera);
-        check(c.frame.overlay.size()<=2800*6+80*12,"weather vertex budget");
+        check(c.frame.sprites.size()<=2800*6+80*12,"weather vertex budget");
     };
     std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(1));
     draw(Arena::Wind,76);
-    auto vertices=c.frame.overlay;
+    auto vertices=c.frame.sprites;
     check(vertices.size()>1200,"no snowfall");
     draw(Arena::Wind,76);
-    check(c.frame.overlay.size()==vertices.size(),"frozen snow changed vertex count");
+    check(c.frame.sprites.size()==vertices.size(),"frozen snow changed vertex count");
     for(size_t i=0;i<vertices.size();++i)
-        check(length(c.frame.overlay[i].position-vertices[i].position)<.001f,"weather advanced on pause");
+        check(length(c.frame.sprites[i].position-vertices[i].position)<.001f,"weather advanced on pause");
     draw(Arena::Jungle,76);
-    check(c.frame.overlay.size()>1200,"no rain");
+    check(c.frame.sprites.size()>1200,"no rain");
     bool litter=false;
     for(int sec=0;sec<40 && !litter;++sec) {
         draw(Arena::Desert,sec);
-        litter=!c.frame.overlay.empty();
+        litter=!c.frame.sprites.empty();
     }
     check(litter,"no wind-blown debris");
     std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(0));
     draw(Arena::Wind,76);
-    check(c.frame.overlay.empty(),"weather revealed a hidden area");
+    check(c.frame.sprites.empty(),"weather revealed a hidden area");
 }
 }
 

@@ -1,4 +1,4 @@
-# GPU compatibility · Titan Command 0.11.0
+# GPU compatibility · Titan Command 0.13.1
 
 [Player guide](../README.md) · [DX11 internals](dx11.md) · [DX12 internals](dx12.md) · [Test record](verification.md)
 
@@ -6,7 +6,7 @@
 
 One Windows executable supports a range of devices, from integrated adapters to hardware with ray queries. A fresh profile requests Vulkan 1.3 and ray tracing on performance hardware. Each renderer can draw the scene without tracing rays. Automatic uses Direct3D 11 first on low-memory and integrated hardware.
 
-Older versions required a working Vulkan loader, driver, supported presentation formats and separate SPIR-V files even for raster lighting. Since 0.10.0, hardware Direct3D 11 and the Windows software driver can run independently. Version 0.11.0 introduces optional hardware rays, improved lighting and higher scene resolutions.
+Automatic mode can start hardware Direct3D 11 or the Windows software driver even if the Vulkan runtime or its shader files are missing. See the [Windows hardware checks](verification.md#windows-hardware-checks) for the current renderer. The benchmarks in section 11 used the older 0.11.0 renderer.
 
 ## 2. Why DX11 starts independently of Vulkan
 
@@ -50,14 +50,14 @@ Titan Command applies this lesson in one executable. DXGI selects hardware DX11 
 
 ## 3. Architecture
 
-The Windows host creates a single client and rendering device per attempt. `Client` owns the match, camera, fixed-step simulation, audio, control state and HUD. Its separate `Exhibition` instance runs the main-menu battle without mutating a paused game. The battlefield camera covers 260 m vertically at the focus plane.
+The Windows host creates a single client and rendering device per attempt. `Client` owns the match, camera, fixed-step simulation, audio, control state and HUD. Its separate `Exhibition` instance runs the main-menu battle without mutating a paused game. The battlefield camera covers 208 m vertically at the focus plane.
 
-`Renderer` forwards a `DeviceRequest`, shared atlas, indexed `MeshData` and per-frame `Frame` to a backend. All paths use the same baked arena, articulated parts, visibility grid, object transforms, culling, ground marks, movement, collision and controls. The 3D scene is drawn first. The overlay, text and hit areas retain the full output dimensions even when the scene is smaller. F12 reads back the composed frame into a WIC PNG. Automated captures use offscreen targets. Presentation tests use real swapchains or WGL drawables.
+`Renderer` forwards a `DeviceRequest`, shared atlas, indexed `MeshData` and per-frame `Frame` to a backend. All paths use the same baked arena, articulated parts, visibility grid, object transforms, culling, ground marks, effects, movement, collision and controls. They also share the [shader code](engineering.md#shared-shader-code) for materials, light and screen passes. The 3D scene is drawn first. The overlay, text and hit areas retain the full output dimensions even when the scene is smaller. F12 reads back the composed frame into a WIC PNG. Automated captures use offscreen targets. Presentation tests use real swapchains or WGL drawables.
 
-* **Vulkan** retains dynamic rendering, reversed depth, multisampling, sun shadows and a separate planar water pass.
-* **OpenGL** creates a WGL core context and compiles embedded GLSL. It remaps Vulkan clip depth, handles the vertical orientation and draws its own shadow, reflection, scene and HUD passes.
+* **Vulkan** uses dynamic rendering, reversed depth, a multisampled RGBA16F scene, sun shadows and a separate planar water pass.
+* **OpenGL** creates a WGL core context and compiles embedded GLSL. It remaps Vulkan clip depth, handles the vertical orientation and runs the same shadow, reflection, scene, screen and HUD passes.
 * **D3D12** records explicit command lists and resource transitions and fences two frame slots. On UMA it uploads the mesh directly. On discrete hardware it stages chunks into local storage.
-* **D3D11** uses an immediate context, feature level 11_0, packed position and shading streams of 12 bytes each, an index buffer and batched per-draw constants. It releases the previous mesh at map change. The compatibility path avoids a full extra reflection pass. **WARP** uses the D3D11 shader and geometry contract on the CPU, with a smaller scene, a filtered 512² sun map and up to 2× MSAA.
+* **D3D11** uses an immediate context, feature level 11_0, packed position and shading streams of 12 bytes each, an index buffer and batched per-draw constants. It releases the previous mesh at map change. Adapters below 4 GiB, Lite and WARP use a reduced pipeline that finishes display colors in one pass. The compatibility path avoids a full extra reflection pass. **WARP** uses the D3D11 shader and geometry contract on the CPU, with a smaller scene, a filtered 512² sun map and up to 2× MSAA.
 
 ### Hardware ray queries
 
@@ -65,7 +65,7 @@ Vulkan checks the device extensions for ray queries, acceleration structures and
 
 A BLAS describes one indexed mesh range. The scene caches these structures and builds a top-level structure (TLAS) with the current transforms of visible shadow casters, including articulated legs and turrets. Instance data preserves team colors. Vulkan uses a fence for the frame's mapped uploads and scratch space. DX12 manages two frame slots and orders construction and reads with GPU barriers. Losing optional acceleration resources can switch the renderer to raster lighting. A device removal still terminates the session.
 
-Vulkan samples four short rays for local sky occlusion and uses a sun ray for contact shadows. DX12 uses a short occlusion ray and extra sun samples near shadow edges. Both trace a single reflection bounce on selected water, wet ground and metal surfaces. Only submitted geometry can appear in the ray hits. Both retain an environment fallback. See [DXR details](dx12.md#inline-ray-tracing).
+Vulkan and DX12 sample four short rays for local sky occlusion and use a sun ray for contact shadows. Both trace a single reflection bounce on selected water, wet ground and metal surfaces. Only submitted geometry can appear in the ray hits. Both retain an environment fallback. See [DXR details](dx12.md#inline-ray-tracing).
 
 On resize each renderer replaces size-dependent targets after synchronizing its outstanding work. Minimized windows wait for messages. On failed startup, stack unwinding releases the device and client before destroying the window. A retry builds a fresh window and backend. Errors after the first frame terminate the session and are logged. There is no live migration of a running match between devices.
 
@@ -102,7 +102,7 @@ An interactive launch writes the current API to `%LOCALAPPDATA%\TitanCommand\gra
 
 ## 5. Graphics modes
 
-The limits below refer to the 3D scene. The HUD, pointer coordinates and output use the display resolution. A reduced pixel budget preserves the aspect ratio, so ultrawide output may exceed the reference width. The shadow column gives the square map's side in texels. MSAA depends on supported sample counts.
+The limits below refer to the 3D scene. Modes with up to 4× MSAA run the full pipeline with linear light, bloom and sky visibility. The others use the reduced one. The HUD, pointer coordinates and output use the display resolution. A reduced pixel budget preserves the aspect ratio, so ultrawide output may exceed the reference width. The shadow column gives the square map's side in texels. MSAA depends on supported sample counts.
 
 | Mode | Requirement | Rays | Scene at 3440 × 1440 | MSAA up to | Shadow | Water |
 |---|---|---|---:|---:|---:|---|
@@ -114,7 +114,7 @@ The limits below refer to the 3D scene. The HUD, pointer coordinates and output 
 | DX11 Lite or DX12 Lite | Respective hardware API | Off | 1669 × 699 | 1× | 1024 | Raster water |
 | DX11 WARP | Windows software driver | Off | 1335 × 559 | 2× | 512 | Simplified filtering |
 
-Direct3D uses a reconstruction pass with edge filtering. The [DX11 guide](dx11.md) explains the hardware and CPU filters. Integrated DX11 budgets 1920 × 1080 pixels, Direct3D Lite budgets 1440 × 810 and WARP budgets 1152 × 648. The command-line OpenGL Lite preset disables MSAA and keeps native scene dimensions. Direct3D shader bytecode and OpenGL sources ship in the EXE. The universal package also includes the Vulkan shaders, map thumbnail sheet and menu soundtrack.
+The reduced pipeline ends with a reconstruction pass and edge filtering. The [DX11 guide](dx11.md) explains the hardware and CPU filters. Integrated DX11 budgets 1920 × 1080 pixels, Direct3D Lite budgets 1440 × 810 and WARP budgets 1152 × 648. The command-line OpenGL Lite preset disables MSAA and keeps native scene dimensions. Direct3D shader bytecode and OpenGL sources ship in the EXE. The universal package also includes the Vulkan shaders, map thumbnail sheet and menu soundtrack.
 
 ## 6. Source map
 
@@ -131,8 +131,9 @@ Paths are relative to the repository root. Several files were already part of th
 | [src/opengl.cpp](../src/opengl.cpp) | `makeGL`, context, GL entry points, shader compilation, drawable, readback and resize. |
 | [src/d3d11.cpp](../src/d3d11.cpp), [src/d3d12.cpp](../src/d3d12.cpp) | `makeD3D11`, `makeD3D12`, native pipelines, uploads, resource budgets and presentation. |
 | [src/dxshaders.hpp](../src/dxshaders.hpp), [cmake/dxshader.cmake](../cmake/dxshader.cmake), [cmake/glshader.cmake](../cmake/glshader.cmake) | Bytecode wrappers and shader generation rules. |
-| [shaders/command.hlsl](../shaders/command.hlsl), [land.hlsli](../shaders/land.hlsli), [overlay.hlsli](../shaders/overlay.hlsli) | Direct3D transforms, lighting, damage, water, terrain, fog, FXAA and HUD. |
-| [shaders/scene.vert](../shaders/scene.vert), [scene.frag](../shaders/scene.frag), [ground.glsl](../shaders/ground.glsl), [hud.frag](../shaders/hud.frag) | Vulkan and GL counterparts for models, surface marks and the live menu. |
+| [shaders/shade.glsl](../shaders/shade.glsl) and the other `.glsl` files | Materials, terrain, water, marks, fog, light, effects and screen passes of every backend. |
+| [shaders/command.hlsl](../shaders/command.hlsl), [screen.hlsl](../shaders/screen.hlsl), [dialect.hlsli](../shaders/dialect.hlsli) | Direct3D entry points, aliases for the shared code, FXAA and upscaling. |
+| [shaders/scene.vert](../shaders/scene.vert), [scene.frag](../shaders/scene.frag), [sprite.frag](../shaders/sprite.frag), [finish.frag](../shaders/finish.frag), [hud.frag](../shaders/hud.frag) | Entry points for Vulkan, GL and Metal. |
 | [src/pointer.hpp](../src/pointer.hpp) | `PointerLock`, raw motion, clipping, focus cleanup, software cursors and edge panning. |
 | [src/exhibition.cpp](../src/exhibition.cpp), [exhibition.hpp](../src/exhibition.hpp), [front.cpp](../src/front.cpp) | Reinforcement controller, separate menu battle, title and graphics preference. |
 | [src/client.cpp](../src/client.cpp), [client.hpp](../src/client.hpp), [effects.cpp](../src/effects.cpp) | Frame composition, terrain-sensitive tracks, wear, smoke, sparks and menu state. |
@@ -146,11 +147,11 @@ Paths are relative to the repository root. Several files were already part of th
 
 ## 7. Shader workflow
 
-The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for scene and HUD vertex/fragment stages, two reflection stages and the shadow vertex shader. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Universal ships all eight binaries under `shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings, version and push constants and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
+The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for the vertex and fragment stages of the scene, reflection, effects and HUD, the shadow vertex shader and the four stages of the screen passes. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Universal ships all fourteen binaries under `shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings, version and push constants and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
 
-The Windows SDK's FXC compiles `sceneVS`, `scenePS`, `shadowVS`, `hudVS`, `hudPS`, `postVS` and `postPS` with SM5 profiles, optimization, warnings as errors and stripped debug/reflection data. CMake converts the bytecode into C++ arrays in the build tree. DX11 and DX12 consume these same arrays without loading a compiler on the player's PC. If DXC is present, the build also embeds the DXR pixel shader compiled for `ps_6_5`. The DX12 backend can still build and run with raster lighting if DXC is absent.
+The Windows SDK's FXC compiles the entry points listed in [dxshader.cmake](../cmake/dxshader.cmake) with SM5 profiles, optimization, warnings as errors and stripped debug/reflection data. The scene and sprite pixel shaders are compiled twice, the second time with `TC_LITE` for the reduced pipeline. CMake converts the bytecode into C++ arrays in the build tree. DX11 and DX12 consume these same arrays without loading a compiler on the player's PC. If DXC is present, the build also embeds the DXR scene stages compiled for `vs_6_5` and `ps_6_5`. The DX12 backend can still build and run with raster lighting if DXC is absent.
 
-Keep the layout of CPU constants, model transforms, packed colors, fog and mark buffers synchronized with both shader languages. After adding an include, update the CMake dependencies and the GL expansion step. Check that the conversion still recognizes edited declarations. Run the GL program, since successful SPIR-V validation cannot verify runtime GL compilation.
+Keep the layout of CPU constants, model transforms, packed colors, fog and mark buffers synchronized with [common.glsl](../shaders/common.glsl), which both shader languages include. After adding a shared file, append it to `shader_parts` in [glshader.cmake](../cmake/glshader.cmake) behind everything it uses. Check that the conversion still recognizes edited declarations. Run the GL program, since successful SPIR-V validation cannot verify runtime GL compilation.
 
 ## 8. Reproducible builds
 
@@ -163,10 +164,10 @@ Run from the checkout in PowerShell. One target includes all renderers.
 .\build\Release\bin\TitanCommand.exe --vulkan
 .\build.bat Debug
 .\build\Release\bin\TitanCommand.exe --safe
-.\tools\package.ps1 -Output .\build\packages-0.11.0
+.\tools\package.ps1 -Output .\build\packages-0.13.1
 ```
 
-`tests.bat` is the Release build with CPU checks. For a compile only, use `build.bat Release`. Trees are `build\Release` and `build\Debug`, each with a `bin` folder. Choose a new output directory for each packaging run. The script copies an explicit file list so logs, obsolete art, captures and SDK tools stay out of the archive.
+`tests.bat` builds Release and runs 25 CPU checks in the default configuration. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh output directory for each packaging run. The ZIP contains 26 files including the EXE, two assets, 14 SPIR-V modules, eight launchers and the Russian quick start. Logs, captures and SDK tools stay out of the archive.
 
 Use an x64 Visual Studio developer shell to check the Release imports and run the extended suite.
 
@@ -184,7 +185,7 @@ Use double percent signs for the loop variable in a batch file. Run the extended
 
 ## 9. Player instructions
 
-1. Download **TitanCommand-0.11.0-Universal-Win64.zip** for all PCs, including Vega 3 laptops.
+1. Download **TitanCommand-0.13.1-Universal-Win64.zip** for Windows x64. Integrated and dedicated GPUs use the same package.
 2. Extract the complete folder into a writable location. Keep both `assets` and `shaders` beside `TitanCommand.exe`. Double-click the EXE. The game opens fullscreen by default.
 3. Choose **Skirmish** or press **F2**, select a map and click **Deploy**. Press **Space** or issue a command to start. **F1** opens controls. **F3** displays the renderer and frame rate.
 4. Choose **Settings → Graphics on restart** for Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL or WARP. Choose **Ray tracing** independently. Both settings take effect after restart. To recover without opening Settings, use one of the launchers below.
@@ -233,7 +234,7 @@ A separate copy with the optional ray shader omitted exercised the recovery path
 [7844 ms] Clean exit
 ```
 
-## 11. Verification on 27 December 2026
+## 11. Historical results for 0.11.0 on 27 December 2026
 
 ### Physical GPUs and software benchmark
 
@@ -256,7 +257,7 @@ The following runs used the executable extracted from the universal ZIP. Add one
 
 In a separate [DX11 test](dx11.md) at the same output dimensions with the standard sidebar, the Radeon 610M averaged 28.73 FPS on DX11 and 44.10 FPS on Lite. WARP averaged 4.13 FPS over 30 measured frames. The software renderer keeps a visible scene and functional controls for diagnosis. Its frame rate at this output size is too low for normal play.
 
-### Visual comparison
+### Visual comparison in 0.11.0
 
 The [README comparison](../README.md#compare-the-renderers) uses the same fixed camera and simulation tick on every backend. Add a renderer switch to each of the following commands. Use the first command for the coastal base and the second for the Workshop.
 
@@ -267,7 +268,7 @@ The [README comparison](../README.md#compare-the-renderers) uses the same fixed 
 
 The 0.11.0 gallery has 11 pairs plus seven additional interface and map images. Verification checked all 29 PNG headers, the corresponding first-frame logs and the active RT status. The native output includes the entire sidebar. The Workshop uses its regular design view.
 
-### Checks and fault isolation
+### Checks and fault isolation in 0.11.0
 
 * Release passed 15/15 CPU tests in 120.10 seconds. With Vulkan validation and synchronization checks enabled, extended Release passed 40/40 in 272.15 seconds. The latter includes the CPU suites. All eight SPIR-V files passed validation. See [verification](verification.md) for gameplay and graphics coverage.
 * The universal ZIP contained 20 files, including one executable and eight SPIR-V binaries. The release was extracted to a fresh folder with spaces and Cyrillic characters. Every file matched the staging hash. Automatic presented Vulkan RT on the 4060 and hardware DX11 with the Radeon selected. Simulating a Safe hardware failure reached WARP.

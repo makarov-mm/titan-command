@@ -46,6 +46,7 @@ void Battle::recordImpacts() {
             nextScar=(nextScar+1)%scarBudget;
         }
     };
+    std::vector<Effect> smoke;
     for(const auto& e:effects) {
         if(e.kind==Fx::Wreck && e.age==0 && !e.fallenSoldier()) {
             const bool site=e.structure!=Structure::Count;
@@ -58,10 +59,15 @@ void Battle::recordImpacts() {
             // These are direct-fire events. Stamp once as the projectile
             // reaches its target, and skip hits on high flying aircraft.
             const float impact=e.duration*(e.kind==Fx::Cannon?.56f:.66f);
-            if(e.age>=impact && e.age-1.f/tickRate<impact &&
-               e.to.y-titan::groundHeight(arena,e.to)<12.f)
+            if(e.age<impact || e.age-1.f/tickRate>=impact) continue;
+            if(e.to.y-titan::groundHeight(arena,e.to)<12.f)
                 stamp(e.to,e.kind==Fx::Cannon?3.7f:2.55f,false);
+            // The shot is over in a fraction of a second. Its smoke is not.
+            Effect cloud{Fx::Impact,e.to,e.to,e.team,0,e.kind==Fx::Cannon?1.35f:1.15f,e.role};
+            cloud.phase=e.kind==Fx::Cannon?1.15f:.95f;
+            smoke.push_back(cloud);
         }
     }
+    effects.insert(effects.end(),smoke.begin(),smoke.end());
 }
 } // namespace tc

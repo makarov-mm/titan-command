@@ -6,7 +6,11 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [AI playtests](docs/tactics.md) · [Audit follow-up](docs/verification.md#audit-follow-up)
 
-**New in 0.13.1** — Drag a box around a mining convoy to select its Harvesters together. A mixed box prioritizes combat units. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
+**New in 0.13.1.** Drag a box around a mining convoy to select its Harvesters together. A mixed box prioritizes combat units. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
+
+**Battlefield lighting.** Sunlight, skylight and up to sixteen local lights now combine in linear color. Explosions, burning wrecks and welding crews light up nearby walls. Smoke passes behind buildings, and cracks in concrete, ore crystals and wet surfaces catch the light. [How a frame is drawn](docs/engineering.md#lighting-and-water)
+
+**Traffic and combat.** Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. A mobile Bastion now accounts for the barrel angle when firing across a slope. [Movement and combat rules](docs/simulation.md#routes-and-combat)
 
 Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
@@ -14,19 +18,19 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Pr
 
 ## Play
 
-**macOS** — Follow the [macOS build steps](#macos), then run `./run.sh`. Automatic mode starts with Metal and retries with OpenGL 4.1 if initialization fails. Use `./run.sh --windowed` for a resizable window.
+**macOS.** Follow the [macOS build steps](#macos), then run `./run.sh`. Automatic mode starts with Metal and retries with OpenGL 4.1 if initialization fails. Use `./run.sh --windowed` for a resizable window.
 
-**Windows portable release** — Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. The game runs offline. Keep the `assets` and `shaders` folders beside the EXE.
+**Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. The game runs offline. Keep the `assets` and `shaders` folders beside the EXE.
 
 The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
 
-**Windows display** — The first launch opens in borderless fullscreen. While the game has focus, it stays on top and draws the pointer itself. The hidden Windows pointer stays in the center. Alt+Tab or minimizing releases it. Use **Settings → Display mode** to keep a windowed preference, or launch `TitanCommand-Windowed.cmd` for a window.
+**Windows display.** The first launch opens in borderless fullscreen. While the game has focus, it stays on top and draws the pointer itself. The hidden Windows pointer stays in the center. Alt+Tab or minimizing releases it. Use **Settings → Display mode** to keep a windowed preference, or launch `TitanCommand-Windowed.cmd` for a window.
 
-**Windows source checkout** — Run `run.bat` after installing the [build prerequisites](#build-from-source). It launches `build\Release\bin\TitanCommand.exe` and builds it if missing.
+**Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Settings** — Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+**Settings.** Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
 
-**Language** — English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
+**Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
 Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. You can also set any player count from two through eight and choose teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
 
@@ -68,18 +72,20 @@ Choose **Settings → Graphics on restart** to switch directly between Automatic
 
 ### Compare the renderers
 
-These archived 0.11.0 PNGs show the same Jungle Ruins 4v4 skirmish at tick 5750. Each image is 3440 × 1440 at the previous camera height. The last three modes reconstruct a lower-resolution scene under a native HUD.
+These PNGs show the same Jungle Ruins 4v4 skirmish at tick 5750. Each image is 3440 × 1440. The last three modes reconstruct a lower-resolution scene under a native HUD.
 
-| [Vulkan RT](preview/VulkanRT.png) | [DX12 RT](preview/DX12RT.png) |
+| [Vulkan RT](preview/VulkanRT.png) | [Vulkan raster](preview/Vulkan.png) |
 |---|---|
-| ![Jungle Ruins with Vulkan ray queries](preview/VulkanRT.png) | ![The same scene with DXR](preview/DX12RT.png) |
+| ![Jungle Ruins with Vulkan ray queries](preview/VulkanRT.png) | ![The same scene with shadow maps and planar reflections](preview/Vulkan.png) |
 
-| Renderer | Hardware | Internal scene |
+| Renderer | Pipeline | Internal scene |
 |---|---|---|
-| [Vulkan raster](preview/Vulkan.png) · [DX12 raster](preview/DX12.png) · [DX11](preview/DX11.png) · [OpenGL](preview/OpenGL.png) | GeForce RTX 4060 Laptop | 3440 × 1440 |
-| [DX11 Automatic](preview/DX11Integrated.png) | Radeon 610M | 2226 × 932 |
-| [DX11 Lite](preview/DX11Lite.png) | Radeon 610M | 1669 × 699 |
-| [WARP](preview/WARP.png) | CPU | 1335 × 559 |
+| [DX12 RT](preview/DX12RT.png) · [DX12 raster](preview/DX12.png) · [DX11](preview/DX11.png) · [OpenGL](preview/OpenGL.png) | Full | 3440 × 1440 |
+| [DX11 Automatic](preview/DX11Integrated.png) with less than 4 GiB of video memory | Reduced | 2226 × 932 |
+| [DX11 Lite](preview/DX11Lite.png) | Reduced | 1669 × 699 |
+| [WARP](preview/WARP.png) | Reduced | 1335 × 559 |
+
+The screenshots in this repository come from the game's own capture mode on software drivers with substitute fonts. They show what each mode draws and say nothing about its speed.
 
 See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, startup paths, ray tracing requirements and hardware limitations. Physical Vega 3 testing is still pending.
 
@@ -217,7 +223,7 @@ A captured drill's miniature radar immediately reveals every cell closer to that
 
 A stationary Jammer masks 126 m around a site. A ground or naval jammer masks 94 m on the move. Select one to inspect its radius. Scouts can still see within 68 m and buildings within 38 m. Send a fast unit ahead of artillery to find the source.
 
-Each of the 24 deposits contains 40 traversable cells. The center holds more crystals than the fringe. Rich seams mix subdued red and blue crystals with the usual gold in the field and the Harvester bed. A 220-unit truckload earns **220 credits in gold ore or 660 in colored ore**. The cargo bed fills with the ore you collect. If storage fills, the truck keeps any unpaid balance until space opens up.
+Each of the 24 deposits contains 40 traversable cells. The center holds more crystals than the fringe. Rich seams mix violet, blue and teal crystals with the usual gold in the field and the Harvester bed. A 220-unit truckload earns **220 credits in gold ore or 660 in colored ore**. The cargo bed fills with the ore you collect. If storage fills, the truck keeps any unpaid balance until space opens up.
 
 | Rich seam on Pier 07 | Ruined blocks on Wind Cape |
 |---|---|
@@ -290,7 +296,7 @@ Ruined buildings, fractured outcrops and broken viaducts provide cover on all si
 
 The battlefield always spans **208 m vertically at the focus plane**. Wider windows show more to either side. Use the same fixed height for all gameplay recordings.
 
-[See a coastal skirmish in Jungle Ruins](preview/Jungle.png)
+[See an attack on an allied base in Jungle Ruins](preview/Jungle.png)
 
 ## Build from source
 
@@ -309,7 +315,7 @@ brew install cmake ninja glslang spirv-cross
 
 `./build.sh` defaults to Release. Run it again after changing code or shaders. `./run.sh` builds Release if the executable is missing and passes arguments to `build/macOS/Release/bin/TitanCommand`. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-Run `./build.sh Release test` for the CPU suites or `./build.sh Release gpu-test` to also check both renderers, window resizing, PNG capture and automatic fallback in a graphical session. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 24 CPU suites. `./build.sh Release gpu-test` adds eight checks for Metal, OpenGL, ray tracing, resizing, PNG capture and automatic fallback in a graphical session. Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys. **F12** saves screenshots in the executable’s `captures` folder.
 
@@ -334,7 +340,9 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 `--players N` creates a free-for-all. Each digit of `--teams` sets a slot’s team from 1 to 8. `--colors` accepts one unique digit per active slot in palette order. Specify the roster before its colors.
 
-`tests.bat` builds Release and runs 24 test suites by default. Use `build.bat Release` after editing code or shaders. The [engineering notes](docs/engineering.md) explain the optional graphics checks and command-line captures. Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`.
+`tests.bat` builds Release and runs 25 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 25 graphics checks for a total of 50. See the [verification results](docs/verification.md#windows-hardware-checks) for the tested configurations.
+
+Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
 
 
 ## Current scope

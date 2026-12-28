@@ -41,7 +41,7 @@ void checkDictionary() {
     for (int i = 0; i <= int(Role::Custom); ++i) requireKey(spec(Role(i)).name);
     requireKey(spec(Design{}).name);
     for (auto key : {"MSAA", "Balanced", "Balanced tactics", "Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
-                     "Match format", "Player", "Players", "Team", "Color", "You", "AI", "Free for all", "Spectating",
+                     "Match format", "Player", "Players", "Team", "Color", "You", "Free for all", "Spectating",
                      "Choose at least two teams.", "Use the same letter for allies.", "Choose your building",
                      "Sell", "Toggle building power", "Queued orders refunded in full", "Half the value at current health",
                      "Disable", "Enable", "Repairing", "Stop repair", "2 HP per credit", "Keep one headquarters",

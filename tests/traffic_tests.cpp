@@ -1,0 +1,244 @@
+#include "developed.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+// Situations in which an order used to be accepted and then never completed.
+namespace {
+using namespace tc;
+void require(bool ok,const char* why) {
+    if(!ok) {std::fprintf(stderr,"Traffic: %s\n",why);std::exit(EXIT_FAILURE);}
+}
+void run(Battle& b,int ticks) {
+    for(int i=0;i<ticks;++i) b.step();
+}
+Unit recruit(Battle& b,Role role,int id,Vec3 p,int team=0) {
+    Unit u;
+    u.role=role;
+    u.id=id;
+    u.team=team;
+    u.pos=onGround(b.arena,p);
+    const auto& bp=spec(role);
+    u.hp=u.maxHp=bp.hp;
+    u.speed=bp.speed;
+    u.range=bp.range;
+    u.kit=bp.kit;
+    u.design=bp.design;
+    return u;
+}
+float gap(Vec3 a,Vec3 b) {return std::hypot(a.x-b.x,a.z-b.z);}
+
+// Trucks used to press against each other at the passing place of a refinery
+// or in a single-file approach until the end of the match.
+void trucks(Arena arena,bool walled) {
+    Battle b;
+    developed(b,arena);
+    b.autoplay={};
+    std::erase_if(b.units,[](const Unit& u){return u.team!=0 || u.role!=Role::Harvester;});
+    const auto bay=unloadPoint(*std::find_if(b.buildings.begin(),b.buildings.end(),[](const Building& s){
+        return !s.team && s.type==Structure::Refinery;
+    }));
+    if(walled) {
+        b.credits[0]=100000;
+        for(const float side:{-15.f,15.f})
+            require(b.build(Structure::Power,bay+Vec3{side,0,12}),"narrow approach");
+    }
+    for(int i=0;i<4;++i) {
+        auto truck=recruit(b,Role::Harvester,1000+i,bay+Vec3{0,0,10.f+9.f*i});
+        truck.gathering=truck.returning=true;
+        truck.cargo=cargoCapacity;
+        b.units.push_back(truck);
+    }
+    struct Track {Vec3 pos; int since,cargo;};
+    std::vector<Track> tracks(b.units.size());
+    int loads=0;
+    for(int i=0;i<200*tickRate;++i) {
+        b.step();
+        b.capacity[0]=1000000;
+        for(std::size_t k=0;k<tracks.size();++k) {
+            const auto& u=b.units[k];
+            auto& t=tracks[k];
+            loads+=t.cargo>0 && !u.cargo;
+            t.cargo=u.cargo;
+            if(gap(u.pos,t.pos)>2 || u.path.empty() || length(u.velocity)==0) t={u.pos,i,u.cargo};
+            require(i-t.since<8*tickRate,"trucks pass each other");
+        }
+    }
+    require(loads>=20,"five trucks share one receiving bay");
+}
+
+// Separate orders to one point end with a parked group.
+void sharedDestination() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const auto center=b.bases[0]+Vec3{0,0,b.bases[0].z<0?70.f:-70.f};
+    for(int i=0;i<8;++i)
+        b.units.push_back(recruit(b,i%3?Role::Tank:Role::Rifleman,100+i,center+Vec3{(i-4)*12.f,0,34.f}));
+    b.updateSight();
+    for(int i=0;i<8;++i) require(!b.move({100+i},center),"individual move order");
+    run(b,40*tickRate);
+    for(const auto& u:b.units)
+        require(u.path.empty() && length(u.velocity)==0 && gap(u.pos,center)<40.f,"crowded destination");
+}
+
+// Two tanks meet nose to nose between two rows of foundations.
+void narrowLane() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const float side=titan::coasts[int(b.arena)].side;
+    const auto lane=b.bases[0]-Vec3{20*side,0,0};
+    b.credits[0]=100000;
+    require(b.build(Structure::Refinery,b.bases[0]-Vec3{40*side,0,0}),"second row");
+    run(b,30*tickRate);
+    b.units.clear();
+    b.units.push_back(recruit(b,Role::Tank,100,lane+Vec3{0,0,-34}));
+    b.units.push_back(recruit(b,Role::Tank,101,lane+Vec3{0,0,34}));
+    b.updateSight();
+    require(!b.move({100},lane+Vec3{0,0,40}) && !b.move({101},lane+Vec3{0,0,-40}),"opposing columns");
+    run(b,60*tickRate);
+    require(gap(b.find(100)->pos,lane+Vec3{0,0,40})<14 && gap(b.find(101)->pos,lane+Vec3{0,0,-40})<14,
+            "both vehicles leave a single-file lane");
+}
+
+// Computer bases keep their doors and lanes open.
+void baseLayout(Arena arena) {
+    Battle b;
+    auto options=preset(2);
+    options.difficulty.fill(Difficulty::Hard);
+    options.tactic[1]=Tactic::Fortress;
+    b.reset(arena,options);
+    b.autoplay[0]=true;
+    int stuck[2]{};
+    for(int i=0;i<200*tickRate && b.winner<0;++i) {
+        b.step();
+        for(const auto& site:b.buildings) {
+            if(site.type!=Structure::Factory || site.queue.empty()) continue;
+            int& wait=stuck[site.team];
+            wait=site.queue.front().progress>=1?wait+1:0;
+            require(wait<25*tickRate,"factory door stays open");
+        }
+    }
+    for(int t=0;t<2;++t) {
+        if(b.defeated[t]) continue;
+        const auto muster=b.bases[t]+Vec3{0,0,b.bases[t].z<0?160.f:-160.f};
+        const auto target=BattleFixture::slot(b,muster);
+        for(const auto& u:b.units) {
+            if(u.team!=t || mobility(u)!=Mobility::Land || u.onPad || u.repairPad>=0) continue;
+            require(b.passable(u.pos) && BattleFixture::connected(b,u.pos,target),"no unit is walled in");
+        }
+    }
+}
+
+// A pitched barrel clears the slope that its level projection would hit.
+void slopes() {
+    Battle b;
+    b.reset(Arena::Desert);
+    b.autoplay={};
+    int tried=0;
+    unsigned seed=7;
+    const auto unit=[&] {
+        seed=seed*1664525u+1013904223u;
+        return float(seed>>8)/float(1u<<24);
+    };
+    for(int i=0;i<4000 && tried<160;++i) {
+        const Vec3 p=onGround(b.arena,{(unit()*2-1)*470,0,(unit()*2-1)*470});
+        const float angle=unit()*6.2831853f,distance=14+unit()*44;
+        const Vec3 q=onGround(b.arena,p+Vec3{std::sin(angle)*distance,0,-std::cos(angle)*distance});
+        if(std::abs(q.x)>480 || std::abs(q.z)>480 || std::abs(p.y-q.y)<3.5f || !b.passable(p) || !b.passable(q)) continue;
+        b.units.clear();
+        b.effects.clear();
+        b.units.push_back(recruit(b,Role::Bastion,100,p));
+        b.units.push_back(recruit(b,Role::Harvester,101,q,1));
+        b.units.back().hp=b.units.back().maxHp=1.e6f;
+        b.updateSight();
+        if(b.unitRange(b.units[0])<distance+1 ||
+           !BattleFixture::clearFire(b,b.units[0],b.units[1])) continue;
+        ++tried;
+        b.attack({100},101);
+        const float before=b.units[1].hp;
+        run(b,5*tickRate);
+        require(b.find(101) && b.find(101)->hp<before,"Bastion fires on a slope");
+    }
+    require(tried>=40,"enough sloped firing positions");
+}
+
+// The refusal used to reveal a submerged boat to the other commander.
+void hiddenVessel() {
+    Battle b;
+    std::vector<Vec3> sites;
+    for(int i=0;i<titan::arenaCount && sites.empty();++i) {
+        b.reset(Arena(i));
+        b.autoplay={};
+        b.units.clear();
+        b.credits[0]=100000;
+        for(auto& drill:b.relays) drill.owner=0;
+        b.updateSight();
+        sites=b.berths(0);
+    }
+    require(!sites.empty(),"free berth");
+    b.units.push_back(recruit(b,Role::Submarine,100,b.launchPoint(sites.front()),1));
+    b.updateSight();
+    require(!b.canSeeUnit(0,b.units[0]),"boat stays submerged");
+    require(!b.canBuild(Structure::Shipyard,sites.front()),"placement keeps the secret");
+    b.units[0].revealedUntil=b.ticks+tickRate;
+    require(b.canBuild(Structure::Shipyard,sites.front()),"visible boat blocks the channel");
+}
+
+void damagedHeadquarters() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    Vec3 site{};
+    for(int x=-5;x<=5;++x) {
+        site=b.bases[0]+Vec3{x*10.f,0,-80};
+        b.units.assign(1,recruit(b,Role::Crawler,100,site));
+        b.updateSight();
+        if(!b.deployIssue(100)) break;
+    }
+    b.units[0].hp*=.25f;
+    require(!b.deployHQ(100),"damaged crawler can deploy");
+    const auto& hq=b.buildings.back();
+    require(std::abs(hq.hp-.25f*hq.maxHp)<1,"deployment keeps battle damage");
+}
+
+// The defeat of a post's owner must not restart another player's capture.
+void depotHandover() {
+    Battle b;
+    b.reset(Arena::Pier,preset(3));
+    b.autoplay={};
+    b.units.clear();
+    int post=-1;
+    for(int i=0;i<citySiteCount;++i) if(b.city[i].depot) {post=i;break;}
+    require(post>=0,"repair post");
+    b.city[post].owner=2;
+    const auto center=titan::coverFor(b.arena)[post].center;
+    b.units.push_back(recruit(b,Role::Tank,100,BattleFixture::slot(b,center+Vec3{26,0,0})));
+    run(b,3*tickRate);
+    const float progress=b.city[post].progress;
+    require(b.city[post].capturing==0 && progress>.4f,"capture in progress");
+    for(auto& site:b.buildings) if(site.team==2) site.incoming=site.hp;
+    b.step();
+    require(b.defeated[2] && b.city[post].progress>=progress && b.city[post].capturing==0,"capture survives");
+}
+} // namespace
+
+int main() {
+    for(int i=0;i<titan::arenaCount;++i) {
+        trucks(Arena(i),false);
+        trucks(Arena(i),true);
+        baseLayout(Arena(i));
+    }
+    sharedDestination();
+    narrowLane();
+    slopes();
+    hiddenVessel();
+    damagedHeadquarters();
+    depotHandover();
+    std::puts("Traffic checks passed");
+}

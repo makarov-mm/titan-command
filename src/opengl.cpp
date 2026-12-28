@@ -8,6 +8,8 @@
 #include "backend.hpp"
 #include "glsl.hpp"
 #include <format>
+#include <span>
+#include <utility>
 #include <stdexcept>
 #include <cstring>
 
@@ -57,12 +59,18 @@ struct GL final:Backend {
     HGLRC context{};
 #endif
     bool hidden{};
-    GLuint vaos[2]{},buffers[5]{},targets[3]{},maps[6]{};
-    GLuint multi[2]{},resolved{};
+    enum {Meshes,Overlay,Effects,Empty,LayoutCount};
+    enum {ShadowTarget,MirrorTarget,SceneTarget,TargetCount};
+    GLuint vaos[LayoutCount]{},buffers[6]{};
+    // Depth of the shadow map, mirror and scene, colors of the last two, atlas.
+    GLuint targets[TargetCount]{},maps[6]{};
+    // Images of the screen-space passes. The scene itself is maps[4].
+    GLuint postTargets[post::ImageCount]{},postMaps[post::ImageCount]{};
+    GLuint multi[2]{},resolved{},interfaceTarget{},interfaceBuffer{};
     int w{},h{},supported{},samples=1;
     std::string device;
-    struct Program {GLuint id{}; int model{},params{};};
-    Program shadow,reflection,scene,hud;
+    struct Program {GLuint id{}; int model{},params{},step{},tune{};};
+    Program shadow,reflection,scene,sprite,ambient,bloom,finish,hud;
     ~GL() override {
 #ifdef __APPLE__
         if(context && NSOpenGLContext.currentContext==context) [NSOpenGLContext clearCurrentContext];
@@ -83,14 +91,15 @@ struct GL final:Backend {
         std::memcpy(&fn,&p,sizeof(p));
     }
 #endif
-    Program program(const char* name,const char* vs,const char* ps=nullptr) {
+    using Source=std::span<const char* const>;
+    Program program(const char* name,Source vs,Source ps={}) {
         gpuLog(std::string("OpenGL: compiling ")+name);
         const GLuint p=CreateProgram();
         char log[4096]{};
         int ok{};
-        auto stage=[&](GLenum type,const char* code) {
+        auto stage=[&](GLenum type,Source code) {
             const auto shader=CreateShader(type);
-            ShaderSource(shader,1,&code,nullptr);
+            ShaderSource(shader,int(code.size()),code.data(),nullptr);
             CompileShader(shader);GetShaderiv(shader,0x8b81,&ok);
             if(!ok) {GetShaderInfoLog(shader,sizeof(log),nullptr,log); check(false,std::string(name)+" "+log);}
             AttachShader(p,shader);DeleteShader(shader);
@@ -98,33 +107,36 @@ struct GL final:Backend {
         stage(0x8b31,vs);
 #ifdef __APPLE__
         // Apple's core profile requires a fragment stage for depth-only draws.
-        if(!ps) ps="#version 410 core\nvoid main(){}";
+        static constexpr const char* depthOnly[]={"#version 410 core\nvoid main(){}"};
+        if(ps.empty()) ps=depthOnly;
 #endif
-        if(ps) stage(0x8b30,ps);
+        if(!ps.empty()) stage(0x8b30,ps);
         LinkProgram(p);GetProgramiv(p,0x8b82,&ok);
         if(!ok) {GetProgramInfoLog(p,sizeof(log),nullptr,log);check(false,log);}
 #ifdef __APPLE__
         UseProgram(p);
-        glUniform1i(GetUniformLocation(p,"shadow"),1);
-        glUniform1i(GetUniformLocation(p,"atlas"),2);
-        glUniform1i(GetUniformLocation(p,"groundGrid"),3);
-        glUniform1i(GetUniformLocation(p,"mirrorImage"),4);
+        constexpr std::pair<const char*,int> units[]{{"shadow",1},{"atlas",2},{"groundGrid",3},{"mirrorImage",4},
+                                                      {"source",0},{"glow",1},{"shade",2}};
+        for(const auto& [sampler,unit]:units) glUniform1i(GetUniformLocation(p,sampler),unit);
 #endif
-        return {p,GetUniformLocation(p,"obj.model"),GetUniformLocation(p,"obj.params")};
+        return {p,GetUniformLocation(p,"obj.model"),GetUniformLocation(p,"obj.params"),
+                GetUniformLocation(p,"pass_.step_"),GetUniformLocation(p,"pass_.tune")};
     }
-    static void texture(GLuint id,int x,int y,bool depth,const void* source=nullptr) {
+    static constexpr GLenum rgba16f=0x881a,rg8=0x822b;
+    static void texture(GLuint id,int x,int y,GLenum format,const void* source=nullptr) {
+        const bool depth=format==depth32;
         glBindTexture(tex,id);
-        glTexImage2D(tex,0,depth?depth32:GL_RGBA8,x,y,0,depth?GL_DEPTH_COMPONENT:GL_RGBA,
-            depth?GL_FLOAT:GL_UNSIGNED_BYTE,source);
+        glTexImage2D(tex,0,int(format),x,y,0,depth?GL_DEPTH_COMPONENT:GL_RGBA,
+            depth || format==rgba16f?GL_FLOAT:GL_UNSIGNED_BYTE,source);
         for(auto mode:{GL_TEXTURE_MIN_FILTER,GL_TEXTURE_MAG_FILTER})glTexParameteri(tex,mode,depth?GL_NEAREST:GL_LINEAR);
         for(auto mode:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T})glTexParameteri(tex,mode,0x812f);
     }
     void target(int i,int x,int y) {
         BindFramebuffer(fb,targets[i]);
-        texture(maps[i],x,y,true);
+        texture(maps[i],x,y,depth32);
         FramebufferTexture2D(fb,zbuffer,tex,maps[i],0);
         if(i) {
-            texture(maps[i+2],x,y,false);
+            texture(maps[i+2],x,y,rgba16f);
             FramebufferTexture2D(fb,colour,tex,maps[i+2],0);
         } else {glDrawBuffer(GL_NONE);glReadBuffer(GL_NONE);}
         check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete framebuffer");
@@ -148,6 +160,7 @@ struct GL final:Backend {
         return mask;
 #endif
     }
+    post::Extent full() const {return {uint32_t(w),uint32_t(h)};}
     void sceneTarget() {
         // Release both large attachments before allocating their replacements.
         BindFramebuffer(fb,targets[2]);
@@ -160,7 +173,7 @@ struct GL final:Backend {
         samples=1;
         if(supported) {
             BindFramebuffer(fb,resolved);
-            texture(maps[4],w,h,false);
+            texture(maps[4],w,h,rgba16f);
             FramebufferTexture2D(fb,colour,tex,maps[4],0);
             check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete resolve target");
             checked("preparing resolve target");
@@ -170,7 +183,7 @@ struct GL final:Backend {
                 GenRenderbuffers(2,multi);
                 for(int i=0;i<2;++i) {
                     BindRenderbuffer(renderbuffer,multi[i]);
-                    RenderbufferStorageMultisample(renderbuffer,n,i?depth32:GL_RGBA8,w,h);
+                    RenderbufferStorageMultisample(renderbuffer,n,i?depth32:rgba16f,w,h);
                     FramebufferRenderbuffer(fb,i?zbuffer:colour,renderbuffer,multi[i]);
                 }
                 const auto status=CheckFramebufferStatus(fb);
@@ -186,6 +199,21 @@ struct GL final:Backend {
             }
         }
         if(samples==1)target(2,w,h);
+        for(int i=post::Shade;i<post::ImageCount;++i) {
+            const auto size=post::extent(i,full());
+            BindFramebuffer(fb,postTargets[i]);
+            texture(postMaps[i],size.width,size.height,i==post::Display?GL_RGBA8:i==post::Shade?rg8:rgba16f);
+            FramebufferTexture2D(fb,colour,tex,postMaps[i],0);
+            check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete post-processing target");
+        }
+        // Slanted edges of the interface need coverage samples of their own.
+        if(samples>1) {
+            BindFramebuffer(fb,interfaceTarget);
+            BindRenderbuffer(renderbuffer,interfaceBuffer);
+            RenderbufferStorageMultisample(renderbuffer,samples,GL_RGBA8,w,h);
+            FramebufferRenderbuffer(fb,colour,renderbuffer,interfaceBuffer);
+            check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete interface target");
+        }
         gpuLog(std::format("OpenGL: scene and HUD {}x samples at {}x{}",samples,w,h));
     }
     void attribute(int slot,int dim,int type,int stride,size_t offset) {
@@ -245,32 +273,40 @@ struct GL final:Backend {
         device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         gpuLog("OpenGL: "+device+" "+reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 #undef GL_API
+        sprite=program("effects",glsl::sprite_vert,glsl::sprite_frag);
+        ambient=program("ambient shade",glsl::post_vert,glsl::ambient_frag);
+        bloom=program("bloom",glsl::post_vert,glsl::bloom_frag);
+        finish=program("finishing",glsl::post_vert,glsl::finish_frag);
         shadow=program("shadow",glsl::shadow_vert);
         reflection=program("reflection",glsl::reflection_vert,glsl::reflection_frag);
         scene=program("scene",glsl::scene_vert,glsl::scene_frag);
         hud=program("HUD",glsl::hud_vert,glsl::hud_frag);
-        GenVertexArrays(2,vaos);GenBuffers(5,buffers);GenFramebuffers(3,targets);glGenTextures(6,maps);
-        if(!r.lite)supported=sampleMask(GL_RGBA8)&sampleMask(depth32);
+        GenVertexArrays(LayoutCount,vaos);GenBuffers(6,buffers);GenFramebuffers(TargetCount,targets);glGenTextures(6,maps);
+        GenFramebuffers(post::ImageCount,postTargets);glGenTextures(post::ImageCount,postMaps);
+        GenFramebuffers(1,&interfaceTarget);GenRenderbuffers(1,&interfaceBuffer);
+        if(!r.lite)supported=sampleMask(rgba16f)&sampleMask(depth32)&sampleMask(GL_RGBA8);
         if(supported) {
             GenFramebuffers(1,&resolved);
             glEnable(0x809d); // GL_MULTISAMPLE
         }
-        BindVertexArray(vaos[0]);BindBuffer(array,buffers[0]);BindBuffer(element,buffers[1]);
+        BindVertexArray(vaos[Meshes]);BindBuffer(array,buffers[0]);BindBuffer(element,buffers[1]);
         attribute(0,3,GL_FLOAT,32,0);attribute(1,4,GL_SHORT,32,12);
         attribute(2,2,GL_FLOAT,32,20);attribute(3,4,GL_UNSIGNED_BYTE,32,28);
-        BindVertexArray(vaos[1]);BindBuffer(array,buffers[2]);
+        BindVertexArray(vaos[Overlay]);BindBuffer(array,buffers[2]);
         attribute(0,2,GL_FLOAT,20,0);attribute(1,2,GL_FLOAT,20,8);attribute(2,4,GL_UNSIGNED_BYTE,20,16);
-        texture(maps[5],Atlas::width,Atlas::height,false,atlas.pixels.data());
+        BindVertexArray(vaos[Effects]);BindBuffer(array,buffers[5]);
+        attribute(0,3,GL_FLOAT,32,0);attribute(1,2,GL_FLOAT,32,12);
+        attribute(2,4,GL_UNSIGNED_BYTE,32,20);attribute(3,2,GL_FLOAT,32,24);
+        texture(maps[5],Atlas::width,Atlas::height,GL_RGBA8,atlas.pixels.data());
         target(0,shadowSize,shadowSize);
         glClearDepth(0);glDepthFunc(GL_GEQUAL);
         glPolygonOffset(-1.8f,-1.25f);
-        BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
         checked("initialization");
         gpuLog("OpenGL: shaders, HUD and 3072 shadow ready");
     }
     void upload(const MeshData& mesh) override {
         check(!mesh.vertices.empty() && !mesh.indices.empty(),"empty geometry");
-        BindVertexArray(vaos[0]);
+        BindVertexArray(vaos[Meshes]);
         BindBuffer(array,buffers[0]);BufferData(array,mesh.vertices.size()*sizeof(titan::Vertex),mesh.vertices.data(),0x88e4);
         BindBuffer(element,buffers[1]);BufferData(element,mesh.indices.size()*4,mesh.indices.data(),0x88e4);
         checked("geometry upload");
@@ -278,16 +314,39 @@ struct GL final:Backend {
     void objects(const Frame& f,Program prog,int pass,int x,int y) {
         BindFramebuffer(fb,targets[pass]);
         glViewport(0,0,x,y);
-        if(pass==1)glClearColor(0,0,0,0);
-        if(pass==2)glClearColor(.09f,.19f,.24f,1);
+        if(pass)glClearColor(0,0,0,0);
         glClear(pass?GL_DEPTH_BUFFER_BIT|GL_COLOR_BUFFER_BIT:GL_DEPTH_BUFFER_BIT);
         if(pass==1 && f.ground.empty())return;
-        UseProgram(prog.id);BindVertexArray(vaos[0]);
+        UseProgram(prog.id);BindVertexArray(vaos[Meshes]);
         for(const auto& d:f.draws) {
             if(pass!=2 && !d.shadow)continue;
             UniformMatrix4fv(prog.model,1,GL_FALSE,&d.model.col[0].x);
             if(prog.params>=0)Uniform4fv(prog.params,1,&d.params.x);
             glDrawElements(GL_TRIANGLES,d.mesh.indexCount,GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(d.mesh.firstIndex)*4));
+        }
+    }
+    void postprocess(const Frame& f) {
+        const Program* programs[]{&ambient,&bloom,&bloom,&finish};
+        glDisable(GL_DEPTH_TEST);
+        BindVertexArray(vaos[Empty]);
+        for(const auto& pass:post::passes(f.scene,full(),full())) {
+            const auto& prog=*programs[int(pass.shader)];
+            const auto size=post::extent(pass.target,full());
+            const bool add=pass.shader==post::Shader::Widen, last=pass.target==post::Display;
+            BindFramebuffer(fb,last && samples>1?interfaceTarget:postTargets[pass.target]);
+            glViewport(0,0,size.width,size.height);
+            const auto source=[&](GLenum unit,int image) {
+                ActiveTexture(unit);
+                glBindTexture(tex,image==post::Scene?maps[4]:postMaps[image]);
+            };
+            if(last) {source(0x84c1,post::Bloom);source(0x84c2,post::Shade);}
+            source(0x84c0,pass.source);
+            if(add) {glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);}
+            UseProgram(prog.id);
+            Uniform4fv(prog.step,1,&pass.params.step.x);
+            Uniform4fv(prog.tune,1,&pass.params.tune.x);
+            glDrawArrays(GL_TRIANGLES,0,3);
+            if(add) glDisable(GL_BLEND);
         }
     }
     DrawResult draw(const Frame& f,const std::filesystem::path& path) override {
@@ -329,11 +388,27 @@ struct GL final:Backend {
         glDisable(GL_POLYGON_OFFSET_FILL);objects(f,reflection,1,(w+1)/2,(h+1)/2);
         ActiveTexture(0x84c1);glBindTexture(tex,maps[0]);
         ActiveTexture(0x84c4);glBindTexture(tex,maps[3]);
-        ActiveTexture(0x84c2);glBindTexture(tex,maps[5]);
         objects(f,scene,2,w,h);
+        if(!f.sprites.empty()) {
+            glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            // Alpha of the scene is the height of the opaque surface.
+            glDepthMask(GL_FALSE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_FALSE);
+            BindVertexArray(vaos[Effects]);BindBuffer(array,buffers[5]);
+            BufferData(array,f.sprites.size()*sizeof(SpriteVertex),f.sprites.data(),0x88e0);
+            UseProgram(sprite.id);glDrawArrays(GL_TRIANGLES,0,int(f.sprites.size()));
+            glDepthMask(GL_TRUE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+        if(samples>1) {
+            BindFramebuffer(drawFB,resolved);
+            BlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        }
+        postprocess(f);
         if(!f.overlay.empty()) {
-            glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);
-            BindVertexArray(vaos[1]);BindBuffer(array,buffers[2]);
+            glEnable(GL_BLEND);
+            BlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            ActiveTexture(0x84c2);glBindTexture(tex,maps[5]);
+            BindVertexArray(vaos[Overlay]);BindBuffer(array,buffers[2]);
             BufferData(array,f.overlay.size()*sizeof(OverlayVertex),f.overlay.data(),0x88e0);
             UseProgram(hud.id);glDrawArrays(GL_TRIANGLES,0,int(f.overlay.size()));
             glDisable(GL_BLEND);
@@ -341,10 +416,11 @@ struct GL final:Backend {
         // Resolve once, without flipping. Both the screen and glReadPixels
         // consume the same single-sample color attachment.
         if(samples>1) {
-            BindFramebuffer(drawFB,resolved);
+            BindFramebuffer(readFB,interfaceTarget);
+            BindFramebuffer(drawFB,postTargets[post::Display]);
             BlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
-            BindFramebuffer(readFB,resolved);
         }
+        BindFramebuffer(readFB,postTargets[post::Display]);
         if(!hidden) {
             BindFramebuffer(drawFB,0);
             BlitFramebuffer(0,0,w,h,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);

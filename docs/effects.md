@@ -4,9 +4,11 @@
 
 ## Reading the battlefield
 
-A moving crawler leaves two broken ruts. A walker marks the point where each shoe lands, including the rear legs of the Strider. Infantry leave alternating boot prints. The [contact sampler](../src/client.cpp) records these positions six simulation ticks apart. The [particle renderer](../src/effects.cpp) uses the newest contacts as emission sites. Dust lifts away in the wind for up to 1.36 seconds. It thins on pavement and damp ground, takes on the local soil color and becomes pale powder in snow. No dust appears on water.
+A moving crawler leaves two broken ruts. A walker marks the point where each shoe lands, including the rear legs of the Strider. Infantry leave alternating boot prints. The [contact sampler](../src/client.cpp) records these positions six simulation ticks apart. The [particle renderer](../src/effects.cpp) uses the newest contacts as emission sites. Dust lifts away in the wind for up to 1.7 seconds. It thins on pavement and damp ground, takes on the local soil color and becomes pale powder in snow. No dust appears on water.
 
 When a machine breaks up, its pieces follow ballistic paths, bounce and settle on the local terrain. The original loadout determines the visible parts. A soldier falls onto their pack and leaves a dark pool. Passing a tracked vehicle over the body stains the nearer tread. The stain diminishes over about ten metres of travel. Infantry deaths have no fuel fireball. Engineers consumed by successful building work leave no casualty. Wreckage is cosmetic and never blocks a route or offers cover.
+
+Explosions, fires, muzzle flashes and welding light up nearby walls, hulls and ground. A blast starts with a flash of a few frames, throws sparks and fragments and turns into a smoke column that drifts with the wind. Cannon and rocket hits raise a cloud of dirt. Wrecks keep burning for a few seconds. Smoke and fire disappear behind buildings in front of them.
 
 Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater has a broken rim, a shaded bowl and its own surface normal. Pavement damage and old foundations are drawn in world coordinates through the terrain material. The terrain mesh, pathfinding surface and aiming rules stay unchanged. A collapsed city block uses the last observed damage stage. Ordinary scars and tracks are drawn within current vision.
 
@@ -16,14 +18,16 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 |---|---:|---|
 | Ground contacts | 4,096 per battle or title scene | Oldest first after 9 seconds on bare ground, up to 24 seconds in snow, or on overflow |
 | Contact origins | One per tracked actor | Expire after one second without an update, including skipped menu ticks |
-| Dust | 900 quads, at most 5,400 overlay vertices per frame | Reconstructed from contacts on every frame |
+| Dust | 900 quads, at most 5,400 sprite vertices per frame | Reconstructed from contacts on every frame |
+| All effect sprites | 72,000 vertices per frame | Reconstructed from the simulation state on every frame |
+| Point lights | 16 per frame, six in the reduced pipeline | The strongest sources in view |
 | Resting poses | 128 per battle | Oldest first on overflow. Wrecks disappear at age 5.4 seconds, infantry at 6.2 seconds |
 | Craters and building foundations | 1,536 per battle | Merge nearby hits and replace old entries on overflow. Reset on a new match |
 | City foundations | One per collapsed site | Derived from the existing city state |
 
 The [aftermath simulation](../src/aftermath.cpp) hands the final pose from a short effect to a separate bounded collection without replaying damage or sound. The hit and the resting pose share one age. [Model drawing](../src/models.cpp) reuses the original indexed meshes and fades coverage over the final 1.55 seconds. Faded pieces stop casting shadows halfway through that transition. Active projectiles still follow their full lifetimes, regardless of the budget for resting poses.
 
-The [GLSL](../shaders/scene.frag) and [HLSL](../shaders/land.hlsli) terrain passes read the same tiled mark records. Dust uses the existing overlay buffers. No individual effect owns a texture, mesh or graphics device resource. Shared buffers can retain the high-water allocation after a busy frame.
+The terrain materials of every backend read the same tiled [mark records](../shaders/marks.glsl). All sprites share one vertex buffer. No individual effect owns a texture, mesh or graphics device resource. Shared buffers can retain the high-water allocation after a busy frame.
 
 ## Repeat the checks
 
@@ -35,9 +39,11 @@ For an additional offscreen Vulkan run, use PowerShell in the checkout after a R
 .\build\Release\effects_tests.exe --render .\build\Release\bin .\build\Release\effects.png
 ```
 
-This replays the same 90-second title battle twice with one graphics device, sampling every 15 seconds. The client advances six simulation ticks per rendered frame. The run reports private process commit and DXGI local usage in MiB, plus mark and overlay capacities in records. A GPU counter of −1 means the driver did not expose a reading. The offscreen camera uses the gameplay height at 1280 × 720. The frame count measures coverage rather than throughput.
+This replays the same 90-second title battle twice with one graphics device, sampling every 15 seconds. The client advances six simulation ticks per rendered frame. The run reports private process commit and DXGI local usage in MiB, plus mark and sprite capacities in records. A GPU counter of −1 means the driver did not expose a reading. The offscreen camera uses the gameplay height at 1280 × 720. The frame count measures coverage rather than throughput.
 
 ### Development run, 0.12.0
+
+In this version the effects still shared the overlay buffer with the HUD.
 
 A Release run on the NVIDIA GeForce RTX 4060 Laptop GPU with Vulkan 1.3 RT drew 1,800 offscreen frames. DXGI reported 348.4 MiB at all 12 sampling points. The overlay grew once during the first engagement. The second engagement reused the existing storage and showed no continued growth in any sampled counter.
 

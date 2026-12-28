@@ -84,11 +84,11 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
         normal+=weights[i]*vec3(unpackSnorm2x16(vertexWords[off+3]),
                                 unpackSnorm2x16(vertexWords[off+4]).x);
         vec4 c=livery(unpackUnorm4x8(vertexWords[off+7]),hitTable.instances[id]);
-        albedo+=c.rgb*weights[i];
+        albedo+=(c.a==16. && hitTable.instances[id].x==0.?skyBounce*.65:c.rgb)*weights[i];
         if(c.a==15. || c.a==17. || c.a==21.) lamp+=weights[i];
     }
     mat4x3 basis=rayQueryGetIntersectionObjectToWorldEXT(q,true);
-    normal=surfaceNormal(mat3(basis),normal);
+    normal=surfaceNormal(basis[0],basis[1],basis[2],normal);
     float sun=max(0.,dot(normal,scene.sun.xyz));
 #ifdef TC_METAL
     // Shade the actual hit, including occluders between it and the sun.
@@ -98,7 +98,7 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
         sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075),0.);
 #endif
     if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
-    vec3 radiance=albedo*(vec3(.29,.38,.5)*(.82+.26*normal.y)+vec3(1.19,1.08,.86)*sun+1.5*lamp);
+    vec3 radiance=distantLight(albedo,normal,sun,lamp);
 #ifdef TC_METAL
     return vec4(radiance,fade);
 #else

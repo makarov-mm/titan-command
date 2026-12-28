@@ -9,6 +9,11 @@ struct BattleFixture {
     static void blockedShot(Battle& b) {
         b.fire(b.units[0],b.units[1].pos+Vec3{0,2,0},b.units[1].id,50);
     }
+    static bool clearFire(const Battle& b,const Unit& from,const Unit& to) {
+        return b.clearFire(centerOfUnit(from),centerOfUnit(to),from.id,to.id);
+    }
+    static bool connected(const Battle& b,Vec3 from,Vec3 to) { return !b.route(from,to).empty(); }
+    static Vec3 slot(const Battle& b,Vec3 wanted) { return b.slot(wanted,{}); }
     static void impact(Battle& b,Vec3 point,Role role) {
         b.effects.push_back({Fx::Shell,point,point,0,0,.001f,role});
         b.updateEffects();

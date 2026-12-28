@@ -2,11 +2,43 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
-Release passed **24/24** CPU tests in 128.71 seconds with `tests.bat`. The expanded configuration passed the same 24 CPU tests in 58.21 seconds with three parallel workers and **25/25** additional presentation and capture tests in 157.41 seconds. All eight shader modules passed `spirv-val` for Vulkan 1.3. Presentation checks enabled Khronos validation and synchronization validation. The unpacked ZIP matched all 20 packaged files. It presented a frame and exited cleanly on Vulkan RT, DX11 Lite and the forced WARP fallback. See [weather checks](weather.md) and [renderer compatibility](GPU_COMPATIBILITY.md).
+## Windows hardware checks
+
+The updated [renderer](engineering.md#lighting-and-water) and [traffic rules](simulation.md#routes-and-combat) retain the 0.13.1 version number. On 28 December 2026 a clean Windows x64 Release build used MSVC 19.52.37032, the Windows SDK shader compilers and Vulkan SDK 1.4.350. The compiler reported no warnings. The [build instructions](engineering.md#build-and-test) cover the default CPU suite and optional graphics tests.
+
+| Check | Result |
+|---|---|
+| Release with `tests.bat` and three CTest workers | **25/25** CPU suites passed in 111.98 seconds. All six AI duels ended with a winner in 583.7 to 1,246.3 simulated seconds. |
+| Additional tests with `TC_GPU_TESTS=ON` | **25/25** passed in 109.95 seconds. Eight tests presented and resized a window. All 17 PNG captures matched the Windows build from before the local variable renames byte for byte. |
+| Vulkan | All 14 SPIR-V modules passed `spirv-val --target-env vulkan1.3`. Khronos validation with synchronization checks reported no errors. |
+
+The [packaging script](../tools/package.ps1) produced a 26-file ZIP. Every extracted file matched its staging copy by SHA-256. Separate launches from the extracted package presented frames, resized the window and exited cleanly.
+
+| Device or test | Observed first frame at 1600 × 900 output |
+|---|---|
+| GeForce RTX 4060 Laptop GPU | Automatic selected Vulkan 1.3 RT. Explicit Vulkan raster, DX12 RT and DX12 raster also presented at native size. |
+| Radeon 610M | Automatic with the integrated adapter selected used hardware DX11 at native size. DX11 Lite used a 1440 × 810 scene. |
+| Simulated hardware failure | Safe mode retried with WARP at 1152 × 648. |
+
+These short runs check startup and rendering. They do not measure performance over a full match. The updated Metal backend still needs a native macOS build and launch.
+
+## Earlier software checks
+
+The initial tests of these changes ran on Linux without a GPU. The Windows executable was built with MinGW and started in Wine on software drivers. The measurements below apply to that environment.
+
+* **CPU suites.** The Windows build passed **25/25** suites in Wine. A native GCC build passed the 24 portable ones with optimization, and again with the address and undefined behavior sanitizers. Both builds ended the six AI duels of the battle suite with the same winners after 584 to 1,246 simulated seconds. The limit for a duel is now 1,500 seconds, as bases with open lanes last longer.
+* **Backends.** One 1600 × 900 frame of Pier 07 was drawn by every backend. On a scale of 0 to 255, the mean absolute difference from Vulkan raster was 0.01 for OpenGL, 0.65 for DX11 and 0.61 for DX12. Direct3D has no planar reflections, which accounts for most of that. The reduced pipeline differed by 4.3 in DX11 Lite and by 5.1 on WARP. With ray tracing, DX12 and Vulkan differed by 0.12.
+* **Resizing.** Each backend drew a frame, switched through three other sizes and drew the first frame again. Both images were identical on every backend, with rays and in both Lite modes.
+* **Validation.** The Khronos layer with synchronization validation reported nothing for the renderer, with rays on and off, offscreen and in a window that was resized. It listed no leaked objects at exit.
+* **Metal.** SPIRV-Cross translated all shaders and the binding indices matched the host code. The Objective-C++ source was only type-checked against stub headers.
+* **Screenshots.** Every picture linked from the README and the guides was taken again at the same size. Staged scenes set up units and buildings in code and then ran the regular simulation. Open fonts stand in for Bahnschrift and Segoe UI.
+
+## Current Windows test coverage
 
 | Test group | Tests | Coverage |
 |---|---:|---|
 | Battle | 1 | Construction health for 13 base buildings and four defenses, production of 96 combat designs, modular ships and aircraft, bomber returns, loss and restoration of technology, a 60-order infantry queue, construction near controlled and contested drills, power, repairs, mining, long-distance attacks and headquarters victories. Both AI players deployed boats on every map. All four defenses fired at normal and reduced power. Tests cover damage, tracking, blocked shots, range limits, target priorities, fitted anti-air weapons, rejection of airborne targets by ineligible weapons and mixed-group attack orders. |
+| Traffic | 1 | Five Harvesters at one Refinery, factory exits, shared destinations, opposing columns, uphill Bastion shots, hidden submarines in a launch lane, HP on HQ deployment and depot capture after elimination. |
 | Frontier | 1 | Atomic seven-segment walls, site rejection, breached lanes, replacing the main Headquarters, Medic pursuit and mine timing. |
 | Rally points | 1 | Independent launches, late changes, interrupted travel, different chassis, land and sea validation, air travel, included and paid Harvesters, map and world input and clearing a flag. |
 | New orders | 1 | Production cards, wall anchoring, order cancellation, mines, remote deployment and control groups at 960 × 540, 1920 × 1080 and 3440 × 1440. |
@@ -25,7 +57,7 @@ Release passed **24/24** CPU tests in 128.71 seconds with `tests.bat`. The expan
 | Navigation | 1 | Both starting ports on every map, off-map orders, valid and invalid yards, ship orientation, blocked exits, fleet routing, island detours, shore attacks and hovercraft crossings. |
 | Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
 | Input | 1 | Single and multiple Harvesters across four chassis, reversed and mixed boxes, support units, Shift, control groups, Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work and demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
-| Translations | 1 | 365 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Translations | 1 | 357 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
 | Models | 1 | 18 structure previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
 | Menu | 1 | Main menu, Workshop, controls, 12 settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
 | Audio | 1 | All 26 cues, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
@@ -35,11 +67,17 @@ Release passed **24/24** CPU tests in 128.71 seconds with `tests.bat`. The expan
 | Match setup | 4 | Eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
 | Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
 
+## Original Windows release 0.13.1
+
+The following results predate the linear-light renderer and the traffic suite.
+
+Release passed **24/24** CPU tests in 128.71 seconds with `tests.bat`. The expanded configuration passed the same 24 CPU tests in 58.21 seconds with three parallel workers and **25/25** additional presentation and capture tests in 157.41 seconds. All eight shader modules passed `spirv-val` for Vulkan 1.3. Presentation checks enabled Khronos validation and synchronization validation. The unpacked ZIP matched all 20 packaged files. It presented a frame and exited cleanly on Vulkan RT, DX11 Lite and the forced WARP fallback. See [weather checks](weather.md) and [renderer compatibility](GPU_COMPATIBILITY.md).
+
 ## Rally points and selection in 0.13.1
 
 The additional navigation check placed 72 flags using the minimap across all six maps, four camera rotations and three movement classes. A Line tank, Gunboat and Warden reached their respective destinations on each map. The rally input tests cover 960 × 540, 1920 × 1080 and 3440 × 1440. The selection suite runs at 960 × 540, 1600 × 900 and 2560 × 1080. A separate 3440 × 1440 run in Russian selected three Harvesters alone and six armed units in a larger mixed rectangle.
 
-The [Factory order](../preview/Rally.png) and [arrival](../preview/RallyArrival.png) show the same flag with successive orders on Pier 07. The [Harvester selection](../preview/Harvesters.png) shows the result of a drag around three different chassis. A scripted match used additional credits to order the two extra trucks. All captures use the fixed gameplay camera.
+The [Factory order](../preview/Rally.png) and [arrival](../preview/RallyArrival.png) show the same flag with successive orders on Pier 07. The [Harvester selection](../preview/Harvesters.png) shows the result of a drag around three different chassis, which a script had placed. All captures use the fixed gameplay camera.
 
 ## Screenshots in 0.13.0
 
@@ -82,7 +120,7 @@ The [main menu](../preview/Title.png) shows two columns meeting behind the contr
 
 The 0.12.0 [base](../preview/Frontier.png), [Carrier](../preview/Recovery.png), [submarine](../preview/Fleet.png) and [infantry](../preview/Infantry.png) pictures use staged unit positions on Pier 07. The [Red Canyon battle](../preview/Aftermath.png) and [Wind Cape battle](../preview/WindBattle.png) use autopilot. All use the new 208 m projection at 3440 × 1440.
 
-Compare the historical 0.11.0 Jungle Ruins 4v4 coastal base at tick 5750 on [Vulkan RT](../preview/VulkanRT.png), [DX12 RT](../preview/DX12RT.png), [Vulkan](../preview/Vulkan.png), [OpenGL](../preview/OpenGL.png), [DX12](../preview/DX12.png), [DX11](../preview/DX11.png), [DX11 Lite](../preview/DX11Lite.png) and [WARP](../preview/WARP.png). The world keeps the same framing and the sidebar stays at output resolution as scene detail changes.
+Compare the Jungle Ruins 4v4 coastal base at tick 5750 on [Vulkan RT](../preview/VulkanRT.png), [DX12 RT](../preview/DX12RT.png), [Vulkan](../preview/Vulkan.png), [OpenGL](../preview/OpenGL.png), [DX12](../preview/DX12.png), [DX11](../preview/DX11.png), [DX11 Lite](../preview/DX11Lite.png) and [WARP](../preview/WARP.png). The world keeps the same framing and the sidebar stays at output resolution as scene detail changes.
 
 Offscreen screenshots exclude the native pointer. The menu and compatibility suites check the embedded icon, wrench hotspot, software cursor geometry, saved mouse speed and edge directions. Hidden-window tests do not acquire a real mouse. Physical pointer confinement, Alt+Tab release and the return to fullscreen require a focused interactive session.
 

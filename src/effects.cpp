@@ -1,154 +1,125 @@
 #include "client.hpp"
+#include "sprites.hpp"
 #include "core/random.hpp"
 
 namespace tc {
 namespace {
 constexpr Vec3 up{0,1,0};
-constexpr float tau = 2*kPi<float>;
-constexpr Ink flame = rgb(0xff6722), hot = rgb(0xffefb7), soot = rgb(0x302d32);
-constexpr Vec2 solid{.5f/Atlas::width, .5f/Atlas::height};
+constexpr float tau=2*kPi<float>;
+constexpr Vec3 fire{1,.40f,.095f}, spark{1,.62f,.25f}, soot{.040f,.037f,.035f}, steam{.74f,.77f,.80f};
 
-Vec3 radial(float a) { return {std::cos(a), 0, std::sin(a)}; }
+Vec3 radial(float a) { return {std::cos(a),0,std::sin(a)}; }
+float fadeOut(float age,float from,float to) { return 1-smoothstep(from,to,age); }
+Vec3 linear(Ink ink) {
+    const auto channel=[&](int shift){const float v=float((ink>>shift)&255)/255.f; return v*v;};
+    return {channel(0),channel(8),channel(16)};
+}
+Vec3 dustOf(Arena arena,float snow) {
+    constexpr Vec3 soils[]{{.30f,.285f,.265f},{.46f,.265f,.155f},{.80f,.84f,.90f},{.21f,.165f,.115f},
+                           {.29f,.275f,.245f},{.60f,.46f,.30f}};
+    return lerp(soils[int(arena)],soils[2],smoothstep(.2f,.7f,snow));
+}
 
 float blastSize(const Effect& e) {
-    if(e.kind==Fx::Explosion && e.phase>0) return e.baseYaw*(e.phase>=3?.88f:.55f);
+    if(e.kind==Fx::Explosion && e.phase>0) return .55f*std::min(e.extent.x,e.extent.z);
+    if(e.kind==Fx::Explosion) return e.role==Role::Minelayer?5.2f:4.3f;
     if(e.kind!=Fx::Wreck) return 4.1f;
     if(e.structure!=Structure::Count) return .49f*buildCell*footprint(e.structure)+1.5f;
     if(infantry(e.role)) return 1.77f;
     if(isVehicle(e.role)) return e.design.hull?8.f:6.7f;
     return e.role==Role::Harvester || e.role==Role::Gunboat ? 6.1f : 5.41f;
 }
+// Everything a blast throws around stays within this radius.
+float blastReach(const Effect& e) {
+    return e.kind==Fx::Explosion && e.phase>0 ? length(e.extent)+30.f : 5.f*blastSize(e);
+}
+bool airborne(const Effect& e) {
+    return e.role==Role::Helicopter || e.role==Role::Bomber || e.role==Role::Carrier || e.role==Role::Dropship;
+}
 
 // Each effect uses the simulation clock and a seed fixed at emission. A pause,
 // a camera turn or a slow frame cannot change the path of a spark.
 struct Particles {
-    Hud& hud;
-    const Camera& camera;
-    float ppm;
-    Ink ownerColor=ice;
+    const Sprites& fx;
+    Vec3 owner{.09f,.72f,1};
     Vec3 breeze{4.3f,0,-1.95f};
+    Vec3 dust{.30f,.285f,.265f};
 
-    void glow(Vec2 p, float radius, Ink ink, float opacity) const {
-        if (opacity < .005f || radius < .4f || p.x < -radius || p.y < -radius ||
-            p.x > camera.width + radius || p.y > camera.height + radius) return;
-        static const auto rim = [] {
-            std::array<Vec2,12> edge{};
-            for (int i=0; i<12; ++i) edge[i] = {std::cos(i*tau/12), std::sin(i*tau/12)};
-            return edge;
-        }();
-        const OverlayVertex center{p,solid,alpha(ink,opacity)};
-        OverlayVertex last{p+rim.back()*radius,solid,alpha(ink,0)};
-        for (auto v : rim) {
-            OverlayVertex next{p+v*radius,solid,last.color};
-            hud.vertices->insert(hud.vertices->end(), {center,last,next});
-            last=next;
+    void flash(Vec3 p,Vec3 dir,float strength,float size,Vec3 tint=spark) const {
+        if(strength<=0) return;
+        fx.glow(p+dir*(size*.3f),size*(1.9f+strength),tint,9.f*strength*strength);
+        fx.ribbon(p+dir*(size*(1.1f+1.6f*strength)),p,size*.75f,tint,15.f*strength,.1f);
+        // Two side jets of a muzzle brake.
+        const Vec3 side=normalize(cross(dir,up),{1,0,0});
+        for(const float s:{-1.f,1.f})
+            fx.ribbon(p+(side*s+dir*.45f)*(size*(.5f+.7f*strength)),p,size*.42f,tint,8.f*strength,.1f);
+    }
+    void sparks(Vec3 source,float t,float scale,Rng& rng,int count,Vec3 tint=spark) const {
+        for(int i=0;i<count;++i) {
+            const float life=t/rng.range(.45f,1.08f);
+            const Vec3 v=radial(rng.range(0,tau))*rng.range(.30f,1.38f)+up*rng.range(.28f,1.36f);
+            if(life>=1) continue;
+            const auto at=[&](float u) {return source+(v*u-up*(1.02f*u*u))*scale;};
+            // White hot at first, a dull red before it goes out.
+            const float heat=1-life;
+            fx.ribbon(at(std::max(0.f,life-.13f)),at(life),.15f,lerp(Vec3{1,.16f,.02f},tint,heat),1.5f+13.f*heat*heat,.15f);
         }
     }
-
-    // A streak fades from the trailing edge to a bright, wider leading edge.
-    void streak(Vec2 a, Vec2 b, float width, Ink tail, Ink head) const {
-        auto d=b-a;
-        if (dot(d,d)<.01f) return;
-        const Vec2 across=normalize(Vec2{-d.y,d.x})*(width*.5f);
-        const OverlayVertex a0{a-across*.38f,solid,tail}, a1{a+across*.38f,solid,tail};
-        const OverlayVertex b0{b-across,solid,head}, b1{b+across,solid,head};
-        hud.vertices->insert(hud.vertices->end(), {a0,b0,b1,a0,b1,a1});
-    }
-
-    void flash(Vec2 p, Vec2 dir, float strength, float size, Ink color) const {
-        if (strength<=0) return;
-        const float r=size*std::clamp(ppm,5.f,34.f)*(.48f+.52f*strength);
-        glow(p,r*1.52f,color,.55f*strength);
-        glow(p,r*.63f,hot,strength);
-        streak(p+dir*(r*1.62f),p,std::max(1.4f,.37f*r),alpha(color,0),alpha(white,strength));
-    }
-
-    void sparks(Vec3 source, float t, float scale, Rng& rng, int count, Ink color) const {
-        const float width=std::clamp(ppm*.115f,.97f,3.8f);
-        for (int i=0; i<count; ++i) {
-            const float life=t/rng.range(.57f,1.08f);
-            const Vec3 v=radial(rng.range(0,tau))*rng.range(.42f,1.32f)+up*rng.range(.32f,1.28f);
-            if (life>=1) continue;
-            const auto at=[&](float u) {
-                return camera.screen(source + (v*u-up*(.98f*u*u))*scale);
-            };
-            const Vec2 tail=at(std::max(0.f,life-.16f)), head=at(life);
-            streak(tail,head,width,alpha(color,.12f),alpha(hot,1-life*life));
-            if (scale>4) glow(head,width*2.7f,color,.76f*(1-life));
+    // Fragments of armor or concrete on ballistic arcs.
+    void debris(Vec3 source,float seconds,float speed,Rng& rng,int count,float size,Vec3 tint,float floor,float heat=.75f) const {
+        for(int i=0;i<count;++i) {
+            const float a=rng.range(0,tau), lift=rng.range(.55f,1.35f)*speed, out=rng.range(.25f,1.f)*speed;
+            const float chip=size*rng.range(.45f,1.3f), spin=rng.range(-9.f,9.f), life=rng.range(.8f,1.5f);
+            Vec3 p=source+radial(a)*(out*seconds)+up*(lift*seconds-9.6f*seconds*seconds);
+            if(p.y<floor || seconds>life) continue;
+            fx.billboard(Sprite::Chip,p,chip,tint*rng.range(.6f,1.3f),1,heat*fadeOut(seconds,0.f,.45f),0,spin*seconds);
         }
-    }
-
-    // Negative atlas coordinates select procedural gas in hud.frag. Channels
-    // are heat/brightness, fixed noise offset, smoke flag and opacity.
-    void puff(Vec2 p,float r,float heat,float seed,bool smoke,float opacity,bool dust=false) const {
-        if(opacity<.008f || r<.9f || p.x< -r || p.y< -r ||
-           p.x>camera.width+r || p.y>camera.height+r) return;
-        const Ink data=uint32_t(saturate(heat)*255) | (uint32_t(wrap(seed,1.f)*255)<<8) |
-                       (dust?0x400000u:smoke?0xff0000u:0u) | (uint32_t(saturate(opacity)*255)<<24);
-        const OverlayVertex a{p-Vec2{r,r},{-5,-1},data}, b{p+Vec2{r,-r},{-3,-1},data};
-        const OverlayVertex c{p+Vec2{r,r},{-3,1},data}, d{p+Vec2{-r,r},{-5,1},data};
-        hud.vertices->insert(hud.vertices->end(),{a,b,c,a,c,d});
-    }
-
-    void fuel(Vec2 from,Vec2 to,float width,float start,float reach,float opacity,float seed) const {
-        if(opacity<.01f || length(to-from)<1.f) return;
-        const auto axis=normalize(to-from);
-        const Vec2 across{-axis.y,axis.x};
-        const float u=.18f+start,v=.18f+reach;
-        const auto tail=across*(width*u);
-        const auto tip=across*(width*v);
-        const auto data=alpha(uint32_t(start*255) | (uint32_t(seed*255)<<8) | (uint32_t(reach*255)<<16),opacity);
-        const OverlayVertex a{from-tail,{-8,-u},data}, b{from+tail,{-8,u},data};
-        const OverlayVertex c{to+tip,{-7,v},data}, d{to-tip,{-7,-v},data};
-        hud.vertices->insert(hud.vertices->end(),{a,b,c,a,c,d});
     }
 
     // Steam is emitted continuously rather than tied to the render rate.
     // Wind and turbulence increase with a parcel's height above its stack.
-    void exhaust(Vec3 outlet,float time,float seed,float scale,bool smoke) const {
-        const Vec3 wind=breeze*.2f;
-        const Ink base=smoke?rgb(0x282832):rgb(0xcfe8ef);
-        const int count=smoke?13:10;
+    void exhaust(Vec3 outlet,float time,float seed,float scale,bool smoke,float heat=0) const {
+        const Vec3 wind=breeze*.26f;
+        const int count=smoke?15:10;
         for(int i=0;i<count;i++) {
-            const float phase=time*(smoke?.32f:.48f)+seed-i/float(count);
+            const float phase=time*(smoke?.30f:.44f)+seed-i/float(count);
             const float u=phase-std::floor(phase);
-            const float wave=seed*15.3f+i*9.41f+u*4.73f;
-            const float spread=.14f+u*1.1f;
-            const Vec3 point=outlet+scale*(up*(u*(smoke?11.8f:8.6f))+wind*(5.2f*u*u)
-                                           +radial(wave)*spread);
-            const auto p=camera.screen(point);
-            const float fade=smoothstep(0.f,.09f,u)*(1-smoothstep(.22f,1.f,u));
-            const float size=ppm*(.84f+2.42f*u)*scale;
-            glow(p,size*1.52f,base,fade*.23f);
-            puff(p,size*1.14f,smoke?.16f:1.f,seed+i*.29f,true,fade*(smoke?.46f:.31f));
+            const float wave=seed*15.3f+i*9.41f+u*3.2f;
+            const Vec3 point=outlet+(up*(u*(smoke?14.5f:9.5f)*(1-.25f*u))+wind*(5.6f*u*u)
+                                     +radial(wave)*(.10f+u*1.05f))*scale;
+            const float fade=smoothstep(0.f,.08f,u)*(1-smoothstep(.30f,1.f,u));
+            const Vec3 tint=smoke?lerp(soot,Vec3{.17f,.165f,.16f},u):steam;
+            fx.gas(point,(.80f+3.0f*u)*scale,tint,fade*(smoke?.74f:.40f),heat*fadeOut(u,.02f,.22f),seed+i*.29f);
         }
+    }
+    void blaze(Vec3 p,float time,float size,float seed) const {
+        for(int i=0;i<6;++i) {
+            const float u=wrap(time*1.35f+seed+i/6.f,1.f);
+            const Vec3 at=p+radial(seed*31.f+i*2.4f)*(size*.42f*(1-.6f*u))+up*(u*size*1.9f)+breeze*(.05f*u*size);
+            fx.gas(at,size*(.62f-.28f*u),soot,.85f*smoothstep(0.f,.15f,u)*(1-u),1.05f-.55f*u,seed+i*.37f+std::floor(time*1.35f+seed+i/6.f)*.61f);
+        }
+        fx.glow(p+up*(size*.5f),size*3.1f,fire,1.05f+.25f*std::sin(time*17.f+seed*9.f));
     }
 
     void arc(Vec3 a,Vec3 b,float clock,int seed) const {
         const float pulse=std::sin(clock*6.7f+seed)+.5f*std::sin(clock*14.f+seed);
-        if (pulse<.37f) return;
+        if(pulse<.37f) return;
         Rng rng(hash32(int(clock*22),seed));
-        const float w=std::clamp(.094f*ppm,.91f,3.8f);
-        Vec2 prev=camera.screen(a);
-        constexpr Ink blue=rgb(0x5ca8ff);
+        constexpr Vec3 blue{.10f,.40f,1};
         const float bright=saturate(pulse+.1f);
+        Vec3 prev=a;
         for(int i=1;i<=9;i++) {
             const float t=i/9.f;
             const Vec3 kink{rng.range(-.29f,.29f),rng.range(.24f,.89f),rng.range(-.17f,.17f)};
-            const auto q=camera.screen(lerp(a,b,t)+kink*(4*t*(1-t)));
-            hud.line(prev,q,w*6.32f,alpha(blue,.24f*bright));
-            hud.line(prev,q,w*2.83f,alpha(ice,.77f*bright));
-            hud.line(prev,q,w,alpha(white,bright));
+            const Vec3 q=lerp(a,b,t)+kink*(4*t*(1-t));
+            fx.ribbon(prev,q,.16f,lerp(blue,Vec3{1,1,1},.35f),9.f*bright,1.f,Sprite::Streak,{.9f,1},{1,1});
             prev=q;
         }
-        for(const auto point:{a,b}) {
-            glow(camera.screen(point),ppm*.92f,blue,bright*.9f);
-            glow(camera.screen(point),ppm*.35f,white,bright);
-        }
+        for(const auto point:{a,b}) fx.glow(point,1.3f,blue,4.5f*bright);
     }
 
     void industry(const Building& b,const Battle& battle) const {
-        if(b.progress<1.f || ppm<1.6f) return;
+        if(b.progress<1.f) return;
         const float time=battle.time,seed=.073f*b.id;
         const float sign=std::cos(b.yaw);
         if(b.repairing && b.hp<b.maxHp) {
@@ -159,12 +130,10 @@ struct Particles {
             const float across=rng.range(-.68f,.68f);
             const float height=rng.range(.47f,1.52f);
             const auto face=int(beat)%2 ? Vec3{.93f,height,across} : Vec3{across,height,.93f};
-            const auto weld=b.pos+half*face;
             const float t=wrap(beat,1.f);
-            constexpr Ink plasma=rgb(0x56ffae);
-            glow(camera.screen(weld),2.3f*ppm,plasma,.87f*(1.f-t));
-            glow(camera.screen(weld),.67f*ppm,white,1.f-t);
-            sparks(weld,t,3.8f,rng,11,plasma);
+            constexpr Vec3 plasma{.30f,1,.72f};
+            fx.glow(b.pos+half*face,2.8f,plasma,8.f*(1.f-t));
+            sparks(b.pos+half*face,t,3.8f,rng,11,plasma);
         }
         if(!b.disabled) switch(b.type) {
         case Structure::Reactor:
@@ -180,20 +149,22 @@ struct Particles {
         case Structure::Refinery:
             for(int i=0;i<3;i++) {
                 const auto stack=b.pos+Vec3{-.04f+i*3.1f,i==1?14.86f:12.93f,2.38f};
-                exhaust(stack,time,seed+.39f*i,i==1?1.18f:.86f,true);
+                exhaust(stack,time,seed+.39f*i,i==1?1.05f:.78f,true,i==1?.34f:0.f);
             }
             break;
         case Structure::HQ:
-            for(int i:{-1,1}) exhaust(b.pos+Vec3{10.45f*i,9.23f,4.58f*i},time,seed+i*.27f,.79f,false);
+            for(int i:{-1,1}) exhaust(b.pos+Vec3{10.45f*i,9.23f,4.58f*i},time,seed+i*.27f,.72f,false);
             break;
         case Structure::Factory:
-            exhaust(b.pos+Vec3{0,10.96f,-2.1f*sign},time,seed,b.queue.empty()?.73f:1.26f,false);
+            exhaust(b.pos+Vec3{0,10.96f,-2.1f*sign},time,seed,b.queue.empty()?.66f:1.16f,false);
             break;
         default: break;
         }
-        if(b.hp<b.maxHp*.4f) {
+        if(b.hp<b.maxHp*.5f) {
             const auto half=spec(b.type).half;
-            exhaust(b.pos+half*Vec3{.63f,1.63f,.41f},time,seed+7.f,1.42f,true);
+            const float wear=1-b.hp/(b.maxHp*.5f);
+            exhaust(b.pos+half*Vec3{.45f,1.5f,.32f},time,seed+7.f,1.1f+.8f*wear,true,.4f*wear);
+            if(wear>.35f) blaze(b.pos+half*Vec3{-.38f,1.35f,-.22f},time,1.2f+1.9f*wear,seed+3.f);
         }
     }
 
@@ -204,295 +175,403 @@ struct Particles {
         const Vec3 outlet=centerOfUnit(u)+up*.52f+rear*1.89f+flank;
         const Vec3 drift=breeze+up*(6.6f+6.9f*wear)-u.velocity*.83f;
         // The stream grows darker and longer as the hull deteriorates.
-        for(int i=6;i>=0;--i) {
-            const float phase=time*.86f+seed+i/7.f;
+        for(int i=9;i>=0;--i) {
+            const float phase=time*.72f+seed+i/10.f;
             const float age=wrap(phase,1.f);
             const float noise=std::floor(phase)*.38197f+.113f*i;
             const Vec3 plume=outlet+(drift+radial(noise*19.7f+age*2.7f)*1.32f)*age;
-            puff(camera.screen(plume),ppm*(1.86f+age*3.45f)*(.83f+.43f*wear),
-                 .33f-.29f*wear+.071f*age,noise,true,(.51f+.49f*wear)*(1-age*age));
+            fx.gas(plume,(1.15f+age*3.5f)*(.80f+.45f*wear),lerp(Vec3{.20f,.19f,.18f},soot,wear),
+                   (.42f+.45f*wear)*(1-age*age)*smoothstep(0.f,.08f,age),0,noise);
         }
         // Keep burst timing independent of health changes during repairs.
         const float clock=time*.63f+seed;
         const float t=wrap(clock,1.f)/.16f;
         if(t<1) {
             Rng rng(hash32(u.id,int(clock)));
-            sparks(outlet,t,4.24f,rng,5+int(wear*6),flame);
-            glow(camera.screen(outlet),ppm*2.2f,hot,.76f*(1.f-t));
+            sparks(outlet,t,4.24f,rng,5+int(wear*6));
+            fx.glow(outlet,2.2f,spark,5.f*(1-t));
         }
-        if(wear>.75f) {
-            const float fire=wrap(time*3.1f+seed,1.f);
-            puff(camera.screen(outlet+up*(fire*1.64f)),ppm*(1.17f+fire),1.f-fire*.61f,
-                 seed+fire,false,(wear-.75f)*3.8f*(1-fire));
-        }
+        if(wear>.62f) blaze(outlet,time,.8f+1.5f*(wear-.62f),seed);
     }
 
     void work(const Unit& u,const Battle& battle) const {
-        if(ppm<2.f) return;
         const bool harvest=u.role==Role::Harvester && u.extraction>0 && u.gathering;
         if(!u.servicing && !harvest) return;
         const bool crane=u.role==Role::RepairTruck;
         const float yaw=harvest?u.baseYaw:u.yaw;
-        const Vec3 dir{std::sin(yaw),0,-std::cos(yaw)},right=cross(dir,up);
+        const Vec3 dir{std::sin(yaw),0,-std::cos(yaw)},side=cross(dir,up);
         const float t=battle.time+.41f*u.id;
         if(harvest) {
             // Gem fragments follow the collecting teeth back into the chute.
-            for(int i=0;i<12;i++) {
+            for(int i=0;i<16;i++) {
                 const float f=wrap(2.94f*t+i*.283f,1.f);
-                const auto point=u.pos+dir*(6.73f-2.95f*f)+right*(3.74f*std::sin(5.2f*i))
+                const auto point=u.pos+dir*(6.73f-2.95f*f)+side*(3.74f*std::sin(5.2f*i))
                                 +up*(.68f+2.02f*f+5.4f*f*(1-f));
-                const auto p=camera.screen(point);
-                glow(p,.24f*ppm,gold,1-f);
-                streak(camera.screen(point+dir*.36f),p,std::max(1.3f,ppm*.1f),
-                       alpha(flame,0),alpha(hot,1-f));
+                fx.ribbon(point+dir*.5f,point,.24f,{1,.55f,.09f},7.f*(1-f),.2f);
+            }
+            for(int i=0;i<5;++i) {
+                const float f=wrap(.9f*t+i*.2f,1.f);
+                const Vec3 at=u.pos+dir*(6.2f+f)+side*(3.2f*std::sin(9.1f*i+std::floor(.9f*t+i*.2f)))+up*(.4f+1.8f*f);
+                fx.gas(at,.9f+1.6f*f,dust,.34f*smoothstep(0.f,.2f,f)*(1-f),0,i*.31f+std::floor(.9f*t+i*.2f)*.17f);
             }
             return;
         }
-        const Vec3 tip=u.pos+(crane?dir*6.6f+up*5.f:dir*1.78f+up*2.36f+right*.58f);
+        const Vec3 tip=u.pos+(crane?dir*6.6f+up*5.f:dir*1.78f+up*2.36f+side*.58f);
         const float light=.49f+.5f*std::abs(std::sin(t*53.f));
-        const Ink plasma=u.capturing?gold:rgb(0x72efff);
-        glow(camera.screen(tip),ppm*(crane?2.36f:1.64f),plasma,light);
-        glow(camera.screen(tip),ppm*.62f,white,light);
+        const Vec3 plasma=u.capturing?Vec3{1,.56f,.14f}:Vec3{.34f,.82f,1};
+        fx.glow(tip,crane?2.6f:1.9f,plasma,9.f*light);
         Rng rng(hash32(u.id,int(t*4)));
         sparks(tip,wrap(t*4,1.f),crane?3.7f:2.08f,rng,crane?9:5,plasma);
     }
 
-    // Each burst overlaps the previous one. Fuel leaves the nozzle as a thin
-    // white core, atomizes into rolling orange lobes, then lifts at impact.
+    // Fuel leaves the nozzle as a thin white core, atomizes into rolling
+    // orange lobes, then clings to the ground around the target.
     void flamethrower(const Effect& e,float t,Rng& rng) const {
-        const auto start=camera.screen(e.from), end=camera.screen(e.to);
-        const auto dir=normalize(end-start);
-        const auto side=normalize(cross(e.to-e.from,up));
-        const float reach=std::min(1.f,t/.36f);
+        const auto side=normalize(cross(e.to-e.from,up),{1,0,0});
+        const float reach=std::min(1.f,t/.34f);
         const float tail=saturate((t-.52f)/.38f);
-        const float live=(1-smoothstep(.72f,.96f,t));
-        const float hotJet=1-smoothstep(.35f,.57f,t);
-        const float spread=std::clamp(length(e.to-e.from)*.061f,.63f,1.73f);
-        const float theta=t*19.f+rng.range(0,tau);
-        auto at=[&](float u) {
+        const float live=fadeOut(t,.70f,.96f);
+        const float range=length(e.to-e.from);
+        const float spread=std::clamp(range*.066f,.66f,1.9f);
+        const float theta=t*19.f+rng.range(0,tau), seed=rng.unit();
+        const auto at=[&](float u) {
             const float twist=theta-7.f*u;
             const auto drift=side*(.29f*std::sin(twist))+up*(.17f+.3f*std::cos(twist));
             return lerp(e.from,e.to,u)+drift*(u*spread)+up*(1.9f*u*(1-u));
         };
-        // Cooler soot rides above last frame's hot flow.
-        for(int i=0;i<7;i++) {
-            const auto p=at(rng.range(.5f,.995f))+up*(t*t*6.2f)+side*rng.range(-1.3f,1.3f);
-            glow(camera.screen(p),ppm*(1.f+t*2.35f),soot,.4f*smoothstep(.23f,.58f,t)*(1-t));
-        }
-        flash(start,dir,hotJet,1.54f,hot);
         const float opacity=live*saturate((reach-tail)*6.f);
-        const Vec2 a=camera.screen(at(tail)),b=camera.screen(at(reach));
-        fuel(a,b,ppm*spread*2.27f,tail,reach,.89f*opacity,rng.unit());
-        for(int i=1;i<=13;i++) {
-            const float u=lerp(tail,reach,i/13.f);
-            const Vec3 point=at(u);
-            const Vec2 p=camera.screen(point);
-            const float w=ppm*(.42f+spread*u)*rng.range(.82f,1.32f);
-            const float intensity=opacity*(1-.28f*u);
-            glow(p,2.52f*w,flame,.22f*intensity);
-            const Vec3 flick=up*rng.range(.21f,1.8f)+side*rng.range(-1.78f,1.78f);
-            const Vec2 tongue=camera.screen(point+flick*(u*spread));
-            puff(tongue,w*1.3f,.93f,rng.unit(),false,.59f*intensity);
-            if(i%2==0) streak(tongue+Vec2{0,-w},p,w*.091f,alpha(flame,0),alpha(gold,intensity));
+        // Short segments follow the sag of the stream.
+        for(int i=0;i<8;++i) {
+            const float a=lerp(tail,reach,i/8.f),b=lerp(tail,reach,(i+1)/8.f);
+            const float wa=.18f+a,wb=.18f+b;
+            fx.ribbon(at(a),at(b),2*spread*2.1f*wb,fire,1.f,wa/wb,Sprite::Jet,{a,wa},{b,wb},opacity,seed);
         }
-        if(t>.36f) {
-            const float hit=(t-.36f)/.64f;
-            for(int i=0;i<6;i++) {
-                const auto point=e.to+radial(i*2.4f)*(spread*rng.range(.8f,1.9f)*std::sqrt(hit))
-                                      +up*(hit*rng.range(2.f,6.6f));
-                const auto p=camera.screen(point);
-                const float w=ppm*spread*rng.range(.61f,1.36f);
-                glow(p,w*2.05f,flame,.28f*(1-hit));
-                puff(p,w*1.52f,1-hit*.61f,rng.unit(),false,.72f*(1-hit));
-            }
-            sparks(e.to,hit,spread*2.62f,rng,11,flame);
+        flash(e.from,normalize(e.to-e.from),fadeOut(t,.30f,.58f)*.8f,.9f);
+        for(int i=1;i<=10;i++) {
+            const float u=lerp(tail,reach,i/10.f);
+            const Vec3 flick=up*rng.range(.1f,1.5f)+side*rng.range(-1.2f,1.2f);
+            fx.gas(at(u)+flick*(u*spread),(.35f+spread*u*1.15f)*rng.range(.85f,1.35f),soot,
+                   .62f*opacity,1.12f-.42f*u,rng.unit());
         }
-    }
-
-    // One plume per secondary detonation. Hot material expands quickly and
-    // turns to smoke; the buoyant smoke cap keeps rising as debris falls.
-    void fireball(Vec3 origin,float t,float radius,Rng& rng) const {
-        const float heat=1-smoothstep(.054f,.46f,t);
-        const float fog=smoothstep(.08f,.27f,t)*(1-smoothstep(.49f,1.f,t));
-        const float r=ppm*radius;
-        const Vec2 p=camera.screen(origin);
         for(int i=0;i<6;i++) {
-            const Vec3 wind=Vec3{.63f,0,-.28f}*t;
-            const Vec3 drift=radial(i*2.4f)*rng.range(.44f,1.31f)+up*rng.range(1.02f,2.56f);
-            const auto center=camera.screen(origin+(wind+drift)*(radius*t));
-            const float size=r*rng.range(.43f,.96f)*(.66f+t);
-            glow(center,size*1.45f,soot,.21f*fog);
-            puff(center,size*1.18f,.18f,rng.unit(),true,.51f*fog);
+            const auto p=at(rng.range(.5f,.995f))+up*(1.4f+t*t*6.2f)+side*rng.range(-1.3f,1.3f);
+            fx.gas(p,1.2f+t*2.9f,soot,.42f*smoothstep(.25f,.60f,t)*fadeOut(t,.72f,1.f),0,rng.unit());
         }
-        glow(p,r*1.39f,flame,.53f*heat);
-        for(int i=0;i<7;i++) {
-            const auto off=radial(i*2.4f)*rng.range(.37f,1.18f)+up*rng.range(-.17f,1.51f);
-            const Vec2 point=camera.screen(origin+off*(radius*std::sqrt(t)*1.34f));
-            const float size=r*rng.range(.38f,.84f)*(.59f+heat*.41f);
-            glow(point,size*1.69f,rgb(0xfd3609),.37f*heat);
-            puff(point,size*1.26f,heat*rng.range(.83f,1.38f),rng.unit(),false,.84f*heat);
+        if(t>.32f) {
+            const float hit=(t-.32f)/.68f;
+            for(int i=0;i<8;i++) {
+                const auto p=e.to+radial(i*2.4f)*(spread*rng.range(.6f,2.1f)*std::sqrt(hit))
+                             +up*(hit*rng.range(.6f,4.2f));
+                fx.gas(p,spread*rng.range(.85f,1.5f),soot,.85f*fadeOut(hit,.55f,1.f),1.1f-.75f*hit,rng.unit());
+            }
+            fx.glow(e.to+up,spread*5.f,fire,2.2f*(1-hit));
+            sparks(e.to,hit,spread*2.62f,rng,11);
         }
-        const float flash=1-smoothstep(.04f,.22f,t);
-        glow(p,r*1.07f,hot,flash*.79f);
-        glow(p,r*.63f,white,flash);
     }
 
-    void explosion(const Effect& e,float t,Rng& rng) const {
+    // One detonation. The flash lasts a few frames, burning gas expands
+    // against the drag of the air and turns into a rising smoke cap.
+    void fireball(Vec3 origin,float s,float radius,Rng& rng,float heat=1) const {
+        const float k=std::clamp(radius/4.f,.7f,1.9f); // larger blasts are slower
+        const float early=s/(.42f*k);
+        fx.glow(origin,radius*(2.4f+2.f*early),{1,.70f,.38f},17.f*sq(std::max(0.f,1-early*3.4f)));
+        fx.glow(origin,radius*3.6f,fire,5.f*heat*fadeOut(s,0.f,.55f*k));
+        const float burst=1-std::exp(-7.5f*s/k);
+        for(int i=0;i<9;i++) {
+            const Vec3 off=radial(i*2.4f)*rng.range(.25f,1.05f)+up*rng.range(-.25f,1.15f);
+            const float life=rng.range(.50f,.95f)*k, size=radius*rng.range(.52f,.86f);
+            const float cool=s/life, seed=rng.unit();
+            if(cool>=1) continue;
+            const Vec3 p=origin+off*(radius*.95f*burst)+up*(1.6f*s*s)+breeze*(.12f*s);
+            fx.gas(p,size*(.55f+.62f*burst),soot,fadeOut(cool,.55f,1.f),heat*(1.25f-1.32f*smoothstep(0.f,.85f,cool)),seed);
+        }
+        for(int i=0;i<9;i++) {
+            const Vec3 off=radial(i*2.4f+1.f)*rng.range(.30f,1.25f)+up*rng.range(.1f,1.35f);
+            const float start=rng.range(.06f,.22f)*k, life=rng.range(1.15f,1.95f)*k;
+            const float u=(s-start)/life, size=radius*rng.range(.58f,1.f), seed=rng.unit();
+            if(u<=0 || u>=1) continue;
+            const Vec3 p=origin+off*(radius*(.55f+.65f*u)*burst)+up*(radius*1.25f*u)+breeze*(.42f*life*u);
+            fx.gas(p,size*(.75f+1.05f*u),lerp(soot,Vec3{.20f,.19f,.18f},u),
+                   .72f*smoothstep(0.f,.14f,u)*(1-smoothstep(.28f,1.f,u)),.22f*heat*fadeOut(u,0.f,.22f),seed);
+        }
+    }
+    void shockwave(Vec3 origin,float s,float radius,float seed) const {
+        const float t=s/.46f;
+        if(t<1) fx.ring(origin+up*.25f,radius*(.5f+2.6f*std::sqrt(t)),{1,.80f,.58f},.85f*sq(1-t),1.1f*sq(1-t),seed);
+        for(int i=0;i<14;++i) {
+            const float u=s/(.75f+.45f*(i%3));
+            if(u>=1) break;
+            const Vec3 p=origin+radial(i*tau/14+seed)*(radius*(.55f+1.75f*std::sqrt(u)))+up*(.4f+1.3f*u)+breeze*(.3f*s);
+            fx.gas(p,radius*(.26f+.46f*u),dust,.44f*smoothstep(0.f,.08f,u)*(1-smoothstep(.2f,1.f,u)),0,seed+i*.213f);
+        }
+    }
+
+    // Floors that give way push their dust out through every side of the
+    // block. The last ones leave a cloud over the whole footprint.
+    void collapse(const Effect& e,Rng& rng) const {
+        const float s=e.age;
+        const bool last=e.phase>=3;
+        const float height=(e.to.y-e.from.y)/(.76f-.19f*e.phase);
+        const Vec3 powder=lerp(dust,{.47f,.445f,.41f},.55f);
+        if(!last) fireball(e.to,s,.95f*blastSize(e),rng,.8f);
+        for(int i=0;i<(last?64:34);++i) {
+            const float x=rng.range(-1.f,1.f), z=rng.range(-1.f,1.f), start=rng.range(0,last?.55f:.24f);
+            const float push=rng.range(.35f,1.25f), high=rng.range(.1f,1.f), scale=rng.range(3.2f,6.f), seed=rng.unit();
+            const float age=s-start, f=age/(e.duration-start);
+            if(f<=0 || f>=1) continue;
+            // Two thirds roll outwards over the ground, the rest rises.
+            const bool front=i%3!=0;
+            const float out=(last?13.f:7.f)*push*(front?1.f:.35f)*(1-std::exp(-2.4f*age));
+            Vec3 p=(last?e.from:e.to)+Vec3{x*e.extent.x,0,z*e.extent.z}*.92f+normalize(Vec3{x,0,z},{1,0,0})*out+breeze*(.42f*age);
+            p.y+=front?1.6f+2.2f*high*f:height*high*(last?.62f*fadeOut(age,.1f,1.6f)+.30f:.25f)+3.5f*f;
+            fx.gas(p,scale*(last?1.f:.72f)*(.62f+1.05f*std::sqrt(f)),powder,
+                   .84f*smoothstep(0.f,.07f,f)*(1-smoothstep(.34f,1.f,f)),0,seed);
+        }
+        for(int i=0;i<4;++i)
+            debris(e.to+Vec3{e.extent.x*(.5f*i-.75f),0,0},s,11.f,rng,last?14:7,.36f,{.26f,.25f,.235f},e.from.y+.15f,0);
+    }
+
+    void explosion(const Effect& e,Rng& rng) const {
+        const float s=e.age, t=saturate(e.age/e.duration);
         if(e.fallenSoldier()) {
             // A small impact and the fall replace the vehicle fireball.
-            const auto impact=camera.screen(e.to);
-            puff(impact,ppm*(.7f+1.25f*t),.41f,rng.unit(),false,.32f*(1.f-t),true);
+            fx.gas(e.to,.6f+1.25f*t,dust,.5f*(1.f-t),0,rng.unit());
+            return;
+        }
+        if(e.kind==Fx::Explosion && e.phase>0) {
+            collapse(e,rng);
             return;
         }
         const bool structure=e.structure!=Structure::Count;
         const bool wreck=e.kind==Fx::Wreck;
         const float size=blastSize(e);
-        // Keep the dust front on the ground while the hot core erupts from
-        // the reactor. A downed drone bursts in midair.
-        if (t<.42f && e.role!=Role::Helicopter && e.role!=Role::Bomber &&
-            e.role!=Role::Carrier && e.role!=Role::Dropship) {
-            const float radius=size*(.35f+2.88f*std::sqrt(t));
-            const float fade=sq(1-t/.42f);
-            Vec2 prev=camera.screen(e.from+radial(0)*radius);
-            for(int i=1;i<=46;i++) {
-                const auto next=camera.screen(e.from+radial(i*tau/46)*radius);
-                hud.line(prev,next,std::max(1.f,.26f*ppm),alpha(hot,.68f*fade));
-                if(wreck) glow(next,ppm*size*.38f,rgb(0xd0a47d),.41f*fade);
-                prev=next;
-            }
-        }
-        fireball(e.to,t,.84f*size,rng);
-        sparks(e.to,t,size*2.61f,rng,structure?46:wreck?28:17,flame);
-        if(e.kind==Fx::Explosion && e.phase>0) {
-            // A rolling dust front hugs the footprint after the upper floors fail.
-            for(int i=0;i<20;++i) {
-                const float f=saturate((t-rng.range(0,.24f))/.76f);
-                const auto point=e.from+radial(i*2.4f)*size*(.32f+1.18f*std::sqrt(f))
-                                +up*(1.15f+size*f*rng.range(.28f,.91f));
-                const float opacity=smoothstep(.02f,.21f,f)*(1-smoothstep(.37f,1.f,f));
-                const float span=ppm*size*rng.range(.25f,.67f)*(.7f+f);
-                glow(camera.screen(point),span*1.35f,rgb(0xb99872),opacity*.46f);
-                puff(camera.screen(point),span,.38f,rng.unit(),true,opacity*.52f);
-            }
-        }
-        if(!wreck || size<3.f || ppm<1.6f) return;
+        const float floor=e.from.y+.15f;
+        if(!airborne(e) || !wreck) shockwave(e.from,s,.62f*size,rng.unit());
+        fireball(e.to,s,.80f*size,rng);
+        sparks(e.to,s/(.85f+.05f*size),size*2.4f,rng,structure?46:wreck?30:20);
+        debris(e.to,s,7.f+.75f*size,rng,structure?34:wreck?16:9,wreck?.24f:.17f,wreck?Vec3{.055f,.055f,.058f}:dust*.6f,floor);
+        if(!wreck || size<3.f) return;
         // Fuel cells and secondary magazines cook off in a rolling cascade.
-        const int charges=structure ? footprint(e.structure)+2 : 2;
+        const int charges=structure?footprint(e.structure)+2:2;
         for(int i=0;i<charges;i++) {
-            const float delay=.073f*i+.05f;
-            const float u=(t-delay)/(.93f-delay);
-            const auto center=e.from+(radial(2.4f*i)*.74f+up*(.16f+.14f*(i%3)))*size;
-            if(u<=0 || u>=1) continue;
-            fireball(center,u,size*(structure?.49f:.41f),rng);
-            sparks(center,u,size*1.63f,rng,12,flame);
+            const float late=s-(.11f+.17f*i);
+            const auto center=e.from+(radial(2.4f*i)*.70f+up*(.20f+.16f*(i%3)))*size;
+            if(late<=0) continue;
+            fireball(center,late,size*(structure?.46f:.38f),rng,.92f);
+            sparks(center,late/.8f,size*1.5f,rng,10);
         }
     }
-
-    void missile(const Effect& e, float t, Rng& rng) const {
-        const bool shell=e.kind==Fx::Shell;
-        const float flight=shell ? 1.f : .66f;
-        const float u=std::min(t/flight,1.f);
-        const auto at=[&](float progress) {
-            return camera.screen(e.trajectory(progress));
-        };
-        const Vec2 head=at(u);
-        const Vec2 dir=normalize(head-at(std::max(0.f,u-.025f)));
-        const float fade=shell ? 1.f : 1-smoothstep(flight,1.f,t);
-        const float w=std::clamp(ppm*(shell?.33f:.2f),1.2f,8.f);
-        flash(at(0),normalize(at(.05f)-at(0)),1-saturate(e.age/.115f),shell?2.16f:.89f,flame);
-        // Leave the vapor at the positions the round has already crossed.
-        const float trail=shell ? .18f : .31f;
-        for (int i=10; i>0; --i) {
-            const float s=i*.1f;
-            if (u<s*trail) continue;
-            Vec2 q=at(u-s*trail)-Vec2{0,ppm*.51f*s};
-            glow(q,w*(1.12f+2.4f*s),rgb(0xdac6a7),fade*(1-s)*.30f);
+    // Wreckage burns on after the blast itself is over.
+    void remains(const Effect& e) const {
+        if(e.fallenSoldier()) return;
+        const float s=e.age, live=smoothstep(.5f,1.4f,s)*fadeOut(s,e.restLifetime()-1.7f,e.restLifetime());
+        if(live<=0) return;
+        const float size=blastSize(e), seed=wrap(e.to.x*.371f+e.to.z*.173f,1.f);
+        const Vec3 base=onGroundOf(e)+up*(.25f*size);
+        const int count=e.structure!=Structure::Count?3:1;
+        for(int k=0;k<count;++k) {
+            const Vec3 spot=base+radial(seed*9.f+2.1f*k)*(count>1?.55f*size:.08f*size);
+            for(int i=0;i<12;++i) {
+                const float phase=s*.36f+i/12.f+seed+.3f*k, u=wrap(phase,1.f);
+                const float noise=std::floor(phase)*.381f+i*.113f+.27f*k;
+                const Vec3 p=spot+up*(u*(8.f+1.1f*size))+breeze*(1.7f*u*u)+radial(noise*17.f+u*2.f)*(.2f+1.2f*u);
+                fx.gas(p,(.18f+.02f*size)*size*(.55f+1.45f*u),lerp(soot,Vec3{.13f,.125f,.12f},u),
+                       .72f*live*smoothstep(0.f,.08f,u)*(1-smoothstep(.35f,1.f,u)),.55f*live*fadeOut(u,0.f,.14f),noise);
+            }
+            const float flames=live*fadeOut(s,2.6f,e.restLifetime()-1.f);
+            if(flames>.05f) blaze(spot,s,.22f*size*flames,seed+.4f*k);
         }
-        const auto tail=at(std::max(0.f,u-.072f));
-        streak(tail,head,w*2.35f,alpha(ownerColor,0),alpha(ownerColor,.72f*fade));
-        streak(tail,head,w,alpha(ownerColor,0),alpha(hot,fade));
-        flash(head,-dir,fade,shell?1.13f:.69f,shell?ownerColor:flame);
-        if (t>flight) {
+    }
+    static Vec3 onGroundOf(const Effect& e) { return e.from; }
+
+    void missile(const Effect& e,float t,Rng& rng) const {
+        const bool shell=e.kind==Fx::Shell;
+        const float flight=shell?1.f:.66f;
+        const float u=std::min(t/flight,1.f);
+        const auto at=[&](float progress) {return e.trajectory(std::max(0.f,progress));};
+        const Vec3 head=at(u), dir=normalize(head-at(u-.025f),up);
+        const float fade=shell?1.f:fadeOut(t,flight,1.f);
+        const float launch=1-saturate(e.age/.13f);
+        if(launch>0) {
+            flash(e.from,normalize(at(.05f)-e.from,up),launch,shell?2.1f:.8f);
+            for(int i=0;i<(shell?6:3);++i)
+                fx.gas(e.from+radial(i*2.4f)*(.6f+2.2f*(1-launch))+up*(.4f*i*(1-launch)),1.f+1.8f*(1-launch),dust,.5f*launch,0,rng.unit());
+        }
+        // Leave the vapor at the positions the round has already crossed.
+        const float trail=shell?.15f:.62f;
+        const int puffs=shell?9:16;
+        for(int i=puffs;i>0;--i) {
+            const float back=i/float(puffs), s=u-back*trail;
+            if(s<=0) continue;
+            fx.gas(at(s)+up*(.5f*back),(shell?.30f:.34f)+(shell?.7f:1.05f)*back,{.42f,.41f,.40f},
+                   fade*(1-back)*(shell?.34f:.55f),back<.12f && !shell?.7f:0.f,rng.unit());
+        }
+        if(u<1) {
+            fx.ribbon(at(u-(shell?.035f:.075f)),head,shell?.52f:.40f,shell?spark:fire,shell?9.f:12.f,.1f);
+            fx.glow(head-dir*.3f,shell?1.5f:1.7f,fire,shell?3.2f:5.5f);
+        } else if(!shell) {
             const float hit=(t-flight)/(1-flight);
-            glow(head,ppm*(.7f+hit),soot,.39f*(1-hit));
-            flash(head,-dir,1-hit,1.21f,flame);
-            sparks(e.to,hit,2.4f,rng,4,flame);
+            flash(e.to,-dir,1-hit,1.3f);
+            sparks(e.to,hit,3.2f,rng,9);
         }
     }
 
     // Direct-fire emplacements have a flatter, faster shot than mortar shells.
-    void cannon(const Effect& e, float t, Rng& rng) const {
-        const Vec2 a=camera.screen(e.from), b=camera.screen(e.to), dir=normalize(b-a);
-        const float width=std::clamp(.31f*ppm,1.7f,8.f);
-        const float blast=1-smoothstep(.04f,.46f,t);
-        flash(a,dir,blast,2.38f,flame);
-        const Vec2 side{-dir.y,dir.x};
-        for (float sign:{-1.f,1.f}) {
-            const auto plume=a+(dir*.74f+side*sign)*(ppm*(.36f+1.94f*t));
-            flash(plume,side*sign,blast,.96f,gold);
-            glow(plume,ppm*(.68f+2.53f*t),rgb(0xdac6a7),.36f*(1-blast)*(1-t));
+    void cannon(const Effect& e,float t,Rng& rng) const {
+        const Vec3 dir=normalize(e.to-e.from,up);
+        const float blast=fadeOut(t,.02f,.40f);
+        flash(e.from,dir,blast,2.0f);
+        const Vec3 side=normalize(cross(dir,up),{1,0,0});
+        for(const float sign:{-1.f,1.f}) for(int i=0;i<3;++i) {
+            const auto plume=e.from+(dir*(.6f+.5f*i)+side*sign)*(.5f+(2.4f-.3f*i)*std::sqrt(t));
+            fx.gas(plume,.7f+1.5f*t,{.36f,.34f,.32f},.55f*smoothstep(0.f,.1f,t)*(1-t),.8f*fadeOut(t,0.f,.2f),rng.unit());
         }
         constexpr float flight=.56f;
-        if (t<flight) {
-            const auto head=lerp(a,b,t/flight);
-            const auto tail=head-dir*std::min(length(head-a),ppm*12.f);
-            streak(tail,head,width*2.7f,alpha(ownerColor,0),alpha(ownerColor,.86f));
-            streak(tail,head,width,alpha(gold,.05f),hot);
-            glow(head,width*2.6f,hot,.88f);
+        if(t<flight) {
+            const auto head=lerp(e.from,e.to,t/flight);
+            fx.ribbon(head-dir*std::min(length(head-e.from),13.f),head,.34f,spark,17.f,.1f);
+            fx.glow(head,1.1f,spark,6.f);
         } else {
             const float hit=(t-flight)/(1-flight);
-            flash(b,-dir,1-hit,2.12f,flame);
-            sparks(e.to,hit,3.8f,rng,9,flame);
+            flash(e.to,-dir,1-hit,1.7f);
+            sparks(e.to,hit,4.4f,rng,13);
         }
     }
+    // Smoke and dirt that hang over the point of impact.
+    void impact(const Effect& e,Rng& rng) const {
+        const float s=e.age, scale=e.phase;
+        fx.glow(e.to,2.6f*scale,fire,6.f*sq(std::max(0.f,1-s/.16f)));
+        for(int i=0;i<7;++i) {
+            const float life=rng.range(.55f,1.f)*e.duration, u=s/life, a=i*2.4f, seed=rng.unit();
+            const float out=rng.range(.3f,1.3f), high=rng.range(.5f,2.4f);
+            if(u>=1) continue;
+            const Vec3 p=e.to+(radial(a)*(out*std::sqrt(u)*1.5f)+up*(high*std::sqrt(u)*1.2f))*scale+breeze*(.35f*s);
+            fx.gas(p,(.45f+1.25f*u)*scale,i%2?dust:Vec3{.11f,.105f,.10f},.66f*smoothstep(0.f,.06f,u)*(1-smoothstep(.15f,1.f,u)),
+                   .9f*fadeOut(s,0.f,.13f),seed);
+        }
+        debris(e.to,s,5.5f*scale,rng,5,.12f*scale,dust*.7f,e.to.y-1.2f);
+    }
 
-    void shot(const Effect& e, float t, Rng& rng) const {
+    void shot(const Effect& e,float t,Rng& rng) const {
         const bool laser=e.kind==Fx::Laser;
-        const Vec2 a=camera.screen(e.from), b=camera.screen(e.to), dir=normalize(b-a);
-        const float w=std::clamp(ppm*.10f,.98f,3.8f);
-        const Ink color=laser?ownerColor:flame;
-        flash(a,dir,1-smoothstep(0.f,.67f,t),laser?1.03f:.76f,color);
-        if (laser) {
-            const float beam=1-smoothstep(.13f,1.f,t);
-            hud.line(a,b,6*w,alpha(color,.18f*beam));
-            hud.line(a,b,2.63f*w,alpha(color,.84f*beam));
-            hud.line(a,b,w,alpha(white,beam));
+        const Vec3 dir=normalize(e.to-e.from,up);
+        const Vec3 tint=laser?owner:spark;
+        if(laser) {
+            const float beam=fadeOut(t,.10f,1.f);
+            fx.ribbon(e.from,e.to,1.25f,tint,3.2f*beam,1.f,Sprite::Streak,{.92f,1},{1,1});
+            fx.ribbon(e.from,e.to,.26f,lerp(tint,Vec3{1,1,1},.22f),11.f*beam,1.f,Sprite::Streak,{.95f,1},{1,1});
+            fx.glow(e.from,2.1f,tint,9.f*beam);
         } else {
+            const float muzzle=fadeOut(t,0.f,.60f);
+            fx.glow(e.from+dir*.4f,1.15f,spark,7.f*muzzle);
+            fx.ribbon(e.from+dir*(.9f+1.1f*muzzle),e.from,.42f,spark,11.f*muzzle,.1f);
             const float u=std::min(1.f,.17f+1.33f*t);
-            const Vec2 head=lerp(a,b,u);
-            const Vec2 tail=head-dir*std::min(length(head-a),ppm*7.7f);
-            const float fade=1-smoothstep(.55f,.81f,t);
-            streak(tail,head,w*2.6f,alpha(ownerColor,0),alpha(ownerColor,.65f*fade));
-            streak(tail,head,w,alpha(gold,.12f*fade),alpha(hot,fade));
+            const Vec3 head=lerp(e.from,e.to,u);
+            fx.ribbon(head-dir*std::min(length(head-e.from),8.f),head,.13f,{1,.70f,.32f},15.f*fadeOut(t,.55f,.81f),.1f);
         }
         const float start=laser?0.f:.58f;
-        if (t>=start) {
+        if(t>=start) {
             const float h=(t-start)/(1-start);
-            flash(b,-dir,1-h,laser?1.29f:.72f,color);
-            sparks(e.to,h,laser?2.57f:1.55f,rng,laser?6:3,color);
+            fx.glow(e.to,laser?3.f:1.1f,tint,(laser?12.f:6.f)*(1-h));
+            sparks(e.to,h,laser?2.57f:1.7f,rng,laser?7:4,tint);
+            if(!laser) fx.gas(e.to+up*(.4f*h),.35f+.75f*h,dust,.42f*(1-h),0,rng.unit());
         }
     }
 
-    void spawn(const Effect& e, float t, Rng& rng) const {
-        for (int i=0; i<14; ++i) {
+    void spawn(const Effect& e,float t,Rng& rng) const {
+        fx.ring(e.to+up*.2f,6.2f*(.4f+.6f*std::sqrt(t)),owner,.8f*(1-t),2.4f*(1-t),.3f);
+        for(int i=0;i<16;++i) {
             const float u=saturate((t-rng.range(0,.27f))/.73f);
-            const Vec3 point=e.to+radial(i*tau/14)*rng.range(3.43f,4.76f)+up*(u*9);
-            const Vec2 p=camera.screen(point);
-            const float light=4*u*(1-u);
-            streak(camera.screen(point-up*1.61f),p,std::clamp(ppm*.14f,1.f,4.f),
-                   alpha(ownerColor,0),alpha(ownerColor,light));
-            glow(p,ppm*.43f,white,light*.87f);
+            const Vec3 point=e.to+radial(i*tau/16)*rng.range(3.43f,4.76f)+up*(u*9);
+            fx.ribbon(point-up*2.2f,point,.16f,owner,22.f*u*(1-u),.1f);
         }
     }
 };
+
+// An enemy round appears where it enters the player's view. The gun that
+// fired it stays hidden, but a hit on a visible target is never silent.
+bool reveal(const Battle& battle,Effect& e) {
+    if(battle.allied(0,e.team)) return true;
+    if(!battle.canSee(0,e.to)) return false;
+    if(battle.canSee(0,e.from)) return true;
+    const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon || e.kind==Fx::Rocket;
+    if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
+    if(!round) return true;
+    for(int i=1;i<16;++i) {
+        const Vec3 p=lerp(e.from,e.to,i/16.f);
+        if(!battle.canSee(0,p)) continue;
+        e.from=p;
+        return true;
+    }
+    e.from=lerp(e.from,e.to,.97f);
+    return true;
+}
+unsigned seedOf(const Effect& e) {
+    return hash32(int(e.to.x*64),int(e.to.z*64),uint32_t(e.kind)+31u*uint32_t(e.team));
+}
 } // namespace
 
-float effectRadius(const Effect& e) {
-    if(e.duration<=0 || e.age>=e.duration || e.fallenSoldier()) return 0.f;
-    const float t=saturate(e.age/e.duration);
-    if(e.kind==Fx::Flame) return 9.f*smoothstep(.15f,.34f,t)*(1-smoothstep(.42f,1.f,t));
-    if(e.kind!=Fx::Wreck && e.kind!=Fx::Explosion) return 0.f;
-    return std::min(30.f,blastSize(e)*(1.37f+1.23f*smoothstep(0.f,.13f,t)))*(1-smoothstep(.17f,.71f,t));
+// The strongest visible sources light the scene. Order by the light that
+// reaches the player, so a distant muzzle flash never displaces a fire.
+void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
+    struct Candidate {PointLight light; float weight;};
+    std::vector<Candidate> found;
+    const auto frustum=Frustum::fromMatrix(camera.matrix());
+    const auto add=[&](Vec3 p,float reach,Vec3 tint,float power) {
+        if(power<.05f || !frustum.intersects(p,reach)) return;
+        const Vec3 c=tint*power;
+        found.push_back({{{p,reach},{c,12.f/(reach*reach)}},power*reach*reach});
+    };
+    for(Effect e:battle.effects) {
+        if(e.duration<=0 || e.age>=e.duration || !reveal(battle,e)) continue;
+        const float t=saturate(e.age/e.duration), s=e.age;
+        const float flicker=.88f+.12f*std::sin(battle.time*61.f+e.to.x);
+        switch(e.kind) {
+        case Fx::Explosion: case Fx::Wreck:
+            if(e.fallenSoldier()) break;
+            if(e.phase<3 || e.kind==Fx::Wreck) {
+                const float size=blastSize(e), k=std::clamp(size/5.f,.7f,1.9f);
+                add(e.to+up*(.55f*size),9.f+6.2f*size,{1,.58f,.26f},
+                    (34.f*std::exp(-s/(.055f*k))+15.f*std::exp(-s/(.26f*k)))*flicker);
+            }
+            break;
+        case Fx::Flame:
+            add(lerp(e.from,e.to,.35f+.6f*smoothstep(0.f,.4f,t))+up*2.f,27.f,{1,.46f,.14f},13.f*fadeOut(t,.55f,1.f)*flicker);
+            break;
+        case Fx::Cannon:
+            add(e.from+up,21.f,{1,.66f,.34f},16.f*fadeOut(t,0.f,.45f));
+            break;
+        case Fx::Impact: add(e.to+up,15.f,{1,.58f,.26f},13.f*std::exp(-s/.06f)); break;
+        case Fx::Rocket: case Fx::Shell:
+            add(e.trajectory(std::min(1.f,t/(e.kind==Fx::Shell?1.f:.66f))),15.f,{1,.55f,.22f},
+                e.kind==Fx::Shell?3.f+10.f*std::exp(-s/.07f):7.f*fadeOut(t,.6f,1.f));
+            break;
+        case Fx::Laser:
+            for(const auto p:{e.from,e.to}) add(p+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-t));
+            break;
+        case Fx::Bullet: add(e.from+up*.6f,10.f,{1,.66f,.34f},4.5f*fadeOut(t,0.f,.6f)); break;
+        case Fx::Spawn: case Fx::Refit:
+            add(e.to+up*3.f,18.f,linear(faction(battle.color(e.team))),6.f*(1-t));
+            break;
+        }
+    }
+    for(const auto& e:battle.remains) {
+        if(e.fallenSoldier() || !battle.canSee(0,e.to)) continue;
+        const float size=blastSize(e), live=smoothstep(.5f,1.2f,e.age)*fadeOut(e.age,2.8f,e.restLifetime()-1.f);
+        add(e.from+up*(.5f*size),6.f+2.3f*size,{1,.42f,.12f},6.f*live*(.8f+.2f*std::sin(e.age*23.f+e.to.x)));
+    }
+    for(const auto& u:battle.units) if(battle.canSeeUnit(0,u)) {
+        if(u.servicing) add(centerOfUnit(u)+up,13.f,{.45f,.80f,1},6.f*(.45f+.55f*std::abs(std::sin((battle.time+.41f*u.id)*53.f))));
+        if(damageWear(u)>.62f) add(centerOfUnit(u)+up*1.5f,12.f,{1,.42f,.12f},3.6f*(.8f+.2f*std::sin(battle.time*21.f+u.id)));
+    }
+    for(const auto& b:battle.buildings) if(b.progress>=1 && b.hp<.32f*b.maxHp &&
+        (battle.allied(0,b.team) || battle.canSee(0,b.pos)))
+        add(b.pos+up*(2.f*spec(b.type).half.y+2),24.f,{1,.42f,.12f},5.f*(.8f+.2f*std::sin(battle.time*19.f+b.id)));
+    const auto count=std::min(found.size(),size_t(lampCount));
+    std::partial_sort(found.begin(),found.begin()+count,found.end(),
+        [](const Candidate& a,const Candidate& b){return a.weight>b.weight;});
+    for(size_t i=0;i<count;++i) scene.lamps[i]=found[i].light;
+    scene.limits.x=float(count);
 }
 
 // Replay the most recent contacts from the exact same ground samples used
@@ -502,118 +581,119 @@ void Client::drawDust(const Battle& active,const Camera& cam,bool title) {
     if(active.winner>=0) return;
     const auto& history=title?menuTrails:trails;
     const auto frustum=Frustum::fromMatrix(cam.matrix());
+    const Sprites fx(frame.sprites,cam);
     const bool snow=active.weather.snow>.4f;
     const bool desert=active.arena==Arena::Desert || active.arena==Arena::Canyon;
+    const Vec3 soil=dustOf(active.arena,active.weather.snow);
     int budget=900;
     for(auto it=history.rbegin();it!=history.rend() && budget>0;++it) {
         const auto& trail=*it;
         const float age=(active.ticks-trail.tick)/float(tickRate);
-        if(age>1.36f) break;
+        if(age>1.7f) break;
         if(trail.drive==3 || !frustum.intersects(trail.mid,16.f) || !active.canSee(0,trail.mid)) continue;
         const bool foot=trail.drive==2, road=trail.strength<.5f;
-        const float life=age/(foot?1.14f:road?.89f:1.36f);
+        const float life=age/(foot?1.3f:road?1.1f:1.7f);
         if(life>=1) continue;
-        const float tone=snow?1.f:road?.62f:desert?.41f:trail.strength>.9f?.05f:.25f;
-        const float opacity=(1-smoothstep(.15f,1.f,life))*(foot?.83f:.57f)*
-                            (road && !snow?.35f:desert?1.f:.87f)*(1.f-.82f*active.weather.water);
+        const float opacity=smoothstep(0.f,.08f,life)*(1-smoothstep(.12f,1.f,life))*(foot?.62f:.42f)*
+                            (road && !snow?.40f:desert?1.f:.80f)*(1.f-.82f*active.weather.water);
         Rng rng(hash32(int(trail.mid.x*13),int(trail.mid.z*13),trail.tick));
         const auto fwd=normalize(trail.delta);
         const Vec3 side{fwd.z,0,-fwd.x};
-        const Vec3 center=trail.mid+active.weather.wind*(age*.4f)+up*(.29f+age*(foot?2.54f:1.89f))
+        const Vec3 center=trail.mid+active.weather.wind*(age*.4f)+up*(.29f+age*(foot?2.2f:1.5f))
                           -fwd*(foot?.21f:3.28f+age);
         for(int i=0;i<(foot?1:2) && budget>0;++i) {
             const float edge=foot?0.f:(i?-1.f:1.f)*(trail.drive==1?2.64f:3.23f);
             const Vec3 p=center+side*(edge+rng.range(-.43f,.43f)+age*edge*.33f);
             if(cam.clipW(p)<Camera::minW) continue;
-            const Particles fx{hud,cam,cam.ppm(p)};
-            const float radius=fx.ppm*(foot?1.64f:1.37f)*(1.f+1.83f*std::sqrt(life));
-            fx.puff(cam.screen(p),radius,tone,rng.unit(),false,opacity,true);
+            fx.gas(p,(foot?1.5f:1.2f)*(1.f+1.9f*std::sqrt(life)),road && !snow?lerp(soil,Vec3{.24f,.23f,.22f},.6f):soil,
+                   opacity,0,rng.unit());
             --budget;
         }
     }
 }
 
-void drawEffects(Hud& hud, const Camera& camera, const Battle& battle) {
+void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle) {
     const auto frustum=Frustum::fromMatrix(camera.matrix());
-    {
-        const auto& lots=coverFor(battle.arena);
-        for(int i=0;i<citySiteCount;++i) {
-            const auto& site=battle.city[i];
-            const bool fixing=site.depot && site.worker>=0 && site.hp>0;
-            if(!fixing && !(site.bridge && site.progress>0 && !site.open) &&
-               !(site.hp>0 && site.stage()>0)) continue;
-            const auto& plot=lots[i];
-            if(!battle.canSee(0,plot.center) || !frustum.intersects(plot.center,38.f)) continue;
-            const auto floor=onGround(battle.arena,plot.center);
-            Particles fx{hud,camera,camera.ppm(floor),ice,battle.weather.wind};
-            if(fixing) {
-                if(auto u=battle.find(site.worker);u && battle.canSeeUnit(0,*u)) {
-                    const float t=battle.time;
-                    const float scale=std::clamp((2*plot.half.y-floor.y)/14.3f,.62f,1.7f);
-                    auto source=floor+Vec3{3.4f*.099f*plot.half.x,14.4f*scale,
-                        5.7f*.099f*plot.half.z*std::sin(t*.58f)};
-                    auto tip=centerOfUnit(*u)+radial(4*t)*1.3f+up*2.7f;
-                    const auto a=camera.screen(source),z=camera.screen(tip);
-                    constexpr Ink mint=rgb(0x74ffcb);
-                    fx.streak(a,z,fx.ppm*.61f,alpha(mint,.14f),alpha(mint,.85f));
-                    fx.streak(a,z,fx.ppm*.24f,alpha(white,.38f),white);
-                    fx.glow(a,fx.ppm*2,mint,.8f);
-                    fx.glow(z,fx.ppm*3.1f,mint,.63f+.24f*std::sin(t*42));
-                    Rng rng(hash32(i,int(t*7)));
-                    fx.sparks(tip,wrap(t*7,1.f),5.2f,rng,11,mint);
-                }
-                if(!site.stage()) continue;
+    const Sprites fx(stream,camera);
+    const Particles air{fx,{.09f,.72f,1},battle.weather.wind,dustOf(battle.arena,battle.weather.snow)};
+    const auto& lots=coverFor(battle.arena);
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& site=battle.city[i];
+        const bool fixing=site.depot && site.worker>=0 && site.hp>0;
+        if(!fixing && !(site.bridge && site.progress>0 && !site.open) &&
+           !(site.hp>0 && site.stage()>0)) continue;
+        const auto& plot=lots[i];
+        if(!battle.canSee(0,plot.center) || !frustum.intersects(plot.center,38.f)) continue;
+        const auto floor=onGround(battle.arena,plot.center);
+        if(fixing) {
+            if(auto u=battle.find(site.worker);u && battle.canSeeUnit(0,*u)) {
+                const float t=battle.time;
+                const float scale=std::clamp((2*plot.half.y-floor.y)/14.3f,.62f,1.7f);
+                const Vec3 source=floor+Vec3{3.4f*.099f*plot.half.x,14.4f*scale,
+                    5.7f*.099f*plot.half.z*std::sin(t*.58f)};
+                const Vec3 tip=centerOfUnit(*u)+radial(4*t)*1.3f+up*2.7f;
+                constexpr Vec3 mint{.20f,1,.62f};
+                fx.ribbon(source,tip,.70f,mint,1.8f,1.f,Sprite::Streak,{.9f,1},{1,1});
+                fx.ribbon(source,tip,.18f,{.75f,1,.90f},11.f,1.f,Sprite::Streak,{.9f,1},{1,1});
+                fx.glow(source,2.f,mint,5.f);
+                fx.glow(tip,3.f,mint,6.f+1.5f*std::sin(t*42));
+                Rng rng(hash32(i,int(t*7)));
+                air.sparks(tip,wrap(t*7,1.f),5.2f,rng,11,mint);
             }
-            if(site.bridge) {
-                const auto tip=floor+Vec3{std::cos(battle.time*1.8f)*9.f,1.15f,3.8f};
-                Rng rng(hash32(i,int(battle.time*13)));
-                fx.glow(camera.screen(tip),fx.ppm*2.44f,ice,.87f);
-                fx.sparks(tip,.14f,5.6f,rng,12,hot);
-                continue;
-            }
-            const float height=(plot.half.y*2-floor.y)*(site.stage()==2?.24f:.61f);
-            auto outlet=floor+up*height;
-            fx.exhaust(outlet,battle.time,float(i)*.83f,1.3f,true);
-            if(site.stage()==2) {
-                outlet+=Vec3{4,0,-2};
-                const float heat=.61f+std::sin(battle.time*11+i)*.15f;
-                fx.exhaust(outlet,battle.time,float(i)*.42f,1.72f,true);
-                fx.glow(camera.screen(outlet),fx.ppm*5,flame,.7f*heat);
-                fx.puff(camera.screen(outlet+up*1.8f),fx.ppm*3.6f,heat,battle.time*1.7f,false,.8f);
-            }
+            if(!site.stage()) continue;
         }
-        for(const auto& b:battle.buildings) {
-            if((battle.allied(0,b.team)||battle.canSee(0,b.pos)) && frustum.intersects(b.pos,36.f) && camera.clipW(b.pos)>=Camera::minW)
-                Particles{hud,camera,camera.ppm(b.pos),ice,battle.weather.wind}.industry(b,battle);
+        if(site.bridge) {
+            const auto tip=floor+Vec3{std::cos(battle.time*1.8f)*9.f,1.15f,3.8f};
+            Rng rng(hash32(i,int(battle.time*13)));
+            fx.glow(tip,2.6f,{.34f,.82f,1},8.f);
+            air.sparks(tip,.14f,5.6f,rng,12);
+            continue;
         }
-        for(const auto& u:battle.units) {
-            const float wear=damageWear(u);
-            const bool busy=u.servicing || u.extraction>0;
-            if((!busy && wear==0) || !battle.canSeeUnit(0,u) ||
-               !frustum.intersects(u.pos,22.f) || camera.clipW(u.pos)<Camera::minW) continue;
-            const Particles fx{hud,camera,camera.ppm(u.pos),ice,battle.weather.wind};
-            if(wear>0) fx.damage(u,battle.time,wear);
-            if(busy) fx.work(u,battle);
+        const float height=(plot.half.y*2-floor.y)*(site.stage()==2?.24f:.61f);
+        const Vec3 outlet=floor+up*height;
+        air.exhaust(outlet,battle.time,float(i)*.83f,1.5f,true);
+        if(site.stage()==2) {
+            air.exhaust(outlet+Vec3{4,0,-2},battle.time,float(i)*.42f,1.9f,true,.5f);
+            air.blaze(outlet+Vec3{4,0,-2},battle.time,2.9f,float(i)*.31f);
         }
     }
-    for (const Effect& e : battle.effects) {
-        if(!battle.allied(0,e.team) && (!battle.canSee(0,e.from) || !battle.canSee(0,e.to))) continue;
-        if (e.duration<=0 || e.age>=e.duration) continue;
+    for(const auto& b:battle.buildings) {
+        if((battle.allied(0,b.team) || battle.canSee(0,b.pos)) && frustum.intersects(b.pos,36.f) && camera.clipW(b.pos)>=Camera::minW)
+            air.industry(b,battle);
+    }
+    for(const auto& u:battle.units) {
+        const float wear=damageWear(u);
+        const bool busy=u.servicing || u.extraction>0;
+        if((!busy && wear==0) || !battle.canSeeUnit(0,u) ||
+           !frustum.intersects(u.pos,22.f) || camera.clipW(u.pos)<Camera::minW) continue;
+        if(wear>0) air.damage(u,battle.time,wear);
+        if(busy) air.work(u,battle);
+    }
+    for(const auto& e:battle.remains)
+        if((battle.allied(0,e.team) || battle.canSee(0,e.to)) && frustum.intersects(e.to,40.f)) {
+            Rng rng(hash32(int(e.to.x*80),int(e.to.y*80),seedOf(e)));
+            if(e.age<4.5f) air.explosion(e,rng);
+            air.remains(e);
+        }
+    for(Effect e:battle.effects) {
+        if(e.duration<=0 || e.age>=e.duration || !reveal(battle,e)) continue;
         if(camera.clipW(e.to)<Camera::minW && camera.clipW(e.from)<Camera::minW) continue;
-        if((e.kind==Fx::Wreck || e.kind==Fx::Explosion) && !frustum.intersects(e.to,4.f*blastSize(e))) continue;
-        const Particles fx{hud,camera,camera.ppm((e.to+e.from)*.5f),faction(battle.color(e.team))};
+        const bool blast=e.kind==Fx::Wreck || e.kind==Fx::Explosion;
+        if(blast && !frustum.intersects(e.to,blastReach(e))) continue;
+        Particles pen=air;
+        pen.owner=linear(faction(battle.color(e.team)));
         // The post-match clock advances particles with simulation ticks frozen.
         // Seed their paths from immutable endpoints, including for the final wreck.
-        const auto seed=hash32(int(e.to.x*64),int(e.to.z*64),uint32_t(e.kind)+31u*uint32_t(e.team));
-        Rng rng(hash32(int(e.from.x*80),int(e.from.z*80),seed));
+        Rng rng(hash32(int(e.to.x*80),int(e.to.y*80),seedOf(e)));
         const float t=saturate(e.age/e.duration);
-        switch (e.kind) {
-        case Fx::Flame: fx.flamethrower(e,t,rng); break;
-        case Fx::Cannon: fx.cannon(e,t,rng); break;
-        case Fx::Laser: case Fx::Bullet: fx.shot(e,t,rng); break;
-        case Fx::Shell: case Fx::Rocket: fx.missile(e,t,rng); break;
-        case Fx::Explosion: case Fx::Wreck: fx.explosion(e,t,rng); break;
-        case Fx::Spawn: case Fx::Refit: fx.spawn(e,t,rng); break;
+        switch(e.kind) {
+        case Fx::Flame: pen.flamethrower(e,t,rng); break;
+        case Fx::Cannon: pen.cannon(e,t,rng); break;
+        case Fx::Laser: case Fx::Bullet: pen.shot(e,t,rng); break;
+        case Fx::Shell: case Fx::Rocket: pen.missile(e,t,rng); break;
+        case Fx::Explosion: case Fx::Wreck: pen.explosion(e,rng); break;
+        case Fx::Impact: pen.impact(e,rng); break;
+        case Fx::Spawn: case Fx::Refit: pen.spawn(e,t,rng); break;
         }
     }
 }

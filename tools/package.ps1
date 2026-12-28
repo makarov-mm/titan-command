@@ -18,7 +18,8 @@ if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $zip)) {
 
 # Package only runtime files. All launchers use the same executable.
 $files = @('TitanCommand.exe', 'assets\arenas.bmp', 'assets\command.pcm')
-foreach ($stage in 'hud.frag','hud.vert','scene.frag','scene.rt.frag','scene.vert','reflection.frag','reflection.vert','shadow.vert') {
+foreach ($stage in 'scene.vert','scene.frag','scene.rt.frag','shadow.vert','reflection.vert','reflection.frag','sprite.vert','sprite.frag',
+                   'post.vert','ambient.frag','bloom.frag','finish.frag','hud.vert','hud.frag') {
     $files += "shaders\$stage.spv"
 }
 foreach ($mode in 'DX11','CPU','Safe','Lite','Windowed','Vulkan','DX12','OpenGL') {

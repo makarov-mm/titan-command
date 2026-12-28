@@ -178,7 +178,7 @@ bool Battle::updateSiege(Unit& u) {
     // distant contacts and retract them when rushed or out of targets.
     if(autoplay[u.team] && u.repairPad<0 && (ticks+u.id)%24==0) {
         bool near=false,far=false;
-        const float reach=siegeRange+(radar[u.team]?8.f:0.f);
+        const float reach=siegeRange+sensorBonus(u.team);
         const auto observe=[&](float d) {
             near|=d<siegeMinimum+4;
             far|=d>=54.f && d<=reach;

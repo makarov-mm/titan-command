@@ -61,6 +61,11 @@ void Battle::launchHarvesters() {
 
 void Battle::gather(Unit& u) {
     if (!u.gathering || (u.manualTravel && !u.path.empty()) || ticks<u.retry) return;
+    if (u.leavingBay) {
+        if (ticks<u.leavingBay && !u.path.empty() && !u.manualTravel) return;
+        if (!u.manualTravel) u.path.clear();
+        u.leavingBay=0;
+    }
     u.manualTravel=false;
     const auto mode=mobility(u);
     const int t=u.team;
@@ -125,13 +130,15 @@ void Battle::gather(Unit& u) {
             u.dock=-1;
             // Pull out of the receiving lane before trying to pass a truck
             // coming in along it. Adjacent construction can close the bypass.
+            // Two empty trucks can pick the same passing place, so neither
+            // waits there for longer than the maneuver takes.
             const bool inbound=std::any_of(units.begin(),units.end(),[&](const Unit& other) {
                 return other.dock==dock->id && distanceXZ(other.pos,point)<32;
             });
             const auto bypass=point+Vec3{0,0,12};
             if (inbound && traversable(u.pos,bypass,mode)) {
                 u.path={onGround(arena,bypass)};
-                u.manualTravel=true;
+                u.leavingBay=ticks+3*tickRate;
             }
         }
         return;

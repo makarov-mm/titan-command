@@ -1,17 +1,19 @@
 find_package(Vulkan REQUIRED COMPONENTS glslc)
-foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag shadow.vert hud.vert hud.frag)
+file(GLOB SHADER_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl")
+foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag shadow.vert sprite.vert sprite.frag
+                        post.vert ambient.frag bloom.frag finish.frag hud.vert hud.frag)
     set(file "${BIN}/shaders/${shader}.spv")
     add_custom_command(OUTPUT "${file}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${BIN}/shaders"
         COMMAND Vulkan::glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}" -o "${file}"
-        DEPENDS "shaders/${shader}" shaders/common.glsl shaders/ground.glsl shaders/fog.glsl VERBATIM)
+        DEPENDS "shaders/${shader}" ${SHADER_PARTS} VERBATIM)
     list(APPEND SPIRV "${file}")
 endforeach()
 set(ray_shader "${BIN}/shaders/scene.rt.frag.spv")
 add_custom_command(OUTPUT "${ray_shader}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${BIN}/shaders"
     COMMAND Vulkan::glslc --target-env=vulkan1.3 --target-spv=spv1.5 -DTC_RAYS=1 -O "${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.frag" -o "${ray_shader}"
-    DEPENDS shaders/scene.frag shaders/common.glsl shaders/ground.glsl shaders/fog.glsl shaders/rays.glsl VERBATIM)
+    DEPENDS shaders/scene.frag ${SHADER_PARTS} VERBATIM)
 add_custom_target(shaders DEPENDS ${SPIRV} "${ray_shader}")
 target_sources(desktop PRIVATE src/graphics.cpp src/d3d11.cpp)
 target_link_libraries(desktop PUBLIC dxgi d3d11 advapi32 gdi32 user32 shell32 windowscodecs ole32)

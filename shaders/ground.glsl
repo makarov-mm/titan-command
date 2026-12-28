@@ -1,32 +1,5 @@
-// Ground detail is in metres, continuous across terrain chunks. A noise
-// sample carries both its value and analytic slope. Attenuate high octaves
-// as the projected footprint grows, including at the far side of the map.
-vec3 relief(vec2 p) {
-    vec2 g=floor(p),f=fract(p);
-    vec2 u=f*f*(3.-2.*f),du=6.*f*(1.-f);
-    float a=hash(g),b=hash(g+vec2(1,0)),c=hash(g+vec2(0,1)),d=hash(g+1.);
-    float k=a-b-c+d;
-    return vec3(a+(b-a)*u.x+(c-a)*u.y+k*u.x*u.y,
-                du*(vec2(b-a,c-a)+k*u.yx));
-}
-
-// Unjittered reflection coordinates come from the same world pass as the
-// main view. Clear pixels contain transparent black, so interpolate the
-// premultiplied silhouettes against a sky gradient after distortion.
-vec3 poolColor(vec2 offset,vec3 sky) {
-#if defined(TC_RAYS) || defined(TC_SURFACE)
-    // Ray queries replace the planar mirror on both Metal and Vulkan.
-    return sky;
-#else
-    vec2 uv=gl_FragCoord.xy/scene.viewport.xy;
-    vec2 edge=min(uv,1.-uv);
-    vec4 reflected=textureLod(mirrorImage,uv+offset/(metresPerPixel()*scene.viewport.xy),0.);
-    float fade=smoothstep(.001,.024,min(edge.x,edge.y));
-    return mix(sky,reflected.rgb+sky*(1.-reflected.a),fade);
-#endif
-}
-
-const mat2 windAxis=mat2(.8,-.6,.6,.8);
+// Ground detail is in metres, continuous across terrain chunks. High
+// octaves fade as the projected footprint of a pixel grows.
 struct Surface {
     vec3 albedo;
     vec2 slope;
@@ -37,192 +10,251 @@ struct Surface {
 
 // Water collects first where the slab or road crown is low. Lowering the
 // water line shrinks each individual pool before the damp film dries.
-void settle(inout Surface s,vec2 p,float stains,float grit) {
+void settle(inout Surface s,vec2 p,float broad,float grit) {
     float depth=scene.weather.z, wetness=scene.weather.w;
     float paved=s.paved;
     if(wetness>.001) {
-        float basin=.53*noise(p*.089)+.24*noise(p*.342)+.23*stains+.052*grit;
-        float line=.925-.42*wetness;
-        float pool=smoothstep(line-.021,line+.024,basin);
+        float basin=.53*noise(p*.089)+.24*noise(p*.342)+.23*broad+.052*grit;
+        float level=.925-.42*wetness;
+        float pool=smoothstep(level-.021,level+.024,basin);
         float fill=pool*wetness*(.38+.61*paved);
         float damp=wetness*(.36+.44*paved+.19*pool);
-        s.albedo*=1.-.39*damp;
+        s.albedo*=1.-.45*damp;
         s.wet=max(s.wet,damp*.37+fill*.65);
         s.rough*=1.-.49*damp;
         // A short expanding capillary wave breaks up each sky reflection.
         if(scene.front.z>.02 && pool>.01) {
             vec2 tile=floor(p*.57);
-            vec2 q=fract(p*.57)-vec2(.5,.5);
+            vec2 q=fract(p*.57)-V2(.5);
             float age=fract(scene.eye.w*2.35+hash(tile));
             float rim=length(q)-age*.46;
             float wave=(1.-smoothstep(.012,.065,abs(rim)))*(1.-age);
-            s.slope+=q*wave*pool*scene.front.z*.86;
+            s.slope+=q*(wave*pool*scene.front.z*.86);
         }
     }
     if(depth>.001) {
-        vec3 drift=relief(.152*p+stains*.31);
-        float layer=depth+.55*(drift.x-.5)+.46*(stains-.5)+.16*grit;
+        vec3 drift=relief(.152*p+V2(broad*.31));
+        float layer=depth+.55*(drift.x-.5)+.46*(broad-.5)+.16*grit;
         // Thin powder on the tarmac leaves markings visible. Deeper drifts
         // linger on soft ground after the road has thawed.
         float cover=smoothstep(.04,.77,layer-.31*paved)*smoothstep(0.,.26,depth);
         cover*=1.-.24*paved;
-        vec3 snow=mix(vec3(.48,.62,.75),vec3(.86,.917,.955),.35*drift.x+.65*stains);
-        s.albedo=mix(s.albedo,snow*(.95+.19*grit),cover);
-        s.slope=mix(s.slope,drift.yz*.128,cover);
+        vec3 snow=mix(vec3(.57,.66,.77),vec3(.84,.88,.93),.35*drift.x+.65*broad);
+        s.albedo=mix(s.albedo,snow*(.97+.10*grit),cover);
+        s.slope=mix(s.slope,drift.yz*.13,cover);
         s.wet*=1.-.95*cover;
-        s.rough=mix(s.rough,.82,cover);
+        s.rough=mix(s.rough,.78,cover);
     }
 }
 
+// Scattered fragments, at most one per cell. The offset, size and presence
+// of each one is random, and the warped domain hides the lattice.
+// Returns coverage, contact shadow and the slope of the rounded top.
+vec4 fragments(vec2 p,float pitch,float presence,float radius) {
+    vec2 q=p/pitch;
+    vec2 id=floor(q);
+    float seed=hash(id+V2(3.7));
+    if(seed>presence) return V4(0.);
+    float twist=hash(id+vec2(41.3,7.9)),size=radius*(.45+.55*hash(id+vec2(9.1,63.7)));
+    vec2 off=(q-id-V2(.5)-.36*vec2(twist-.5,seed/presence-.5)*2.)*pitch;
+    // Irregular outline from two chamfered axes.
+    vec2 turned=vec2(off.x*cos(6.3*twist)+off.y*sin(6.3*twist),off.y*cos(6.3*twist)-off.x*sin(6.3*twist));
+    vec2 r=abs(turned)*vec2(1.,1.25+.6*twist);
+    float d=max(max(r.x,r.y),.74*(r.x+r.y))-size;
+    float cover=1.-smoothstep(-.5*footing,.5*footing+.04,d);
+    vec2 lee=off+scene.sun.xz*(.55*size);
+    float shade=(1.-smoothstep(.1*size,1.25*size+footing,length(lee)))*(1.-cover);
+    return vec4(cover,shade,off/max(size,.05)*cover);
+}
 
 // Slab seams are deepened on the unlit edge. Concrete spalls and grit fade
 // into the damp patches, leaving a smooth film over the lowest surfaces.
-void hardstand(inout Surface s,vec2 p,vec3 fine,float chips,float mottling,bool pier) {
-    s.paved=0.;
-    vec2 uv=(p+.15)/7.5;
-    float slab=hash(floor(uv));
-    vec2 joint=(fract(uv+.5)-.5)*7.5;
-    float seam=abs(joint.x)<abs(joint.y)?joint.x:joint.y;
-    vec2 axis=abs(joint.x)<abs(joint.y)?vec2(1,0):vec2(0,1);
-    float width=.084+.52*metresPerPixel();
-    float chipped=1.-smoothstep(.012,width+.13*chips,abs(seam));
-    float lip=1.-smoothstep(.08,.30+width,abs(seam));
-    float grade=.32*mottling+.29*noise(p*.107)+.19*fine.x+.2*noise(p*.023);
-    float age=smoothstep(.35,.76,grade+.18*lip);
-    s.albedo=pier?vec3(.238,.273,.295):vec3(.21,.245,.224);
-    s.albedo=mix(s.albedo,vec3(.139,.099,.063),.38*age);
-    s.albedo*=.81+.24*slab+.55*(grade-.48)-.32*chipped+.06*lip;
-    // Large stains follow yard drainage and break the repeating slab grid.
-    float dirty=smoothstep(.57,.74,.34*noise(p*.019)+.31*mottling+.35*fine.x);
-    s.albedo*=1.-.33*dirty;
-    s.slope+=axis*(.24*sign(seam)*lip);
-    // Stagger the fracture mask so a crack cannot continue through each slab.
-    vec3 fault=relief(.285*p+fine.x*.065);
-    float fracture=(1.-smoothstep(.006,.035+width*.22,abs(fault.x-.53)))
-                    *smoothstep(.57,.74,grade+.13*slab);
-    s.albedo*=1.-fracture*.49;
-    s.slope+=fracture*fault.yz*.4;
-    float pools=grade-.08*slab+.12*noise(p*.28);
-    s.wet=smoothstep(.593,.65,pools)*.21;
-    s.rough=.66;
+void hardstand(inout Surface s,vec2 p,vec3 grain,vec3 fine,float mottling,bool pier) {
+    vec2 uv=(p+V2(.15))/7.5;
+    vec2 cell=floor(uv+V2(.5));
+    float slab=hash(cell);
+    vec2 joint=(uv+V2(.5)-cell-V2(.5))*7.5;
+    bool upright=abs(joint.x)<abs(joint.y);
+    float seam=upright?joint.x:joint.y;
+    float width=.05+.5*footing;
+    // Coverage keeps a joint thinner than a pixel from growing with distance.
+    float groove=(1.-smoothstep(.3*width,width,abs(seam)))*min(1.,.055/footing+.12);
+    float lip=1.-smoothstep(.05,.42+width,abs(seam));
+    float grade=.36*mottling+.30*noise(p*.107)+.16*grain.x;
+#ifdef TC_LITE
+    float edge=.65*lip;
+    grade+=.09;
+#else
+    float edge=lip*(.35+.65*noise(p*.9));
+    grade+=.18*noise(p*.023);
+#endif
+    // Recast slabs are paler, older ones have darkened with rubber and oil.
+    s.albedo=pier?vec3(.238,.234,.224):vec3(.208,.212,.196);
+    s.albedo*=.90+.14*slab+(slab>.90?.10:0.)-(slab<.08?.10:0.);
+    s.albedo*=.80+.42*grade;
+    // Broad weathering ignores the joints and ties the yard together.
+    float grime=smoothstep(.40,.86,.46*noise(p*.017)+.32*noise(p*.047+V2(3.1))+.22*grain.x);
+    s.albedo*=mix(V3(1.),vec3(.62,.60,.57),grime);
+    s.albedo*=1.-.13*edge;
+    s.albedo*=1.-.62*groove;
+    s.slope+=(upright?vec2(1,0):vec2(0,1))*(.16*sign(seam)*(lip-groove));
+#ifndef TC_LITE
+    // Settled slabs crack from one joint to the next. The mask changes from
+    // slab to slab, so a crack cannot continue through a whole yard.
+    BRANCH if(hash(cell+V2(5.3))>.78) {
+        vec3 fault=relief(.16*p+V2(slab*37.)+V2(grain.x*.05));
+        float crack=1.-smoothstep(.003,.010+.05*footing,abs(fault.x-.52));
+        s.albedo*=1.-.42*crack;
+        s.slope+=crack*fault.yz*.3;
+    }
+#endif
+    // Oil below parked machinery.
+    float oil=smoothstep(.72,.86,.72*noise(p*.19+V2(4.7))+.28*grain.x);
+    s.albedo*=1.-.36*oil;
+    s.rough=.80-.34*oil;
+    s.wet=smoothstep(.70,.78,grade-.08*slab+.12*noise(p*.28))*.18;
 }
 
-void terrain(inout Surface s,vec2 p,int arena,float cloud,float grit,vec3 geometry) {
-    float px=metresPerPixel();
-    float sharp=1.-smoothstep(.22,.62,px);
-    vec2 uv=windAxis*p;
+void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
+    vec2 uv=toWind(p);
     vec3 wide=relief(uv*.053);
-    vec3 grain=relief(p*.51+wide.x*.47);
-    vec3 fine=relief(uv*1.35+grain.x*.29);
-    float ridges=abs(2.*grain.x-1.);
-    float mottling=.52*wide.x+.29*cloud+.19*grain.x;
-    float chips=smoothstep(.56,.88,fine.x+.19*(grain.x-.5))*sharp;
+    vec3 grain=relief(p*.51+V2(wide.x*.47));
+    // The two finest octaves are skipped where a pixel would average them.
+    float close=resolved(.75), nearest=resolved(.32);
+    vec3 fine=vec3(.5,0.,0.), grit=fine;
+    BRANCH if(close>0.) fine=mix(fine,relief(uv*1.71+V2(grain.x*.29)),close);
+#ifndef TC_LITE
+    BRANCH if(nearest>0.) grit=mix(grit,relief(p*4.3+V2(fine.x)),nearest);
+#endif
+    float mottling=.52*wide.x+.29*broad+.19*grain.x;
     float grad=1.-geometry.y;
-    s.slope=vec2(0.);
+    s.slope=V2(0.);
     s.wet=0.;
-    s.rough=.81;
+    s.rough=.86;
     s.paved=0.;
     if(arena==0 || arena==4) {
-        hardstand(s,p,grain,chips,mottling,arena==0);
+        hardstand(s,p,grain,fine,mottling,arena==0);
         if(arena==4) {
-            float turf=smoothstep(.04,1.08,world.y+.37*grain.x);
-            s.albedo=mix(s.albedo,mix(vec3(.067,.119,.076),vec3(.253,.31,.123),mottling),turf);
-            s.slope+=turf*(.22*grain.yz+.15*wide.yz);
+            // Grass takes over from the joints and the low corners.
+            vec2 joint=abs(fract((p+V2(.15))/7.5)-V2(.5))*7.5;
+            float seam=1.-smoothstep(.05,1.1,min(joint.x,joint.y));
+            float turf=smoothstep(.50,.72,.55*noise(p*.031+V2(8.2))+.45*mottling+.11*seam*grain.x*1.6+.12*(fine.x-.5));
+            turf=max(turf,smoothstep(.10,.9,spot.y+.37*grain.x-.18));
+            vec3 grass=mix(vec3(.060,.082,.038),vec3(.140,.150,.066),.55*fine.x+.45*grain.x);
+            s.albedo=mix(s.albedo,grass*(.72+.6*grit.x),turf);
+            s.slope=mix(s.slope,.30*grain.yz+.20*fine.yz,turf);
+            s.rough=mix(s.rough,.92,turf);
+            s.wet*=1.-turf;
         }
-        s.slope+=.032*grain.yz;
+        s.slope+=.030*grain.yz;
     } else if(arena==2) {
-        // Polar drifts, hard blue wind crust and freshly deposited snow.
-        vec2 stretch=vec2(.047,.62);
-        vec3 drift=relief(uv*stretch+wide.x*2.+grain.x*.23);
-        float trough=1.-smoothstep(.19,.62,drift.x+.19*(cloud-.42));
-        float crust=smoothstep(.52,.81,mottling+trough*.13);
-        s.albedo=mix(vec3(.53,.641,.715),vec3(.164,.251,.315),crust);
-        s.albedo*=1.02-.21*trough+.23*(cloud-.5);
-        s.slope=transpose(windAxis)*(drift.yz*vec2(.012,.153)+.13*wide.yz);
-        s.rough=.75-.41*crust;
-        s.wet=.22*crust;
+        // Wind-carved snow over patches of bare blue ice.
+        vec3 carve=relief(uv*vec2(.050,.34)+V2(wide.x*2.1+grain.x*.22));
+        vec3 swell=relief(uv*vec2(.017,.049)+V2(5.1));
+        float ice=smoothstep(.60,.72,.55*swell.x+.30*wide.x+.15*grain.x);
+        float trough=1.-smoothstep(.22,.60,carve.x);
+        vec3 snow=mix(vec3(.70,.755,.835),vec3(.60,.67,.77),trough);
+        snow*=.93+.10*broad+.05*(grain.x-.5);
+        vec3 blue=mix(vec3(.20,.33,.42),vec3(.33,.48,.57),grain.x);
+        vec3 vein=relief(p*.19+V2(wide.x*1.7));
+        float crack=1.-smoothstep(.006,.030+.03*footing,abs(vein.x-.5));
+        blue=mix(blue,vec3(.62,.72,.78),.65*crack);
+        s.albedo=mix(snow,blue,ice);
+        s.slope=mix(fromWind(carve.yz*vec2(.02,.20))+.10*fromWind(wide.yz)+.05*grain.yz,.03*grain.yz,ice);
+        s.rough=mix(.74,.26,ice);
+        s.wet=.34*ice;
     } else if(arena==3) {
-        // Patchy canopy cover, exposed root soil and dried litter on the hills.
-        float root=smoothstep(.52,.76,.62*mottling+.13*grain.x+.25*noise(p*.013)+grad*.63);
-        float shade=smoothstep(.29,.71,wide.x+.37*(grain.x-.5));
-        vec3 greens=mix(vec3(.039,.108,.052),vec3(.142,.243,.054),shade);
-        vec3 dirt=mix(vec3(.133,.086,.051),vec3(.271,.176,.071),grain.x);
-        s.albedo=mix(greens,dirt,root)*(.91+.61*(grain.x-.45));
-        s.albedo*=mix(vec3(.82,.93,.91),vec3(1.37,1.21,.93),smoothstep(.2,.8,noise(p*.025)));
-        s.albedo=mix(s.albedo,s.albedo*s.albedo*3.+vec3(.123,.101,.027),chips*.38);
-        s.slope=.245*grain.yz+transpose(windAxis)*(.18*wide.yz);
+        // Tufts, trampled soil and dead leaves. Open clearings are drier.
+        float root=smoothstep(.56,.76,.60*mottling+.14*grain.x+.26*noise(p*.013)+grad*.63);
+        float clearing=smoothstep(.30,.72,.6*noise(p*.024+V2(2.6))+.4*wide.x);
+        vec3 tuft=relief(p*1.05+V2(grain.x*.6));
+        float blades=.5*tuft.x+.32*fine.x+.18*grit.x;
+        vec3 greens=mix(vec3(.030,.052,.018),vec3(.092,.122,.036),smoothstep(.22,.78,blades));
+        greens=mix(greens,greens*vec3(1.42,1.12,.80)+vec3(.018,.010,0.),clearing);
+        vec3 soil=mix(vec3(.066,.044,.027),vec3(.150,.104,.062),.6*grain.x+.4*fine.x);
+        s.albedo=mix(greens,soil,root);
+        float litter=smoothstep(.70,.84,fine.x*.7+.3*tuft.x)*(.35+.65*root);
+        s.albedo=mix(s.albedo,vec3(.145,.092,.038),litter*.55);
+        s.slope=mix(.34*tuft.yz*vec2(.5,.5)+.22*grain.yz,.20*grain.yz,root)+.16*fromWind(wide.yz);
+        s.rough=.90;
     } else if(arena==5) {
-        // A windward face carries close parallel ripples. The lee side is
-        // softer, with darker iron sand in the troughs.
-        float w=dot(p,vec2(.64,2.38))+wide.x*7.+grain.x*.35;
-        float wave=sin(w)+.26*sin(w*2.+.9);
-        float exposed=smoothstep(.21,.74,mottling+geometry.z*.55);
-        s.albedo=mix(vec3(.49,.251,.089),vec3(.872,.622,.302),mottling);
-        s.albedo*=.92+.19*exposed+.078*wave*exposed+.27*(cloud-.5);
-        s.slope=vec2(.24,.91)*(.156*cos(w)*exposed)+.057*grain.yz;
-        s.rough=.86;
+        // Long dunes with finer ripples on the windward side. Iron sand
+        // settles in the troughs.
+        vec3 dune=relief(uv*vec2(.021,.061)+V2(wide.x*.5));
+        float w=uv.y*2.35+dune.x*8.6+wide.x*7.4+grain.x*.5;
+        float mask=smoothstep(.30,.66,dune.x+.25*(wide.x-.5))*resolved(1.4);
+        float wave=sin(w)+.30*sin(w*1.94+1.3);
+        s.albedo=mix(vec3(.455,.290,.155),vec3(.610,.440,.262),.55*mottling+.45*dune.x);
+        s.albedo*=1.+.055*wave*mask+.10*(grain.x-.5)+.10*(broad-.5);
+        s.slope=fromWind(vec2(.05,1.)*(.17*cos(w)*mask))+.33*fromWind(dune.yz*vec2(.021,.061)*6.)+.045*grain.yz;
+        s.rough=.88;
     } else {
-        // Sedimentary sandstone. The ridges and eroded fragments share
-        // the same height field, keeping strata continuous along the road.
-        vec3 strata=relief(uv*vec2(.093,.25)+wide.x*1.76+grain.x*.24);
-        float level=strata.x+.36*wide.x+.096*grain.x;
-        float striation=abs(fract(level*2.7)-.5);
-        float shelf=smoothstep(.33,.51,striation);
-        float rock=smoothstep(.29,.71,mottling+.1*grain.x);
-        s.albedo=mix(vec3(.266,.102,.049),vec3(.606,.316,.145),rock);
-        s.albedo*=1.-shelf*.21+.21*(grain.x-.5);
-        s.slope=transpose(windAxis)*(strata.yz*vec2(.14,.28)*(.37+.85*shelf))+.13*grain.yz;
+        // Bare sandstone shelves between drifts of coarse red sand.
+        vec3 strata=relief(uv*vec2(.060,.19)+V2(wide.x*1.76+grain.x*.24));
+        float level=strata.x*3.1+wide.x*1.3+.10*grain.x;
+        float shelf=fract(level), rim=1.-smoothstep(0.,.16,shelf);
+        float rock=smoothstep(.44,.62,.62*mottling+.38*strata.x);
+        vec3 sand=mix(vec3(.330,.168,.086),vec3(.455,.262,.146),.6*grain.x+.4*broad);
+        vec3 stone=mix(vec3(.250,.112,.062),vec3(.420,.216,.122),.5*shelf+.5*fine.x);
+        s.albedo=mix(sand,stone,rock);
+        s.albedo*=1.-.36*rim*rock;
+        s.slope=mix(.11*grain.yz,fromWind(strata.yz*vec2(.10,.24))*(.30+1.05*rim)+.12*grain.yz,rock);
+        vec3 fault=relief(p*.31+V2(grain.x*.12));
+        float crack=(1.-smoothstep(.006,.030+.05*footing,abs(fault.x-.48)))*rock;
+        s.albedo*=1.-.42*crack;
+        s.rough=.87;
     }
-    s.slope+=transpose(windAxis)*fine.yz*(.09+.18*chips)*sharp;
-    s.albedo*=1.+.112*(fine.x-.5)*sharp+.096*grit-.16*chips-.06*ridges;
-    if(arena==1 || arena==5) {
-        // Scattered stone chips sit in shallow pockets below the mesa faces.
-        // Generate a single offset pebble per cell, with its own rim shadow.
-        vec2 cell=uv*.67+1.4*wide.x;
-        vec2 id=floor(cell);
-        float seed=hash(id);
-        vec2 local=fract(cell)-.5+.34*(vec2(seed,hash(id+46.1))-.5);
-        float r=.095+.18*seed;
-        float amount=smoothstep(.35,.76,mottling+.4*grain.x-.29*seed)*sharp;
-        float pebble=1.-smoothstep(r-.09,r+.14,length(local));
-        float shade=1.-smoothstep(r,r+.19,length(local+vec2(-.052,-.066)));
-        s.albedo*=1.+(.5*pebble-.63*shade)*amount;
-        s.slope-=transpose(windAxis)*local*(pebble*amount*2.7);
+    if(arena==1 || arena==5 || arena==3) {
+        // Loose stones and their contact shadows.
+        vec2 bent=p+2.2*V2(wide.x)+1.1*vec2(grain.x,-grain.x);
+        float amount=arena==1?.34:arena==5?.09:.10;
+        vec4 big=fragments(bent,3.4,amount*(.4+1.2*mottling),.66);
+        vec4 small=fragments(bent*vec2(1.,-1.)+V2(13.),1.25,.55*amount*close,.26);
+        vec3 stone=arena==1?vec3(.335,.180,.108):arena==5?vec3(.430,.318,.205):vec3(.150,.150,.128);
+        s.albedo*=(1.-.55*big.y)*(1.-.42*small.y);
+        s.albedo=mix(s.albedo,stone*(.80+.45*fine.x),max(big.x,.85*small.x));
+        s.slope+=.95*big.zw+.7*small.zw;
     }
+    s.slope+=fromWind(fine.yz)*(arena==2?.035:.075);
+    s.albedo*=1.+(arena==2?.05:.10)*(fine.x-.5)+(arena==2?.05:.13)*(grit.x-.5);
 }
 
 // Keep hard road edges in sync with surfaceAt. Shallow roadside aggregate,
 // worn tarmac and muddy ruts soften the boundary without hiding the lanes.
-void roads(inout Surface s,vec2 p,int arena,float cloud,float detail,float grit) {
+void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     float a=float(arena);
     vec2 span=vec2(200.,160.);
     vec2 axis=p-vec2(13.,9.)*a;
-    vec2 offset=mod(axis+.5*span,span)-.5*span;
+    vec2 offset=axis+.5*span;
+    offset=offset-span*floor(offset/span)-.5*span;
     if(abs(p.y)>400.) offset.y=p.y-(sign(p.y)*460.+13.);
     bool vertical=abs(offset.x)<abs(offset.y);
     float along=vertical?axis.y:axis.x;
     float x=vertical?offset.x:offset.y;
     float across=abs(x),crossing=max(abs(offset.x),abs(offset.y));
+    float detail=resolved(.9);
     float wet=sin(.051*p.x+.033*p.y+2.*a)+.65*cos(.063*p.y-.024*p.x+a)+.36*sin(.119*p.x+.105*p.y);
     wet+=1.12*scene.weather.w;
-    float mud=smoothstep(.84,1.31,wet+.56*(cloud-.5));
-    float edge=across+.63*(cloud-.5)+.19*grit;
+    float mud=smoothstep(.88,1.26,wet+.42*(noise(p*.21)-.5)+.34*(noise(p*.83)-.5));
+    float edge=across+.63*(broad-.5)+.19*grit;
     if(arena!=0) edge+=.44*(noise(p*.78)-.5);
     float road=1.-smoothstep(8.43,9.56,edge);
-    s.paved=road;
+    s.paved=max(s.paved,road);
     if(mud>0. && road<1.) {
-        vec3 gritBed=relief(p*.59);
-        vec3 poolBed=relief(.23*p+gritBed.x*.25);
-        float soil=.67*poolBed.x+.33*gritBed.x;
-        float pool=smoothstep(.53,.67,soil+.15*(wet-1.08));
-        vec3 clay=arena==2?vec3(.276,.341,.394):arena==3?vec3(.084,.048,.022):
-                  arena==1 || arena==5?vec3(.214,.089,.034):vec3(.124,.081,.052);
-        clay*=.47+.79*soil+.32*grit;
-        vec3 liquid=arena==2?vec3(.059,.133,.16):vec3(.032,.038,.033);
-        s.albedo=mix(s.albedo,mix(clay,liquid,pool*.79),mud*(.89+.11*gritBed.x));
-        s.slope=mix(s.slope,.31*gritBed.yz+.29*poolBed.yz,mud);
-        s.wet=mix(s.wet,.16+.83*pool,mud);
-        s.rough=mix(s.rough,.52,mud);
+        // Churned earth with standing water in the deepest ruts.
+        vec3 clod=relief(p*.94);
+        vec3 bed=relief(.13*p+V2(clod.x*.10));
+        vec3 swale=relief(.31*p-V2(bed.x*.5));
+        float low=.62*bed.x+.38*swale.x;
+        float pool=smoothstep(.605,.645,low+.030*(clod.x-.5)+.10*(wet-1.20));
+        vec3 clay=arena==2?vec3(.215,.235,.255):arena==3?vec3(.058,.040,.026):
+                  arena==1?vec3(.180,.090,.050):arena==5?vec3(.250,.172,.105):vec3(.105,.088,.070);
+        // The soil darkens steadily towards the waterline.
+        clay*=mix(1.15,.55,smoothstep(.30,.60,low))*(.90+.20*clod.x+.16*grit);
+        s.albedo=mix(s.albedo,mix(clay,clay*.40,pool),mud);
+        s.slope=mix(s.slope,(.34*clod.yz*.94+.12*swale.yz)*(1.-pool),mud);
+        s.wet=mix(s.wet,.10+.88*pool,mud);
+        s.rough=mix(s.rough,.74-.25*smoothstep(.45,.60,low),mud);
     }
     if(edge>11.8) return;
     vec3 aggregate=relief(vec2(x*.86,along*.33));
@@ -230,77 +262,54 @@ void roads(inout Surface s,vec2 p,int arena,float cloud,float detail,float grit)
     float shoulder=smoothstep(7.5,9.,edge);
     float loose=1.-smoothstep(8.8,11.8,edge+aggregate.x-.5);
     float track=abs(abs(across-4.25)-1.68);
-    float clean=smoothstep(.17,.62,cloud+.21*grit);
-    float paint=detail*(.39+.48*clean)*smoothstep(9.,10.8,crossing);
+    float clean=smoothstep(.17,.62,broad+.21*grit);
+    float paint=detail*(.30+.55*clean)*smoothstep(9.,10.8,crossing);
     float stripe=band(across-8.12,.086);
     float dash=band(across,.11)*(1.-smoothstep(.20,.25,abs(fract(along*.115)-.5)));
-    vec3 tar=vec3(.061,.07,.081)*(.76+.41*cloud+.26*grit+.29*shoulder+.31*(aggregate.x-.5));
+    vec3 tar=vec3(.062,.064,.068)*(.80+.34*broad+.20*grit+.22*shoulder+.24*(aggregate.x-.5));
+    // Polished wheel paths, resurfaced strips and black arcs at junctions.
     float worn=1.-smoothstep(.17,1.15,track+aggregate.x*.16);
-    tar*=1.-.34*worn;
-    // Pairs of black tire arcs at the junctions.
-    vec2 arc=abs(offset)-vec2(16.);
+    float patchy=hash(floor(vec2(along*.053,step(0.,x)+7.*float(vertical))));
+    tar*=patchy>.72?.72:1.;
+    tar=mix(tar,vec3(.092,.090,.086),.35*worn);
+    vec2 arc=abs(offset)-V2(16.);
     float bend=abs(abs(length(arc)-12.)-1.46);
     float skid=(1.-smoothstep(.12,.67,bend))*(1.-smoothstep(12.,17.,crossing));
-    tar*=1.-.41*skid*(.41+.76*cloud);
-    tar+=paint*(vec3(.74,.49,.106)*stripe+vec3(.54,.56,.52)*dash);
-    s.albedo=mix(s.albedo,s.albedo*.58+vec3(.042,.036,.027),loose);
+    tar*=1.-.41*skid*(.41+.76*broad);
+    tar=mix(tar,vec3(.46,.31,.075),paint*stripe);
+    tar=mix(tar,vec3(.44,.44,.42),paint*dash);
+    s.albedo=mix(s.albedo,s.albedo*.62+vec3(.030,.026,.020),loose);
     // Pedestrian crossings and scored curb stones survive in the urban
     // sectors. Pavement markings wear away in larger, connected patches.
     bool district=arena==0 || arena==2 || arena==4;
     if(district) {
         float gap=max(abs(offset.x),abs(offset.y));
-        float crossingFade=smoothstep(.22,.62,.48*cloud+.52*noise(p*.34));
+        float crossingFade=smoothstep(.22,.62,.48*broad+.52*noise(p*.34));
         float zebra=(1.-smoothstep(1.37,1.58,abs(gap-12.5)))*
                     (1.-smoothstep(.19,.28,abs(fract(x*.7)-.5)));
-        float line=band(gap-15.,.19)*step(0.,x*sign(vertical?offset.y:-offset.x));
-        tar+=vec3(.39,.374,.314)*(zebra+line)*crossingFade*detail;
-        float curb=band(across-9.62,.36)*smoothstep(9.,10.4,crossing);
+        float halt=band(gap-15.,.19)*step(0.,x*sign(vertical?offset.y:-offset.x));
+        tar=mix(tar,vec3(.42,.41,.38),min(1.,zebra+halt)*crossingFade*detail*.85);
+        float curb=band(across-9.62,.30)*smoothstep(9.,10.4,crossing);
         float joint=1.-smoothstep(.075,.12,abs(fract(along*.25)-.5));
-        s.albedo=mix(s.albedo,vec3(.185,.183,.16)*(.94+.23*cloud-.49*joint),curb*.88);
-        s.slope+=acrossAxis*(.21*curb*sign(x));
+        s.albedo=mix(s.albedo,vec3(.300,.292,.270)*(.88+.23*broad-.45*joint),curb*.9);
+        s.slope+=acrossAxis*(.34*curb*sign(x));
     }
     // Old impact scars sit in the asphalt rather than changing the road
     // mesh. Select a different impact location and diameter on every block.
     vec2 block=floor(p*.026);
-    float hit=hash(block+39.);
-    vec2 crater=(fract(p*.026)-.5)*38.46+19.*(vec2(hash(block+53.),hash(block-2.))-.5);
-    float distance=length(crater)+.86*(aggregate.x-.5)+.57*grit;
+    float hit=hash(block+V2(39.));
+    vec2 crater=(fract(p*.026)-V2(.5))*38.46+19.*(vec2(hash(block+V2(53.)),hash(block-V2(2.)))-V2(.5));
+    float reach=length(crater)+.86*(aggregate.x-.5)+.57*grit;
     float radius=1.6+hit*2.7;
-    float rim=1.-smoothstep(.08,.54,abs(distance-radius));
-    float soot=(1.-smoothstep(radius*.54,1.87*radius,distance))*smoothstep(.36,.8,hit);
-    vec3 split=relief(p*.37+cloud*1.6);
-    float cracks=(1.-smoothstep(.006,.061,abs(split.x-.48)))*smoothstep(.52,.82,cloud+aggregate.x*.23);
-    tar*=1.-.52*soot-.42*cracks;
-    tar+=vec3(.16,.109,.066)*rim*soot*2.;
+    float rim=1.-smoothstep(.08,.54,abs(reach-radius));
+    float soot=(1.-smoothstep(radius*.54,1.87*radius,reach))*smoothstep(.36,.8,hit);
+    vec3 split=relief(p*.37+V2(broad*1.6));
+    float cracks=(1.-smoothstep(.004,.034+.05*footing,abs(split.x-.48)))*smoothstep(.50,.80,broad+aggregate.x*.23);
+    tar*=1.-.52*soot-.46*cracks;
+    tar+=vec3(.075,.060,.045)*(rim*soot*1.6);
     s.albedo=mix(s.albedo,tar,road);
-    s.slope=mix(s.slope,acrossAxis*(.065*aggregate.y-.27*sign(x)*shoulder),road);
-    s.slope+=road*(.16*split.yz*cracks+.34*rim*soot*crater/max(1.,distance));
-    s.wet=mix(s.wet,.024+.06*worn+.10*smoothstep(.51,.68,cloud),road);
-    s.rough=mix(s.rough,.66-.21*worn,road);
-}
-
-
-// Weathered concrete and chipped brick. Texture coordinates stay in metres
-// across separately modelled pillars, lintels and shattered parapets.
-void masonry(int material, vec3 face, inout vec3 albedo, inout vec3 normal) {
-    vec2 uv=face.y>.66?world.xz:face.x>face.z?world.zy:world.xy;
-    vec3 stains=relief(uv*vec2(.73,.137));
-    vec3 grit=relief(uv*1.73);
-    vec3 scar=relief(uv*.2+grit.x*.07);
-    float bare=smoothstep(.38,.72,.68*scar.x+.22*grit.x+.1*stains.x);
-    float mortar=0.;
-    if(material==14) {
-        vec2 brick=uv*vec2(1.25,2.1);
-        brick.x+=floor(brick.y)*.5;
-        float seam=max(abs(fract(brick.x)-.5),abs(fract(brick.y)-.5));
-        mortar=smoothstep(.38,.51,seam);
-        vec3 clay=vec3(.304,.105,.061)*(.69+.53*hash(floor(brick)));
-        albedo=mix(albedo,mix(clay,vec3(.224,.211,.181),.69*mortar),bare);
-    }
-    float soot=smoothstep(.42,.82,.59*stains.x+.25*scar.x+.16*grit.x);
-    float fissure=1.-smoothstep(.008,.045+metresPerPixel()*.07,abs(scar.x-.49));
-    albedo*=1.08-.36*soot+.26*(grit.x-.5)-.38*fissure;
-    vec2 height=.1*grit.yz+.066*stains.yz+scar.yz*(fissure*.26+.053*mortar);
-    vec3 slope=face.y>.66?vec3(height.x,0.,height.y):face.x>face.z?vec3(0.,height.y,height.x):vec3(height,0.);
-    normal=normalize(normal-slope);
+    s.slope=mix(s.slope,acrossAxis*(.05*aggregate.y-.27*sign(x)*shoulder),road);
+    s.slope+=road*(.14*split.yz*cracks+.34*rim*soot*crater/max(1.,reach));
+    s.wet=mix(s.wet,.02+.05*worn+.10*smoothstep(.56,.72,broad),road);
+    s.rough=mix(s.rough,.74-.22*worn,road);
 }

@@ -14,7 +14,7 @@ constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
                                 "Show FPS",
                                 "Camera speed","Mouse speed","Master volume","Battle sounds","Interface sounds","Ambience","Menu music"};
 static_assert(std::size(labels)==optionCount);
-constexpr Ink panelColor=rgb(0x0a1922,246);
+constexpr Ink panelColor=rgb(0x111517,246);
 }
 void Client::applyPreferences() {
     const auto& p=profile.prefs;
@@ -161,9 +161,9 @@ void Client::drawFront() {
     const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
     if(panel==Panel::Main) {
         const float left=ui.box(FrontBattle).x;
-        box({0,0,w,h},rgb(0x030f19,23));
-        hud.gradient(ui.px({0,0,left+444,h}),rgb(0x02101a,241),rgb(0x041524,178),true);
-        hud.gradient(ui.px({left+444,0,290,h}),rgb(0x041524,178),rgb(0x041524,0),true);
+        box({0,0,w,h},rgb(0x0a0d10,23));
+        hud.gradient(ui.px({0,0,left+444,h}),rgb(0x0a0d10,241),rgb(0x0e1316,178),true);
+        hud.gradient(ui.px({left+444,0,290,h}),rgb(0x0e1316,178),rgb(0x0e1316,0),true);
         // The title is a stencil. Its diagonal cuts follow the armor seams.
         const float top=y-282;
         const auto stencil=[&](Ink ink,float off) {
@@ -185,7 +185,7 @@ void Client::drawFront() {
             bar(271,0,18,81);bar(335,0,18,81);
             slash({272,0},{331,81},21);
         };
-        stencil(rgb(0x305261),3);
+        stencil(rgb(0x3d4449),3);
         stencil(white,0);
         fit({left+6,top+93,355,40},31,"COMMAND",ice,0,34.f);
         const int active=hover>=FrontBattle && hover<=FrontResume?hover:FrontBattle+focusMenu;
@@ -193,9 +193,9 @@ void Client::drawFront() {
             const int a=FrontBattle+i;
             auto r=ui.box(a);
             const bool hot=a==active;
-            face(r,hot?rgb(0xd0ffff):rgb(0x547686),hot?rgb(0x12647b):rgb(0x10232f),11);
-            face({r.x+1,r.y+1,r.w-2,r.h-3},hot?rgb(0x89faff):rgb(0x193442),hot?rgb(0x36cee7):rgb(0x0b1c28),10);
-            const Ink stroke=hot?rgb(0x0a2836):rgb(0x84b9cc);
+            face(r,hot?rgb(0xecb051):rgb(0x5e656a),hot?rgb(0x34434e):rgb(0x191d21),11);
+            face({r.x+1,r.y+1,r.w-2,r.h-3},hot?rgb(0xecb051):rgb(0x252b2f),hot?rgb(0xe79b23):rgb(0x14181b),10);
+            const Ink stroke=hot?rgb(0x181e23):rgb(0xb68735);
             auto ox=r.x+32,oy=r.y+27;
             auto line=[&](float x1,float y1,float x2,float y2){edge({ox+x1,oy+y1},{ox+x2,oy+y2},2.4f,stroke);};
             if(i==0) {
@@ -218,7 +218,7 @@ void Client::drawFront() {
                 line(-6,3,6,3);
             } else if(i==4) {
                 hud.ring(Vec2{ox,oy+1}*s,9*s,2.6f*s,stroke);
-                box({ox-5,oy-11,10,8},hot?rgb(0x70eff9):rgb(0x15303f));
+                box({ox-5,oy-11,10,8},hot?rgb(0xecb051):rgb(0x21272c));
                 line(0,-12,0,1);
             } else hud.tri({(ox-6)*s,(oy-10)*s},{(ox+10)*s,oy*s},{(ox-6)*s,(oy+10)*s},stroke);
             box({r.x+61,r.y+11,1,32},alpha(stroke,.35f));
@@ -239,9 +239,9 @@ void Client::drawFront() {
         }
         if(muted) fit({left+285,h-66,188,32},15,t("Audio muted"),gold,1);
     } else if(panel==Panel::Settings) {
-        box({0,0,w,h},rgb(0x030b14,135));
-        face({x-549,y-302,1098,608},rgb(0x7793a1),rgb(0x1c3744),26);
-        face({x-547,y-300,1094,604},rgb(0x172f3d),rgb(0x06121b),25);
+        box({0,0,w,h},rgb(0x080b0d,135));
+        face({x-549,y-302,1098,608},rgb(0x7b8287),rgb(0x272d31),26);
+        face({x-547,y-300,1094,604},rgb(0x22272b),rgb(0x0d1012),25);
         box({x-546,y-300,162,4},ice);
         fit({x-514,y-281,306,52},34,t("Settings"),white);
         if(noticeTime>0 || muted) fit({x-120,y-281,628,52},16,t(noticeTime>0?notice:"Audio muted"),gold,1);
@@ -249,7 +249,7 @@ void Client::drawFront() {
         for(int j=0;j<2;j++) {
             float left=j?x+22:x-514;
             fit({left,y-224,450,32},17,t(j?"Audio":"Graphics"),ice,0,1);
-            box({left,y-187,492,1},rgb(0x486573));
+            box({left,y-187,492,1},rgb(0x51575b));
         }
         const auto& p=profile.prefs;
         const std::string values[]={languageName(profile.language),std::string(t(p.fullscreen?"Fullscreen":"Windowed")),
@@ -269,35 +269,35 @@ void Client::drawFront() {
             const bool hot=hover==OptionLeft+i || hover==OptionRight+i || focusMenu==i;
             const auto ink=hot?ice:white;
             const float ox=r.x-216;
-            hud.gradient(ui.px({ox,r.y,492,42}),hot?rgb(0x1d4858):rgb(0x10222e),rgb(0x091923),true);
+            hud.gradient(ui.px({ox,r.y,492,42}),hot?rgb(0x2e373d):rgb(0x191d20),rgb(0x111517),true);
             if(hot) box({ox,r.y,3,42},ice);
             fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
             fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
             if(i>=OptPan) {
                 const float fill=i==OptPan?(p.panSpeed-50)/130.f:i==OptMouse?(p.mouseSpeed-50)/250.f:std::stoi(values[i])*.01f;
-                box({r.x+47,r.y+38,182,2},rgb(0x294351));
-                box({r.x+47,r.y+38,182*fill,2},hot?ice:rgb(0x3da3b8));
+                box({r.x+47,r.y+38,182,2},rgb(0x33393d));
+                box({r.x+47,r.y+38,182*fill,2},hot?ice:rgb(0xb68735));
             }
             for(int j:{OptionLeft+i,OptionRight+i}) {
                 auto k=ui.box(j);
-                face(k,j==hover?ice:rgb(0x2a4655),j==hover?rgb(0x35b9cf):rgb(0x152d3a),6);
+                face(k,j==hover?ice:rgb(0x353b40),j==hover?rgb(0xe79b23):rgb(0x202529),6);
                 Vec2 p1{k.x+20,k.y+21};
                 for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
                     p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?panelColor:ice);
             }
         }
-        face({x+22,y+86,492,88},rgb(0x0c1d27),rgb(0x08151f),8);
+        face({x+22,y+86,492,88},rgb(0x14181b),rgb(0x0f1215),8);
         fit({x+40,y+95,451,32},16,t("Restart to apply graphics changes"),gold);
 #ifdef __APPLE__
         fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Metal",dim,0,.65f);
 #else
         fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Vulkan, DX12",dim,0,.65f);
 #endif
-        box({x-514,y+197,1028,1},rgb(0x385461));
+        box({x-514,y+197,1028,1},rgb(0x41474b));
         for(int a:{OptionsReset,OptionsBack}) {
             Rect r=ui.box(a);
             const bool done=a==OptionsBack;
-            face(r,done?(hover==a?white:rgb(0x9cfdff)):(hover==a?rgb(0x476879):rgb(0x324d59)),done?rgb(0x39cfe8):rgb(0x1d333e));
+            face(r,done?(hover==a?white:rgb(0xecb051)):(hover==a?rgb(0x52595f):rgb(0x3b4145)),done?rgb(0xe79b23):rgb(0x262a2e));
             fit({r.x+8,r.y,r.w-16,r.h},18,t(done?"Back":"Restore defaults"),done?panelColor:white,.5f);
         }
     }

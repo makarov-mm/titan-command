@@ -266,13 +266,23 @@ void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
 void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
     Unit* first=nullptr;
     bool refitting=false;
+    Unit* airborne=nullptr;
+    Unit* served=nullptr;
     for(auto& u:units) {
         if(u.hp<=0 || u.team!=pad.team) continue;
         if(u.refitPad==pad.id && u.refitTicks>0 && distanceXZ(u.pos,pad.pos)<=20.f &&
            !partIssue(u.refitDesign,u.team)) refitting=true;
-        if(u.repairPad==pad.id && (!first || u.repairSequence<first->repairSequence)) first=&u;
+        if(u.repairPad!=pad.id) continue;
+        if(u.onPad) served=&u;
+        if(!first || u.repairSequence<first->repairSequence) first=&u;
+        if(u.role==Role::Carrier && !u.passengers.empty() &&
+           (!airborne || u.repairSequence<airborne->repairSequence)) airborne=&u;
     }
     if(!first) return;
+    // Repairs follow the order queue. A tank still crossing the map is the
+    // exception. It does not keep a loaded Carrier circling over a free deck.
+    if(served) first=served;
+    else if(airborne && first->role!=Role::Carrier && distanceXZ(first->pos,pad.pos)>60.f) first=airborne;
     const bool running=!pad.disabled && power[pad.team]>=demand[pad.team] && !refitting;
     const auto center=pad.pos+Vec3{0,deck,0};
     int waiting=0;
