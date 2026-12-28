@@ -17,6 +17,12 @@ struct Options {
     Tab tab=Tab::Base;
     std::optional<Vec3> focus;
     bool shipyard=false, menu=false, options=false;
+
+    void applyOverrides(Profile& profile) const {
+        // Display mode is per session, including for profiles saved in a window.
+        profile.prefs.fullscreen=!windowed;
+        if(language) profile.language=*language;
+    }
 };
 inline Options parseOptions(int count,const wchar_t* const* argv) {
     Options options;
@@ -129,8 +135,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     const bool offscreen=!opts.capture.empty();
     c.renderer=&renderer;
     if(!opts.smoke && !offscreen) c.profile.read(Profile::defaultPath());
-    if(opts.windowed) c.profile.prefs.fullscreen=false;
-    if(opts.language) c.profile.language=*opts.language;
+    opts.applyOverrides(c.profile);
     c.audio.mute(offscreen || opts.smoke);
     c.applyPreferences();
     if(!offscreen && !opts.smoke) c.audio.theme(root/"assets"/"command.pcm");

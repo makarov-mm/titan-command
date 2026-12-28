@@ -2,6 +2,7 @@
 #include <windowsx.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <bit>
 #include <chrono>
 #include <fstream>
 #include <memory>
@@ -28,28 +29,38 @@ HCURSOR gameCursor(const Client& c) {
     return LoadCursorW(nullptr,c.panel==Panel::None && c.targeting?IDC_CROSS:IDC_ARROW);
 }
 struct DisplayMode {
-    bool fullscreen=false;
+    bool fullscreen=false,refresh=false;
     WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
     void apply(HWND wnd,bool request) {
-        if(request==fullscreen) return;
+        if(request==fullscreen && (!fullscreen || !refresh)) return;
         if(request) {
             MONITORINFO m{sizeof(MONITORINFO)};
             if(!GetMonitorInfoW(MonitorFromWindow(wnd,MONITOR_DEFAULTTONEAREST),&m) ||
-               !GetWindowPlacement(wnd,&saved)) return;
-            SetWindowLongPtrW(wnd,GWL_STYLE,GetWindowLongPtrW(wnd,GWL_STYLE)&~LONG_PTR(WS_OVERLAPPEDWINDOW));
-            SetWindowPos(wnd,HWND_TOP,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,
-                         m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED|SWP_NOOWNERZORDER);
+               (!fullscreen && !GetWindowPlacement(wnd,&saved))) return;
+            if(!fullscreen)
+                SetWindowLongPtrW(wnd,GWL_STYLE,GetWindowLongPtrW(wnd,GWL_STYLE)&~LONG_PTR(WS_OVERLAPPEDWINDOW));
+            SetWindowPos(wnd,nullptr,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,
+                         m.rcMonitor.bottom-m.rcMonitor.top,SWP_FRAMECHANGED|SWP_NOZORDER|SWP_NOACTIVATE);
         } else {
             SetWindowLongPtrW(wnd,GWL_STYLE,GetWindowLongPtrW(wnd,GWL_STYLE)|WS_OVERLAPPEDWINDOW);
             SetWindowPlacement(wnd,&saved);
             SetWindowPos(wnd,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOOWNERZORDER);
         }
         fullscreen=request;
+        refresh=false;
     }
 };
 struct WindowState {
     Client* client{};
     PointerLock pointer;
+    DisplayMode mode;
+
+    void sync(HWND wnd) {
+        const bool request=client->profile.prefs.fullscreen;
+        if(!request) pointer.release();
+        if(!IsIconic(wnd)) mode.apply(wnd,request);
+        pointer.update(wnd,*client,mode.fullscreen);
+    }
 };
 LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
     auto* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(wnd,GWLP_USERDATA));
@@ -62,11 +73,28 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
     }
     if(!c) return DefWindowProcW(wnd,msg,wp,lp);
     auto& mouse=state->pointer;
-    auto point=[&](){ if(!mouse.locked()) c->pointer({float(GET_X_LPARAM(lp)),float(GET_Y_LPARAM(lp))}); };
+    auto point=[&](){
+        if(state->mode.fullscreen) return mouse.locked();
+        c->pointer({float(GET_X_LPARAM(lp)),float(GET_Y_LPARAM(lp))});
+        return true;
+    };
     switch(msg) {
         case WM_INPUT:
             mouse.motion(reinterpret_cast<HRAWINPUT>(lp),*c);
             break; // Let DefWindowProc release the raw input packet.
+        case WM_SETFOCUS:
+            mouse.update(wnd,*c,state->mode.fullscreen);
+            break;
+        case WM_DISPLAYCHANGE:
+            state->mode.refresh=true;
+            break;
+        case WM_DPICHANGED:
+            if(state->mode.fullscreen) state->mode.refresh=true;
+            else {
+                const auto& r=*reinterpret_cast<const RECT*>(lp);
+                SetWindowPos(wnd,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            return 0;
         case WM_ACTIVATEAPP:
             if(!wp) mouse.release();
             break;
@@ -77,7 +105,7 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
             if(LOWORD(lp)==HTCLIENT) { SetCursor(mouse.locked()?nullptr:gameCursor(*c));return TRUE; }
             break;
         case WM_MOUSELEAVE:
-            if(!mouse.locked() && GetCapture()!=wnd) c->pointer({-1,-1});
+            if(!state->mode.fullscreen && GetCapture()!=wnd) c->pointer({-1,-1});
             return 0;
         case WM_KILLFOCUS:
             mouse.release();
@@ -90,21 +118,21 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         case WM_CHAR: c->character(wchar_t(wp)); return 0;
         case WM_MOUSEMOVE: {
-            if(mouse.locked()) return 0;
+            if(state->mode.fullscreen) return 0;
             TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,wnd,0};
             TrackMouseEvent(&track);
             point();
             return 0;
         }
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
-            point();
-            SetCapture(wnd);
+            if(!point()) return 0;
+            if(!mouse.locked()) SetCapture(wnd);
             c->press(msg==WM_LBUTTONDOWN?0:msg==WM_RBUTTONDOWN?1:2, (wp&MK_SHIFT)!=0, (wp&MK_CONTROL)!=0);
             return 0;
         case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP:
-            point();
+            if(!point()) return 0;
             c->release(msg==WM_LBUTTONUP?0:msg==WM_RBUTTONUP?1:2,(wp&MK_SHIFT)!=0);
-            if(!(wp&(MK_LBUTTON|MK_MBUTTON|MK_RBUTTON))) ReleaseCapture();
+            if(!mouse.locked() && !(wp&(MK_LBUTTON|MK_MBUTTON|MK_RBUTTON))) ReleaseCapture();
             return 0;
     }
     return DefWindowProcW(wnd,msg,wp,lp);
@@ -154,16 +182,16 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     Renderer renderer(wnd,root,c.hud.makeAtlas(root),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
-    WindowState state{&c,{}};
+    WindowState state{&c,{},{}};
     SetWindowLongPtrW(wnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&state));
     struct Disconnect {
         HWND handle;
         ~Disconnect(){SetWindowLongPtrW(handle,GWLP_USERDATA,0);}
     } disconnect{wnd};
-    DisplayMode mode;
     if(!opts.smoke) {
-        mode.apply(wnd,c.profile.prefs.fullscreen);
+        state.mode.apply(wnd,c.profile.prefs.fullscreen);
         ShowWindow(wnd,SW_SHOWNORMAL);
+        state.sync(wnd);
     }
     HCURSOR lastCursor{};
     auto prev=Clock::now();
@@ -178,10 +206,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             DispatchMessageW(&msg);
         }
         if(c.quit) break;
-        if(!opts.smoke) {
-            mode.apply(wnd,c.profile.prefs.fullscreen);
-            state.pointer.update(wnd,c,mode.fullscreen && hasFrame());
-        }
+        if(!opts.smoke) state.sync(wnd);
         RECT rect;
         GetClientRect(wnd,&rect);
         if(IsIconic(wnd) || rect.right==0 || rect.bottom==0) {
@@ -258,7 +283,10 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
-    SetProcessDPIAware();
+    // Keep the clip rectangle in display pixels on mixed-DPI desktops.
+    const auto setDpi=std::bit_cast<decltype(&SetProcessDpiAwarenessContext)>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
+    if(!setDpi || !setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
     const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     wchar_t file[32768]{};
     GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));

@@ -5,7 +5,23 @@
 #include "layout_ui.hpp"
 
 namespace tc {
+// Relative input moves only the HUD cursor. Keep it where the player left it
+// across task switches, starting at the display center on first use.
+inline void movePointer(Client& c,Vec2 delta={},float scale=1.f) {
+    const auto w=c.camera.width,h=c.camera.height;
+    auto p=c.cursor;
+    if(p.x<0 || p.y<0 || p.x>=w || p.y>=h) p={w*.5f,h*.5f};
+    p=p+delta*(scale*c.profile.prefs.mouseSpeed*.01f);
+    c.pointer({std::clamp(p.x,0.f,w-1),std::clamp(p.y,0.f,h-1)});
+}
+
 #ifdef _WIN32
+inline RECT centerPixel(RECT client) {
+    const LONG x=client.left+(client.right-client.left)/2;
+    const LONG y=client.top+(client.bottom-client.top)/2;
+    return {x,y,x+1,y+1};
+}
+
 // Only the focused borderless window owns the system cursor. Absolute
 // devices can send normalized coordinates instead of a mouse delta.
 class PointerLock {
@@ -29,28 +45,38 @@ public:
         SetWindowPos(wnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
     }
     void update(HWND wnd,Client& c,bool requested) {
-        if(!requested || GetForegroundWindow()!=wnd || IsIconic(wnd)) {release();return;}
+        if(!requested || GetForegroundWindow()!=wnd || GetFocus()!=wnd ||
+           !IsWindowVisible(wnd) || IsIconic(wnd)) {release();return;}
         RECT client{};
-        if(!GetClientRect(wnd,&client) || IsRectEmpty(&client)) {release();return;}
         POINT origin{};
-        ClientToScreen(wnd,&origin);
+        if(!GetClientRect(wnd,&client) || IsRectEmpty(&client) || !ClientToScreen(wnd,&origin)) {
+            release();
+            return;
+        }
         OffsetRect(&client,origin.x,origin.y);
-        if(owner && EqualRect(&bounds,&client)) return;
+        const bool changed=!owner || !EqualRect(&bounds,&client);
         if(!owner) {
             RAWINPUTDEVICE mouse{1,2,0,wnd};
             if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse))) return;
             owner=wnd;
-            SetWindowPos(wnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
         }
-        bounds=client;
-        const int x=(client.left+client.right)/2,y=(client.top+client.bottom)/2;
-        const RECT one{x,y,x+1,y+1};
-        if(!ClipCursor(&one)) {release();return;}
-        SetCursor(nullptr);
-        SetCursorPos(x,y);
-        const float width=float(client.right-client.left),height=float(client.bottom-client.top);
-        if(c.cursor.x<0 || c.cursor.y<0 || c.cursor.x>=width || c.cursor.y>=height)
-            c.pointer({width*.5f,height*.5f});
+        if(!(GetWindowLongPtrW(wnd,GWL_EXSTYLE)&WS_EX_TOPMOST))
+            SetWindowPos(wnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+        if(GetCapture()!=wnd) SetCapture(wnd);
+        // Windows can reset the clip without moving or resizing the window.
+        const RECT one=centerPixel(client);
+        RECT clip{};
+        if(changed || !GetClipCursor(&clip) || !EqualRect(&clip,&one)) {
+            if(!ClipCursor(&one)) {release();return;}
+            SetCursorPos(one.left,one.top);
+            SetCursor(nullptr);
+        }
+        if(changed) {
+            bounds=client;
+            absolute=false;
+            c.camera.resize(float(client.right-client.left),float(client.bottom-client.top));
+            movePointer(c);
+        }
     }
     void motion(HRAWINPUT input,Client& c) {
         if(!owner || GetForegroundWindow()!=owner) return;
@@ -69,8 +95,7 @@ public:
             absolute=true;
         } else absolute=false;
         if(!delta.x && !delta.y) return;
-        const auto p=c.cursor+delta*(c.profile.prefs.mouseSpeed*.01f);
-        c.pointer({std::clamp(p.x,0.f,c.camera.width-1),std::clamp(p.y,0.f,c.camera.height-1)});
+        movePointer(c,delta);
     }
 };
 

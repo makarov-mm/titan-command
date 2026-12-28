@@ -122,7 +122,9 @@ The 0.12.0 [base](../preview/Frontier.png), [Carrier](../preview/Recovery.png), 
 
 Compare the Jungle Ruins 4v4 coastal base at tick 5750 on [Vulkan RT](../preview/VulkanRT.png), [DX12 RT](../preview/DX12RT.png), [Vulkan](../preview/Vulkan.png), [OpenGL](../preview/OpenGL.png), [DX12](../preview/DX12.png), [DX11](../preview/DX11.png), [DX11 Lite](../preview/DX11Lite.png) and [WARP](../preview/WARP.png). The world keeps the same framing and the sidebar stays at output resolution as scene detail changes.
 
-Offscreen screenshots exclude the native pointer. The menu and compatibility suites check the embedded icon, wrench hotspot, software cursor geometry, saved mouse speed and edge directions. Hidden-window tests do not acquire a real mouse. Physical pointer confinement, Alt+Tab release and the return to fullscreen require a focused interactive session.
+Offscreen screenshots exclude the native pointer. The menu and compatibility suites check the embedded icon, wrench hotspot, startup after a windowed session, explicit windowed launch, saved mouse speed, scaled relative motion, edge clamping and center pixel coordinates on displays with negative origins. Hidden-window tests do not acquire a real mouse.
+
+For a focused test, launch normally after using windowed mode. Check that the game covers the display and stays above other application windows. Move the in-game pointer to every corner and drag a selection toward a second monitor. Verify that clicks stay in the game. Switch applications with Alt+Tab or Command+Tab, use the system pointer, then return. Repeat after minimizing and restoring. Check that the system pointer is free again after switching to windowed mode and on exit.
 
 ## Earlier verification in 0.10.0
 

@@ -86,35 +86,57 @@ struct Window {
     }
     ~Window() {
         unlock();
-        if(fullscreen) NSApp.presentationOptions=NSApplicationPresentationDefault;
         [win close];
     }
     void unlock() {
         if(!locked) return;
+        locked=false;
         CGAssociateMouseAndMouseCursorPosition(true);
         [NSCursor unhide];
-        locked=false;
+        win.level=NSNormalWindowLevel;
+        NSApp.presentationOptions=NSApplicationPresentationDefault;
     }
     void display(bool request) {
-        if(request==fullscreen) return;
-        unlock();
         if(request) {
-            saved=win.frame;
             auto screen=win.screen ?: NSScreen.mainScreen;
-            if(!screen) return;
-            const NSRect frame=screen.frame;
-            NSApp.presentationOptions=NSApplicationPresentationAutoHideMenuBar|NSApplicationPresentationAutoHideDock;
-            win.styleMask=NSWindowStyleMaskBorderless;
-            [win setFrame:frame display:YES];
-        } else {
-            NSApp.presentationOptions=NSApplicationPresentationDefault;
+            if(!screen || (fullscreen && NSEqualRects(win.frame,screen.frame))) return;
+            if(!fullscreen) {
+                saved=win.frame;
+                win.styleMask=NSWindowStyleMaskBorderless;
+            }
+            [win setFrame:screen.frame display:YES];
+        } else if(fullscreen) {
+            unlock();
             win.styleMask=style;
             [win setFrame:saved display:YES];
         }
         fullscreen=request;
     }
+    void lock(Client& c) {
+        const auto frame=win.frame;
+        const auto pos=NSEvent.mouseLocation;
+        const auto x=NSMidX(frame),y=NSMidY(frame);
+        if(locked && std::abs(pos.x-x)<=.5 && std::abs(pos.y-y)<=.5) return;
+        auto primary=NSScreen.screens.firstObject;
+        if(!primary || NSIsEmptyRect(frame)) {unlock();return;}
+        // AppKit and Quartz both use display points. Only the Y origin changes.
+        const auto center=CGPointMake(x,NSMaxY(primary.frame)-y);
+        if(!locked && CGAssociateMouseAndMouseCursorPosition(false)!=kCGErrorSuccess) return;
+        if(CGWarpMouseCursorPosition(center)!=kCGErrorSuccess) {
+            if(locked) unlock();
+            else CGAssociateMouseAndMouseCursorPosition(true);
+            return;
+        }
+        if(!locked) {
+            locked=true;
+            [NSCursor hide];
+            win.level=NSFloatingWindowLevel;
+            NSApp.presentationOptions=NSApplicationPresentationHideMenuBar|NSApplicationPresentationHideDock;
+            movePointer(c);
+        }
+    }
     void focus(Client& c) {
-        const bool active=win.keyWindow && NSApp.active && !win.miniaturized;
+        const bool active=win.keyWindow && NSApp.active && win.visible && !win.miniaturized && !NSApp.hidden;
         if(!active) {
             unlock();
             if(focused) {
@@ -123,22 +145,16 @@ struct Window {
                 c.cancelDrag();
                 if(c.playing() && !c.battle.autoplay[0]) c.panel=Panel::Pause;
             }
-        } else if(fullscreen && !locked && hasFrame()) {
-            if(CGAssociateMouseAndMouseCursorPosition(false)==kCGErrorSuccess) {
-                [NSCursor hide];
-                locked=true;
-                // Keep the first click in this window after switching displays.
-                // AppKit uses a bottom-left origin, Quartz uses the primary top edge.
-                if(!NSPointInRect(NSEvent.mouseLocation,win.frame)) {
-                    auto primary=NSScreen.screens.firstObject;
-                    if(primary) CGWarpMouseCursorPosition(CGPointMake(NSMidX(win.frame),
-                        NSMaxY(primary.frame)-NSMidY(win.frame)));
-                }
-                if(c.cursor.x<0 || c.cursor.y<0 || c.cursor.x>=c.camera.width || c.cursor.y>=c.camera.height)
-                    c.pointer(c.camera.origin());
-            }
+        } else if(fullscreen) {
+            lock(c);
         }
         focused=active;
+    }
+    void resize(Client& c) {
+        auto view=win.contentView;
+        const auto size=[view convertRectToBacking:view.bounds].size;
+        c.camera.resize(float(size.width),float(size.height));
+        if(locked && (c.cursor.x>=c.camera.width || c.cursor.y>=c.camera.height)) movePointer(c);
     }
 
     Vec2 position(NSPoint pos,const Camera& cam) const {
@@ -148,7 +164,7 @@ struct Window {
         return {float(p.x*cam.width/size.width),float((size.height-p.y)*cam.height/size.height)};
     }
     bool handle(NSEvent* event,Client& c) {
-        if(event.window!=win) return false;
+        if(event.window!=win || !focused) return false;
         auto flags=event.modifierFlags;
         bool ctrl=flags&NSEventModifierFlagControl,shift=flags&NSEventModifierFlagShift;
         if(event.type==NSEventTypeKeyDown || event.type==NSEventTypeKeyUp) {
@@ -182,13 +198,10 @@ struct Window {
             case NSEventTypeRightMouseDragged:case NSEventTypeOtherMouseDragged:break;
             default:return false;
         }
-        if(!focused) return false;
-        if(locked) {
-            if(!press && !release) {
-                auto p=c.cursor+Vec2{float(event.deltaX),float(event.deltaY)}*
-                    float(win.backingScaleFactor*c.profile.prefs.mouseSpeed*.01);
-                c.pointer({std::clamp(p.x,0.f,c.camera.width-1),std::clamp(p.y,0.f,c.camera.height-1)});
-            }
+        if(fullscreen) {
+            if(!locked) return true;
+            if(!press && !release)
+                movePointer(c,{float(event.deltaX),float(event.deltaY)},float(win.backingScaleFactor));
         } else {
             auto p=position(event.locationInWindow,c.camera);
             if(!buttons && (p.x<0 || p.y<0 || p.x>=c.camera.width || p.y>=c.camera.height)) return false;
@@ -210,7 +223,7 @@ struct Window {
 
     void pan(Client& c,float elapsed) {
         if(!focused) return;
-        if(!locked && !buttons) {
+        if(!fullscreen && !buttons) {
             auto pos=position(win.mouseLocationOutsideOfEventStream,c.camera);
             if(pos.x<0 || pos.y<0 || pos.x>=c.camera.width || pos.y>=c.camera.height) c.pointer({-1,-1});
             else c.pointer(pos);
@@ -244,6 +257,8 @@ void run(const Options& opts,const fs::path& root) {
         window->display(c.profile.prefs.fullscreen);
         [win makeKeyAndOrderFront:nil];
         [NSApp activate];
+        window->resize(c);
+        window->focus(c);
     }
     auto prev=Clock::now(),benchStart=prev;
     auto lastFrame=prev;
@@ -251,22 +266,25 @@ void run(const Options& opts,const fs::path& root) {
     if(opts.benchmark) timings.reserve(opts.benchmark);
     double accumulator=0;
     int frames=0;
-    while(!c.quit && (win.visible || win.miniaturized)) @autoreleasepool {
-        if(!opts.smoke) window->focus(c);
+    while(!c.quit && (win.visible || win.miniaturized || NSApp.hidden)) @autoreleasepool {
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
-            if(!window->handle(event,c)) [NSApp sendEvent:event];
+            if(!window->handle(event,c)) {
+                [NSApp sendEvent:event];
+                if(!opts.smoke) window->focus(c);
+            }
         }
         [NSApp updateWindows];
-        if(c.quit || (!win.visible && !win.miniaturized)) break;
-        if(win.miniaturized) {
+        if(c.quit || (!win.visible && !win.miniaturized && !NSApp.hidden)) break;
+        if(win.miniaturized || NSApp.hidden) {
+            if(!opts.smoke) window->focus(c);
             [NSThread sleepForTimeInterval:.05];
             prev=Clock::now();
             continue;
         }
         if(!opts.smoke) window->display(c.profile.prefs.fullscreen);
-        auto size=[view convertRectToBacking:view.bounds].size;
-        c.camera.resize(float(size.width),float(size.height));
+        window->resize(c);
+        if(!opts.smoke) window->focus(c);
         c.camera.sidebar=c.hideUI?0:330*c.scale();
         const auto now=Clock::now();
         const float elapsed=std::min(.15f,std::chrono::duration<float>(now-prev).count());

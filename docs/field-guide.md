@@ -52,12 +52,12 @@ Every player on every map starts with **1,400 credits**, one completed Headquart
 
 ## Settings
 
-Open **Settings** from the main menu or the pause menu. Click the arrows beside a value, or use **↑ / ↓** to select a row and **← / →** to change it. Changes save automatically. **Enter**, **Esc** and **Back** return to the previous menu. **Restore defaults** resets the display, controls and audio while keeping your language and saved designs.
+Open **Settings** from the main menu or the pause menu. Click the arrows beside a value, or use **↑ / ↓** to select a row and **← / →** to change it. The display mode lasts for the current session. Other changes save automatically. **Enter**, **Esc** and **Back** return to the previous menu. **Restore defaults** resets the display, controls and audio while keeping your language and saved designs.
 
 ### Display and mouse
 
-- **Display mode** starts in borderless fullscreen. While the game has focus it keeps the window on top, hides the system cursor and draws its own pointer. **Alt+Tab** releases the mouse and lets other windows come forward. Choose **Windowed** for the Windows pointer.
-- **Mouse speed** controls the fullscreen pointer. The default is **150%**. Adjust it from **50% to 300%** in steps of ten percentage points. Lower it for finer selection, or raise it to cross a wide display faster. Windowed play uses the Windows pointer speed.
+- **Display mode** starts in borderless fullscreen on Windows and macOS. While focused, the game stays on top and draws its own pointer. The hidden system pointer stays at the center of the display. **Alt+Tab** on Windows or **Command+Tab** on macOS releases the mouse until you return. Choose **Windowed** for the system pointer.
+- **Mouse speed** controls the fullscreen pointer. The default is **150%**. Adjust it from **50% to 300%** in steps of ten percentage points. Lower it for finer selection, or raise it to cross a wide display faster. Windowed play uses the system pointer speed.
 - **Camera speed** controls keyboard and edge scrolling separately. It starts at **100%** and ranges from **50% to 180%**. Hold **Shift** to pan faster.
 - **Show FPS** keeps the frame rate on screen. In battle, press **F3** to see the active renderer, adapter, scene resolution and FPS.
 

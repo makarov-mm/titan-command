@@ -47,7 +47,11 @@ Starting a match leaves the player in staging. Returning to the main menu from P
 
 ### Fullscreen and pointer input
 
-The default is borderless fullscreen on the current monitor. After the first frame, [PointerLock](../src/pointer.hpp) makes the focused window topmost, registers for raw mouse input, hides the native cursor and clips it to one pixel in the center. Raw motion updates a separate on-screen position for the HUD pointer, picking, dragging and orders. Focus loss, minimization, returning to windowed mode and shutdown release the lock and remove topmost status. Use `--windowed` to start with a normal window.
+[Startup](../src/launch.hpp) applies borderless fullscreen on every normal launch, including after a windowed session. Use `--windowed` for a normal window. Both clients capture the mouse when the fullscreen game gains focus. They release it and drop the window level when switching apps, minimizing, entering windowed mode or exiting. Automated captures, smoke tests and benchmarks never lock the mouse.
+
+On [Windows](../src/main.cpp), [PointerLock](../src/pointer.hpp) uses a topmost window, raw input, mouse capture and a one-pixel clip at the monitor center. It checks for a lost clip even when the window has stayed in place. On [macOS](../src/mac/main.mm), the active window floats above normal windows and hides the Dock and menu bar. Quartz disconnects mouse motion from the hidden pointer and centers it in global display coordinates. AppKit motion deltas use the backing scale for Retina displays.
+
+Both clients move a separate HUD pointer in framebuffer pixels. It starts at the center of the full display, keeps its position across focus changes and stops at the outermost pixels for edge scrolling, picking and orders.
 
 [Win32 resources](../assets/titan.rc) embed a multi-size robot portrait for the EXE as 101 and a 32-pixel Repair cursor as 102. In windowed mode `WM_SETCURSOR` and the presentation loop update the native pointer. In fullscreen the HUD draws an arrow, attack crosshair or Repair wrench. The wrench takes priority over attack feedback until the next click or cancellation.
 
@@ -210,7 +214,7 @@ English strings serve as keys. Supply all six translations in each row of the [l
 
 The macOS client stores preferences, locale and designs in `~/Library/Application Support/TitanCommand/blueprints.txt`. Windows stores them in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Automated captures and smoke tests skip this file for repeatability. The UTF-8 reader accepts an optional byte order mark and either LF or CRLF line endings. The header consists of `TITAN-COMMAND 1` and a locale code on separate lines.
 
-The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, the graphics preset and fullscreen mouse speed. Volume levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent. The mouse speed defaults to 150%.
+The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, the graphics preset and fullscreen mouse speed. The fullscreen field is retained for file compatibility. The launcher selects the session's display mode after reading this record. Volume levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent. The mouse speed defaults to 150%.
 
 | Platform | Graphics preset ID | Fields after mouse speed |
 |---|---|---|

@@ -31,6 +31,12 @@ void mouse() {
     auto& c=*ptr;
     c.audio.mute(true);
     require(c.profile.prefs.fullscreen,"fullscreen by default");
+    for(RECT screen:{RECT{0,0,3440,1440},RECT{-1921,0,0,1081},RECT{120,-1080,2040,0}}) {
+        const RECT clip=centerPixel(screen);
+        require(clip.right==clip.left+1 && clip.bottom==clip.top+1 &&
+                clip.left-screen.left==(screen.right-screen.left)/2 &&
+                clip.top-screen.top==(screen.bottom-screen.top)/2,"single center pixel on any monitor");
+    }
     for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1369}}) {
         c.camera.resize(size.x,size.y);
         auto edge=[&](float x,float y){c.pointer({x,y});return edgeScroll(c);};

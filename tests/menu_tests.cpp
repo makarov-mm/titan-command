@@ -1,5 +1,6 @@
 #include "keys.hpp"
-#include "layout_ui.hpp"
+#include "launch.hpp"
+#include "pointer.hpp"
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -42,6 +43,21 @@ void click(Client& c,int button) {
     c.press(0,false);
     c.release(0,false);
 }
+void pointerMotion(Client& c) {
+    const auto w=c.camera.width,h=c.camera.height;
+    c.camera.sidebar=300;
+    movePointer(c);
+    require(c.cursor.x==w*.5f && c.cursor.y==h*.5f,"cursor starts in the center of the whole display");
+    movePointer(c,{4,-2},2.f);
+    require(c.cursor.x==w*.5f+12 && c.cursor.y==h*.5f-6,"relative motion with backing scale and sensitivity");
+    movePointer(c,{-9000,9000});
+    require(c.cursor.x==0 && c.cursor.y==h-1,"clamp at lower left");
+    movePointer(c,{9000,-9000});
+    movePointer(c);
+    require(c.cursor.x==w-1 && c.cursor.y==0,"retain upper right on recapture");
+    c.camera.sidebar=0;
+    c.pointer({-1,-1});
+}
 void settings(Client& c) {
     click(c,FrontSettings);
     require(c.panel==Panel::Settings && c.focusMenu==0,"open settings");
@@ -82,6 +98,16 @@ void settings(Client& c) {
     saved.read(c.profile.file);
     require(saved.prefs==adjusted && saved.language==next && saved.plans==c.profile.plans,
             "save all options without losing blueprints");
+    const wchar_t* args[]={L"TitanCommand",L"--windowed"};
+    auto normal=parseOptions(1,args);
+    normal.applyOverrides(saved);
+    auto restarted=adjusted;
+    restarted.fullscreen=true;
+    require(normal.menu && saved.prefs==restarted && saved.language==next && saved.plans==c.profile.plans,
+            "regular launch resets only the saved windowed mode");
+    auto windowed=parseOptions(2,args);
+    windowed.applyOverrides(saved);
+    require(windowed.menu && saved.prefs==adjusted,"explicit windowed launch");
     for(int i=0;i<optionCount;++i) click(c,OptionLeft+i);
     require(c.profile.prefs==defaults && c.profile.language==Language::English && !c.reportFPS,"mouse decreases");
     for(int i=0;i<optionCount;++i) click(c,OptionRight+i);
@@ -122,6 +148,7 @@ void play(int width,int height) {
     c.audio.mute(true);
     c.camera.width=float(width);
     c.camera.height=float(height);
+    pointerMotion(c);
     c.profile.file=scratch.file;
     c.profile.plans={{"Ranger",{2,1,1,0,0}}};
     c.reset(Arena::Pier);
