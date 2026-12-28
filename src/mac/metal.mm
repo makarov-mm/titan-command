@@ -65,15 +65,21 @@ struct Metal final:Backend {
     Buffer vertices,indices;
     int width{},height{},samples=1;
     std::filesystem::path folder;
+    // Several pipelines share the same translated stage or specialize it.
+    NSMutableDictionary<NSString*,id<MTLLibrary>>* libraries=[NSMutableDictionary dictionary];
 
     id<MTLFunction> shader(const std::string& name,bool fade=false) {
         const auto path=folder/(name+".metal");
         NSError* error=nil;
-        auto code=[NSString stringWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]
-                                           encoding:NSUTF8StringEncoding error:&error];
-        require(code!=nil,"reading "+name,error);
-        auto library=[device newLibraryWithSource:code options:nil error:&error];
-        require(library!=nil,"compiling "+name,error);
+        auto key=[NSString stringWithUTF8String:path.c_str()];
+        id<MTLLibrary> library=libraries[key];
+        if(!library) {
+            auto code=[NSString stringWithContentsOfFile:key encoding:NSUTF8StringEncoding error:&error];
+            require(code!=nil,"reading "+name,error);
+            library=[device newLibraryWithSource:code options:nil error:&error];
+            require(library!=nil,"compiling "+name,error);
+            libraries[key]=library;
+        }
         if(name=="surface.frag" || name=="scene.rt.frag") {
             auto values=[MTLFunctionConstantValues new];
             [values setConstantValue:&fade type:MTLDataTypeBool atIndex:0];
@@ -189,6 +195,7 @@ struct Metal final:Backend {
                 catch(const std::exception& e) { disableRays(e.what()); }
             } else gpuLog("Metal: ray queries unavailable, using raster lighting");
         }
+        libraries=nil;
         auto z=[MTLDepthStencilDescriptor new];
         noDepth=[device newDepthStencilStateWithDescriptor:z];
         z.depthCompareFunction=MTLCompareFunctionGreaterEqual;
@@ -322,8 +329,7 @@ struct Metal final:Backend {
         height=h;
         if(layer) layer.drawableSize=CGSizeMake(w,h);
         else offscreen=target(w,h,colorFormat);
-        mirror=target((w+1)/2,(h+1)/2,sceneFormat,1,true);
-        mirrorDepth=target((w+1)/2,(h+1)/2,depthFormat);
+        mirror=mirrorDepth=nil;
         if(samples>1) multi=target(w,h,colorFormat,samples);
         if(!rayPipeline) return worldTargets(w,h);
         measured=slow=fast=0;
@@ -531,6 +537,12 @@ struct Metal final:Backend {
         view.viewport.y=world.height;
         if(traced) trace(cmd,f,view,grid,shadowTexture);
         else {
+            // Allocate the planar targets only for raster frames, including
+            // a runtime fallback when ray queries fail after a resize.
+            if(!mirror) {
+                mirror=target((w+1)/2,(h+1)/2,sceneFormat,1,true);
+                mirrorDepth=target((w+1)/2,(h+1)/2,depthFormat);
+            }
             e=pass(cmd,reflection,mirrorDepth,mirror);
             if(!f.ground.empty()) objects(e,f,view,true);
             [e endEncoding];

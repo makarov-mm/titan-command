@@ -198,8 +198,8 @@ struct Window {
             case NSEventTypeRightMouseDragged:case NSEventTypeOtherMouseDragged:break;
             default:return false;
         }
-        if(fullscreen) {
-            if(!locked) return true;
+        // Keep absolute input usable if Quartz cannot acquire the cursor.
+        if(locked) {
             if(!press && !release)
                 movePointer(c,{float(event.deltaX),float(event.deltaY)},float(win.backingScaleFactor));
         } else {
@@ -223,7 +223,7 @@ struct Window {
 
     void pan(Client& c,float elapsed) {
         if(!focused) return;
-        if(!fullscreen && !buttons) {
+        if(!locked && !buttons) {
             auto pos=position(win.mouseLocationOutsideOfEventStream,c.camera);
             if(pos.x<0 || pos.y<0 || pos.x>=c.camera.width || pos.y>=c.camera.height) c.pointer({-1,-1});
             else c.pointer(pos);

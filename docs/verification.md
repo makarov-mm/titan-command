@@ -20,7 +20,21 @@ The [packaging script](../tools/package.ps1) produced a 26-file ZIP. Every extra
 | Radeon 610M | Automatic with the integrated adapter selected used hardware DX11 at native size. DX11 Lite used a 1440 × 810 scene. |
 | Simulated hardware failure | Safe mode retried with WARP at 1152 × 648. |
 
-These short runs check startup and rendering. They do not measure performance over a full match. The updated Metal backend still needs a native macOS build and launch.
+These short runs check startup and rendering. They do not measure performance over a full match.
+
+## macOS hardware checks
+
+A native Release build on Apple M5 passed **25/25 CPU suites** and **28/28 graphics checks** with Metal API validation enabled. The tests include all 17 Windows capture scenarios, Metal RT off, Balanced and Full, OpenGL 4.1, resizing and simulated Metal startup failure. At 960 × 540 on Pier 07, tick 120, Metal raster and OpenGL differed by 0.0062 per RGB channel on average on a 0–255 scale.
+
+For timing, each run used `--metal --rt on --windowed --benchmark 600` with 4× MSAA and validation disabled. The table uses Metal presentation timestamps after warm-up. All three runs recorded 594 intervals each with none over 20 ms.
+
+| Scene | Output | World | Ray lighting | Display FPS | p99 |
+|---|---|---|---|---:|---:|
+| `--demo --arena pier --ticks 460 --width 960 --height 540` | 1920 × 1080 | 1491 × 839 | 980 × 551 | 60.00 | 16.67 ms |
+| `--demo --arena jungle --teams 11112222 --ticks 3300 --width 960 --height 540` | 1920 × 1080 | 1491 × 839 | 980 × 551 | 60.00 | 16.67 ms |
+| `--menu --ticks 2700 --width 1440 --height 900` | 2880 × 1800 | 1414 × 884 | 930 × 581 | 60.00 | 16.67 ms |
+
+The window dimensions are in points. These are short measurements on one machine. Frame times can change over a long match. The [effects replay](effects.md#repeat-the-checks) also rendered 1,800 offscreen frames with Metal RT and validation enabled. In the second engagement the ground and sprite buffers held their capacities at 16,384 records and 24,576 vertices. The sampled process footprint varied between 1,252 and 1,435 MiB during that pass.
 
 ## Earlier software checks
 

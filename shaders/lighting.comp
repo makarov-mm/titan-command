@@ -37,7 +37,7 @@ void main() {
         if((flags&8)!=0) {
             vec3 V=normalize(scene.eye.xyz+(scene.lens.xyz-p)*scene.lens.w);
             vec3 dir=reflect(-V,decode(packedNormals.zw));
-            vec3 offset=(flags&16)!=0?vec3(0,.045,0):N*((flags&32)!=0?.044:.032);
+            vec3 offset=(flags&16)!=0?vec3(0,.045,0):N*.036;
             if(dot(dir,N)>.025 || (flags&48)!=0) image=reflectionHit(p+offset,dir);
         }
     }

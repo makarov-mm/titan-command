@@ -15,9 +15,20 @@ float skyAccess(vec3 p,vec3 normal,float reach) {
 // Reconstruct from the four closest samples on this surface. A ray miss
 // still contributes sky, but a foreground silhouette must not leak into
 // water or a puddle behind it. The mask distinguishes all three materials.
-const int polishedMetal=8, waveSurface=8|16, wetFilm=8|32;
+const int reflectionMask=8|16|32;
 vec3 filteredReflection(vec3 environment,int material,vec3 normal) {
     ivec2 size=textureSize(raySurface,0);
+    // At native resolution there is exactly one ray per pixel. Keep the
+    // material check at MSAA silhouettes where the center can miss a part.
+    if(all(equal(size,ivec2(scene.viewport.xy)))) {
+        ivec2 cell=ivec2(gl_FragCoord.xy);
+        vec4 point=texelFetch(raySurface,cell,0);
+        float pixel=scene.viewport.z/gl_FragCoord.w;
+        if((int(point.w)&reflectionMask)!=material || length(point.xyz-world)>pixel)
+            return environment;
+        vec4 hit=texelFetch(rayColor,cell,0);
+        return hit.rgb+environment*(1.-hit.a);
+    }
     vec2 pos=lightUV()*vec2(size)-.5;
     ivec2 base=ivec2(floor(pos));
     vec2 f=fract(pos);
@@ -30,7 +41,7 @@ vec3 filteredReflection(vec3 environment,int material,vec3 normal) {
         vec3 delta=(point.xyz-world)/pixel;
         vec2 w=1.-abs(f-vec2(x,y));
         float a=w.x*w.y;
-        if((int(point.w)&56)!=material) a=0.;
+        if((int(point.w)&reflectionMask)!=material) continue;
         a*=1.-smoothstep(.15,.85,abs(dot(delta,normal)));
         a*=1.-smoothstep(3.,9.,dot(delta,delta));
         hit+=texelFetch(rayColor,cell,0)*a;

@@ -313,9 +313,9 @@ brew install cmake ninja glslang spirv-cross
 ./run.sh --metal --arena pier --demo --ticks 120 --capture battle.png
 ```
 
-`./build.sh` defaults to Release. Run it again after changing code or shaders. `./run.sh` builds Release if the executable is missing and passes arguments to `build/macOS/Release/bin/TitanCommand`. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
+`./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-Run `./build.sh Release test` for the 24 CPU suites. `./build.sh Release gpu-test` adds eight checks for Metal, OpenGL, ray tracing, resizing, PNG capture and automatic fallback in a graphical session. Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 25 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 28 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 17 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys. **F12** saves screenshots in the executable’s `captures` folder.
 

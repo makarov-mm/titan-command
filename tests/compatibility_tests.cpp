@@ -1,4 +1,8 @@
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "launch.hpp"
+#endif
 #include "graphics.hpp"
 #include "pointer.hpp"
 #include <iostream>
@@ -7,6 +11,18 @@ using namespace tc;
 namespace {
 void require(bool valid,const char* why) {if(!valid)throw std::runtime_error(why);}
 void selection() {
+#ifdef __APPLE__
+    const wchar_t* args[]={L"game",L"--metal",L"--rt",L"full",L"--windowed"};
+    auto options=parseOptions(5,args);
+    require(options.graphics.api==Api::Metal && options.graphics.rt && options.graphics.fullRT &&
+            options.windowed,"Metal full resolution in a window");
+    const wchar_t* raster[]={L"game",L"--opengl",L"--rt",L"off"};
+    options=parseOptions(4,raster);
+    require(options.graphics.api==Api::OpenGL && !options.graphics.rt,"OpenGL raster");
+    options=parseOptions(1,args);
+    require(options.graphics.api==Api::Auto && options.graphics.rt && !options.graphics.fullRT &&
+            !options.windowed,"automatic fullscreen with balanced rays");
+#else
     require(compatibilityGpu("AMD Radeon(TM) Vega 3 Graphics",0x1002,4096),"Vega 3 before VRAM heuristics");
     require(compatibilityGpu("AMD Radeon(TM) 610M",0x1002,512),"low memory 610M");
     require(compatibilityGpu("Intel(R) UHD Graphics",0x8086,4096),"shared integrated graphics");
@@ -25,18 +41,21 @@ void selection() {
         require(sequence(api,false)==std::vector{api} && sequence(api,true)==std::vector{api},"forced backend isolation");
     require(sequence(Api::Auto,compatibilityGpu("AMD Radeon(TM) Vega 3 Graphics",0x1002,4096))==safe,
             "Vega 3 starts with hardware DX11 and retains WARP");
+#endif
 }
 void mouse() {
     auto ptr=std::make_unique<Client>();
     auto& c=*ptr;
     c.audio.mute(true);
     require(c.profile.prefs.fullscreen,"fullscreen by default");
+#ifdef _WIN32
     for(RECT screen:{RECT{0,0,3440,1440},RECT{-1921,0,0,1081},RECT{120,-1080,2040,0}}) {
         const RECT clip=centerPixel(screen);
         require(clip.right==clip.left+1 && clip.bottom==clip.top+1 &&
                 clip.left-screen.left==(screen.right-screen.left)/2 &&
                 clip.top-screen.top==(screen.bottom-screen.top)/2,"single center pixel on any monitor");
     }
+#endif
     for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1369}}) {
         c.camera.resize(size.x,size.y);
         auto edge=[&](float x,float y){c.pointer({x,y});return edgeScroll(c);};

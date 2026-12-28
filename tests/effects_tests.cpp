@@ -3,6 +3,8 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <psapi.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
 #endif
 #include "client.hpp"
 #include "developed.hpp"
@@ -130,30 +132,44 @@ void boundedHistory(Client& c) {
 
 // Optional hardware run. Replay one deterministic engagement twice on a
 // single device to separate first-use caches from per-battle growth.
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 void renderStress(Client& c,const std::filesystem::path& bin,const std::filesystem::path& shot) {
+#ifdef _WIN32
     using Microsoft::WRL::ComPtr;
     Graphics request{};
     request.api=Api::Vulkan;
     const auto cfg=candidates(request).front();
+#else
+    Graphics cfg{};
+    cfg.api=Api::Metal;
+#endif
     Renderer renderer(nullptr,bin,c.hud.makeAtlas(bin),cfg);
     c.renderer=&renderer;
     c.camera.resize(1280,720);
     c.audio.mute(true);
     c.reset(Arena::Pier);
+    std::cout<<std::fixed<<std::setprecision(1);
+#ifdef _WIN32
     ComPtr<IDXGIFactory1> factory;
     ComPtr<IDXGIAdapter1> gpu;
     ComPtr<IDXGIAdapter3> adapter;
     if(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && cfg.adapter>=0 &&
        SUCCEEDED(factory->EnumAdapters1(UINT(cfg.adapter),&gpu))) gpu.As(&adapter);
-    std::cout<<std::fixed<<std::setprecision(1);
-    std::cout<<"pass sec privateMiB gpuLocalMiB marksCapacity spriteCapacity trailOrigins scars remains\n";
+    std::cout<<"pass sec privateMiB gpuLocalMiB";
+#else
+    std::cout<<"pass sec footprintMiB";
+#endif
+    std::cout<<" marksCapacity spriteCapacity trailOrigins scars remains\n";
     for(int pass=1;pass<=2;++pass) {
         c.exhibition.reset();
         c.menuOrigins.clear();
         c.menuTrails.clear();
         c.goHome(false);
-        for(int frame=1;frame<=900;++frame) {
+        for(int frame=1;frame<=900;++frame)
+#ifdef __APPLE__
+        @autoreleasepool
+#endif
+        {
             c.update(.1f);
             c.compose();
             const auto& battle=c.exhibition->battle;
@@ -161,13 +177,22 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
                   c.menuTrails.size()<=4096,"live history exceeded limits");
             check(renderer.draw(c.frame,{})==DrawResult::Presented,"offscreen presentation failed");
             if(frame%150) continue;
+            std::cout<<pass<<' '<<frame/10<<' ';
+#ifdef _WIN32
             PROCESS_MEMORY_COUNTERS_EX memory{};
             check(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
                                        sizeof(memory))!=FALSE,"process memory counters unavailable");
             DXGI_QUERY_VIDEO_MEMORY_INFO info{};
             const bool local=adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info));
-            std::cout<<pass<<' '<<frame/10<<' '<<memory.PrivateUsage/1048576.<<' '
-                     <<(local?info.CurrentUsage/1048576.:-1.)<<' '<<c.frame.ground.capacity()<<' '
+            std::cout<<memory.PrivateUsage/1048576.<<' '<<(local?info.CurrentUsage/1048576.:-1.);
+#else
+            task_vm_info_data_t info{};
+            mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+            check(task_info(mach_task_self(),TASK_VM_INFO,reinterpret_cast<task_info_t>(&info),&count)
+                  ==KERN_SUCCESS,"process footprint unavailable");
+            std::cout<<info.phys_footprint/1048576.;
+#endif
+            std::cout<<' '<<c.frame.ground.capacity()<<' '
                      <<c.frame.sprites.capacity()<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
                      <<battle.remains.size()<<'\n';
         }
@@ -181,6 +206,8 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
 
 #ifdef _WIN32
 int wmain(int argc,wchar_t** argv) {
+#elif defined(__APPLE__)
+int main(int argc,char** argv) {
 #else
 int main() {
 #endif
@@ -195,6 +222,12 @@ int main() {
             check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)),"COM initialization failed");
             renderStress(*client,argv[2],argc==4?argv[3]:L"");
             CoUninitialize();
+        }
+#elif defined(__APPLE__)
+        if(argc>1) @autoreleasepool {
+            check((argc==3 || argc==4) && std::string_view(argv[1])=="--render",
+                  "usage: effects_tests --render bin-directory [image.png]");
+            renderStress(*client,argv[2],argc==4?argv[3]:"");
         }
 #endif
     } catch(const std::exception& e) {

@@ -119,18 +119,26 @@ void main() {
         return;
     }
 #endif
+#ifdef TC_SURFACE
+    // The workshop floor only needs sunlight. Distant scenery casts no rays.
+    if(kind==6 || kind==7) {
+        color=vec4(world,kind==6?1.:0.);
+        surfaceNormals=vec4(encode(normalize(n.xyz)),0.,0.);
+        return;
+    }
+#endif
     survey(tint,params,n);
 #ifdef TC_SURFACE
+    // Match solidRadiance before classifying a damaged or snow-covered part.
+    if(!liquid) weather(skin,params,geometric,m);
     // Record the actual material normal for reflections, and the geometric
     // normal for contact shadows. Unexplored terrain needs no rays.
     int flags=1;
-    if(!liquid && kind!=7) flags|=2;
+    if(!liquid) flags|=2;
     if(kind==1) flags|=4;
     if(m!=16 && !liquid && skin.rough<.48) flags|=PolishedMetal;
     if(liquid) flags|=WaveSurface;
     if(m==16 && skin.film>.02) flags|=WetFilm;
-    if(kind==7) flags=0;
-    if(kind==6) flags=1;
     color=vec4(world,float(flags));
     surfaceNormals=vec4(encode(geometric),encode(skin.normal));
 #else

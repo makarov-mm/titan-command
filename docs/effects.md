@@ -39,7 +39,13 @@ For an additional offscreen Vulkan run, use PowerShell in the checkout after a R
 .\build\Release\effects_tests.exe --render .\build\Release\bin .\build\Release\effects.png
 ```
 
-This replays the same 90-second title battle twice with one graphics device, sampling every 15 seconds. The client advances six simulation ticks per rendered frame. The run reports private process commit and DXGI local usage in MiB, plus mark and sprite capacities in records. A GPU counter of −1 means the driver did not expose a reading. The offscreen camera uses the gameplay height at 1280 × 720. The frame count measures coverage rather than throughput.
+On macOS, build with `./build.sh Release` and run the same replay on Metal. To enable Metal API validation, prefix the command with `MTL_DEBUG_LAYER=1`.
+
+```sh
+./build/macOS/Release/effects_tests --render build/macOS/Release/bin build/macOS/Release/effects.png
+```
+
+Both commands replay the same 90-second title battle twice with one graphics device, sampling every 15 seconds. The client advances six simulation ticks per rendered frame. Both runs report mark and sprite capacities in records. macOS reports the process footprint in MiB on unified memory. Windows reports private process commit and DXGI local usage in MiB. A GPU counter of −1 means the driver did not expose a reading. The offscreen camera uses the gameplay height at 1280 × 720. The frame count measures coverage rather than throughput.
 
 ### Development run, 0.12.0
 

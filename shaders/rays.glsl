@@ -95,7 +95,7 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     vec3 at=hitPos+normal*(.052*scene.grid.w);
     vec3 coord=(scene.light*vec4(at,1.)).xyz;
     if(all(lessThan(abs(coord.xy),vec2(.998))) && coord.z>0. && coord.z<1.)
-        sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075),0.);
+        sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075*scene.grid.w),0.);
 #endif
     if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
     vec3 radiance=distantLight(albedo,normal,sun,lamp);
