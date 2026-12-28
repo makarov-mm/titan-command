@@ -349,7 +349,8 @@ struct Particles {
         const float size=blastSize(e);
         // Keep the dust front on the ground while the hot core erupts from
         // the reactor. A downed drone bursts in midair.
-        if (t<.42f && e.role!=Role::Helicopter) {
+        if (t<.42f && e.role!=Role::Helicopter && e.role!=Role::Bomber &&
+            e.role!=Role::Carrier && e.role!=Role::Dropship) {
             const float radius=size*(.35f+2.88f*std::sqrt(t));
             const float fade=sq(1-t/.42f);
             Vec2 prev=camera.screen(e.from+radial(0)*radius);

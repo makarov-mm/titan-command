@@ -96,7 +96,7 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
     return true;
 }
 
-void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source) {
+void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source,int origin) {
     for(int i=0;i<citySiteCount;++i) {
         auto& c=city[i];
         if(c.hp<=0 || allied(team,c.owner)) continue;
@@ -104,7 +104,7 @@ void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source)
         float dist=wallDistance(point,box);
         if(dist>=radius) continue;
         dist=std::hypot(dist,std::max(0.f,point.y-2*box.half.y));
-        if(dist<radius && clearFire(point,cityAim(i,point),-1,cityTargetBase+i))
+        if(dist<radius && clearFire(point,cityAim(i,point),origin,cityTargetBase+i))
             dealDamage(source,team,cityTargetBase+i,damage*(1-dist/radius));
     }
 }

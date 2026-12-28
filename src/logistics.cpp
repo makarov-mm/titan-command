@@ -279,7 +279,8 @@ void Battle::assist(Unit& u) {
             if (passable(p) && legal(p)) spots.push_back(p);
         }
         std::sort(spots.begin(),spots.end(),[&](Vec3 a,Vec3 q){
-            return distanceXZ(u.pos,a)<distanceXZ(u.pos,q);
+            const auto da=distanceXZ(u.pos,a),dq=distanceXZ(u.pos,q);
+            return da!=dq?da<dq:a.x!=q.x?a.x<q.x:a.z<q.z;
         });
         for (auto point:spots) {
             u.path=route(u.pos,point);
@@ -386,7 +387,10 @@ const char* Battle::sendToRepair(int unitId) {
                city[i].capturing<0)
                 sites.push_back({depotServiceRadius,titan::coverFor(arena)[i].center,-1});
     std::sort(sites.begin(),sites.end(),[&](const auto& a,const auto& b) {
-        return distanceXZ(u->pos,a.pos)<distanceXZ(u->pos,b.pos);
+        const auto da=distanceXZ(u->pos,a.pos),db=distanceXZ(u->pos,b.pos);
+        if(da!=db) return da<db;
+        if(a.pad!=b.pad) return a.pad<b.pad;
+        return a.pos.x!=b.pos.x?a.pos.x<b.pos.x:a.pos.z<b.pos.z;
     });
     for(const auto& [radius,p,pad]:sites) {
         if(pad>=0) {
@@ -480,7 +484,7 @@ void Battle::updateRefit(Unit& u) {
     for(const auto& other:units) {
         if(other.onPad && other.repairPad==pad->id) return;
         if(other.refitPad==pad->id && other.refitSequence<u.refitSequence &&
-           distanceXZ(other.pos,pad->pos)<=20.f) return;
+           distanceXZ(other.pos,pad->pos)<=20.f && !partIssue(other.refitDesign,other.team)) return;
     }
     u.refitProgress=float(++u.refitTicks)/(6*tickRate);
     if(u.refitProgress<1) return;

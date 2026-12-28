@@ -61,6 +61,17 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
 #else
         return environment;
 #endif
+    float distance=rayQueryGetIntersectionTEXT(q,true);
+    vec3 hitPos=origin+direction*distance;
+    // A visible reflector must not reveal geometry outside the sight mask.
+    float fade=(1.-smoothstep(42.,112.,distance))*
+               (1.-smoothstep(0.,.62,fogAt(.5+hitPos.xz/(2.*scene.grid.x))));
+    if(fade<=0.)
+#ifdef TC_METAL
+        return vec4(0.);
+#else
+        return environment;
+#endif
     uint triangle=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)+rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
     int id=rayQueryGetIntersectionInstanceIdEXT(q,true);
     vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
@@ -78,20 +89,19 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     }
     mat4x3 basis=rayQueryGetIntersectionObjectToWorldEXT(q,true);
     normal=surfaceNormal(mat3(basis),normal);
-    float distance=rayQueryGetIntersectionTEXT(q,true);
     float sun=max(0.,dot(normal,scene.sun.xyz));
 #ifdef TC_METAL
     // Shade the actual hit, including occluders between it and the sun.
-    vec3 at=origin+direction*distance+normal*(.052*scene.grid.w);
+    vec3 at=hitPos+normal*(.052*scene.grid.w);
     vec3 coord=(scene.light*vec4(at,1.)).xyz;
     if(all(lessThan(abs(coord.xy),vec2(.998))) && coord.z>0. && coord.z<1.)
         sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075),0.);
-    if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
 #endif
+    if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
     vec3 radiance=albedo*(vec3(.29,.38,.5)*(.82+.26*normal.y)+vec3(1.19,1.08,.86)*sun+1.5*lamp);
 #ifdef TC_METAL
-    return vec4(radiance,1.-smoothstep(42.,112.,distance));
+    return vec4(radiance,fade);
 #else
-    return mix(radiance,environment,smoothstep(42.,112.,distance));
+    return mix(environment,radiance,fade);
 #endif
 }

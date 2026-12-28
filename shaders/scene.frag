@@ -16,7 +16,9 @@ layout(set=0,binding=1) uniform sampler2DShadow shadow;
 #else
 layout(set=0,binding=1) uniform sampler2D shadow;
 #endif
+#if !defined(TC_RAYS) && !defined(TC_SURFACE)
 layout(set=0,binding=4) uniform sampler2D mirrorImage;
+#endif
 #include "fog.glsl"
 #if defined(TC_RAYS) && defined(TC_METAL)
 #include "metal_lighting.glsl"
@@ -334,7 +336,9 @@ void markings(inout vec3 albedo, inout vec3 glow, inout float ao, inout vec3 nor
         albedo=mix(albedo,pigment,blood*.94);
         ao*=1.-.12*blood;
     }
-    if(!wet) normal=bump(normal,-.18*track*(.65+.35*track));
+    // Evaluate the derivatives on both sides of the shoreline.
+    vec3 tracked=bump(normal,-.18*track*(.65+.35*track));
+    if(!wet) normal=tracked;
     if(scene.viewport.w>0. && px<.9) {
         vec2 cell=abs(fract(p/scene.viewport.w)-.5);
         float edge=min(cell.x,cell.y)*scene.viewport.w;

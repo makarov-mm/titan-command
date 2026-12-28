@@ -41,8 +41,11 @@ void Battle::updateSight() {
     for(const auto& u:units) if(u.hp>0 && mobileJammer(u)) {
         jam(u.team,u.pos,mobileJammerRadius); active=true;
     }
-    std::vector<unsigned char> current(sightCells), close;
-    if(active) close.resize(sightCells);
+    auto& current=sightBuffer;
+    auto& close=closeBuffer;
+    current.assign(sightCells,0);
+    if(active) close.assign(sightCells,0);
+    packedAt=-1;
     for(const auto& site:buildings) if(site.hp>0 && site.type!=Structure::Wall){
         const bool online=site.progress>=1 && !site.disabled;
         const bool antenna=online && site.type==Structure::Radar && radar[site.team];
@@ -152,7 +155,11 @@ void Battle::packFog(std::vector<titan::Vec4>& ground) const {
     const size_t start=ground.size();
     ground.front().z=float(start);
     ground.front().w=N;
-    ground.resize(start+(sightCells+3)/4);
+    if(packedAt==ticks && !packedFog.empty()) {
+        ground.insert(ground.end(),packedFog.begin(),packedFog.end());
+        return;
+    }
+    packedFog.resize((sightCells+3)/4);
     // Filter the presentation only. Targeting and exploration keep sharp limits.
     std::array<float,sightCells> raw,pass;
     for(int i=0;i<sightCells;++i) {
@@ -165,7 +172,9 @@ void Battle::packFog(std::vector<titan::Vec4>& ground) const {
     for(int z=0;z<N;++z) for(int x=0;x<N;++x) pass[z*N+x]=smooth(raw,z*N,1,x);
     for(int z=0;z<N;++z) for(int x=0;x<N;++x) {
         const int i=z*N+x;
-        ground[start+i/4][i%4]=smooth(pass,x,N,z);
+        packedFog[i/4][i%4]=smooth(pass,x,N,z);
     }
+    packedAt=ticks;
+    ground.insert(ground.end(),packedFog.begin(),packedFog.end());
 }
 } // namespace tc

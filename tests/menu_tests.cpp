@@ -129,6 +129,13 @@ void play(int width,int height) {
     require(c.mainBackground && !c.canContinue && !c.playing(),"fresh launch");
     click(c,FrontWorkshop);
     require(c.panel==Panel::Workshop,"main workshop");
+    c.compose();
+    const auto normal=c.frame.overlay.size();
+    c.battle.defeated[0]=true;
+    c.compose();
+    require(normal && c.frame.overlay.size()==normal && c.battle.defeated[0],
+            "home workshop locks are independent of defeat");
+    c.battle.defeated[0]=false;
     click(c,Back);
     require(c.panel==Panel::Main,"leave workshop");
     click(c,FrontHelp);

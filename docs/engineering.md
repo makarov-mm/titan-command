@@ -33,7 +33,7 @@
 | Text, icons, sidebar, Workshop and hit boxes | [hud.cpp](../src/hud.cpp), [interface.cpp](../src/interface.cpp) and [layout_ui.hpp](../src/layout_ui.hpp) |
 | Model portraits and locked cards | [portraits.cpp](../src/portraits.cpp) and [hud.frag](../shaders/hud.frag) |
 | Language catalog and local persistence | [i18n.cpp](../src/i18n.cpp) and [profile.cpp](../src/profile.cpp) |
-| Procedural audio and WASAPI output | [mixer.hpp](../src/mixer.hpp) and [audio.cpp](../src/audio.cpp) |
+| Procedural audio, WASAPI and AudioQueue output | [mixer.hpp](../src/mixer.hpp) and [audio.cpp](../src/audio.cpp) |
 
 ## Launch and settings
 
@@ -128,14 +128,16 @@ The [Gunboat](../src/gunboat.hpp) has separate transforms for the hull, stabiliz
 
 ### Renderer selection
 
-[Graphics dispatch](../src/graphics.cpp) records DXGI adapters and ranks hardware before creating a rendering device. One Windows x64 executable contains every renderer. `TitanCommand.exe` delays loading Vulkan, Direct3D 12 and OpenGL until requested. Automatic startup normally tries Vulkan, Direct3D 11 and then software WARP. When the compatibility checks identify integrated, low-memory or unknown hardware, startup begins with Direct3D 11 and can fall back to WARP. `--safe` selects the same sequence on any machine. A forced API selects just that backend. See [GPU compatibility](GPU_COMPATIBILITY.md) for hardware guidance and test results.
+On macOS, [graphics dispatch](../src/mac/graphics.mm) selects Metal or OpenGL 4.1. On Windows, [graphics dispatch](../src/graphics.cpp) records DXGI adapters and ranks hardware before creating a rendering device. One Windows x64 executable contains every renderer. `TitanCommand.exe` delays loading Vulkan, Direct3D 12 and OpenGL until requested. Automatic startup normally tries Vulkan, Direct3D 11 and then software WARP. When the compatibility checks identify integrated, low-memory or unknown hardware, startup begins with Direct3D 11 and can fall back to WARP. `--safe` selects the same sequence on any machine. A forced API selects just that backend. See [GPU compatibility](GPU_COMPATIBILITY.md) for hardware guidance and test results.
 
 Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%\TitanCommand\graphics.pending`. An interrupted startup can leave that marker behind. On the next Automatic launch, a Vulkan, DX12 or OpenGL marker skips those paths, while a DX11 marker selects WARP. A successful first frame clears the marker. Automatic backend selection stops at the first successful frame. Ray tracing can still fall back to raster lighting on the active backend.
 
 | Backend | World resolution | Sun map | Water and antialiasing |
 |---|---|---|---|
+| Metal (macOS) | Native or adaptive in Balanced | 3072² or 1536² | Planar reflections or hardware ray queries with sight masking and up to 4× MSAA |
+| OpenGL 4.1 (macOS) | Native | 3072² | Planar reflections and up to 4× MSAA |
 | Vulkan 1.3 | Native | 3072² | Planar reflections, optional ray queries and up to 4× MSAA |
-| OpenGL 4.3 | Native | 3072² | Planar reflections and up to 4× MSAA |
+| OpenGL 4.3 (Windows) | Native | 3072² | Planar reflections and up to 4× MSAA |
 | [Direct3D 12](dx12.md) | Native or Lite budget of 1440 × 810 | 3072² or 1024² | Optional DXR and up to 4× MSAA at native size, FXAA at both sizes |
 | [Direct3D 11](dx11.md) | Native from 4 GiB dedicated VRAM, otherwise a 1920 × 1080 budget. Lite uses 1440 × 810 | 3072² native or 1024² | Up to 4× MSAA at native size, FXAA |
 | WARP | 1152 × 648 budget | 512² | Software rasterization with up to 2× MSAA |
@@ -184,13 +186,13 @@ A separate bus reads the [title theme](../assets/command.pcm) as signed little-e
 
 The camera determines stereo position and attenuation. The client picks at most one visible nearby source per mechanical layer for treads, rotors, welding and ore. Shore, inland and hangar ambience use a separate level. Master, battle, interface, ambience and music gains are applied before the output limiter.
 
-[Audio output](../src/audio.cpp) uses an event-driven shared-mode WASAPI stream. The worker opens the default render endpoint on demand and releases it after about one second of silence. Windows handles sample-rate and channel conversion. On an endpoint error or timeout, the worker releases the stream, clears pending voices and waits one second before accepting new cues. A later cue can reopen the default endpoint. Automated captures and smoke tests mute audio.
+On Windows, [audio output](../src/audio.cpp) uses an event-driven shared-mode WASAPI stream. The worker opens the default render endpoint on demand and releases it after about one second of silence. Windows handles sample-rate and channel conversion. On an endpoint error or timeout, the worker releases the stream, clears pending voices and waits one second before accepting new cues. A later cue can reopen the default endpoint. Automated captures and smoke tests mute audio.
 
 ## Profiles and translation
 
 English strings serve as keys. Supply all six translations in each row of the [language catalog](../src/i18n.cpp). Production cards show the portrait and cost. The tooltip carries the localized name, statistics and any unmet requirement. The [translation suite](../tests/translation_tests.cpp) checks coverage, glyphs, malformed sequences and icon bounds.
 
-The interactive client stores preferences, locale and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Automated captures and smoke tests skip this file for repeatability. The UTF-8 reader accepts an optional byte order mark and either LF or CRLF line endings. The header consists of `TITAN-COMMAND 1` and a locale code on separate lines.
+The macOS client stores preferences, locale and designs in `~/Library/Application Support/TitanCommand/blueprints.txt`. Windows stores them in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Automated captures and smoke tests skip this file for repeatability. The UTF-8 reader accepts an optional byte order mark and either LF or CRLF line endings. The header consists of `TITAN-COMMAND 1` and a locale code on separate lines.
 
 The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, graphics, fullscreen mouse speed and the ray tracing preference. Graphics IDs select Automatic (0), DX11 (1), DX11 Lite (2), Vulkan (3), DX12 (4), OpenGL (5) or WARP (6). The two DX11 preferences use the Safe startup sequence with software fallback. Missing mouse and ray options retain their defaults of 150% and on. Levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent.
 
@@ -289,9 +291,9 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 | `--lite` | Request reduced Direct3D world and shadow dimensions. Automatic selection starts with DX11. |
 | `--adapter N` | Select a zero-based hardware DXGI index. OpenGL and WARP reject this switch. |
 | `--safe --simulate-gpu-failure --smoke 8` | Inject a failure before initializing the first candidate and exercise WARP fallback. |
-| `--benchmark N` | Warm up for five frames, then time 5–3,600 frames in a hidden window without resizing. Log frame rate, frame time and process memory. |
+| `--benchmark N` | Warm up for five frames, then time 5–3,600 frames. On macOS keep the window visible for Metal presentation timestamps. On Windows the benchmark uses a hidden window. |
 | `--rt on` / `--rt off` | Request inline ray queries on supported Vulkan and DX12 hardware or force raster lighting. Overrides the saved preference. |
 
 ## Limitations
 
-The desktop client uses Win32, GDI, WIC and WASAPI. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. The game has no dynamic weather. Most combat particles use the overlay and can appear in front of cover. Flying debris uses the depth-tested world pass. Movement and direct-fire checks use the 3D terrain and obstacles.
+Windows uses Win32, GDI, WIC and WASAPI. macOS uses Cocoa, Metal or OpenGL, Core Text and AudioToolbox. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Metal, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. Weather evolves with the simulation tick. Wind, cloud cover and precipitation affect the scene. Most combat particles use the overlay and can appear in front of cover. Flying debris uses the depth-tested world pass. Movement and direct-fire checks use the 3D terrain and obstacles.

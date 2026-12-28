@@ -1166,7 +1166,7 @@ void Client::drawWorkshop() {
         single.platform=d.platform;
         if(!d.platform && (i==6 || i==7)) single.right=d.right;
         if(!d.platform && (i==8 || i==9)) single.left=d.left;
-        const auto issue=battle.partIssue(changePart(single,i));
+        const auto issue=mainBackground?nullptr:battle.partIssue(changePart(single,i));
         const bool hot=hover==Part+i;
         if(hot) hoveredIssue=issue;
         const auto color=issue?rgb(0x85909b):chosen?white:dim;
@@ -1196,7 +1196,8 @@ void Client::drawWorkshop() {
             ui.fit({x+32,520,427,30},17,t("Bombers return to a helipad to reload."),ice,0);
         }
     }
-    auto requirement=hoveredIssue?hoveredIssue:battle.techIssue(draft.role(),0,d);
+    const auto productionIssue=mainBackground?nullptr:battle.techIssue(draft.role(),0,d);
+    const auto requirement=hoveredIssue?hoveredIssue:productionIssue;
     if(requirement) ui.fit({x+32,624,427,30},17,t(requirement),gold,0);
     else if(!d.platform) ui.fit({x+32,624,427,30},17,t(traction[drive]),ice,0);
     auto save=ui.box(Save);
@@ -1212,7 +1213,7 @@ void Client::drawWorkshop() {
     } else {
         ui.fit(ui.box(CopyPlan),17,"[ "+std::string(t("Enter"))+" ]",dim);
     }
-    hud.portrait(ui.px({x+405,20,54,54}),draft.role(),d,battle.techIssue(draft.role(),0,d)!=nullptr);
+    hud.portrait(ui.px({x+405,20,54,54}),draft.role(),d,productionIssue!=nullptr);
 }
 void Client::drawPanel() {
     HudPaint ui(*this);

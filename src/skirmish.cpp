@@ -28,7 +28,9 @@ Skirmish preset(int players,int teamSize) {
 
 namespace {
 bool matches(const Job& job,Role role,Design design,std::string_view name) {
-    return job.role==role && job.planName==name && (name.empty() || job.design==design);
+    if(job.role!=role || job.planName!=name) return false;
+    // Stock cards use the role's preset. Custom orders always identify a kit.
+    return (name.empty() && role!=Role::Custom) || job.design==design;
 }
 }
 int Battle::pending(Role role,Design d,std::string_view name) const {

@@ -1,6 +1,7 @@
 #pragma once
 #include "arena/sector.hpp"
 #include "core/random.hpp"
+#include <utility>
 
 namespace titan {
 
@@ -65,8 +66,15 @@ struct Terrain {
         }
         // Grade the foundry and the apron in front of its doors. An extra
         // cell keeps triangles at the edge under the whole foundation level.
+        // Round outwards to keep the complete smooth transition at each edge.
+        auto bounds=[](float center,float extent) {
+            return std::pair{std::max(0,int(std::floor((center-extent+kLimit)/step))),
+                             std::min(cells,int(std::ceil((center+extent+kLimit)/step)))};
+        };
         for (Vec3 site:deploymentSites(arena)) {
-            for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
+            const auto [left,right]=bounds(site.x,76+42);
+            const auto [top,bottom]=bounds(site.z,66+42);
+            for (int j=top;j<=bottom;++j) for (int i=left;i<=right;++i) {
                 const float x=i*step-kLimit,z=j*step-kLimit;
                 const float outside=std::max(std::abs(x-site.x)-76,std::abs(z-site.z)-66);
                 grid[j][i]*=smoothstep(0.f,42.f,outside);
@@ -81,7 +89,9 @@ struct Terrain {
         // Grade the earth beneath the paired approach ramps. Their deck
         // ends must line up across the gap, including on the desert dunes.
         for (const auto& c:cover) if(c.kind==CoverKind::WestApproach) {
-            for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
+            const auto [left,right]=bounds(c.center.x+34,55+20);
+            const auto [top,bottom]=bounds(c.center.z,13+20);
+            for (int j=top;j<=bottom;++j) for (int i=left;i<=right;++i) {
                 const float x=i*step-kLimit,z=j*step-kLimit;
                 float outside=std::max(std::abs(x-c.center.x-34)-55,std::abs(z-c.center.z)-13);
                 grid[j][i]*=smoothstep(0.f,20.f,outside);
@@ -92,7 +102,9 @@ struct Terrain {
         // with its collision box even when opposite walls meet different grades.
         for (auto& c:cover) {
             float roof=height(c.center)+2*c.half.y;
-            for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i)
+            const auto [left,right]=bounds(c.center.x,c.half.x+step);
+            const auto [top,bottom]=bounds(c.center.z,c.half.z+step);
+            for (int j=top;j<=bottom;++j) for (int i=left;i<=right;++i)
                 if (std::abs(i*step-kLimit-c.center.x)<=c.half.x+step &&
                     std::abs(j*step-kLimit-c.center.z)<=c.half.z+step)
                     roof=std::max(roof,grid[j][i]+4.f);

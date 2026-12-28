@@ -48,7 +48,7 @@ Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing 
 | Full resolution | `./run.sh --metal --rt full` | One lighting sample per display pixel. Best for screenshots, especially on Retina displays. |
 | Off | `./run.sh --metal --rt off` | Raster lighting with the selected MSAA setting. |
 
-Balanced uses up to 900,000 lighting pixels. Under load it scales the 3D scene, lighting and shadow map to fit the frame budget. It filters the scene back to display size before drawing the UI. The camera and field of view stay fixed. Single-frame `--capture` renders at the requested size with up to 810,000 lighting pixels in Balanced. Use Full resolution for native-resolution rays.
+Balanced uses up to 900,000 lighting pixels. Under load it scales the 3D scene, lighting and shadow map to fit the frame budget. It filters the scene back to display size before drawing the UI. The camera and field of view stay fixed. Ray-traced reflections fade at the edge of explored terrain. Single-frame `--capture` renders at the requested size with up to 810,000 lighting pixels in Balanced. Use Full resolution for native-resolution rays.
 
 To measure presentation on a Mac, run `./run.sh --metal --rt on --windowed --demo --arena pier --ticks 460 --width 960 --height 540 --benchmark 600`. Window dimensions are in points. Check the first-frame log for the actual pixel dimensions. Keep the window visible for the test. The Display line reports intervals between frames shown by Metal after warm-up, including the 95th and 99th percentiles. The Benchmark line measures frame submission. A background window may not present every frame.
 
@@ -89,7 +89,7 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 |---|---|
 | ![A Carrier approaches an occupied Repair pad with a tank](preview/Recovery.png) | ![A surfaced submarine and a submerged contact near the shipyard](preview/Fleet.png) |
 
-* Complete a **Repair pad** for one free Carrier. The aircraft stays off the map until a ground vehicle falls to 30% health or less. It carries the vehicle to an available pad and circles above a busy one. Protect the incoming flight. A destroyed Carrier loses its cargo.
+* Complete a **Repair pad** for one free Carrier. The aircraft stays off the map until a ground vehicle falls to 30% health or less. It carries the vehicle to an available pad and circles above a busy one. Protect the incoming flight. A destroyed Carrier loses its cargo. After automatic rescue a Harvester resumes its previous mining order and delivers any cargo first. A stopped truck stays idle.
 * Select damaged vehicles and **right-click a Repair pad**. They enter one at a time, then park nearby. A new order removes a vehicle from the queue. Each pad restores 85 HP/s. Extra Carriers require a Helipad and a Repair pad. Every 30 seconds the recovery service can replace a loss up to the number of completed pads.
 * Select infantry and right-click an **APC** (6 seats), **Dropship** (8) or **Landing craft** (12). Select the transport and press **U** or click **Unload** on suitable terrain. Bring the boat close to shore.
 * **Submarines** detect one another within 120 m. A shot exposes the attacker for 2.5 seconds after its latest launch. Ordinary sight alone cannot track a silent boat.
@@ -147,7 +147,7 @@ The sidebar uses pictures rendered from the game models. Hover over a square for
 
 Select an owned Barracks, Factory, Refinery, Helipad or Shipyard and **right-click the battlefield or minimap**. A gold flag marks the destination. Each building has its own point. Right-click somewhere else to move the flag. **B** or right-clicking the selected building clears it.
 
-New units travel to the current flag of the building that finishes the order. Units already in the field keep their orders. Choose dry land for ground production and open water for ships. Aircraft can gather over either. Both included and purchased Harvesters visit the flag and then start mining. Automatic rescue Carriers stay in reserve.
+Keep the gate clear. Completed Factory orders wait in the queue if there is no nearby exit. New units travel to the current flag of the building that finishes the order. Units already in the field keep their orders. Choose dry land for ground production and open water for ships. Aircraft can gather over either. Both included and purchased Harvesters visit the flag and then start mining. Automatic rescue Carriers stay in reserve.
 
 ![A Factory sends a new Line tank to the gold flag on Pier 07](preview/Rally.png)
 
@@ -192,7 +192,7 @@ Press **F4** to design a unit. You can start from a selected machine, rotate the
 
 1. Select one Brawler, Flanker, Marksman, Artillery vehicle or custom ground combat unit. Open **F4**, keep its hull and drive, replace a weapon and save a new plan.
 2. Build and power a **Repair pad**. Ctrl + right-click it with the original vehicle selected, or click **Refit** on the **Designs** tab to let the vehicle find a pad.
-3. Pick a compatible plan. Fitting takes six seconds at the pad. The same vehicle keeps its damage and control groups. Replacing a single rotary gun with a laser costs 45 credits. **B** cancels the order and refunds the fee.
+3. Pick a compatible plan. Fitting takes six seconds at the pad. The same vehicle keeps its damage and control groups. Replacing a single rotary gun with a laser costs 45 credits. **B** cancels the order and refunds the fee. If a required technology goes offline, the refit keeps its progress and yields the bay to repairs until the requirement returns.
 
 [Choose a replacement kit](preview/Refit.png) · [Refit rules and pricing](docs/field-guide.md#refitting-weapons)
 

@@ -52,7 +52,7 @@ foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag sh
             string(REPLACE "#include \"metal_lighting.glsl\"" "${lighting}" rt_input "${msl_input}")
             metal_stage(scene.rt.frag "${rt_input}")
             file(READ "${dir}/lighting.comp" compute)
-            foreach(dep IN ITEMS common rays)
+            foreach(dep IN ITEMS common fog rays)
                 file(READ "${dir}/${dep}.glsl" body)
                 string(REPLACE "#include \"${dep}.glsl\"" "${body}" compute "${compute}")
             endforeach()

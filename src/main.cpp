@@ -86,7 +86,7 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         case WM_CAPTURECHANGED: c->cancelDrag(); return 0;
         case WM_KEYDOWN:
-            if(!(lp&(1LL<<30))) c->key(int(wp),down(VK_CONTROL),down(VK_SHIFT));
+            if(wp==VK_BACK || !(lp&(1LL<<30))) c->key(int(wp),down(VK_CONTROL),down(VK_SHIFT));
             return 0;
         case WM_CHAR: c->character(wchar_t(wp)); return 0;
         case WM_MOUSEMOVE: {

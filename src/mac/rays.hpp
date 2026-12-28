@@ -32,7 +32,7 @@ class MetalRays {
         Buffer instances,materials,mask;
     } dynamic[metalFrames];
     Buffer scratch;
-    NSUInteger capacity{},topScratch{};
+    NSUInteger capacity{};
     unsigned frame{};
     // Empty light-space cells cannot have a sun blocker. The wider mask
     // also includes every caster within the longest sky ray (5.7 metres).
@@ -73,25 +73,18 @@ class MetalRays {
             buffers.instances=allocate(capacity*sizeof(Instance),MTLResourceStorageModeShared);
             buffers.materials=allocate(capacity*sizeof(Vec4),MTLResourceStorageModeShared);
         }
-        auto desc=[MTLInstanceAccelerationStructureDescriptor descriptor];
-        desc.instanceDescriptorType=MTLAccelerationStructureInstanceDescriptorTypeUserID;
-        desc.instanceDescriptorStride=sizeof(Instance);
-        desc.instanceCount=capacity;
-        const auto size=[device accelerationStructureSizesWithDescriptor:desc];
-        topScratch=size.buildScratchBufferSize;
-        top=structure(size.accelerationStructureSize);
     }
 public:
     explicit MetalRays(id<MTLDevice> gpu):device(gpu) {}
 
-    bool prepare(id<MTLCommandBuffer> cmd,const Frame& f,Buffer vertices,Buffer indices,unsigned index) {
+    bool prepare(id<MTLCommandBuffer> cmd,const Frame& f,const Mat4& light,Buffer vertices,Buffer indices,unsigned index) {
         if(f.draws.empty() || !vertices || !indices) return false;
         reserve(f.draws.size());
         slot=index;
         auto& [instances,materials,mask]=dynamic[slot];
         if(!mask) mask=allocate(side*side*sizeof(uint32_t),MTLResourceStorageModeShared);
         std::memset(mask.contents,0,mask.length);
-        const float lightScale=length(f.scene.light.row(0).xyz());
+        const float lightScale=length(light.row(0).xyz());
         ++frame;
         [visible removeAllObjects];
         std::vector<Build> jobs;
@@ -125,7 +118,7 @@ public:
                 jobs.push_back({part.geometry,desc,bytes});
                 bytes+=(size.buildScratchBufferSize+255)&~NSUInteger(255);
             }
-            mark(part.bounds,f.scene.light*d.model,lightScale);
+            mark(part.bounds,light*d.model,lightScale);
             if(part.frame!=frame) {
                 part.frame=frame;
                 part.slot=unsigned(visible.count);
@@ -150,7 +143,10 @@ public:
         desc.instancedAccelerationStructures=visible;
         // The two encoders serialize the builds. Individual mesh builds may
         // overlap, so their scratch regions must be disjoint.
-        bytes=std::max(bytes,topScratch);
+        const auto size=[device accelerationStructureSizesWithDescriptor:desc];
+        if(!top || top.size<size.accelerationStructureSize)
+            top=structure(size.accelerationStructureSize);
+        bytes=std::max(bytes,size.buildScratchBufferSize);
         if(scratch.length<bytes) scratch=allocate(bytes,MTLResourceStorageModePrivate);
         if(!jobs.empty()) {
             auto build=[cmd accelerationStructureCommandEncoder];

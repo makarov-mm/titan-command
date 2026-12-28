@@ -66,7 +66,7 @@ void hardstand(inout Surface s,float2 p,float3 fine,float chips,float mottling,b
     float2 axis=abs(joint.x)<abs(joint.y)?float2(1,0):float2(0,1);
     // A diagonal seam can be narrower than a scene pixel in Lite.
     // Integrate over its projected footprint and preserve ink coverage.
-    float pixel=max(.01,viewport.z);
+    float pixel=max(.01,metresPerPixel);
     float width=.086+.78*pixel;
     float chipped=(1.-smoothstep(.008,width+.13*chips,abs(seam)))*min(1.,.207/width);
     float lip=(1.-smoothstep(.08,.30+width,abs(seam)))*min(1.,.46/(.30+width));
@@ -91,7 +91,7 @@ void hardstand(inout Surface s,float2 p,float3 fine,float chips,float mottling,b
 }
 
 void terrain(inout Surface s,float2 p,int arena,float cloud,float grit,float3 geometry,float altitude) {
-    float px=viewport.z;
+    float px=metresPerPixel;
     float sharp=1.-smoothstep(.22,.62,px);
     const float2x2 windAxis=float2x2(.8,.6,-.6,.8);
     float2 uv=mul(windAxis,p);
@@ -219,7 +219,7 @@ void roads(inout Surface s,float2 p,int arena,float cloud,float detail,float gri
     if(district) {
         float gap=max(abs(offset.x),abs(offset.y));
         float crossingFade=smoothstep(.22,.62,.48*cloud+.52*gritNoise(p*.34));
-        float footprint=.32*viewport.z+.022;
+        float footprint=.32*metresPerPixel+.022;
         float zebra=(1.-smoothstep(1.37,1.58,abs(gap-12.5)))*
                     (1.-smoothstep(.234-footprint,.234+footprint,abs(frac(x*.7)-.5)));
         float rimLine=band(gap-15.,.19)*step(0.,x*sign(vertical?offset.y:-offset.x));
@@ -272,7 +272,7 @@ float wake(float2 off,float heading) {
     return (bow+churn)*(.066+1.23*froth*froth);
 }
 void markings(float2 p,inout float3 albedo, inout float3 glow, inout float ao, inout float3 normal, bool wet) {
-    float px=viewport.z;
+    float px=metresPerPixel;
     int count=int(grid.z);
     int2 tile=clamp(int2((p+grid.x)/grid.y),0,count-1);
     int2 span=int2(mark[tile.y*count+tile.x].xy);
@@ -466,15 +466,16 @@ float3 waveBand(float2 p,float2 axis,float2 scale) {
 
 // Distance to the zero contour is packed in metres/32 in the shore mesh.
 // The open sea below the Pier backdrop uses the separate sea pass.
-float3 channel(float2 p,float d,int arena,float cloud,out float3 normal) {
+float3 channel(float2 p,float d,int arena,float cloud,out float3 normal,out bool isWater) {
     bool quay=arena==0 || arena==4;
-    float px=viewport.z;
+    float px=metresPerPixel;
     float t=eye.w;
     float detail=1.-smoothstep(.21,.88,px);
     float grit=(gritNoise(p*.61)+.26*gritNoise(p*2.7)-.63)*detail;
     float bank=d+(quay?0.:.87*grit);
     normal=float3(0,1,0);
-    if(bank<0.) {
+    isWater=bank>=0.;
+    if(!isWater) {
         if(quay) {
             float s=p.x+p.y;
             float hatch=lerp(.4,smoothstep(.43,.58,frac(s*.59)),detail);

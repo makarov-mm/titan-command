@@ -36,6 +36,10 @@ int add(Battle& b,Structure type) {
 
 void production() {
     auto b=idle();
+    const Design other{1,1,0,0,0};
+    check(b.produce(Role::Custom,0,other) && b.pending(Role::Custom,other)==1 &&
+          !b.pending(Role::Custom,{}) && !b.cancelOrder(Role::Custom,{}) &&
+          b.cancelOrder(Role::Custom,other),"unnamed orders distinguish kits");
     const int first=b.buildings[3].id;
     const int second=add(b,Structure::Factory);
     const int balance=b.credits[0];
@@ -52,6 +56,29 @@ void production() {
     check(b.cancelOrder(Role::Flanker) && b.cancelOrder(Role::Custom,scout,"Survey") &&
           b.cancelOrder(Role::Brawler) && !b.cancelOrder(Role::Brawler) &&
           b.credits[0]==balance && b.queue[0].empty(),"refund exactly once");
+}
+
+void lostRefitTechnology() {
+    auto b=idle();
+    b.credits[0]=2500;
+    const int pad=add(b,Structure::Repair);
+    add(b,Structure::Radar);
+    const int id=b.units[0].id, next=b.units[1].id;
+    const int initial=b.credits[0];
+    check(!b.refit(id,{2,1,0,0,1},"Rack",pad),"refit with radar");
+    for(int i=0;i<30*tickRate && b.find(id)->refitTicks<10;++i) b.step();
+    check(b.find(id)->refitTicks==10,"refit started");
+    b.units[1].hp-=100;
+    check(!b.queueRepair({next},pad),"wait behind refit");
+    const int radar=b.buildings.back().id;
+    const int paid=initial-b.credits[0];
+    check(paid>0 && b.togglePower(radar),"lose radar");
+    for(int i=0;i<30*tickRate && !b.find(next)->onPad;++i) b.step();
+    check(b.find(next)->onPad && b.find(id)->refitTicks==10,"paused refit yields bay to repairs");
+    check(b.togglePower(radar),"recover radar during repair");
+    run(b,20*tickRate);
+    check(b.find(next)->hp==b.find(next)->maxHp && !b.repairQueue(pad) &&
+          b.find(id)->design.roof==1 && b.credits[0]==initial-paid,"repair finishes and refit resumes once");
 }
 
 void refitOrders() {
@@ -206,6 +233,7 @@ void recoverIncome() {
 
 int main() {
     production();
+    lostRefitTechnology();
     refitOrders();
     depots();
     commanders();

@@ -1,7 +1,6 @@
 #include "keys.hpp"
 #ifdef __APPLE__
 #include <chrono>
-#include <CoreFoundation/CoreFoundation.h>
 #endif
 #include "layout_ui.hpp"
 #include "arena/arena.hpp"
@@ -269,10 +268,10 @@ void Client::tick() {
         }
     }
     for(int i=0;i<drillCount;i++) if(owners[i]!=battle.relays[i].owner) {
-        const int team=battle.relays[i].owner;
-        if(team && owners[i]) continue;
-        audio.play(team?Cue::Invalid:Cue::Captured);
-        commandMessage(team?"Drill lost":"Drill captured");
+        const bool heldNow=battle.allied(0,battle.relays[i].owner);
+        if(heldNow==battle.allied(0,owners[i])) continue;
+        audio.play(heldNow?Cue::Captured:Cue::Invalid);
+        commandMessage(heldNow?"Drill captured":"Drill lost");
     }
     if(battle.winner>=0) {
         panel=Panel::Result;
@@ -1216,7 +1215,7 @@ void Client::press(int button,bool shift,bool ctrl) {
         return;
     }
     if(button!=0 || a!=None || shift || attackMode || tool || buildingMode()) lastUnit=-1;
-    if(panel==Panel::None && tool==RepairTool && (a!=None || button!=0)) {
+    if(panel==Panel::None && tool==RepairTool && button!=2 && (a!=None || button!=0)) {
         tool=None;
         if(a==RepairTool || button!=0) return;
     }
@@ -1493,7 +1492,7 @@ void Client::key(int k,bool ctrl,bool shift) {
     if(k=='T') activate(AttackMove);
     if(k=='B') activate(Stop);
     if(k==VK_F5) {refitting=refitPad=-1;hideUI=!hideUI;tool=None;placing=Structure::Count;attackMode=false;}
-    if(k==VK_TAB) {
+    if(k==VK_TAB && !battle.defeated[0]) {
         refitting=refitPad=-1;
         tool=None;
         attackMode=false;
@@ -1538,11 +1537,16 @@ void Client::character(wchar_t ch) {
     char data[4]{};
 #ifdef __APPLE__
     if(ch>0xffff || (ch>=0xd800 && ch<=0xdfff)) return;
-    const UniChar code=UniChar(ch);
-    CFStringRef letter=CFStringCreateWithCharacters(nullptr,&code,1);
-    CFIndex n=0;
-    CFStringGetBytes(letter,CFRangeMake(0,1),kCFStringEncodingUTF8,0,false,reinterpret_cast<UInt8*>(data),4,&n);
-    CFRelease(letter);
+    int n=0;
+    if(ch<0x80) data[n++]=char(ch);
+    else {
+        if(ch<0x800) data[n++]=char(0xc0|(ch>>6));
+        else {
+            data[n++]=char(0xe0|(ch>>12));
+            data[n++]=char(0x80|((ch>>6)&63));
+        }
+        data[n++]=char(0x80|(ch&63));
+    }
 #else
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,&ch,1,data,4,nullptr,nullptr);
 #endif
@@ -1560,7 +1564,12 @@ void Client::savePlan(bool duplicate) {
         auto plan=draft;
         plan.name=next.uniqueName(draft.name);
         next.plans.push_back(std::move(plan));
-    } else next.plans[index]=draft;
+    } else {
+        auto& plan=next.plans[index];
+        plan.name.clear(); // Do not count this entry as a duplicate of itself.
+        plan.name=next.uniqueName(draft.name);
+        plan.design=draft.design;
+    }
     if(!next.write()) {commandMessage("Cannot save designs",true);return;}
     profile=std::move(next);
     page=index/plansPerPage;

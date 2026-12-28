@@ -315,7 +315,7 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
         "A Vulkan 1.3 device with dynamic rendering and BGRA8 presentation support is required.":
         "A Vulkan 1.3 device with dynamic rendering is required.");
     auto counts=props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts;
-    if(counts&VK_SAMPLE_COUNT_4_BIT) samples=VK_SAMPLE_COUNT_4_BIT;
+    if(!request.lite && (counts&VK_SAMPLE_COUNT_4_BIT)) samples=VK_SAMPLE_COUNT_4_BIT;
     float priority=1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     q.queueFamilyIndex=family;
@@ -745,7 +745,6 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         if(got==VK_ERROR_OUT_OF_DATE_KHR) { extent={}; return DrawResult::Skipped; }
         if(got!=VK_SUBOPTIMAL_KHR) check(got,"Acquire swapchain image");
     }
-    VKCHECK(vkResetFences(device,1,&fence));
     auto view=frame.scene;
     if(!frame.ground.empty())
         view.reconnaissance={frame.ground.front().z,frame.ground.front().w,0,0};
@@ -785,7 +784,7 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
     begin();
     if(useRays) rays->record();
     modelPass(frame,Pass::Shadow);
-    modelPass(frame,Pass::Reflection);
+    if(!useRays) modelPass(frame,Pass::Reflection);
     modelPass(frame,Pass::Scene);
     transition(cmd,color.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,
@@ -811,6 +810,11 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
         copy.imageExtent={w,h,1};
         vkCmdCopyImageToBuffer(cmd,color.handle,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,readback.handle,1,&copy);
+        VkMemoryBarrier hostRead{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        hostRead.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+        hostRead.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
+                             0,1,&hostRead,0,nullptr,0,nullptr);
     }
     VKCHECK(vkEndCommandBuffer(cmd));
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -823,6 +827,7 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         submit.pWaitDstStageMask=&waitStage;
         submit.pSignalSemaphores=&complete[idx];
     }
+    VKCHECK(vkResetFences(device,1,&fence));
     VKCHECK(vkQueueSubmit(queue,1,&submit,fence));
     if(window) {
         VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};

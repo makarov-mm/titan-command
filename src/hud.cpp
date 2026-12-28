@@ -3,6 +3,8 @@
 
 #ifdef __APPLE__
 #include <CoreText/CoreText.h>
+#include <memory>
+#include <type_traits>
 #else
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -107,23 +109,26 @@ char32_t nextLetter(std::string_view& text) {
 }
 
 #ifdef __APPLE__
+template<class T> auto ownedCF(T value) {
+    if(!value) throw std::runtime_error("Cannot allocate HUD font resources");
+    return std::unique_ptr<std::remove_pointer_t<T>,decltype(&CFRelease)>(value,&CFRelease);
+}
 // Core Text resolves fallback fonts per scalar, including Cyrillic and symbols.
 std::vector<uint32_t> renderLetters(Hud& hud) {
     std::vector<uint32_t> pixels(Atlas::width*sheetHeight);
-    auto space=CGColorSpaceCreateDeviceRGB();
-    auto ctx=CGBitmapContextCreate(pixels.data(),Atlas::width,sheetHeight,8,Atlas::width*4,
-                                   space,kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    if(!ctx) throw std::runtime_error("Cannot allocate the HUD character sheet");
+    auto space=ownedCF(CGColorSpaceCreateDeviceRGB());
+    auto context=ownedCF(CGBitmapContextCreate(pixels.data(),Atlas::width,sheetHeight,8,Atlas::width*4,
+                                              space.get(),kCGImageAlphaPremultipliedLast));
+    auto ctx=context.get();
     CGContextSetRGBFillColor(ctx,1,1,1,1);
     CGContextSetShouldSmoothFonts(ctx,false);
     for(int face=0;face<2;++face) {
-        auto base=CTFontCreateWithName(face?CFSTR("HelveticaNeue-Bold"):CFSTR("HelveticaNeue-Medium"),38,nullptr);
+        auto base=ownedCF(CTFontCreateWithName(face?CFSTR("HelveticaNeue-Bold"):CFSTR("HelveticaNeue-Medium"),38,nullptr));
         for(int i=0;i<glyphCount;++i) {
             const UniChar ch=UniChar(letterAt(i));
-            auto str=CFStringCreateWithCharacters(nullptr,&ch,1);
-            auto font=CTFontCreateForString(base,str,CFRangeMake(0,1));
-            CFRelease(str);
+            auto str=ownedCF(CFStringCreateWithCharacters(nullptr,&ch,1));
+            auto fallback=ownedCF(CTFontCreateForString(base.get(),str.get(),CFRangeMake(0,1)));
+            auto font=fallback.get();
             CGGlyph glyph{};
             CTFontGetGlyphsForCharacters(font,&ch,&glyph,1);
             const float advance=CTFontGetAdvancesForGlyphs(font,kCTFontOrientationHorizontal,&glyph,nullptr,1);
@@ -134,13 +139,10 @@ std::vector<uint32_t> renderLetters(Hud& hud) {
             CGContextClipToRect(ctx,CGRectMake(x,sheetHeight-y-cellHeight,cellWidth,cellHeight));
             CTFontDrawGlyphs(font,&glyph,&origin,1,ctx);
             CGContextRestoreGState(ctx);
-            CFRelease(font);
             const int w=std::min(cellWidth,(int(std::ceil(advance))+11)&~3);
             hud.glyphs[face][i]={float(x),float(y),float(w),float(cellHeight),advance};
         }
-        CFRelease(base);
     }
-    CGContextRelease(ctx);
     return pixels;
 }
 #else

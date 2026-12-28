@@ -96,6 +96,27 @@ void groundQueue() {
     b.step();
     require(!b.repairQueue(pad) && !b.carrierCount(0) && b.find(c)->repairPad<0,"withdraw sold bay");
 }
+void rescuedHarvester() {
+    for(bool mining:{true,false}) {
+        Battle b;
+        developed(b,Arena::Pier);
+        b.autoplay={};
+        b.units={b.units[6]};
+        const int id=b.units.front().id;
+        b.stop({id});
+        add(b,Structure::Repair);
+        auto& truck=b.units.front();
+        truck.hp=truck.maxHp*.2f;
+        truck.gathering=mining;
+        truck.cargo=15;
+        b.credits[0]=0;
+        until(b,25,[&]{return !b.find(id);},"harvester pickup");
+        until(b,55,[&]{return b.find(id) && b.find(id)->repairPad<0;},"harvester released");
+        require(b.find(id)->gathering==mining,"airlift preserves mining intent");
+        if(mining) until(b,60,[&]{return b.find(id)->cargo==0 && b.credits[0]>=15;},"deliver rescued cargo");
+        else require(b.find(id)->cargo==15 && b.find(id)->path.empty(),"parked harvester stays idle");
+    }
+}
 void airlift() {
     auto b=yard();
     const int pad=add(b,Structure::Repair);
@@ -189,6 +210,7 @@ void emergencyLanding() {
 }
 }
 int main() {
+    rescuedHarvester();
     convoy();
     groundQueue();
     airlift();

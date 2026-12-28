@@ -70,7 +70,9 @@ struct Window {
         NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
 
     explicit Window(const Options& opts) {
-        auto area=NSScreen.mainScreen.visibleFrame;
+        auto screen=NSScreen.mainScreen;
+        if(!screen) throw std::runtime_error("No display available");
+        auto area=screen.visibleFrame;
         auto rect=NSMakeRect(0,0,std::min<double>(opts.width,area.size.width-24),
                                   std::min<double>(opts.height,area.size.height-52));
         win=[[TitanWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
@@ -98,7 +100,9 @@ struct Window {
         unlock();
         if(request) {
             saved=win.frame;
-            const NSRect frame=win.screen.frame;
+            auto screen=win.screen ?: NSScreen.mainScreen;
+            if(!screen) return;
+            const NSRect frame=screen.frame;
             NSApp.presentationOptions=NSApplicationPresentationAutoHideMenuBar|NSApplicationPresentationAutoHideDock;
             win.styleMask=NSWindowStyleMaskBorderless;
             [win setFrame:frame display:YES];
@@ -123,7 +127,15 @@ struct Window {
             if(CGAssociateMouseAndMouseCursorPosition(false)==kCGErrorSuccess) {
                 [NSCursor hide];
                 locked=true;
-                if(c.cursor.x<0 || c.cursor.y<0) c.pointer(c.camera.origin());
+                // Keep the first click in this window after switching displays.
+                // AppKit uses a bottom-left origin, Quartz uses the primary top edge.
+                if(!NSPointInRect(NSEvent.mouseLocation,win.frame)) {
+                    auto primary=NSScreen.screens.firstObject;
+                    if(primary) CGWarpMouseCursorPosition(CGPointMake(NSMidX(win.frame),
+                        NSMaxY(primary.frame)-NSMidY(win.frame)));
+                }
+                if(c.cursor.x<0 || c.cursor.y<0 || c.cursor.x>=c.camera.width || c.cursor.y>=c.camera.height)
+                    c.pointer(c.camera.origin());
             }
         }
         focused=active;
@@ -206,10 +218,10 @@ struct Window {
         auto flags=NSEvent.modifierFlags;
         if(c.panel!=Panel::None || (flags&NSEventModifierFlagControl)) return;
         auto move=edgeScroll(c);
-        if(held['D'] || held[VK_RIGHT]) move.x=1;
-        if(held['A'] || held[VK_LEFT]) move.x=-1;
-        if(held['W'] || held[VK_UP]) move.y=-1;
-        if(held['S'] || held[VK_DOWN]) move.y=1;
+        const bool right=held['D'] || held[VK_RIGHT],left=held['A'] || held[VK_LEFT];
+        const bool down=held['S'] || held[VK_DOWN],up=held['W'] || held[VK_UP];
+        if(right || left) move.x=float(right)-float(left);
+        if(down || up) move.y=float(down)-float(up);
         c.camera.scroll(move,elapsed*c.profile.prefs.panSpeed*.01f,flags&NSEventModifierFlagShift);
     }
 };
@@ -224,7 +236,9 @@ void run(const Options& opts,const fs::path& root) {
     prepareGame(c,renderer,opts,root);
     if(!window) return;
     auto win=window->win;
-    if(opts.benchmark && opts.windowed) [win orderFront:nil];
+    // A background drawable has no presentation timestamp. Keep the
+    // requested benchmark visible without taking keyboard focus.
+    if(opts.benchmark && opts.windowed) [win orderFrontRegardless];
     else if(opts.smoke) [win orderBack:nil];
     else {
         window->display(c.profile.prefs.fullscreen);

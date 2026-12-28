@@ -307,7 +307,8 @@ bool Battle::clearFire(Vec3 a,Vec3 b,int source,int target) const {
             if (intersects(a,b,{center(bld),spec(bld.type).half},0)) return false;
             continue;
         }
-        if (i<citySiteCount && (target==cityTargetBase+int(i) || !coverActive(int(i)))) continue;
+        if (i<citySiteCount && (target==cityTargetBase+int(i) || source==cityTargetBase+int(i) ||
+                               !coverActive(int(i)))) continue;
         if (intersects(a,b,obstacles[i],0)) return false;
     }
     return terrainClear(arena,a,b);
@@ -725,8 +726,12 @@ bool Battle::launch(Building& b,Job& job) {
         for(const auto& u:units) if(air(u)==(b.type==Structure::Helipad)) taken.push_back(u.pos);
         const auto m=b.type==Structure::Helipad?Mobility::Air:
             (job.role==Role::Custom || job.role==Role::Harvester) && job.design.drive==3?Mobility::Hover:Mobility::Land;
-        dest=slot(productionExit(b),taken,m);
-        if(!passable(dest,m)) return false;
+        if(b.type==Structure::Factory) {
+            if(!launchSlot(productionExit(b),taken,m,dest)) return false;
+        } else {
+            dest=slot(productionExit(b),taken,m);
+            if(!passable(dest,m)) return false;
+        }
     }
     deploy(job.role,b.team,dest,job.design,std::move(job.planName));
     auto& u=units.back();
@@ -1610,8 +1615,8 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         if (u.ready[i]>ticks) continue;
         const bool laser=(i ? u.kit.right : u.kit.left)!=0;
         const Vec3 start=i ? pose.gun : pose.gunLeft;
-        u.ready[i]=ticks+(laser ? 25 : 8);
         if (!clearFire(centerOfUnit(u),start,u.id,targetId) || !clearFire(start,hit,u.id,targetId)) continue;
+        u.ready[i]=ticks+(laser ? 25 : 8);
         effects.push_back({laser?Fx::Laser:Fx::Bullet,start,hit,u.team,0,laser?.16f:.09f});
         strike(u.role==Role::Strider?38.f:laser?20.f:6.f,!laser);
         (i ? u.recoilRight : u.recoil)=1;
@@ -1621,8 +1626,8 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         lob(u,pose.missile,hit,targetId);
         u.ready[2]=ticks+6*tickRate;
     } else {
-        u.ready[2]=ticks+5*tickRate;
         if (!clearFire(pose.missile,hit,u.id,targetId)) return;
+        u.ready[2]=ticks+5*tickRate;
         for (float x : {-1.5f,-.5f,.5f,1.5f}) {
             const Vec3 offset=forward(u.yaw+tau*.25f)*x;
             effects.push_back({Fx::Rocket,pose.missile+offset,hit+offset,u.team,0,.24f});
@@ -1665,13 +1670,20 @@ void Battle::updateEffects() {
     for (auto& e:effects) {
         e.age+=dt;
         if (e.kind!=Fx::Shell || e.age<e.duration) continue;
+        // Only the volume containing the detonation may be crossed by the
+        // blast. The original target may have disappeared during flight.
+        int origin=-1;
+        for(const auto& b:buildings)
+            if(intersects(e.to,e.to,{center(b),spec(b.type).half},0)) {origin=b.id;break;}
+        if(origin<0) for(int i=0;i<citySiteCount;++i)
+            if(city[i].hp>0 && intersects(e.to,e.to,obstacles[i],0)) {origin=cityTargetBase+i;break;}
         const bool bomb=e.role==Role::Helicopter;
         const float radius=bomb?14.f:18.f;
         const float damage=e.shotPower*(bomb?245.f:e.role==Role::Bastion?490.f:180.f);
         for (Unit& v:units) if (!allied(v.team,e.team)) {
             if(v.role==Role::Submarine && !canSeeUnit(e.team,v)) continue;
             const float dist=length(v.pos-e.to);
-            if (dist<radius && visible(e.to,centerOfUnit(v)))
+            if (dist<radius && clearFire(e.to,centerOfUnit(v),origin,v.id))
                 dealDamage(e.shooter,e.team,v.id,damage*(1-dist/radius));
         }
         for (auto& b:buildings) if (!allied(b.team,e.team)) {
@@ -1680,10 +1692,10 @@ void Battle::updateEffects() {
             const auto half=spec(b.type).half;
             const float vertical=std::max(0.f,std::abs(e.to.y-center(b).y)-half.y);
             const float dist=std::hypot(distanceTo(e.to,b),vertical);
-            if (dist<radius && clearFire(e.to,center(b),-1,b.id))
+            if (dist<radius && clearFire(e.to,center(b),origin,b.id))
                 dealDamage(e.shooter,e.team,b.id,damage*(1-dist/radius));
         }
-        blastCity(e.to,radius,damage,e.team,e.shooter);
+        blastCity(e.to,radius,damage,e.team,e.shooter,origin);
         e={Fx::Explosion,e.to,e.to,e.team,0,.48f};
     }
     retireEffects(dt);

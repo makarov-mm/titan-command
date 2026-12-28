@@ -107,6 +107,26 @@ void coastalGuns() {
     run(b,5);
     check(gun.target==-1,"gun releases lock when the submarine dives");
 }
+void dropshipOverWater() {
+    for(bool returns:{true,false}) {
+        Battle b;
+        clear(b);
+        const auto p=lane(b);
+        b.units={make(Role::Rifleman,1000,0,p),make(Role::Dropship,1001,0,p+Vec3{0,0,16})};
+        check(b.embark({1000},1001),"reserve dropship seat");
+        b.units[1].pos={540,24,0};
+        run(b,tickRate);
+        check(b.find(1000)->boarding==1001,"keep seat over temporary obstruction");
+        if(returns) {
+            b.units[1].pos=b.units.front().pos+Vec3{0,24,0};
+            b.step();
+            check(!b.find(1000) && passengerCount(*b.find(1001))==1,"board after flyover");
+        } else {
+            run(b,6*tickRate);
+            check(b.find(1000)->boarding<0,"release seat when no landing is possible");
+        }
+    }
+}
 void transport(Role role) {
     Battle b;
     clear(b);
@@ -205,6 +225,7 @@ void siege() {
 }
 }
 int main() {
+    dropshipOverWater();
     cloak();
     coastalGuns();
     capacity();

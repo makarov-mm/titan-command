@@ -587,6 +587,13 @@ void Dx12::populate(const Frame& frame,UINT flight) {
     auto view=frame.scene;
     view.viewport.z*=float(height)/sceneH;
     view.grid.w=1.f/shadowDim;
+    if(shadowDim!=shadowSize) {
+        const float halfMap=.5f*shadowDim;
+        for(int axis:{0,1}) {
+            float& offset=view.light.col[3][axis];
+            offset=std::round(offset*halfMap)/halfMap;
+        }
+    }
     if(!frame.ground.empty())
         view.reconnaissance={frame.ground.front().z,frame.ground.front().w,0,0};
     write(f.uniforms,&view,sizeof(view));

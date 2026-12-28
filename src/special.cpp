@@ -65,6 +65,7 @@ bool Battle::embark(const std::vector<int>& ids,int transportId) {
         if(path.empty()) continue;
         stop({u.id});
         u.boarding=transportId;
+        u.boardingBlockedUntil=0;
         u.nextPath=ticks+tickRate/2;
         u.path=std::move(path);
         --seats;
@@ -88,7 +89,11 @@ void Battle::updateBoarding() {
             u.nextPath=ticks+tickRate/2;
             if(!u.path.empty() && atRamp(*this,*transport,u.path.back())) continue;
             u.path=boardingRoute(u,*transport);
-            if(u.path.empty()) u.boarding=-1;
+            // A Dropship can temporarily cross water or a rooftop.
+            if(!u.path.empty()) u.boardingBlockedUntil=0;
+            else if(transport->role!=Role::Dropship) u.boarding=-1;
+            else if(!u.boardingBlockedUntil) u.boardingBlockedUntil=ticks+5*tickRate;
+            else if(ticks>=u.boardingBlockedUntil) u.boarding=-1;
             continue;
         }
         u.boarding=u.target=u.focus=-1;

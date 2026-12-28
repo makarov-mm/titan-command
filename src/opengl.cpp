@@ -15,7 +15,7 @@ namespace tc {
 namespace {
 // WGL exports only GL 1.1 directly. Load the remaining 4.3 functions on
 // the current context as in Octane Rivals, with no external GL loader.
-constexpr GLenum array=0x8892,element=0x8893,uniformBuffer=0x8a11,storage=0x90d2,
+constexpr GLenum array=0x8892,element=0x8893,uniformBuffer=0x8a11,
     fb=0x8d40,colour=0x8ce0,zbuffer=0x8d00,depth32=0x8cac,tex=GL_TEXTURE_2D,
     renderbuffer=0x8d41,drawFB=0x8ca9,readFB=0x8ca8;
 void check(bool valid,const std::string& stage) {
@@ -48,6 +48,7 @@ struct GL final:Backend {
 #undef DECL
 #ifdef __APPLE__
     NSOpenGLContext* context{};
+    NSOpenGLView* glView{};
     GLuint grid{};
     GLint maxGrid{};
 #else
@@ -64,7 +65,8 @@ struct GL final:Backend {
     Program shadow,reflection,scene,hud;
     ~GL() override {
 #ifdef __APPLE__
-        [NSOpenGLContext clearCurrentContext];
+        if(context && NSOpenGLContext.currentContext==context) [NSOpenGLContext clearCurrentContext];
+        [glView removeFromSuperview];
         [context clearDrawable];
     }
 #else
@@ -129,7 +131,7 @@ struct GL final:Backend {
     }
     // GL_SAMPLES gives the exact renderbuffer counts for each format.
     // The global limit alone does not guarantee a matching color/depth pair.
-    int sampleMask(GLenum format) {
+    int sampleMask([[maybe_unused]] GLenum format) {
 #ifdef __APPLE__
         // GL 4.1 lacks glGetInternalformativ. sceneTarget verifies each pair.
         GLint limit{};
@@ -150,6 +152,11 @@ struct GL final:Backend {
         // Release both large attachments before allocating their replacements.
         BindFramebuffer(fb,targets[2]);
         if(samples>1)DeleteRenderbuffers(2,multi);
+        else if(supported && w>0 && glIsTexture(maps[2])) {
+            // Release the single-sample depth storage before retrying MSAA.
+            glDeleteTextures(1,&maps[2]);
+            glGenTextures(1,&maps[2]);
+        }
         samples=1;
         if(supported) {
             BindFramebuffer(fb,resolved);
@@ -168,6 +175,7 @@ struct GL final:Backend {
                 }
                 const auto status=CheckFramebufferStatus(fb);
                 const auto error=glGetError();
+                if(error) while(glGetError()!=GL_NO_ERROR) {}
                 if(!error && status==0x8cd5) {
                     samples=n;
                     break;
@@ -196,6 +204,7 @@ struct GL final:Backend {
         if(!hidden) {
             auto parent=(__bridge NSView*)r.window;
             auto view=[[NSOpenGLView alloc] initWithFrame:parent.bounds pixelFormat:format];
+            glView=view;
             check(view!=nil,"cannot create OpenGL view");
             view.wantsBestResolutionOpenGLSurface=YES;
             view.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
@@ -299,17 +308,20 @@ struct GL final:Backend {
         if(!f.ground.empty())view.reconnaissance={f.ground.front().z,f.ground.front().w,0,0};
         BindBuffer(uniformBuffer,buffers[3]);BufferData(uniformBuffer,sizeof(view),&view,0x88e0);
         BindBufferBase(uniformBuffer,0,buffers[3]);
+        const Vec4 empty{};
+        const auto marks=f.ground.empty()?&empty:f.ground.data();
 #ifdef __APPLE__
         check(f.ground.size()<=size_t(maxGrid),"terrain data exceeds texture buffer limit");
         ActiveTexture(GL_TEXTURE3);
         glBindTexture(GL_TEXTURE_BUFFER,grid);
         BindBuffer(GL_TEXTURE_BUFFER,buffers[4]);
         BufferData(GL_TEXTURE_BUFFER,std::max<size_t>(16,f.ground.size()*sizeof(Vec4)),
-            f.ground.empty()?nullptr:f.ground.data(),GL_STREAM_DRAW);
+            marks,GL_STREAM_DRAW);
         glTexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32F,buffers[4]);
 #else
+        constexpr GLenum storage=0x90d2;
         BindBuffer(storage,buffers[4]);BufferData(storage,std::max<size_t>(16,f.ground.size()*sizeof(Vec4)),
-            f.ground.empty()?nullptr:f.ground.data(),0x88e0);
+            marks,0x88e0);
         BindBufferBase(storage,3,buffers[4]);
 #endif
         glEnable(GL_DEPTH_TEST);glEnable(GL_POLYGON_OFFSET_FILL);

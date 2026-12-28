@@ -193,7 +193,7 @@ struct Unit {
     // Transport occupants retain their ID, health and cooldowns but do not
     // participate in world queries, combat, capture or observation.
     std::vector<Unit> passengers;
-    int boarding{-1};
+    int boarding{-1}, boardingBlockedUntil{};
     int revealedUntil{};
     unsigned char sonarContacts{};
     float deployment{};
@@ -406,7 +406,13 @@ private:
     // Bits for each mode at one-third build-cell intervals. Edges are checked
     // against continuous shore distances and the actual obstacle footprints.
     std::vector<unsigned char> navigation;
-    std::vector<std::array<unsigned short,3>> regions;
+    // Component labels depend only on the current graph and travel mode.
+    mutable std::array<std::vector<unsigned short>,3> regions;
+    mutable std::vector<int> flood;
+    const std::vector<unsigned short>& components(int mode) const;
+    std::vector<unsigned char> sightBuffer,closeBuffer;
+    mutable std::vector<titan::Vec4> packedFog;
+    mutable int packedAt{-1};
     std::vector<std::array<unsigned char,3>> links;
     std::vector<std::vector<int>> movementBins;
     std::vector<titan::Cover> obstacles;
@@ -431,7 +437,7 @@ private:
 
     void initCity();
     void updateCity();
-    void blastCity(Vec3 point,float radius,float damage,int team,int source);
+    void blastCity(Vec3 point,float radius,float damage,int team,int source,int origin);
     bool cityHostile(int team,int id) const;
     Vec3 cityAim(int index,Vec3 from) const;
     void buildGraph();
@@ -440,6 +446,7 @@ private:
     std::vector<Vec3> firingPosition(const Unit& u, Vec3 hit, int target, float reach) const;
     bool dispatchToRally(Building& site,Unit& unit);
     bool launch(Building& b, Job& job);
+    bool launchSlot(Vec3 exit,const std::vector<Vec3>& taken,Mobility mode,Vec3& dest) const;
     Vec3 slot(Vec3 desired, const std::vector<Vec3>& taken, Mobility m=Mobility::Land) const;
     void deploy(Role role, int team, Vec3 position, Design d={}, std::string planName={});
     void place(Structure type, int team, Vec3 position, bool complete);

@@ -187,7 +187,8 @@ bool Mixer::mix(float* stereo,unsigned frames) {
     }
     // The title loop has a separate stereo bus. Leaving the front end
     // releases it over one second, preserving the playhead for Resume.
-    if (!muted && master>0 && music>0 && (onTitle || fade>0) && track.size()>=2) {
+    if(muted || master<=0 || music<=0) fade=0;
+    else if ((onTitle || fade>0) && track.size()>=2) {
         active=true;
         const float delta=(onTitle?1.f:-1.f)/rate;
         for(unsigned i=0;i<frames;++i) {
@@ -212,7 +213,7 @@ void Mixer::disconnect(std::uint64_t now) {
 
 void Mixer::mute(bool value) {
     muted=value;
-    if (value) voices={};
+    if (value) { voices={}; fade=0; }
 }
 } // namespace sound
 
@@ -416,6 +417,7 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music) {
     std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
+    if(!m.master || !m.music) m.fade=0;
     const bool start=m.onTitle && !m.muted && m.master && m.music;
     lock.unlock();
     if(start) impl_->startOutput();

@@ -18,7 +18,7 @@ inline constexpr int cardCount(Tab tab) {
     return 0;
 }
 inline constexpr const char* difficulties[]={"Easy","Normal","Hard"};
-inline constexpr const char* tactics[]={"Balanced","Fortress","Economy","Rush"};
+inline constexpr const char* tactics[]={"Balanced tactics","Fortress","Economy","Rush"};
 enum OptionRow {
     OptLanguage, OptDisplay, OptGraphics, OptRays,
 #ifdef __APPLE__

@@ -29,7 +29,7 @@ struct SurfaceVertex {
     nointerpolation float4 params:TEXCOORD3;
     float3 local:TEXCOORD4;
     float3 face:TEXCOORD5;
-    float2 clipXY:TEXCOORD6;
+    float3 clipXYW:TEXCOORD6;
 };
 float4 shadowVS(float3 p:POSITION):SV_Position {
     float4 q=mul(light,mul(model,float4(p,1)));
@@ -63,7 +63,7 @@ SurfaceVertex sceneVS(float3 p:POSITION,float4 n:NORMAL,float2 uv:TEXCOORD,float
     if(dot(columns[0],yz)<0) vnormal=-vnormal;
     v.world=w.xyz;
     v.position=mul(view,w);
-    v.clipXY=v.position.xy;
+    v.clipXYW=v.position.xyw;
     v.position.y*=-1;
     v.n=float4(dot(vnormal,vnormal)>1.e-16?normalize(vnormal):n.xyz,n.w);
     v.tint=livery(color,properties);
@@ -132,8 +132,10 @@ float shadowAt(float3 p,float3 n) {
 float3 team(float owner) {
     return owner<-.5?float3(1.,.51,.075):paint[clamp(int(owner),0,7)].lamp.rgb;
 }
+// Interpolate clip W alongside XY. It is one at the camera focus plane.
+static float metresPerPixel;
 float band(float r,float width) {
-    return 1.-smoothstep(width,width+viewport.z,abs(r));
+    return 1.-smoothstep(width,width+metresPerPixel,abs(r));
 }
 #include "overlay.hlsli"
 #include "land.hlsli"
@@ -141,6 +143,8 @@ float band(float r,float width) {
 #include "dxr.hlsli"
 #endif
 float4 scenePS(SurfaceVertex input):SV_Target {
+    float clipW=max(input.clipXYW.z,1.e-4);
+    metresPerPixel=viewport.z*clipW;
     const float3 world=input.world, localPos=input.local, localNormal=input.face;
     const float4 n=input.n,tint=input.tint,params=input.params;
     if(params.y<0.) {
@@ -154,6 +158,7 @@ float4 scenePS(SurfaceVertex input):SV_Target {
     int arena=int(sun.w+.5);
     bool mech=params.x==1.;
     bool sea=params.x==2.;
+    bool water=false;
     bool deck=!mech && !sea && m==16;
     float3 N=normalize(n.xyz);
     float3 geometric=N;
@@ -164,7 +169,7 @@ float4 scenePS(SurfaceVertex input):SV_Target {
     float spec=.055, gloss=32.,ao=max(.2,n.w);
     float2 p=world.xz;
     float2 q=p+world.y*float2(.37,.84);
-    float detail=1.-smoothstep(.21,.88,viewport.z);
+    float detail=1.-smoothstep(.21,.88,metresPerPixel);
     float grain=(gritNoise(q*1.67)-.5)*detail;
     float stains=lerp(.28+.44*gritNoise(q*.018),.45*gritNoise(q*.065)+.3*gritNoise(q*.27)+.25*gritNoise(q*1.25),detail);
     if(params.x==6.) {
@@ -195,7 +200,7 @@ float4 scenePS(SurfaceVertex input):SV_Target {
             float2 uv=face.y>.65?localPos.xz:face.z>face.x?localPos.xy:localPos.zy;
             float patina=gritNoise(uv*1.13);
             float scuffs=gritNoise(uv*float2(.89,6.42));
-            float close=1.-smoothstep(.08,.34,viewport.z);
+            float close=1.-smoothstep(.08,.34,metresPerPixel);
             float chipped=smoothstep(.68,.91,.58*scuffs+.42*patina)*close;
             base=lerp(base*(.9+.23*patina),float3(.315,.331,.358),chipped*.47);
             gloss=53.+38.*patina;
@@ -204,13 +209,13 @@ float4 scenePS(SurfaceVertex input):SV_Target {
         base*=1.16;
         emission+=max(0.,params.y)*float3(.4,.13,.04);
     } else if(m==254 && params.x==0.) {
-        base=channel(p,32.*n.w,arena,stains,N);
-        spec=n.w>0.?.127:.12;
-        gloss=n.w>0.?275.:38.;
+        base=channel(p,32.*n.w,arena,stains,N,water);
+        spec=water?.127:.12;
+        gloss=water?275.:38.;
         ao=1.;
-        markings(p,base,emission,ao,N,n.w>0.);
+        markings(p,base,emission,ao,N,water);
     } else if(sea) {
-        base=channel(p,32.,arena,stains,N);
+        base=channel(p,32.,arena,stains,N,water);
         spec=.13;
         gloss=136.;
         ao=1.;
@@ -343,7 +348,7 @@ float4 scenePS(SurfaceVertex input):SV_Target {
         result+=env*spec*(.09+.61*fresnel)*ao*(.49+.51*sunlight);
     }
 #ifdef TC_DXR
-    if(sea || (m==254 && params.x==0.) || film>.04) result=dxrWater(world,N,V,result,film);
+    if(water || film>.04) result=dxrWater(world,N,V,result,film);
 #endif
     if(mech) result+=float3(.26,.39,.5)*edge*.26;
     if(params.x==3.) result+=max(0.,params.y)*float3(.51,.16,.07);
@@ -360,7 +365,7 @@ float4 scenePS(SurfaceVertex input):SV_Target {
     // ultrawide displays and at the corners of the battlefield.
     float horizon=smoothstep(grid.x+45.,grid.x+534.,max(abs(p.x),abs(p.y)));
     result=lerp(result,float3(.014,.034,.052),params.x==7.?1.:horizon);
-    float2 screen=input.clipXY*(.5*input.position.w);
+    float2 screen=input.clipXYW.xy*(.5/clipW);
     result*=1.-.34*dot(screen,screen);
     // Gentle highlight roll-off with a blue-black toe.
     result=max(float3(.002,.002,.002),result-.008);

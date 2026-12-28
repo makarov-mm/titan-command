@@ -1,4 +1,4 @@
-# Titan Command 0.11 field guide
+# Titan Command 0.13.1 field guide
 
 **Destroy or capture every completed enemy headquarters.** Everyone uses the same equipment. Build a Radar and a Technology center to unlock advanced designs. There is no separate research queue, army limit or cap on production orders.
 
@@ -65,6 +65,10 @@ Open **Settings** from the main menu or the pause menu. Click the arrows beside 
 
 Choose a mode and restart Titan Command. **Automatic** is the default.
 
+On macOS, choose Metal or OpenGL 4.1. Metal offers **Off**, **Balanced** and **Full resolution** ray tracing on supported hardware. Balanced adjusts scene and lighting resolution to target 60 FPS. The interface stays at the display resolution. MSAA can be changed independently. OpenGL uses raster lighting.
+
+Windows modes are listed below.
+
 | Mode | Behavior |
 |---|---|
 | Automatic | Tries Vulkan first on higher-performance hardware and DX11 first on integrated or low-memory adapters. If Vulkan fails to start, it tries DX11. If DX11 fails, it tries WARP. |
@@ -115,8 +119,10 @@ With a powered Radar, the minimap tracks enemies your team can currently see. Wi
 | Powered Radar | 202 m |
 | Headquarters | 157 m |
 | Flanker | 151 m |
-| Aircraft | 143 m |
-| Ships | 127 m |
+| Warden and Bomber | 143 m |
+| Gunboat and Corvette | 127 m |
+| Submarine | 120 m |
+| Dropship, Carrier and Landing craft | 110 m |
 | Harvester | 92 m |
 | Other units | 110 m or their current weapon range plus 20 m, whichever is greater |
 | Wall | No sight of its own |
@@ -161,9 +167,9 @@ Hover over the picture on a **Base**, **Defense**, **Units** or **Designs** card
 | Radar | Technology center, Missile battery, Marksman, Artillery and Corvette. Enables a second land laser, the howitzer, heavy ship deck, naval missiles and aircraft laser. |
 | Radar and Technology center | Reactor, Jammer, Bastion, Strider and Bomber. Enables mobile jammers on land and at sea, heavy airframes and bomb racks on either airframe. |
 
-Each unit also needs its own production building, listed below. Only your completed, enabled buildings count. You can preview and save a locked design in the Workshop. Its entire card stays locked until you meet every requirement.
+Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
 
-Losing, selling or switching off your last prerequisite locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects production speed and sensors but preserves technology access while the prerequisites remain enabled. The opening army includes two Marksmen and an Artillery vehicle even before you build a Radar.
+Losing, selling or switching off your last prerequisite locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
 
 ## Base structures
 
@@ -323,7 +329,7 @@ Promotion preserves the current health percentage. Repair, lifting, boarding and
 
 The first completed **Repair pad** brings one free Carrier. Each additional pad adds one. Idle Carriers stay in reserve outside the playable map. They fly automatically and cannot be selected as part of the army. Point to a pad to check its queue and the available and total Carrier counts.
 
-A powered pad can dispatch an aircraft when a ground or hover vehicle falls to **30% health or less**. The most badly damaged eligible vehicle gets priority. The Carrier flies in from the boundary, picks up the vehicle and carries it under the lift frame. It prefers a pad with no other reservations, including refits. With all pads occupied, loaded aircraft wait overhead and can divert when another bay becomes available. A truck, its minerals and an APC's passengers travel with the vehicle.
+A powered pad can dispatch an aircraft when a ground or hover vehicle falls to **30% health or less**. The most badly damaged eligible vehicle gets priority. The Carrier flies in from the boundary, picks up the vehicle and carries it under the lift frame. It prefers a pad with no other reservations, including refits. With all pads occupied, loaded aircraft wait overhead and can divert when another bay becomes available. A Harvester keeps its cargo and resumes its previous mining order once clear of the pad or after an emergency drop. A stopped Harvester stays idle. An APC keeps its passengers.
 
 Protect the flight from rockets and armed drones. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra aircraft from **Units** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
 
@@ -331,7 +337,7 @@ Select one or several damaged vehicles and **right-click your completed Repair p
 
 ## Troop transports
 
-Select Riflemen, Rocketeers, Engineers, Medics or Heavy infantry and right-click a friendly transport you own. The nearest troops take the available seats. Troops walk to the vehicle before boarding. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
+Select Riflemen, Rocketeers, Engineers, Medics or Heavy infantry and right-click a friendly transport you own. The nearest troops take the available seats. Troops walk to the vehicle before boarding. If a Dropship crosses inaccessible terrain, troops keep their seat reservations for up to five seconds while looking for a new approach. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
 
 Select a loaded vehicle and press **U** or click **Unload**. An APC needs a clear path beside it, a Dropship needs open land underneath or nearby, and a Landing craft needs an accessible beach within 22 m. Troops without a legal landing spot stay aboard. Move the transport and try again. A transport destroyed with passengers aboard loses the entire load.
 
@@ -371,7 +377,7 @@ Armed units can also right-click a visible apartment block to open a path. Shell
 2. Select that single vehicle and Ctrl + right-click a completed Repair pad. Alternatively, open **Designs** and select **Refit** to use an available pad automatically.
 3. Pick a compatible saved design. In refit mode the card shows the conversion price. The vehicle travels to the pad, waits its turn and spends **six seconds** fitting the new equipment. It keeps its identity, command groups, chassis speed and health.
 
-The price is 20 credits for labor plus the cost of each changed mount. A rotary gun costs 10, a laser 25, rockets 30, a howitzer 65 and a jammer 100. For example, replacing one rotary gun with a laser costs 45 credits. Losing power or a technology pauses work. **B** cancels the refit and refunds the payment. Losing the pad also refunds the job if the vehicle survives. A refit preserves existing damage. Order repairs separately.
+The price is 20 credits for labor plus the cost of each changed mount. A rotary gun costs 10, a laser 25, rockets 30, a howitzer 65 and a jammer 100. For example, replacing one rotary gun with a laser costs 45 credits. Losing power or a technology pauses work. While a prerequisite is missing, other vehicles can use the bay. A repair already in progress finishes before the refit resumes. **B** cancels the refit and refunds the payment. Losing the pad also refunds the job if the vehicle survives. A refit preserves existing damage. Order repairs separately.
 
 ## Terrain and speed
 
@@ -414,7 +420,7 @@ Press **F4** or click **Workshop** below the sidebar queue. Select a single Braw
 2. Enter a name, then save the design. **Enter** also saves. A missing building prevents production but still lets you plan ahead.
 3. In **Designs**, click the picture to order a unit. Hover over the name below the picture and click **Edit** to change the plan. **Save as new** keeps the original too. Removing a design takes two clicks.
 
-Existing units and queued jobs retain their original names and parts. Designs, settings and the selected interface language (**F6**) survive restarts in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Older land and Harvester plans still load.
+Existing units and queued jobs retain their original names and parts. Designs, settings and the selected interface language (**F6**) survive restarts in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. On macOS, the file is in `~/Library/Application Support/TitanCommand/blueprints.txt`. Older land and Harvester plans still load.
 
 ### Harvester plans
 

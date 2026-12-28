@@ -588,6 +588,31 @@ void recovery() {
           "rejected step still allows fire on the same tick");
 }
 
+void weaponObstacles() {
+    Battle b;
+    developed(b);
+    const auto home=b.bases[0];
+    b.units={b.units[0],b.units[7]};
+    b.units[0].pos=home+Vec3{0,0,25};
+    b.units[1].pos=home+Vec3{0,0,-25};
+    BattleFixture::blockedShot(b);
+    check(b.effects.empty() && !b.units[1].incoming,"blocked shot does no damage");
+    check(!b.units[0].ready[0] && !b.units[0].ready[1] && !b.units[0].ready[2],
+          "blocked guns and rack stay ready");
+}
+void buildingBlast() {
+    for(Role role:{Role::Artillery,Role::Bastion,Role::Helicopter}) {
+        Battle b;
+        developed(b);
+        const auto p=b.buildings[1].pos;
+        b.units={b.units[7],b.units[8]};
+        b.units[0].pos=p+Vec3{0,0,12};
+        b.units[1].pos=p+Vec3{0,0,22};
+        BattleFixture::impact(b,p+Vec3{0,6,0},role);
+        check(b.buildings[1].incoming>0 && b.units[0].incoming>0 && !b.units[1].incoming,
+              "building impact reaches nearby units with radial falloff");
+    }
+}
 void artillery() {
     Battle b;
     idle(b);
@@ -750,6 +775,8 @@ void orders() {
 }
 
 int main() {
+    weaponObstacles();
+    buildingBlast();
     for(int i=0;i<titan::arenaCount;++i) defenses(Arena(i));
     alternateTarget();
     technology();

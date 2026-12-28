@@ -25,11 +25,14 @@ struct Metal final:Backend {
     id<MTLCommandQueue> queue;
     CAMetalLayer* layer;
     __weak NSView* windowView;
+    CALayer* previousLayer;
+    bool previouslyLayerBacked{};
     // Alternate CPU-written buffers. GPU-only resources use tracked hazards
     // on one command queue, so submissions may share them.
     struct Submission {
         Command command;
         bool rt{};
+        int quality{};
         Buffer grid,overlay,models;
     } frames[metalFrames];
     struct alignas(256) Model { Mat4 transform; Vec4 params; };
@@ -189,6 +192,8 @@ struct Metal final:Backend {
         if(r.window) {
             NSView* view=(__bridge NSView*)r.window;
             windowView=view;
+            previousLayer=view.layer;
+            previouslyLayerBacked=view.wantsLayer;
             layer=[CAMetalLayer layer];
             layer.device=device;
             layer.pixelFormat=colorFormat;
@@ -235,7 +240,7 @@ struct Metal final:Backend {
         rayPipeline=nil;
         surfacePipeline=nil;
         fadingSurface=fadingScene=upscale=nil;
-        worldColor=worldDepth=worldMulti=nil;
+        worldColor=worldDepth=worldMulti=smallShadow=nil;
         lighting=nil;
         surface=normals=surfaceDepth=visibility=radiance=nil;
         traced=false;
@@ -252,7 +257,7 @@ struct Metal final:Backend {
         const double pixels=double(width)*height;
         auto dims=[&](int limit) {
             double scale=std::min(1.,std::sqrt(limit/pixels));
-            return std::pair{int(std::round(scale*width)),int(std::round(scale*height))};
+            return std::pair{std::max(1,int(std::round(scale*width))),std::max(1,int(std::round(scale*height)))};
         };
         auto [w,h]=dims(upscale?budget.world:width*height);
         auto [x,y]=dims(fullRT?width*height:budget.light);
@@ -368,6 +373,7 @@ struct Metal final:Backend {
         [compute setTexture:shadowTexture atIndex:4];
         [compute setSamplerState:compare atIndex:4];
         [compute setBytes:&view length:sizeof(view) atIndex:0];
+        [compute setBuffer:grid offset:0 atIndex:3];
         rays->bind(compute,vertices,indices);
         [compute dispatchThreads:MTLSizeMake(surface.width,surface.height,1)
             threadsPerThreadgroup:MTLSizeMake(8,8,1)];
@@ -390,9 +396,12 @@ struct Metal final:Backend {
         int next=level;
         if(slow>=3) next=std::max(0,level-1);
         else if(measured>=45 && fast>=40 && level+1<int(std::size(budgets)) &&
-                (worldColor || (level<4 && surface.width<width))) ++next;
+                (worldColor || (level<4 && surface.width<NSUInteger(width)))) ++next;
         if(next!=level) {
+            // A second submission may still be using the old targets.
+            // Ignore its timing instead of stalling the command queue.
             level=next;
+            lastEnd=0;
             try { qualityTargets(); }
             catch(const std::exception& e) { disableRays(e.what()); }
         }
@@ -404,7 +413,7 @@ struct Metal final:Backend {
         [completed waitUntilCompleted];
         frame.command=nil;
         if(completed.status==MTLCommandBufferStatusCompleted) {
-            if(frame.rt && upscale) adapt(completed);
+            if(frame.rt && upscale && frame.quality==level) adapt(completed);
             return true;
         }
         if(!frame.rt) require(false,"GPU execution",completed.error);
@@ -414,6 +423,11 @@ struct Metal final:Backend {
     void drain() { for(auto& frame:frames) finish(frame); }
     ~Metal() override {
         for(auto& frame:frames) [frame.command waitUntilCompleted];
+        NSView* view=windowView;
+        if(view && layer && view.layer==layer) {
+            view.layer=previousLayer;
+            view.wantsLayer=previouslyLayerBacked;
+        }
         if(!presentationTimes) return;
         // A hidden or discarded drawable reports zero. The display callback
         // can outlive the renderer, so it only holds the array, never this.
@@ -456,7 +470,20 @@ struct Metal final:Backend {
         if(rayPipeline) {
             try {
                 if(!rays) rays=std::make_unique<MetalRays>(device);
-                traced=rays->prepare(cmd,f,vertices,indices,slot);
+                auto light=view.light;
+                const bool reduced=upscale && level<2;
+                if(reduced) {
+                    constexpr float halfMap=shadowSize*.25f;
+                    for(int axis:{0,1}) {
+                        float& offset=light.col[3][axis];
+                        offset=std::round(offset*halfMap)/halfMap;
+                    }
+                }
+                traced=rays->prepare(cmd,f,light,vertices,indices,slot);
+                if(traced && reduced) {
+                    view.light=light;
+                    view.grid.w*=2;
+                }
             } catch(const std::exception& e) {
                 cmd=[queue commandBuffer];
                 disableRays(e.what());
@@ -545,12 +572,13 @@ struct Metal final:Backend {
         [cmd commit];
         current.command=cmd;
         current.rt=traced;
+        current.quality=level;
         slot=(slot+1)%metalFrames;
         // Retry a failed first frame or screenshot once with raster lighting.
         if((first || readback) && !finish(current)) return draw(f,path);
         if(readback) {
             auto bytes=static_cast<unsigned char*>(readback.contents);
-            if(stride!=w*4) for(int y=1;y<h;++y) std::memmove(bytes+y*w*4,bytes+y*stride,w*4);
+            if(stride!=size_t(w)*4) for(int y=1;y<h;++y) std::memmove(bytes+y*w*4,bytes+y*stride,w*4);
             try { savePng(path,w,h,bytes); }
             catch(...) { if(!layer) throw; return DrawResult::CaptureFailed; }
         }

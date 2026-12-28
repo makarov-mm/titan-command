@@ -72,6 +72,7 @@ float3 dxrReflection(float3 start,float3 direction,float3 fallback) {
         albedo+=tinted.rgb*weights[i];
         if(tinted.a==17. || tinted.a==15. || tinted.a==21.) lamps+=weights[i];
     }
+    if(asfloat(meta.y)==3. && asfloat(meta.w)<0.) lamps=0.;
     float3 face=mul(localNormal,(float3x3)hit.CommittedWorldToObject3x4());
     face*=rsqrt(max(dot(face,face),1.e-18));
     float diffuse=saturate(dot(face,sun.xyz));

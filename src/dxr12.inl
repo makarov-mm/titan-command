@@ -41,7 +41,7 @@ bool Dx12::buildScene(const Frame& frame,UINT flight) {
         if(!info.ResultDataMaxSizeInBytes) throw std::runtime_error("invalid DXR prebuild size");
         return info;
     };
-    struct Surface { UINT first; float kind,owner,pad; };
+    struct Surface { UINT first; float kind,owner,flags; };
     static_assert(sizeof(Surface)==16 && offsetof(Vertex,color)==28);
     struct Pending { Geometry geo; Address destination; };
     std::vector<Pending> pending;
@@ -55,7 +55,9 @@ bool Dx12::buildScene(const Frame& frame,UINT flight) {
     // Allocate them in 8 MiB slabs to avoid 64 KiB padding per small part.
     for(const auto& draw:frame.draws) {
         auto [first,count]=draw.mesh;
-        if(!draw.shadow || !count) continue;
+        if(!draw.shadow || count<3 || draw.params.x==4.f) continue;
+        if(first%3 || count%3 || (UINT64(first)+count)*sizeof(UINT)>indices.SizeInBytes)
+            throw std::runtime_error("Invalid DXR mesh range");
         const auto& c=draw.model.col;
         if(std::abs(dot(cross(c[0].xyz(),c[1].xyz()),c[2].xyz()))<1.e-12f) continue;
         const UINT64 key=(UINT64(first)<<32)|count;
@@ -97,7 +99,7 @@ bool Dx12::buildScene(const Frame& frame,UINT flight) {
         instance.InstanceMask=255;
         instance.AccelerationStructure=cached->second;
         instances.push_back(instance);
-        materials.push_back({first,draw.params.x,draw.params.z,0});
+        materials.push_back({first,draw.params.x,draw.params.z,draw.params.w});
     }
     if(instances.empty()) return false;
     auto& slot=rays.frame[flight];

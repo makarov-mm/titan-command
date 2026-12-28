@@ -758,6 +758,13 @@ void blueprintTest(Client& c) {
     c.savePlan(true);
     restored.read(path);
     require(restored.plans.size()==3 && restored.plans.back().name=="Hero #4","skip occupied suffixes");
+    c.openWorkshop(0);
+    c.savePlan(false);
+    require(c.profile.plans[0].name=="Hero","editing preserves the original name");
+    c.openWorkshop(1);
+    c.draft.name="Hero";
+    c.savePlan(false);
+    require(c.profile.plans[0].name=="Hero" && c.profile.plans[1].name=="Hero #5","rename avoids collisions");
     fs::remove(path);
 }
 void commandDeck(Client& c) {

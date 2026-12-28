@@ -204,7 +204,15 @@ void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
             auto& load=c.passengers.front();
             load.velocity={};
             load.path.clear();
-            load.attackMove=load.servicing=load.gathering=load.deploying=false;
+            load.attackMove=load.servicing=load.deploying=false;
+            // Keep the mining order through both a repair and an emergency drop.
+            // A stopped truck stays parked. The old route is no longer valid.
+            if(load.role==Role::Harvester) {
+                load.field=-1;
+                load.manualTravel=false;
+                load.returning=load.cargo>0;
+                load.retry=ticks;
+            }
             load.deployment=0;
             load.focus=load.target=load.repairId=load.dock=load.boarding=-1;
             load.extraction=load.serviceTicks=0;
@@ -260,7 +268,8 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
     bool refitting=false;
     for(auto& u:units) {
         if(u.hp<=0 || u.team!=pad.team) continue;
-        if(u.refitPad==pad.id && u.refitTicks>0) refitting=true;
+        if(u.refitPad==pad.id && u.refitTicks>0 && distanceXZ(u.pos,pad.pos)<=20.f &&
+           !partIssue(u.refitDesign,u.team)) refitting=true;
         if(u.repairPad==pad.id && (!first || u.repairSequence<first->repairSequence)) first=&u;
     }
     if(!first) return;
@@ -317,7 +326,8 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
         if(transit(u,u.padExit,24.f)) cancelRepair(u);
         return;
     }
-    if(!running) {u.velocity={}; return;}
+    // A resumed refit waits for the vehicle already on the deck.
+    if(pad.disabled || power[pad.team]<demand[pad.team]) {u.velocity={}; return;}
     // Ships at a coastal pad and aircraft remain alongside the workshop.
     if(ground(u) && !transit(u,center,24.f)) return;
     u.hp=std::min(u.maxHp,u.hp+85.f*dt);

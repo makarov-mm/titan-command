@@ -202,26 +202,33 @@ void Battle::buildGraph() {
         }
     }
 
-    regions.assign(nodeCount,{});
-    std::vector<int> flood;
-    for(int m=0;m<3;++m) {
-        unsigned short region=0;
-        for(int i=0;i<nodeCount;++i) {
-            if(!(navigation[i]&(1<<m)) || regions[i][m]) continue;
-            regions[i][m]=++region;
-            flood.push_back(i);
-            while(!flood.empty()) {
-                const int v=flood.back();
-                flood.pop_back();
-                for(unsigned bits=links[v][m];bits;bits&=bits-1) {
-                    const int n=v+strides[std::countr_zero(bits)];
-                    if(regions[n][m]) continue;
-                    regions[n][m]=region;
-                    flood.push_back(n);
-                }
+    // Keep collision queries current, even between consecutive builds.
+    // Label only the movement modes that need a non-direct route.
+    for(auto& labels:regions) labels.clear();
+}
+
+const std::vector<unsigned short>& Battle::components(int m) const {
+    auto& labels=regions[m];
+    if(!labels.empty()) return labels;
+    labels.resize(nodeCount);
+    flood.clear();
+    unsigned short region=0;
+    for(int i=0;i<nodeCount;++i) {
+        if(!(navigation[i]&(1<<m)) || labels[i]) continue;
+        labels[i]=++region;
+        flood.push_back(i);
+        while(!flood.empty()) {
+            const int v=flood.back();
+            flood.pop_back();
+            for(unsigned bits=links[v][m];bits;bits&=bits-1) {
+                const int n=v+strides[std::countr_zero(bits)];
+                if(labels[n]) continue;
+                labels[n]=region;
+                flood.push_back(n);
             }
         }
     }
+    return labels;
 }
 
 std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
@@ -229,6 +236,7 @@ std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
     if(traversable(from,dest,m)) return {dest};
     if(navigation.empty() || m==Mobility::Air || !passable(dest,m) || !passable(from,m)) return {};
     const int mode=int(m);
+    const auto& labels=components(mode);
     auto anchor=[&](Vec3 p,int component,std::optional<Vec3>& turn) {
         const int x=axis(p.x),z=axis(p.z);
         int nearest=-1;
@@ -237,7 +245,7 @@ std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
             for(int row=std::max(0,z-ring);row<=std::min(side-1,z+ring);++row)
             for(int col=std::max(0,x-ring);col<=std::min(side-1,x+ring);++col) {
                 const int i=row*side+col;
-                if(!regions[i][mode] || (component && regions[i][mode]!=component)) continue;
+                if(!labels[i] || (component && labels[i]!=component)) continue;
                 const float d=distance2(p,cell(i));
                 if(d<best && traversable(p,cell(i),m)) {best=d;nearest=i;}
             }
@@ -251,7 +259,7 @@ std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
             const int row=z+(vertical?s:drift),col=x+(vertical?drift:s);
             if(row<0 || row>=side || col<0 || col>=side) continue;
             const int i=row*side+col;
-            if(!regions[i][mode] || (component && regions[i][mode]!=component)) continue;
+            if(!labels[i] || (component && labels[i]!=component)) continue;
             const Vec3 v=cell(i);
             const Vec3 corner=vertical?Vec3{p.x,0,v.z}:Vec3{v.x,0,p.z};
             if(traversable(p,corner,m) && traversable(corner,v,m)) {turn=corner;return i;}
@@ -261,7 +269,7 @@ std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
     std::optional<Vec3> firstTurn,lastTurn;
     const int start=anchor(from,0,firstTurn);
     if(start<0) return {};
-    const int goal=anchor(dest,regions[start][mode],lastTurn);
+    const int goal=anchor(dest,labels[start],lastTurn);
     if(goal<0) return {};
 
     // Weighted octile A*. Slightly favor closing distance to the target
@@ -319,6 +327,24 @@ std::vector<Vec3> Battle::route(Vec3 from,Vec3 dest,Mobility m) const {
         }
     }
     return {};
+}
+
+// Factory vehicles need a clear path out of the bay. A formation's
+// map-wide fallback would allow a blocked factory to deploy across walls.
+bool Battle::launchSlot(Vec3 exit,const std::vector<Vec3>& taken,Mobility m,Vec3& dest) const {
+    if(!passable(exit,m)) return false;
+    for(int ring=0;ring<=7;++ring) {
+        const int n=std::max(1,ring*6);
+        for(int i=0;i<n;++i) {
+            const Vec3 p=exit+(ring*2.f)*direction(tau*i/n);
+            if(std::any_of(taken.begin(),taken.end(),[&](Vec3 q){return distance2(p,q)<100.f;})) continue;
+            if(traversable(exit,p,m)) {
+                dest=point(arena,p,m);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 Vec3 Battle::slot(Vec3 desired,const std::vector<Vec3>& taken,Mobility m) const {

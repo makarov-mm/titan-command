@@ -14,8 +14,8 @@ vec3 relief(vec2 p) {
 // main view. Clear pixels contain transparent black, so interpolate the
 // premultiplied silhouettes against a sky gradient after distortion.
 vec3 poolColor(vec2 offset,vec3 sky) {
-#if defined(TC_METAL) && (defined(TC_RAYS) || defined(TC_SURFACE))
-    // The Metal lighting pass replaces the planar mirror.
+#if defined(TC_RAYS) || defined(TC_SURFACE)
+    // Ray queries replace the planar mirror on both Metal and Vulkan.
     return sky;
 #else
     vec2 uv=gl_FragCoord.xy/scene.viewport.xy;

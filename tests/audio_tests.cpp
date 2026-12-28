@@ -73,6 +73,17 @@ void channels() {
     m.mute(false);
     for(int i=0;i<100;++i) check(m.mix(samples.data(),512),"title loop");
     check(m.fade==1,"full title level");
+    for(int bus=0;bus<3;++bus) {
+        auto silent=m;
+        if(bus==0) silent.mute(true);
+        if(bus==1) silent.music=0;
+        if(bus==2) silent.master=0;
+        silent.onTitle=false;
+        silent.mix(samples.data(),512);
+        silent.mute(false);
+        silent.master=silent.music=1;
+        check(!silent.mix(samples.data(),512) && !silent.fade,"no stale title audio after silence");
+    }
     m.onTitle=false;
     for(int i=0;i<100;++i) m.mix(samples.data(),512);
     check(m.fade==0 && !m.mix(samples.data(),512),"match fades out menu loop");

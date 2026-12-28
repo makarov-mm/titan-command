@@ -40,6 +40,17 @@ void reconnaissance() {
         softened|=at(i)>0 && at(i)<1;
     }
     check(softened,"soft edge");
+    std::vector<titan::Vec4> repeat(4111);
+    b.packFog(repeat);
+    check(repeat.front().z==4111 && repeat.size()==4111+(n*n+3)/4,"cached fog follows variable marks");
+    for(int i=0;i<n*n;++i) check(repeat[4111+i/4][i%4]==at(i),"repeat fog values");
+    Battle moved=b;
+    moved.units[0].pos={204,0,4};
+    moved.updateSight();
+    repeat.resize(4096);
+    moved.packFog(repeat);
+    const int nowVisible=n*(n/2)+n/2+25;
+    check(at(nowVisible)==1 && repeat[4096+nowVisible/4][nowVisible%4]==0,"same tick sight update invalidates fog");
     b.units[0].pos={-412,0,48};
     b.fields[0].amount=76;
     b.updateSight();

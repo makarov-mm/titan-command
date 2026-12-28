@@ -28,6 +28,26 @@ int add(Battle& b,Structure type) {
     std::fprintf(stderr,"Cannot place %s\n",spec(type).name);
     std::exit(1);
 }
+void blockedGate() {
+    auto b=yard();
+    auto& factory=b.buildings[3];
+    check(factory.type==Structure::Factory && b.produce(Role::Tank),"order at gate");
+    factory.queue.front().progress=1;
+    const auto balance=b.credits[0];
+    const auto exit=factory.pos+Vec3{0,0,factory.yaw>1.57f?21.f:-21.f};
+    for(int z=-2;z<=2;++z) for(int x=-2;x<=2;++x) {
+        Unit u;
+        u.id=1000+int(b.units.size());
+        u.pos=exit+Vec3{x*9.f,0,z*9.f};
+        u.hp=u.maxHp=100;
+        b.units.push_back(u);
+    }
+    b.step();
+    check(b.pending(Role::Tank)==1 && b.credits[0]==balance,"crowded gate retains paid order");
+    b.units.clear();
+    b.step();
+    check(!b.pending(Role::Tank) && b.units.size()==1 && b.credits[0]==balance,"launch once gate clears");
+}
 void parallel(Role role) {
     auto b=yard();
     const auto plant=producer(role);
@@ -91,6 +111,7 @@ void upgrades() {
 }
 }
 int main() {
+    blockedGate();
     for(auto r:{Role::Rifleman,Role::APC,Role::Dropship,Role::LandingCraft,Role::Submarine,Role::Harvester})
         parallel(r);
     reroute();
