@@ -41,8 +41,28 @@ vec3 skyRadiance(vec3 direction,float rough) {
     vec3 above=mix(skyHorizon,skyZenith,smoothstep(.02,.70,direction.y));
     return mix(skyBounce*.75,above,smoothstep(-.10-.45*rough,.14+.40*rough,direction.y));
 }
+// Resolve material IDs per vertex, before interpolating the RGB and lamp mask.
+// The planar and traced passes use the same object-specific material tables.
+vec4 reflectionMaterial(vec4 tint,float ao,vec4 params) {
+    int m=int(tint.a+.5);
+    bool mech=params.x==1.;
+    bool signal=mech?(m==13 || m==17 || m==21):((m>=5 && m<=9) || m==15);
+    if(mech && (m==1 || m==2 || m==3 || m==16)) tint.rgb=vec3(.034,.036,.040);
+    if(m==40 || m==42) tint.rgb*=.6;
+    // Rays can also hit the terrain excluded by the planar pass.
+    if(m==16 && params.x==0.) tint.rgb=skyBounce*.65;
+    return vec4(tint.rgb*ao,signal?1.:0.);
+}
+// One reversed-depth comparison at the ray hit with the main pass's bias.
+vec3 reflectionShadowUV(vec3 p,vec3 normal) {
+    vec3 coord=XFORM(scene.light,vec4(p+normal*(.052*scene.grid.w),1.)).xyz;
+    if(max(abs(coord.x),abs(coord.y))>.998 || coord.z<=0. || coord.z>=1.) return V3(-1.);
+    return vec3(coord.xy*.5+V2(.5),coord.z+.000075*scene.grid.w);
+}
 // Diffuse shading for geometry that is only seen in a reflection.
-vec3 distantLight(vec3 albedo,vec3 normal,float sun,float lamp) {
+vec3 distantLight(vec4 surface,vec3 normal,float sun,vec4 params) {
     vec3 sky=mix(skyBounce,mix(skyHorizon,skyZenith,.5+.5*normal.y),smoothstep(-.7,.7,normal.y));
-    return albedo*(sky+sunBeam*sun+V3(3.7*lamp));
+    vec3 lit=surface.rgb*(sky+sunBeam*sun+V3(3.7*surface.a));
+    if(params.x==3. && params.w<0.) lit*=.34;
+    return lit;
 }

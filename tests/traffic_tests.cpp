@@ -134,6 +134,64 @@ void baseLayout(Arena arena) {
     }
 }
 
+void fireLanes() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const auto left=b.bases[0]+Vec3{0,0,-40};
+    require(b.build(Structure::Silo,left),"left silo");
+    const auto from=left+Vec3{5,0,11};
+    const auto to=from-Vec3{0,0,35};
+    auto arm=[&] {
+        b.units={recruit(b,Role::Custom,100,from),recruit(b,Role::Minelayer,101,to,1)};
+        auto& u=b.units[0];
+        u.design.roof=2; // jammer, no roof rockets
+        u.yaw=titan::kPi<float>;
+        b.updateSight();
+        require(b.attack({100},101),"attack past silo");
+    };
+    arm();
+    run(b,tickRate);
+    require(!b.units[0].ready[0] && b.units[0].ready[1] && b.units[0].pos==from &&
+            b.units[1].hp<b.units[1].maxHp,"rotate in place and use the clear arm through cooldowns");
+
+    b.units.clear();
+    const auto right=left+Vec3{10,0,0};
+    require(b.build(Structure::Silo,right),"right silo");
+    arm();
+    require(b.passable(from) && b.passable(to) && BattleFixture::clearFire(b,b.units[0],b.units[1]),
+            "the hull sees through the gap between two silos");
+    require(!b.move({100},from+Vec3{20,0,0},true),"attack-move along the near side");
+    b.step();
+    require(b.units[0].velocity.x>0 && b.units[0].target<0,"blocked weapons do not halt an attack-move");
+    arm();
+    run(b,6*tickRate);
+    require(gap(b.units[0].pos,from)>1 && b.units[1].hp<b.units[1].maxHp,
+            "move out of the blocked firing lane and resume fire");
+
+    // The turret is within its firing tolerance but still traversing.
+    // The hull and muzzle both see the target past the corner. Only
+    // the short segment from hull to muzzle clips the silo.
+    for(Role role:{Role::Tank,Role::Heavy,Role::Bastion,Role::FlameTank,Role::Submarine,
+                   Role::Gunboat,Role::Corvette,Role::Brawler}) {
+        const auto corner=right+Vec3{3.69f,0,4.35f};
+        const auto victim=role==Role::Brawler?Role::Helicopter:Role::Minelayer;
+        b.units={recruit(b,role,100,corner),recruit(b,victim,101,corner+Vec3{22,0,-24},1)};
+        auto& gun=b.units[0];
+        gun.baseYaw=gun.yaw=std::atan2(.6f,.8f);
+        require(BattleFixture::clearFire(b,gun,b.units[1]),"center aim clears the silo corner");
+        b.effects.clear();
+        BattleFixture::blockedShot(b);
+        require(b.effects.empty() && !b.units[1].incoming && gun.ready==std::array<int,3>{},
+                "a muzzle through a corner cannot fire or start reloading");
+        gun.pos.x+=8;
+        b.units[1].pos.x+=8;
+        BattleFixture::blockedShot(b);
+        require(!b.effects.empty() && b.units[1].incoming>0,"gun fires after clearing the corner");
+    }
+}
+
 // A pitched barrel clears the slope that its level projection would hit.
 void slopes() {
     Battle b;
@@ -236,6 +294,7 @@ int main() {
     }
     sharedDestination();
     narrowLane();
+    fireLanes();
     slopes();
     hiddenVessel();
     damagedHeadquarters();

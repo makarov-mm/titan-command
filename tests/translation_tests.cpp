@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "client.hpp"
 #include "hud.hpp"
 #include "i18n.hpp"
 #include "water.hpp"
@@ -145,6 +146,43 @@ void checkRadarProjection() {
     }
 }
 
+void checkConstructionLabel(const Hud& hud) {
+    auto c=std::make_unique<Client>();
+    c->audio.mute(true);
+    c->reset(Arena::Pier);
+    c->hud=hud;
+    c->hud.vertices=&c->frame.overlay;
+    c->staging=false;
+    c->selected.clear();
+    auto& site=c->battle.buildings.front();
+    site.progress=.5f;
+    const auto anchor=site.pos+Vec3{0,2*spec(site.type).half.y+1,0};
+    c->camera.center(anchor);
+    for(Vec2 size:{Vec2{960,540},Vec2{3440,1440}}) {
+        c->camera.resize(size.x,size.y);
+        c->camera.sidebar=330*c->scale();
+        const auto p=c->camera.screen(anchor);
+        for(int language=0;language<int(Language::Count);++language) {
+            c->profile.language=Language(language);
+            auto& vertices=c->frame.overlay;
+            vertices.clear();
+            c->drawHud();
+            bool outline=false,fill=false;
+            for(size_t i=0;i<vertices.size();i+=3) {
+                const auto& a=vertices[i];
+                const auto& b=vertices[i+1];
+                const auto& d=vertices[i+2];
+                const auto center=((a.position+b.position+d.position)/3.f-p)/c->scale();
+                if(std::abs(center.x)>119 || center.y< -33 || center.y> -8) continue;
+                check(length(a.uv-b.uv)+length(a.uv-d.uv)>0,"Solid background behind construction label");
+                if(a.color==rgb(0x000000)) outline=true;
+                if(a.color==gold) fill=true;
+            }
+            check(outline && fill,"Missing construction text or outline");
+        }
+    }
+}
+
 void checkText() {
     constexpr std::string_view letters =
         "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
@@ -158,6 +196,7 @@ void checkText() {
     Hud hud;
     const auto atlas = hud.makeAtlas(std::filesystem::exists("assets/arenas.bmp") ? "." : "bin");
     checkRadar(atlas);
+    checkConstructionLabel(hud);
     check(atlas.pixels.front() == 0xffffffffu, "Solid texel");
     for (const int x : {0, 416, 832, 1247})
         for (const int y : {608, 816, 1023})

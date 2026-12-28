@@ -91,7 +91,13 @@ void exercise(Arena map) {
     enemy.team=1;
     enemy.id++;
     enemy.pos=d;
+    enemy.role=Role::Submarine;
     b.units.push_back(enemy);
+    const auto progress=left.progress;
+    b.step();
+    check(!b.canSeeUnit(0,b.units.back()) && !left.contested && left.progress>progress,
+          "no hidden submarine contact from a bridge repair");
+    b.units.back().role=Role::Engineer;
     b.step();
     check(left.contested && left.progress==0,"hostile patrol interrupts work");
     b.units.pop_back();

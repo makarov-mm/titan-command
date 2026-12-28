@@ -392,6 +392,9 @@ struct Metal final:Backend {
         }
     }
     void trace(Command cmd,const Frame& f,Uniforms view,Buffer grid,Texture shadowTexture) {
+        // The prepass filters waves at the lighting resolution, even when
+        // the scene already renders below the display resolution.
+        view.viewport.z*=view.viewport.x/float(surface.width);
         view.viewport.x=surface.width;
         view.viewport.y=surface.height;
         auto pre=pass(cmd,surfacePipeline,surfaceDepth,surface);
@@ -432,7 +435,7 @@ struct Metal final:Backend {
         int next=level;
         if(slow>=3) next=std::max(0,level-1);
         else if(measured>=45 && fast>=40 && level+1<int(std::size(budgets)) &&
-                (world.width<unsigned(width) || (level<4 && surface.width<NSUInteger(width)))) ++next;
+                (world.width<unsigned(width) || surface.width<NSUInteger(width))) ++next;
         if(next!=level) {
             // A second submission may still be using the old targets.
             // Ignore its timing instead of stalling the command queue.

@@ -72,6 +72,13 @@ int Battle::repairQueue(int padId) const {
     }));
 }
 
+bool Battle::parkingClear(const Unit& u,Vec3 point) const {
+    return std::none_of(units.begin(),units.end(),[&](const Unit& other) {
+        return other.id!=u.id && other.hp>0 && mobility(other)!=Mobility::Air &&
+               distanceXZ(point,other.pos)<unitSize(u)+unitSize(other)+.5f;
+    });
+}
+
 Vec3 Battle::parking(const Unit& u,Vec3 center) const {
     const auto m=mobility(u);
     // Favour a clear local exit. If a column fills the entire apron,
@@ -84,18 +91,25 @@ Vec3 Battle::parking(const Unit& u,Vec3 center) const {
         if(!passable(p,m)) continue;
         p=onGround(arena,p);
         if(!found) {fallback=p; found=true;}
-        if(std::none_of(units.begin(),units.end(),[&](const Unit& other) {
-            return other.id!=u.id && other.hp>0 && mobility(other)!=Mobility::Air &&
-                   distanceXZ(p,other.pos)<unitSize(u)+unitSize(other)+.5f;
-        })) return p;
+        if(parkingClear(u,p)) return p;
     }
     return found?fallback:slot(center,{},m);
+}
+
+// Plan a replacement order from the same point where cancellation will
+// put the vehicle. The entry may have filled up while the pad was busy.
+Vec3 Battle::repairExit(const Unit& u) const {
+    if(!u.onPad || !ground(u)) return u.pos;
+    const auto* pad=building(u.repairPad);
+    if(!pad && passable(u.pos,mobility(u))) return onGround(arena,u.pos);
+    if(passable(u.padExit,mobility(u)) && parkingClear(u,u.padExit)) return u.padExit;
+    return parking(u,pad?pad->pos:u.pos);
 }
 
 void Battle::cancelRepair(Unit& u) {
     if(u.repairPad<0 || u.role==Role::Carrier) return;
     if(u.onPad && ground(u)) {
-        u.pos=passable(u.padExit,mobility(u))?u.padExit:parking(u,u.pos);
+        u.pos=repairExit(u);
         u.velocity={};
     }
     // A player's stop or replacement order must not summon the aircraft
@@ -332,7 +346,7 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
         u.target=u.focus=-1;
     }
     if(u.leavingPad) {
-        if(!passable(u.padExit,mobility(u))) u.padExit=parking(u,center);
+        if(!passable(u.padExit,mobility(u)) || !parkingClear(u,u.padExit)) u.padExit=parking(u,center);
         if(transit(u,u.padExit,24.f)) cancelRepair(u);
         return;
     }

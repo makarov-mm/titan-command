@@ -439,7 +439,9 @@ private:
     void routeCarrier(Unit& c,std::vector<Unit>& arrivals);
     void workPad(const Building& pad,std::vector<Unit>& arrivals);
     void cancelRepair(Unit& u);
+    bool parkingClear(const Unit& u,Vec3 point) const;
     Vec3 parking(const Unit& u,Vec3 center) const;
+    Vec3 repairExit(const Unit& u) const;
     std::array<int,maxPlayers> reserveCarriers{}, fundedPads{}, replacementAt{};
     std::vector<Vec3> serviceRoute(const Unit& u,Vec3 center,float radius) const;
     int firstRaid(int team) const;
@@ -451,6 +453,12 @@ private:
     Vec3 cityAim(int index,Vec3 from) const;
     void buildGraph();
     bool clearFire(Vec3 a, Vec3 b, int source, int target) const;
+    struct FireLines {
+        Vec3 muzzle[3]{};
+        bool clear[3]{};
+        bool any() const { return clear[0] || clear[1] || clear[2]; }
+    };
+    FireLines fireLines(const Unit& u,Vec3 hit,int target,float distance,bool predict) const;
     std::vector<Vec3> route(Vec3 from, Vec3 dest, Mobility m=Mobility::Land) const;
     std::vector<Vec3> firingPosition(const Unit& u, Vec3 hit, int target, float reach) const;
     bool dispatchToRally(Building& site,Unit& unit);
@@ -487,6 +495,8 @@ private:
     void updateMines();
     void assist(Unit& u);
     bool finishService(Unit& u);
+    void wreck(const Unit& u);
+    void wreck(const Building& b);
     void updateHeadquarters();
     void ignite(int team,int source,int target,Vec3 from,Vec3 to,const Unit* shooter=nullptr);
     void guard(Building& b);

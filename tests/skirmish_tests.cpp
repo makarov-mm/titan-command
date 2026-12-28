@@ -125,9 +125,21 @@ void knockout() {
         check(b.winner==0,"last alliance wins");
     }
     auto b=idle();
+    const auto force=b.count(0);
+    const auto factory=site(b,0,Structure::Factory).pos;
     site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
     b.step();
     check(b.winner<0 && b.defeated[0] && b.count(0)==0,"eliminated observer");
+    int machines=0,factories=0,headquarters=0;
+    for(const auto& e:b.effects) if(e.kind==Fx::Wreck && e.team==0) {
+        machines+=e.structure==Structure::Count;
+        factories+=e.structure==Structure::Factory;
+        headquarters+=e.structure==Structure::HQ;
+    }
+    check(machines==force && factories==1 && headquarters==1,"one wreck per lost asset");
+    check(std::any_of(b.scars.begin(),b.scars.end(),[&](const Scar& s) {
+        return s.foundation && length(s.pos-factory)<1;
+    }),"defeated factory leaves a foundation");
     for(int i:{2,3}) site(b,i,Structure::HQ).incoming=spec(Structure::HQ).hp;
     b.step();
     check(b.winner==1 && b.allied(0,b.winner),"ally can finish a win");
@@ -137,6 +149,29 @@ void knockout() {
     site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
     b.step();
     check(b.winner>0 && !b.allied(0,b.winner),"one against three ends with solo loss");
+}
+void depotSuccession() {
+    for(const int replacement:{-1,1,2}) {
+        auto b=idle();
+        int i=0;
+        while(i<citySiteCount && !b.city[i].depot) ++i;
+        check(i<citySiteCount,"depot available");
+        auto& yard=b.city[i];
+        yard.capturing=0;
+        yard.progress=.8f;
+        if(replacement<0) b.units.clear();
+        else {
+            auto claimant=member(b,replacement,Role::Brawler);
+            claimant.pos=BattleFixture::slot(b,titan::coverFor(b.arena)[i].center+Vec3{26,0,0});
+            b.units={claimant};
+        }
+        site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
+        b.step();
+        check(yard.capturing==replacement,"depot releases defeated claimant immediately");
+        if(replacement<0) check(yard.progress==0,"unattended depot resets");
+        if(replacement==1) check(yard.progress>.8f,"present ally retains depot progress");
+        if(replacement==2) check(yard.progress>0 && yard.progress<.01f,"opponent starts fresh in same tick");
+    }
 }
 void handoff() {
     auto b=idle();
@@ -202,6 +237,7 @@ int main() {
     alliances();
     knockout();
     handoff();
+    depotSuccession();
     tools();
     std::puts("Eight-player economy, alliances, elimination, repairs, power and sales passed.");
 }

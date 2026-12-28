@@ -90,6 +90,9 @@ layout(constant_id=0) const bool fading=false;
 #endif
 
 void main() {
+    // Take derivatives while every lane of the pixel quad is still active.
+    spot=world; spotX=dFdx(world); spotY=dFdy(world);
+    local=localPos; localX=dFdx(localPos); localY=dFdy(localPos);
     // Negative flash represents fading debris. Stable coverage dither
     // avoids sorting several hundred overlapping articulated fragments.
 #if defined(TC_METAL) && (defined(TC_SURFACE) || defined(TC_RAYS))
@@ -100,8 +103,6 @@ void main() {
         float sampleMask=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
         if(sampleMask< -params.y) discard;
     }
-    spot=world; spotX=dFdx(world); spotY=dFdy(world);
-    local=localPos; localX=dFdx(localPos); localY=dFdy(localPos);
     facing=abs(normalize(localNormal));
     // The camera normalizes clip W to one at the focus plane.
     footing=scene.viewport.z/gl_FragCoord.w;

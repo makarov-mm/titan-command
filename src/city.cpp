@@ -156,6 +156,7 @@ void Battle::updateCity() {
             worker->path.clear();
             for(auto& other:units) {
                 if(other.hp>0 && !allied(worker->team,other.team) && mobility(other)!=Mobility::Air &&
+                   (other.role!=Role::Submarine || canSeeUnit(worker->team,other)) &&
                    (wallDistance(other.pos,plots[i])<=12.f || wallDistance(other.pos,plots[i+1])<=12.f)) {
                     west.contested=true;
                     break;

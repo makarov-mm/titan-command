@@ -77,28 +77,27 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
     vec3 weights=vec3(1.-uv.x-uv.y,uv.x,uv.y);
     vec3 normal=vec3(0);
-    vec3 albedo=vec3(0);
-    float lamp=0.;
+    vec4 look=hitTable.instances[id];
+    vec4 reflected=vec4(0);
     for(uint i=0;i<3;i++) {
         uint off=indexWords[3u*triangle+i]*8u;
-        normal+=weights[i]*vec3(unpackSnorm2x16(vertexWords[off+3]),
-                                unpackSnorm2x16(vertexWords[off+4]).x);
-        vec4 c=livery(unpackUnorm4x8(vertexWords[off+7]),hitTable.instances[id]);
-        albedo+=(c.a==16. && hitTable.instances[id].x==0.?skyBounce*.65:c.rgb)*weights[i];
-        if(c.a==15. || c.a==17. || c.a==21.) lamp+=weights[i];
+        vec2 zAO=unpackSnorm2x16(vertexWords[off+4]);
+        normal+=weights[i]*vec3(unpackSnorm2x16(vertexWords[off+3]),zAO.x);
+        vec4 c=livery(unpackUnorm4x8(vertexWords[off+7]),look);
+        reflected+=weights[i]*reflectionMaterial(c,zAO.y,look);
     }
     mat4x3 basis=rayQueryGetIntersectionObjectToWorldEXT(q,true);
     normal=surfaceNormal(basis[0],basis[1],basis[2],normal);
     float sun=max(0.,dot(normal,scene.sun.xyz));
+    vec3 shadowUV=reflectionShadowUV(hitPos,normal);
+    if(shadowUV.z>0. && sun>0.) {
 #ifdef TC_METAL
-    // Shade the actual hit, including occluders between it and the sun.
-    vec3 at=hitPos+normal*(.052*scene.grid.w);
-    vec3 coord=(scene.light*vec4(at,1.)).xyz;
-    if(all(lessThan(abs(coord.xy),vec2(.998))) && coord.z>0. && coord.z<1.)
-        sun*=textureLod(reflectedShadow,vec3(coord.xy*.5+.5,coord.z+.000075*scene.grid.w),0.);
+        sun*=textureLod(reflectedShadow,shadowUV,0.);
+#else
+        sun*=step(textureLod(shadow,shadowUV.xy,0.).r,shadowUV.z);
 #endif
-    if(hitTable.instances[id].x==3. && hitTable.instances[id].w<0.) lamp=0.;
-    vec3 radiance=distantLight(albedo,normal,sun,lamp);
+    }
+    vec3 radiance=distantLight(reflected,normal,sun,look);
 #ifdef TC_METAL
     return vec4(radiance,fade);
 #else

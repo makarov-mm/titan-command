@@ -343,7 +343,7 @@ bool Battle::finishService(Unit& u) {
 // adjacent foundation may block the nearest point of the ring.
 std::vector<Vec3> Battle::serviceRoute(const Unit& u,Vec3 center,float radius) const {
     const auto m=mobility(u);
-    const auto origin=u.onPad?u.padExit:u.pos;
+    const auto origin=repairExit(u);
     if(distanceXZ(center,origin)<=radius) return {origin};
     const float start=std::atan2(origin.x-center.x,origin.z-center.z);
     for(const float r:{radius-2,radius-5,radius-.25f}) {

@@ -47,6 +47,31 @@ int flight(const Battle& b,int vehicle) {
     for(const auto& u:b.units) if(u.role==Role::Carrier && u.rescueTarget==vehicle) return u.id;
     return -1;
 }
+void occupiedExit() {
+    auto b=yard();
+    const int pad=add(b,Structure::Repair);
+    const auto center=b.building(pad)->pos;
+    const auto id=b.units.front().id;
+    b.units.front().hp*=.6f;
+    require(!b.queueRepair({id},pad),"repair for exit test");
+    until(b,40,[&]{return b.find(id)->onPad && b.find(id)->pos.y>center.y+1.f &&
+                          length(b.find(id)->pos-center)<1.3f;},"customer reaches deck");
+    auto sale=b,loss=b;
+    b.units[1].pos=b.find(id)->padExit;
+    const auto occupied=b.units[1].pos;
+    b.stop({id});
+    require(!b.find(id)->onPad && b.passable(b.find(id)->pos) &&
+            length(b.find(id)->pos-occupied)>unitSize(b.units[0])+unitSize(b.units[1]),
+            "cancellation avoids occupied entry");
+    require(sale.sell(pad),"sell occupied pad");
+    loss.buildings.back().incoming=loss.buildings.back().hp;
+    loss.step();
+    for(const auto* battle:{&sale,&loss}) {
+        const auto* u=battle->find(id);
+        require(u && !u->onPad && u->repairPad<0 && !battle->building(pad) &&
+                length(u->pos-onGround(battle->arena,center))<.1f,"removed pad lowers vehicle in place");
+    }
+}
 void convoy() {
     for(int m=0;m<titan::arenaCount;++m) {
         Battle b;
@@ -211,6 +236,7 @@ void emergencyLanding() {
 }
 int main() {
     rescuedHarvester();
+    occupiedExit();
     convoy();
     groundQueue();
     airlift();

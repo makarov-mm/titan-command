@@ -71,14 +71,15 @@ vec3 planarMirror(vec2 tilt,vec3 sky) { return sky; }
 #include "shade.glsl"
 
 float4 scenePS(SurfaceVertex input):SV_Target {
+    // Take derivatives while every lane of the pixel quad is still active.
+    spot=input.world; spotX=ddx(spot); spotY=ddy(spot);
+    local=input.local; localX=ddx(local); localY=ddy(local);
     // Negative flash represents fading debris. Stable coverage dither
     // avoids sorting several hundred overlapping articulated fragments.
     if(input.params.y<0.) {
         float sampleMask=frac(52.9829189*frac(dot(floor(input.position.xy),float2(.06711056,.00583715))));
         clip(sampleMask+input.params.y);
     }
-    spot=input.world; spotX=ddx(spot); spotY=ddy(spot);
-    local=input.local; localX=ddx(local); localY=ddy(local);
     facing=abs(normalize(input.face));
     // Interpolate clip W alongside XY. It is one at the camera focus plane.
     float clipW=max(input.clipXYW.z,1.e-4);

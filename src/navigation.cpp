@@ -408,15 +408,22 @@ std::vector<Vec3> Battle::firingPosition(const Unit& u,Vec3 hit,int target,float
         if(d<reach-.5f) candidates.emplace_back(distanceXZ(u.pos,p)+.2f*d,i);
     }
     std::make_heap(candidates.begin(),candidates.end(),std::greater<Candidate>());
-    const Vec3 lift=centerOfUnit(u)-u.pos;
+    // Account for gun offsets and hull height at the destination, after
+    // the vehicle has come to rest and its weapons have traversed.
+    Unit trial=u;
+    trial.velocity={};
+    trial.recoil=trial.recoilRight=trial.heavyRecoil=trial.hurt=0;
     int attempts=0;
     while(!candidates.empty()) {
         std::pop_heap(candidates.begin(),candidates.end(),std::greater<Candidate>());
         Vec3 p=onGround(arena,cell(candidates.back().second));
         candidates.pop_back();
-        // A mobile Bastion needs a direct line of fire. Its high-angle
-        // gun is only usable when anchored, with no route search.
-        if((u.role==Role::Bastion || !u.kit.secondary) && !clearFire(p+lift,hit,u.id,target)) continue;
+        if(distance2(p,u.pos)<.25f) continue;
+        trial.pos=p;
+        const Vec3 aim=target>=cityTargetBase?cityAim(target-cityTargetBase,p):hit;
+        const float gap=std::hypot(std::max(0.f,std::abs(p.x-aim.x)-half.x),
+                                   std::max(0.f,std::abs(p.z-aim.z)-half.z));
+        if(!fireLines(trial,aim,target,gap,true).any()) continue;
         auto path=route(u.pos,p,m);
         if(!path.empty()) return path;
         if(++attempts>=6) break;

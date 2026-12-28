@@ -44,6 +44,21 @@ struct HudPaint : LayoutUI {
         if(measure>r.w && r.w>0) size*=r.w/measure;
         text(r.x+r.w*align,r.y+(r.h-size)*.5f,size,value,color,align,bold);
     }
+    // Floating text shares the HUD atlas. Stroke the entire line first so a
+    // neighboring letter's border never covers the colored face.
+    void label(Rect r,float size,std::string_view value,Ink color,float align=.5f,bool bold=true) {
+        if(r.x+r.w<0 || r.x>w || r.y+r.h<0 || r.y>h) return;
+        const float width=g.measure(size,value,bold);
+        if(width>r.w && r.w>0) size*=r.w/width;
+        const float x=(r.x+std::max(0.f,r.w-width)*align)*s;
+        const float y=(r.y+(r.h-size)*.5f)*s;
+        const float radius=std::clamp(size*s*.078f,1.f,2.5f);
+        constexpr float d=.707107f;
+        constexpr Vec2 offsets[]={{1,0},{d,d},{0,1},{-d,d},{-1,0},{-d,-d},{0,-1},{d,-d}};
+        for(auto delta:offsets)
+            g.text(x+delta.x*radius,y+delta.y*radius,size*s,value,rgb(0x000000),0,bold);
+        g.text(x,y,size*s,value,color,0,bold);
+    }
     void stroke(Vec2 a,Vec2 b,float width,Ink color){g.line(a*s,b*s,width*s,color);}
     void diamond(Vec2 p,float r,Ink color) {
         p=p*s;
@@ -336,7 +351,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
             ui.diamond(p,13,bg);
             ui.rect({p.x-2,p.y-7,4,14},owner);
             ui.rect({p.x-7,p.y-2,14,4},owner);
-            if(site.contested) ui.text(p.x+14,p.y-11,20,"!",red);
+            if(site.contested) ui.label({p.x+14,p.y-11,14,20},20,"!",red,0);
         }
         const float bar=p.y-(site.depot?21:8);
         if(!site.bridge && (hot || site.hp<site.maxHp)) {
@@ -358,13 +373,12 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         const float left=std::clamp(p.x-width/2,4.f,ui.side-4-width);
         const float height=site.depot?(friendly?49.f:71.f):28.f;
         const float top=std::max(68.f,bar-height-13);
-        ui.panel({left,top,width,height});
-        ui.fit({left+5,top+2,width-10,24},15,name,site.contested?red:site.depot?owner:ice);
+        ui.label({left+5,top+2,width-10,24},15,name,site.contested?red:site.depot?owner:ice);
         if(site.depot) {
             const char* status=friendly?(site.worker>=0?"Repairing":"Send for repair"):
                 site.capturing>=0?"Capture":"Right-click to capture";
-            ui.fit({left+5,top+25,width-10,20},14,c.t(status),mineral);
-            if(!friendly) ui.fit({left+5,top+46,width-10,20},14,c.t("T + click to demolish"),gold);
+            ui.label({left+5,top+25,width-10,20},14,c.t(status),mineral);
+            if(!friendly) ui.label({left+5,top+46,width-10,20},14,c.t("T + click to demolish"),gold);
         }
     }
 }
@@ -487,44 +501,36 @@ void selection(Client& c,HudPaint& ui) {
             auto rank=u.stars==3?std::string(c.t("Veteran")):std::string(c.t("Damage dealt"))+" "+
                 std::to_string(int(u.damageDealt))+" / "+value(rankThresholds[u.stars]);
             if(u.stars) rank+="   +"+std::to_string(10*u.stars)+"%";
-            ui.rect({p.x-114,p.y-68,228,23},bg);
-            ui.fit({p.x-107,p.y-68,214,23},15,rank,gold);
+            ui.label({p.x-107,p.y-68,214,23},15,rank,gold);
         }
         const bool hot=chosen || c.hoverId==u.id;
         if(!u.team && u.role==Role::Bastion && (hot || u.deployment>0) && !u.onPad) {
             const bool changing=u.deployment>0 && u.deployment<1;
             const auto ink=changing?gold:ice;
-            ui.rect({p.x-71,p.y-40,142,24},bg);
             std::string mode(c.t(u.deployment==1?"Siege mode":u.deploying?"Deploy":"Pack up"));
             if(changing) mode+="  "+value(100*(u.deploying?u.deployment:1-u.deployment))+"%";
             else if(u.deployment==0) mode=c.t("Bastion");
-            ui.fit({p.x-67,p.y-40,134,23},15,mode,ink);
+            ui.label({p.x-67,p.y-40,134,23},15,mode,ink);
             if(changing)ui.rect({p.x-71,p.y-18,142*(u.deploying?u.deployment:1-u.deployment),2},ink);
         } else if(!u.team && transportCapacity(u.role) && hot) {
-            ui.rect({p.x-64,p.y-43,128,26},bg);
-            ui.fit({p.x-60,p.y-43,120,24},15,std::string(c.t(spec(u.role).name))+"  "+
+            ui.label({p.x-60,p.y-43,120,24},15,std::string(c.t(spec(u.role).name))+"  "+
                 std::to_string(passengerCount(u))+"/"+std::to_string(transportCapacity(u.role)),white);
             const int cap=transportCapacity(u.role);
             for(int j=0;j<cap;j++)ui.rect({p.x-61+j*122.f/cap,p.y-19,122.f/cap-2,3},j<passengerCount(u)?ice:line);
         } else if(u.role==Role::Submarine && hot) {
             const bool exposed=u.revealedUntil>c.battle.ticks;
-            ui.rect({p.x-86,p.y-43,172,26},bg);
-            ui.fit({p.x-81,p.y-43,162,25},15,c.t(exposed?"Surfaced":"Submerged"),exposed?gold:ice);
+            ui.label({p.x-81,p.y-43,162,25},15,c.t(exposed?"Surfaced":"Submerged"),exposed?gold:ice);
         } else if(u.repairPad>=0 && !u.team && (hot || u.onPad)) {
-            ui.rect({p.x-70,p.y-44,140,26},bg);
-            ui.fit({p.x-65,p.y-44,130,25},15,c.t(u.onPad?"Repairing":"Repair queue"),u.onPad?mineral:gold);
+            ui.label({p.x-65,p.y-44,130,25},15,c.t(u.onPad?"Repairing":"Repair queue"),u.onPad?mineral:gold);
         } else if(u.refitPad>=0 && !u.team) {
-            ui.rect({p.x-68,p.y-48,136,28},bg);
-            ui.fit({p.x-63,p.y-48,126,24},15,std::string(c.t("Refit"))+"   "+value(100*u.refitProgress)+"%",gold);
+            ui.label({p.x-63,p.y-48,126,24},15,std::string(c.t("Refit"))+"   "+value(100*u.refitProgress)+"%",gold);
         } else if(u.servicing) {
             const auto ink=u.capturing?gold:mineral;
             const auto name=c.t(u.role==Role::Medic?"Healing":u.capturing?"Capture":"Repair");
-            ui.rect({p.x-68,p.y-48,136,28},bg);
-            ui.fit({p.x-63,p.y-48,126,24},15,std::string(name)+"   "+value(100*u.serviceProgress)+"%",ink);
+            ui.label({p.x-63,p.y-48,126,24},15,std::string(name)+"   "+value(100*u.serviceProgress)+"%",ink);
             ui.rect({p.x-68,p.y-24,136*saturate(u.serviceProgress),4},ink);
         } else if(c.hoverId==u.id && !hover && !c.dragging) {
-            ui.rect({p.x-114,p.y-42,228,23},bg);
-            ui.fit({p.x-107,p.y-42,214,23},15,title(c,u)+"   "+value(u.hp)+ui.owner(c,u.team),ui.team(u.team));
+            ui.label({p.x-107,p.y-42,214,23},15,title(c,u)+"   "+value(u.hp)+ui.owner(c,u.team),ui.team(u.team));
         }
     }
     for(int i=0;i<drillCount;++i) {
@@ -552,8 +558,7 @@ void selection(Client& c,HudPaint& ui) {
             const auto ink=b.rallyBlocked?red:b.rallySet?gold:ice;
             const auto hint=b.rallyBlocked?"Rally point blocked":b.rallySet?
                 "Right-click to move   /   B to clear":"Right-click to set a rally point";
-            ui.rect({p.x-120,p.y-58,240,24},bg);
-            ui.fit({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
+            ui.label({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
         }
         ui.meter({p.x,p.y-2},78,creating?b.progress:saturate(b.hp/b.maxHp),col);
         if(status) {
@@ -561,36 +566,30 @@ void selection(Client& c,HudPaint& ui) {
             if(b.repairing) state=c.t("Repairing");
             if(b.disabled) state+=(b.repairing?"   /   ":"")+std::string(c.t("Offline"));
             if(focus && b.type==Structure::Silo) state+="    "+value(100*c.battle.siloFill(b))+"%";
-            ui.rect({p.x-83,p.y-33,166,25},bg);
-            ui.fit({p.x-77,p.y-33,154,25},16,state,b.disabled?gold:mineral);
+            ui.label({p.x-77,p.y-33,154,25},16,state,b.disabled?gold:mineral);
         } else if(missing) {
-            ui.rect({p.x-120,p.y-33,240,25},bg);
-            ui.fit({p.x-114,p.y-33,228,25},16,c.t(missing),gold);
+            ui.label({p.x-114,p.y-33,228,25},16,c.t(missing),gold);
         } else if(waiting) {
-            ui.rect({p.x-111,p.y-33,222,25},bg);
-            ui.fit({p.x-104,p.y-33,208,25},16,c.t("Waiting for clear water"),gold);
+            ui.label({p.x-104,p.y-33,208,25},16,c.t("Waiting for clear water"),gold);
         } else if(focus || creating) {
-            ui.rect({p.x-120,p.y-33,240,25},bg);
             std::string info=std::string(c.t(spec(b.type).name))+"   "+
                 (creating?value(b.progress*100)+"%":value(b.hp))+ui.owner(c,b.team);
             if(focus && !creating && b.type==Structure::Silo)
                 info=std::string(c.t("Silo"))+"   "+value(100*c.battle.siloFill(b))+"%"+ui.owner(c,b.team);
             if(focus && !creating && !b.team && b.type==Structure::Repair) {
                 info=std::string(c.t("Repair queue"))+"  "+std::to_string(c.battle.repairQueue(b.id));
-                ui.rect({p.x-120,p.y-59,240,26},bg);
-                ui.fit({p.x-112,p.y-59,224,24},15,std::string(c.t("Carrier"))+"   "+std::string(c.t("Ready"))+"  "+
+                ui.label({p.x-112,p.y-59,224,24},15,std::string(c.t("Carrier"))+"   "+std::string(c.t("Ready"))+"  "+
                     std::to_string(c.battle.carrierReady(0))+" / "+std::to_string(c.battle.carrierCount(0)),ice);
             }
             if(focus && !creating && !b.team && spec(b.type).range>0)
                 info+="  /  "+std::string(c.t("Range"))+" "+value(c.battle.defenseRange(b.type));
-            ui.fit({p.x-114,p.y-33,228,25},16,info,col);
+            ui.label({p.x-114,p.y-33,228,25},16,info,col);
         }
     }
     if(!c.tool && !c.buildingMode() && !hover && c.hoverId<0 && buildingHover<0 && cityHover<0 && !c.dragging) {
         if(auto f=c.oreAt(c.camera.pick(c.cursor,c.battle.arena))) {
             auto p=c.camera.screen(f->pos)/s;
-            ui.rect({p.x-98,p.y-68,196,26},bg);
-            ui.fit({p.x-93,p.y-68,186,26},16,std::string(c.t(f->rich?"Rich minerals":"Minerals"))+
+            ui.label({p.x-93,p.y-68,186,26},16,std::string(c.t(f->rich?"Rich minerals":"Minerals"))+
                 "   "+value(float(f->amount))+(f->rich?"   x3":""),f->rich?richOre:gold);
         }
     }
@@ -612,8 +611,7 @@ void selection(Client& c,HudPaint& ui) {
     }
     if(c.attackMode && !c.targeting) hud.ring(c.cursor,14*s,2*s,gold);
     if(c.noticeTime>0) {
-        ui.rect({mid-160,84,320,34},shade);
-        ui.fit({mid-152,84,304,34},18,c.t(c.notice),white,.5f,false);
+        ui.label({mid-152,84,304,34},18,c.t(c.notice),white,.5f,false);
     }
 }
 
@@ -662,8 +660,7 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
         ui.fit(badge,15,std::to_string(key),current?bg:ice);
         ui.boxLine(r,current?ice:hot?white:line,current?2.f:1.f);
         if(hot) {
-            ui.panel({r.x,r.y-41,272,32});
-            ui.fit({r.x+9,r.y-41,254,32},15,c.t("Select a group or press its number."),white,0);
+            ui.label({r.x+9,r.y-41,254,32},15,c.t("Select a group or press its number."),white,0);
         }
     }
     const auto entries=c.composition();
@@ -692,9 +689,8 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
             }
         }
         const float x=std::clamp(r.x+r.w/2-140,10.f,ui.side-290);
-        ui.panel({x,r.y-69,280,61});
-        ui.fit({x+10,r.y-65,260,25},17,name,white,0);
-        ui.fit({x+10,r.y-40,260,25},15,info,ice,0,false);
+        ui.label({x+10,r.y-65,260,25},17,name,white,0);
+        ui.label({x+10,r.y-40,260,25},15,info,ice,0,false);
     }
 }
 void controls(Client& c,HudPaint& ui,int hover) {
@@ -711,13 +707,11 @@ void controls(Client& c,HudPaint& ui,int hover) {
         const auto* blocked=a==DeployHQ?c.battle.deployIssue(actionUnit->id):nullptr;
         ui.fit({r.x+41,r.y,r.w-47,r.h},16,text,loading || blocked?gold:ice);
         if(hover==a && blocked) {
-            ui.rect({r.x-224,r.y,220,r.h},bg);
-            ui.fit({r.x-219,r.y,210,r.h},15,c.t(blocked),red);
+            ui.label({r.x-219,r.y,210,r.h},15,c.t(blocked),red);
         }
     }
     if(b.defeated[0] || b.autoplay[0]) {
-        ui.panel({16,115,234,32});
-        ui.fit({23,115,220,32},16,c.t(b.defeated[0]?"Spectating":"Tab to take command"),ice,0);
+        ui.label({23,115,220,32},16,c.t(b.defeated[0]?"Spectating":"Tab to take command"),ice,0);
     }
     if(ui.showSetup) {
         auto r=ui.box(SetupGame);
@@ -749,9 +743,8 @@ void controls(Client& c,HudPaint& ui,int hover) {
             const float x=p.x+width+18>ui.side?p.x-width-18:p.x+18;
             const float y=std::clamp(p.y+14,6.f,ui.h-42);
             const auto ink=issue?(site?red:dim):color;
-            ui.panel({x,y,width,36});
             toolIcon(ui,c.tool,{x+18,y+18},ink,bg);
-            ui.fit({x+36,y,width-45,36},16,label,ink,0);
+            ui.label({x+36,y,width-45,36},16,label,ink,0);
         }
     } else if(c.staging || c.attackMode || c.buildingMode()) {
         auto r=ui.box(Begin);
@@ -1051,8 +1044,7 @@ void Client::drawHud() {
     ui.fit(ui.box(Help),18,"F1");
     ui.rect({ui.side-45,30,4,16},white);ui.rect({ui.side-37,30,4,16},white);
     if((software || reportFPS) && renderer && fps>0) {
-        ui.rect({16,79,469,29},shade);
-        ui.fit({26,79,449,29},16,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,0);
+        ui.label({26,79,449,29},16,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,0);
     }
     controls(*this,ui,hover);
     sidebar(*this,ui,hover);
@@ -1067,8 +1059,6 @@ void Client::drawHud() {
             const float x=cursor.x/s,y=cursor.y/s;
             const float left=x+width+18>ui.w?x-width-18:x+18;
             const float top=std::clamp(y+14,4.f,ui.h-38);
-            ui.panel({left,top,width,34});
-            ui.rect({left,top,3,34},ink);
             if(capture) {
                 ui.stroke({left+13,top+8},{left+13,top+26},2,ink);
                 hud.tri(Vec2{left+14,top+8}*s,Vec2{left+28,top+13}*s,Vec2{left+14,top+18}*s,ink);
@@ -1076,7 +1066,7 @@ void Client::drawHud() {
                 ui.rect({left+17,top+9,5,16},ink);
                 ui.rect({left+12,top+14.5f,15,5},ink);
             }
-            ui.fit({left+35,top,width-45,34},16,hint,ink,0);
+            ui.label({left+35,top,width-45,34},16,hint,ink,0);
         }
     }
     if(targeting) {
@@ -1108,10 +1098,7 @@ void Client::drawWorkshop() {
     ui.fit({28,127,labelWidth,44},35,draft.name,white,0);
     ui.rect({29,181,54,2},ice);
     ui.rect({83,181,labelWidth-54,2},line);
-    const auto rotate=t("Drag to rotate");
-    const float rotateWidth=std::min(328.f,hud.measure(17,rotate));
-    ui.rect({mid-rotateWidth*.5f-12,h-163,rotateWidth+24,30},shade);
-    ui.fit({mid-164,h-163,328,30},17,rotate,dim);
+    ui.label({mid-164,h-163,328,30},17,t("Drag to rotate"),dim);
     if(noticeTime>0) ui.fit({29,193,labelWidth,34},17,t(notice),red,0);
     ui.panel({mid-365,h-115,730,89});
     const char* names[]={"Cost","Health","Speed",d.harvester?"Cargo":"Range","Build time"};

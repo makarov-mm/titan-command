@@ -7,12 +7,15 @@
 namespace tc {
 // Relative input moves only the HUD cursor. Keep it where the player left it
 // across task switches, starting at the display center on first use.
-inline void movePointer(Client& c,Vec2 delta={},float scale=1.f) {
+inline void movePointerPixels(Client& c,Vec2 delta) {
     const auto w=c.camera.width,h=c.camera.height;
     auto p=c.cursor;
     if(p.x<0 || p.y<0 || p.x>=w || p.y>=h) p={w*.5f,h*.5f};
-    p=p+delta*(scale*c.profile.prefs.mouseSpeed*.01f);
+    p=p+delta;
     c.pointer({std::clamp(p.x,0.f,w-1),std::clamp(p.y,0.f,h-1)});
+}
+inline void movePointer(Client& c,Vec2 delta={},float scale=1.f) {
+    movePointerPixels(c,delta*(scale*c.profile.prefs.mouseSpeed*.01f));
 }
 
 #ifdef _WIN32
@@ -22,13 +25,28 @@ inline RECT centerPixel(RECT client) {
     return {x,y,x+1,y+1};
 }
 
-// Only the focused borderless window owns the system cursor. Absolute
-// devices can send normalized coordinates instead of a mouse delta.
+// Raw absolute samples span the full target display. Use pixel deltas
+// without acceleration and rebase when the device or coordinate space changes.
+struct AbsoluteMotion {
+    Vec2 previous{},extent{};
+    HANDLE device{};
+    void sample(Client& c,HANDLE source,Vec2 point,Vec2 size) {
+        if(source==device && size.x==extent.x && size.y==extent.y) {
+            const auto delta=point-previous;
+            if(delta.x || delta.y)
+                movePointerPixels(c,{delta.x*(size.x-1)/65535.f,delta.y*(size.y-1)/65535.f});
+        }
+        previous=point;
+        extent=size;
+        device=source;
+    }
+};
+
+// Only the focused borderless window owns the system cursor.
 class PointerLock {
     HWND owner{};
     RECT bounds{};
-    Vec2 previous{};
-    bool absolute=false;
+    AbsoluteMotion absolute;
 public:
     bool locked() const {return owner!=nullptr;}
     ~PointerLock() { release(); }
@@ -36,7 +54,7 @@ public:
         if(!owner) return;
         auto wnd=owner;
         owner=nullptr;
-        absolute=false;
+        absolute={};
         ClipCursor(nullptr);
         RAWINPUTDEVICE remove{1,2,RIDEV_REMOVE,nullptr};
         RegisterRawInputDevices(&remove,1,sizeof(remove));
@@ -73,7 +91,7 @@ public:
         }
         if(changed) {
             bounds=client;
-            absolute=false;
+            absolute={};
             c.camera.resize(float(client.right-client.left),float(client.bottom-client.top));
             movePointer(c);
         }
@@ -85,17 +103,17 @@ public:
         if(GetRawInputData(input,RID_INPUT,&raw,&bytes,sizeof(RAWINPUTHEADER))==UINT(-1) ||
            raw.header.dwType!=RIM_TYPEMOUSE) return;
         const auto& m=raw.data.mouse;
-        Vec2 delta{float(m.lLastX),float(m.lLastY)};
+        const Vec2 motion{float(m.lLastX),float(m.lLastY)};
         if(m.usFlags&MOUSE_MOVE_ABSOLUTE) {
             const bool desktop=(m.usFlags&MOUSE_VIRTUAL_DESKTOP)!=0;
-            Vec2 point{delta.x*GetSystemMetrics(desktop?SM_CXVIRTUALSCREEN:SM_CXSCREEN)/65535.f,
-                       delta.y*GetSystemMetrics(desktop?SM_CYVIRTUALSCREEN:SM_CYSCREEN)/65535.f};
-            delta=absolute?point-previous:Vec2{};
-            previous=point;
-            absolute=true;
-        } else absolute=false;
-        if(!delta.x && !delta.y) return;
-        movePointer(c,delta);
+            const Vec2 size=desktop?Vec2{float(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
+                                         float(GetSystemMetrics(SM_CYVIRTUALSCREEN))}:
+                                    Vec2{float(bounds.right-bounds.left),float(bounds.bottom-bounds.top)};
+            absolute.sample(c,raw.header.hDevice,motion,size);
+        } else if(motion.x || motion.y) {
+            absolute={};
+            movePointer(c,motion);
+        }
     }
 };
 

@@ -60,6 +60,40 @@ int gameKey(unsigned code) {
     }
 }
 
+NSCursor* repairCursor() {
+    // Draw the same wrench as the fullscreen pointer in logical points.
+    // AppKit can rasterize it again when the window changes displays.
+    static NSCursor* wrench=[] {
+        auto image=[NSImage imageWithSize:NSMakeSize(32,32) flipped:YES drawingHandler:^BOOL(NSRect) {
+            auto ctx=NSGraphicsContext.currentContext.CGContext;
+            auto outline=[NSColor colorWithSRGBRed:4./255 green:17./255 blue:27./255 alpha:1];
+            auto metal=[NSColor colorWithSRGBRed:115./255 green:1 blue:225./255 alpha:1];
+            auto disc=[&](CGFloat x,CGFloat y,CGFloat r) {
+                CGContextFillEllipseInRect(ctx,CGRectMake(x-r,y-r,2*r,2*r));
+            };
+            auto shaft=[&](CGFloat x,CGFloat y,CGFloat width) {
+                CGContextSetLineWidth(ctx,width);
+                CGContextMoveToPoint(ctx,x,y);
+                CGContextAddLineToPoint(ctx,22,10);
+                CGContextStrokePath(ctx);
+            };
+            for(int pass=0;pass<2;++pass) {
+                [(pass?metal:outline) set];
+                shaft(6,26,pass?5:8);
+                disc(6,26,pass?4:5.5);
+                disc(22,10,pass?7:9);
+            }
+            [outline set];
+            disc(6,26,1.8);
+            shaft(29,3,6);
+            disc(22,10,3);
+            return YES;
+        }];
+        return [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(22,10)];
+    }();
+    return wrench ?: NSCursor.arrowCursor;
+}
+
 struct Window {
     TitanWindow* win;
     NSRect saved{};
@@ -266,6 +300,7 @@ void run(const Options& opts,const fs::path& root) {
     if(opts.benchmark) timings.reserve(opts.benchmark);
     double accumulator=0;
     int frames=0;
+    ScreenshotCapture screenshots;
     while(!c.quit && (win.visible || win.miniaturized || NSApp.hidden)) @autoreleasepool {
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
@@ -299,26 +334,14 @@ void run(const Options& opts,const fs::path& root) {
         }
         c.compose();
         if(window->locked) drawPointer(c);
-        else if(window->focused && c.cursor.x>=0)
-            [(c.panel==Panel::None && (c.targeting || c.tool==RepairTool)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
-        fs::path save;
-        if(c.screenshot) {
-            std::error_code ec;
-            fs::create_directories(root/"captures",ec);
-            if(ec) {
-                c.screenshot=false;
-                c.commandMessage("Cannot save screenshot",true);
-            } else save=root/"captures"/("Titan-"+std::to_string(now.time_since_epoch().count())+".png");
+        else if(window->focused && c.cursor.x>=0) {
+            if(c.panel==Panel::None && c.tool==RepairTool) [repairCursor() set];
+            else [(c.panel==Panel::None && c.targeting?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
         }
-        auto result=renderer.draw(c.frame,save);
+        auto result=screenshots.draw(c,renderer,root);
         if(result==DrawResult::Skipped) {
             if(opts.smoke) throw std::runtime_error("Cannot acquire drawable");
             continue;
-        }
-        if(c.screenshot) {
-            c.screenshot=false;
-            bool failed=result==DrawResult::CaptureFailed;
-            c.commandMessage(failed?"Cannot save screenshot":"Screenshot saved",failed);
         }
         if(opts.smoke) {
             if(++frames==5) benchStart=lastFrame=Clock::now();
@@ -350,7 +373,7 @@ int main(int argc,char** argv) {
         try {
             auto opts=arguments(argc,argv);
             opts.graphics.measureDisplay=opts.benchmark && opts.windowed;
-            const bool lite=opts.graphics.lite;
+            bool msaa=true;
             uint32_t size=0;
             _NSGetExecutablePath(nullptr,&size);
             std::vector<char> file(size);
@@ -365,9 +388,12 @@ int main(int argc,char** argv) {
                     opts.graphics.rt=profile.prefs.rayQuality!=0;
                     opts.graphics.fullRT=profile.prefs.rayQuality==2;
                 }
-                if(!profile.prefs.msaa) opts.graphics.lite=true;
+                msaa=profile.prefs.msaa;
             }
-            if(lite) opts.graphics.rt=false;
+            // --lite disables both features. The saved MSAA switch controls
+            // sample count independently of the Metal ray quality setting.
+            if(opts.graphics.lite) opts.graphics.rt=opts.graphics.fullRT=false;
+            else if(!msaa) opts.graphics.lite=true;
             if(opts.capture.empty()) {
                 [NSApplication sharedApplication];
                 [NSApp setActivationPolicy:opts.smoke?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];

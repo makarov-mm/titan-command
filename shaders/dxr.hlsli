@@ -49,20 +49,21 @@ float3 rayMirror(float3 origin,float3 direction,float3 environment,int material,
     float2 uv=hit.CommittedTriangleBarycentrics();
     float3 weights=float3(1.-uv.x-uv.y,uv.x,uv.y);
     float4 look=float4(asfloat(meta.y),0.,asfloat(meta.z),asfloat(meta.w));
-    float3 normal=0.,albedo=0.;
-    float lamp=0.;
+    float3 normal=0.;
+    float4 reflected=0.;
     [unroll] for(int i=0;i<3;i++) {
         uint off=idx[i]*32;
         uint2 n=vertexData.Load2(off+12);
-        normal+=float3(int3(int(n.x<<16),int(n.x),int(n.y<<16))>>16)*(weights[i]/32767.);
+        float4 normalAO=float4(int4(int(n.x<<16),int(n.x),int(n.y<<16),int(n.y))>>16)/32767.;
+        normal+=normalAO.xyz*weights[i];
         uint rgba=vertexData.Load(off+28);
         float4 c=livery(float4(rgba&255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.,look);
-        albedo+=(c.a==16. && look.x==0.?skyBounce*.65:c.rgb)*weights[i];
-        if(c.a==15. || c.a==17. || c.a==21.) lamp+=weights[i];
+        reflected+=weights[i]*reflectionMaterial(c,normalAO.w,look);
     }
-    if(look.x==3. && look.w<0.) lamp=0.;
     float3x3 columns=transpose((float3x3)hit.CommittedObjectToWorld3x4());
     normal=surfaceNormal(columns[0],columns[1],columns[2],normal);
     float sun=max(0.,dot(normal,scene.sun.xyz));
-    return lerp(environment,distantLight(albedo,normal,sun,lamp),fade);
+    float3 shadowUV=reflectionShadowUV(at,normal);
+    if(!SHADOW_NONE && shadowUV.z>0. && sun>0.) sun*=SHADOW_TEST(shadowUV.xy,shadowUV.z);
+    return lerp(environment,distantLight(reflected,normal,sun,look),fade);
 }

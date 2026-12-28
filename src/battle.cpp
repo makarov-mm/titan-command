@@ -335,7 +335,7 @@ bool Battle::formation(std::vector<Unit*> squad, Vec3 dest, bool engage) {
         });
         Unit& u = **nearest;
         squad.erase(nearest);
-        auto path=route(u.onPad?u.padExit:u.pos,p,m);
+        auto path=route(repairExit(u),p,m);
         if(path.empty()) continue;
         assigned=true;
         cancelRepair(u);
@@ -1193,9 +1193,8 @@ void Battle::advance(Unit& u) {
     const float reach=unitRange(u);
     const bool emplaced=u.role==Role::Bastion && u.deployment>=1;
     const float minimum=emplaced?siegeMinimum:0.f;
-    auto inSight=[&](Vec3 p,int id) {
-        const bool indirect=u.role==Role::Bastion ? emplaced : u.kit.secondary!=0;
-        return canSee(u.team,p) && (indirect || clearFire(centerOfUnit(u),p,u.id,id));
+    auto inSight=[&](Vec3 p,int id,float distance) {
+        return canSee(u.team,p) && fireLines(u,p,id,distance,true).any();
     };
     auto spotted=[&](int id) {
         if(id>=cityTargetBase)
@@ -1234,7 +1233,7 @@ void Battle::advance(Unit& u) {
         if (!onTarget) for (const Unit& v:units) {
             if (allied(v.team,u.team) || (air(v) && !canAttackAir(u))) continue;
             const float distance=range(u.pos,v.pos);
-            if (distance>=minimum && distance<nearest && canSeeUnit(u.team,v) && inSight(centerOfUnit(v),v.id)) {
+            if (distance>=minimum && distance<nearest && canSeeUnit(u.team,v) && inSight(centerOfUnit(v),v.id,distance)) {
                 u.target=v.id;
                 nearest=distance;
             }
@@ -1242,7 +1241,7 @@ void Battle::advance(Unit& u) {
         if (u.target<0 && (!autoplay[u.team] || ticks>=firstRaid(u.team))) {
             for (const auto& b:buildings) if (!allied(b.team,u.team)) {
                 const float distance=distanceTo(u.pos,b);
-                if (distance>=minimum && distance<nearest && inSight(center(b),b.id)) {
+                if (distance>=minimum && distance<nearest && inSight(center(b),b.id,distance)) {
                     u.target=b.id;
                     nearest=distance;
                 }
@@ -1254,7 +1253,7 @@ void Battle::advance(Unit& u) {
     const int block=u.target>=cityTargetBase ? u.target-cityTargetBase : -1;
     const Vec3 hit=enemy?centerOfUnit(*enemy):base?center(*base):block>=0?cityAim(block,u.pos):Vec3{};
     const float distance=base?distanceTo(u.pos,*base):range(u.pos,hit);
-    const bool engaging=(enemy||base||block>=0) && distance>=minimum && distance<=reach && inSight(hit,u.target);
+    const bool engaging=(enemy||base||block>=0) && distance>=minimum && distance<=reach && inSight(hit,u.target,distance);
     if(emplaced && u.target>=0 && !engaging) {
         // A gun on its outriggers cannot chase an escaping target or hit
         // an attacker that crossed inside the minimum firing distance.
@@ -1269,7 +1268,9 @@ void Battle::advance(Unit& u) {
             else {
                 const bool coastal=mode==Mobility::Water ||
                     (mode==Mobility::Land && (waterDepth(arena,hit)>0 || (base && base->type==Structure::Shipyard)));
-                if(coastal || block>=0) {
+                // Once in range, find a clear angle around the obstruction
+                // instead of driving straight at the target.
+                if(coastal || block>=0 || distance<=reach) {
                     if(u.path.empty() || (enemy && ticks%120<24))
                         u.path=firingPosition(u,hit,u.target,reach);
                 } else {
@@ -1287,7 +1288,7 @@ void Battle::advance(Unit& u) {
                 const Building* victim=nullptr;
                 for(const auto& b:buildings) {
                     if(allied(b.team,u.team) || b.id==u.focus || distanceTo(u.pos,b)>reach) continue;
-                    if(!inSight(center(b),b.id)) continue;
+                    if(!inSight(center(b),b.id,distanceTo(u.pos,b))) continue;
                     if(!victim || distanceTo(u.pos,b)<distanceTo(u.pos,*victim)) victim=&b;
                 }
                 u.focus=u.target=victim?victim->id:-1;
@@ -1621,18 +1622,87 @@ void Battle::ignite(int team,int source,int target,Vec3 from,Vec3 to,const Unit*
     effects.push_back({Fx::Flame,from,to,team,0,.55f});
 }
 
+// While acquiring a target or trying a new firing position, test the pose
+// after traverse. A turret still turning or a clear gun reloading is not
+// a reason to drive closer. At release, use the actual pose and cooldowns.
+Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float distance,bool predict) const {
+    FireLines lines;
+    if(!predict && !isVehicle(u.role) && u.ready[0]>ticks) return lines;
+    const auto origin=centerOfUnit(u);
+    // Keep the hull's sight line as well as barrel clearance. A side
+    // weapon reaching around a corner cannot spot a target on its own.
+    const bool arcing=u.role==Role::Bastion ? u.deployment>=1 : u.kit.secondary!=0;
+    if(!arcing && !clearFire(origin,hit,u.id,target)) return lines;
+    auto test=[&](int i,Vec3 tip,bool indirect=false) {
+        lines.muzzle[i]=tip;
+        // A barrel cannot protrude through cover. For a high-angle shot
+        // lob() checks the full trajectory from the muzzle to first impact.
+        lines.clear[i]=(tip==origin || clearFire(origin,tip,u.id,target)) &&
+                       (indirect || clearFire(tip,hit,u.id,target));
+    };
+    float yaw=u.yaw,pitch=u.pitch,elevation=u.elevation;
+    if(predict) {
+        const auto aim=hit-origin;
+        const float span=length(flat(aim));
+        yaw=heading(aim);
+        pitch=std::atan2(aim.y,span);
+        if(u.kit.secondary) elevation=std::atan2(100.f,span);
+    }
+    if(!isVehicle(u.role)) {
+        // Follow the elevated barrel rather than projecting it into the slope.
+        const auto axis=forward(yaw)*std::cos(pitch)+up*std::sin(pitch);
+        switch(u.role) {
+        case Role::Tank: test(0,u.pos+up*3.65f+axis*5.85f); break;
+        case Role::Heavy: test(0,u.pos+up*2.8f+axis*2.4f); break;
+        case Role::Submarine: test(0,origin+axis*4.8f); break;
+        case Role::FlameTank: test(0,origin+axis*6.8f); break;
+        case Role::Bastion:
+            if(u.deployment==1) test(0,u.pos+up*6.6f+forward(yaw)*7.7f,true);
+            else test(0,origin+axis*6.9f);
+            break;
+        case Role::Gunboat:
+        case Role::Corvette:
+            if(predict) {
+                auto boat=u;
+                boat.yaw=yaw;
+                boat.pitch=pitch;
+                test(0,gunboatMuzzle(boat,time));
+            } else test(0,gunboatMuzzle(u,time));
+            break;
+        default:
+            lines.muzzle[0]=origin;
+            lines.clear[0]=true;
+            break;
+        }
+        return lines;
+    }
+    // Only the rocket rack can engage aircraft. An artillery chassis
+    // must close to side-gun range before those guns can join in.
+    const auto* contact=find(target);
+    const bool sides=(!contact || !air(*contact)) &&
+        (!u.kit.secondary || distance<=sideReach(u.kit.left+u.kit.right)+sensorBonus(u.team));
+    const bool rack=u.design.roof!=2 && (predict || u.ready[2]<=ticks);
+    if(!rack && (!sides || (!predict && u.ready[0]>ticks && u.ready[1]>ticks))) return lines;
+    const auto pose=titan::animateRig(u.team==0?0:1,{u.pos,u.velocity,yaw,pitch,u.phase,
+        u.recoil,u.hurt,0,time,u.kit,u.heavyRecoil,u.baseYaw,elevation,u.recoilRight,arena});
+    for(int i=0;sides && i<2;++i) {
+        if(!predict && u.ready[i]>ticks) continue;
+        test(i,i?pose.gun:pose.gunLeft);
+        if(predict && lines.clear[i]) return lines;
+    }
+    if(rack) test(2,pose.missile,u.kit.secondary!=0);
+    return lines;
+}
+
 void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
+    const auto lines=fireLines(u,hit,targetId,distance,false);
+    if(!lines.any()) return;
     auto strike=[&](float damage,bool machineGun=false) {
         dealDamage(u.id,u.team,targetId,damage*firepower(u),machineGun);
     };
-    // Follow the elevated barrel. A level offset can start the shot inside
-    // a slope that the aiming line from the turret center clears.
-    const auto axis=forward(u.yaw)*std::cos(u.pitch)+up*std::sin(u.pitch);
+    const auto tip=lines.muzzle[0];
     if(u.role==Role::Tank || u.role==Role::Heavy) {
-        if(u.ready[0]>ticks) return;
         const bool tank=u.role==Role::Tank;
-        const auto tip=u.pos+up*(tank?3.65f:2.8f)+axis*(tank?5.85f:2.4f);
-        if(!clearFire(tip,hit,u.id,targetId)) return;
         u.ready[0]=ticks+(tank?75:15);
         u.recoil=1;
         if(tank) u.heavyRecoil=1;
@@ -1641,9 +1711,6 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         return;
     }
     if(u.role==Role::Submarine) {
-        if(u.ready[0]>ticks) return;
-        const auto tip=centerOfUnit(u)+axis*4.8f;
-        if(!clearFire(tip,hit,u.id,targetId)) return;
         u.ready[0]=ticks+90;
         u.revealedUntil=ticks+submergedDelay;
         u.recoil=1;
@@ -1652,14 +1719,10 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         return;
     }
     if(u.role==Role::Bastion) {
-        if(u.ready[0]>ticks) return;
         if(u.deployment==1) {
-            const auto tip=u.pos+up*6.6f+forward(u.yaw)*7.7f;
             lob(u,tip,hit,targetId);
             u.ready[0]=ticks+3*tickRate;
         } else {
-            const auto tip=centerOfUnit(u)+axis*6.9f;
-            if(!clearFire(tip,hit,u.id,targetId)) return;
             strike(162.f);
             effects.push_back({Fx::Cannon,tip,hit,u.team,0,.22f,Role::Bastion});
             u.ready[0]=ticks+78;
@@ -1668,16 +1731,12 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         return;
     }
     if (u.role==Role::FlameTank) {
-        if (u.ready[0]>ticks) return;
-        const Vec3 tip=centerOfUnit(u)+axis*6.8f;
-        if(!clearFire(tip,hit,u.id,targetId)) return;
         u.ready[0]=ticks+15;
         u.recoil=1;
         ignite(u.team,u.id,targetId,tip,hit,&u);
         return;
     }
     if(bomber(u)) {
-        if (u.ready[0]>ticks) return;
         if (u.bombs>0) {
             // Reuse the delayed explosive impact, with a steep drop instead
             // of the high artillery arc. The bomb does not follow a moving target.
@@ -1703,48 +1762,35 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance) {
         return;
     }
     if (!isVehicle(u.role)) {
-        if (u.ready[0]>ticks) return;
-        const bool boat=u.role==Role::Gunboat;
+        const bool boat=u.role==Role::Gunboat || u.role==Role::Corvette;
         const bool laser=air(u) && u.design.left==1;
-        const bool missile=boat && u.design.left==1;
+        const bool missile=boat && (u.design.left==1 || u.role==Role::Corvette);
         const bool rocket=u.role==Role::Rocketeer || missile;
         u.ready[0]=ticks+(missile?90:boat?45:laser?24:air(u)?8:rocket?80:9);
         u.recoil=1;
         strike(missile?178.f:boat?83.f:laser?32.f:air(u)?9.f:rocket?108.f:8.f,
                !boat && !rocket && !laser);
-        const auto start=boat?gunboatMuzzle(u,time):centerOfUnit(u);
         effects.push_back({rocket?Fx::Rocket:laser?Fx::Laser:Fx::Bullet,
-                           start,hit,u.team,0,rocket?.25f:laser?.16f:.1f});
+                           tip,hit,u.team,0,rocket?.25f:laser?.16f:.1f});
         return;
     }
-    // A roof rack can lock onto aircraft. Side guns and lasers only
-    // support the rack when it is engaging a surface contact.
-    const auto* contact=find(targetId);
-    const bool sideRange=(!contact || !air(*contact)) &&
-        (!u.kit.secondary || distance<=sideReach(u.kit.left+u.kit.right)+sensorBonus(u.team));
-    if (u.ready[2]>ticks && (!sideRange || (u.ready[0]>ticks && u.ready[1]>ticks))) return;
-    const auto pose=titan::animateRig(u.team==0?0:1,{u.pos,u.velocity,u.yaw,u.pitch,u.phase,
-        u.recoil,u.hurt,0,time,u.kit,u.heavyRecoil,u.baseYaw,u.elevation,u.recoilRight,arena});
-    for (int i=0;i<2 && sideRange;++i) {
-        if (u.ready[i]>ticks) continue;
+    for(int i=0;i<2;++i) {
+        if(!lines.clear[i]) continue;
         const bool laser=(i ? u.kit.right : u.kit.left)!=0;
-        const Vec3 start=i ? pose.gun : pose.gunLeft;
-        if (!clearFire(centerOfUnit(u),start,u.id,targetId) || !clearFire(start,hit,u.id,targetId)) continue;
         u.ready[i]=ticks+(laser ? 25 : 8);
-        effects.push_back({laser?Fx::Laser:Fx::Bullet,start,hit,u.team,0,laser?.16f:.09f});
+        effects.push_back({laser?Fx::Laser:Fx::Bullet,lines.muzzle[i],hit,u.team,0,laser?.16f:.09f});
         strike(u.role==Role::Strider?38.f:laser?20.f:6.f,!laser);
         (i ? u.recoilRight : u.recoil)=1;
     }
-    if (u.design.roof==2 || u.ready[2]>ticks) return;
+    if(!lines.clear[2]) return;
     if (u.kit.secondary) {
-        lob(u,pose.missile,hit,targetId);
+        lob(u,lines.muzzle[2],hit,targetId);
         u.ready[2]=ticks+6*tickRate;
     } else {
-        if (!clearFire(pose.missile,hit,u.id,targetId)) return;
         u.ready[2]=ticks+5*tickRate;
         for (float x : {-1.5f,-.5f,.5f,1.5f}) {
             const Vec3 offset=forward(u.yaw+tau*.25f)*x;
-            effects.push_back({Fx::Rocket,pose.missile+offset,hit+offset,u.team,0,.24f});
+            effects.push_back({Fx::Rocket,lines.muzzle[2]+offset,hit+offset,u.team,0,.24f});
         }
         strike(4.f*31.f);
     }
@@ -1849,6 +1895,16 @@ void Battle::objectives() {
     }
 }
 
+void Battle::wreck(const Unit& u) {
+    effects.push_back({Fx::Wreck,u.pos,centerOfUnit(u),u.team,0,
+        unitSize(u)<2?.66f:1.85f,u.role,Structure::Count,u.design,u.yaw,u.baseYaw,u.phase});
+}
+
+void Battle::wreck(const Building& b) {
+    effects.push_back({Fx::Wreck,b.pos,center(b),b.team,0,2.45f,
+        Role::Rifleman,b.type,{},b.yaw,0.f,b.progress});
+}
+
 void Battle::step() {
     if (winner>=0) return;
     time=float(++ticks)*dt;
@@ -1872,14 +1928,12 @@ void Battle::step() {
         u.hp-=u.incoming;
         u.hurt=std::min(1.f,u.hurt+.18f+u.incoming*.004f);
         u.incoming=0.f;
-        if (u.hp<=0) effects.push_back({Fx::Wreck,u.pos,centerOfUnit(u),u.team,0,
-            unitSize(u)<2?.66f:1.85f,u.role,Structure::Count,u.design,u.yaw,u.baseYaw,u.phase});
+        if (u.hp<=0) wreck(u);
     }
     for (auto& b:buildings) {
         b.hp-=b.incoming;
         b.incoming=0.f;
-        if (b.hp<=0) effects.push_back({Fx::Wreck,b.pos,center(b),b.team,0,2.45f,
-            Role::Rifleman,b.type,{},b.yaw,0.f,b.progress});
+        if (b.hp<=0) wreck(b);
     }
     // Finish incoming fire first. Earning a rank cannot undo a fatal shot.
     for(auto& u:units) promote(u);

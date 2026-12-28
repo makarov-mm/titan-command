@@ -51,9 +51,9 @@ Starting a match leaves the player in staging. Returning to the main menu from P
 
 On [Windows](../src/main.cpp), [PointerLock](../src/pointer.hpp) uses a topmost window, raw input, mouse capture and a one-pixel clip at the monitor center. It checks for a lost clip even when the window has stayed in place. On [macOS](../src/mac/main.mm), the active window floats above normal windows and hides the Dock and menu bar. Quartz disconnects mouse motion from the hidden pointer and centers it in global display coordinates. AppKit motion deltas use the backing scale for Retina displays.
 
-Both clients move a separate HUD pointer in framebuffer pixels. It starts at the center of the full display, keeps its position across focus changes and stops at the outermost pixels for edge scrolling, picking and orders.
+Both clients move a separate HUD pointer in framebuffer pixels. It starts at the center of the full display, keeps its position across focus changes and stops at the outermost pixels for edge scrolling, picking and orders. On Windows, absolute Raw Input packets map to the fullscreen client extent or the virtual desktop. The first sample sets an origin, and a change of device or dimensions resets it. Mouse sensitivity scales relative motion only.
 
-[Win32 resources](../assets/titan.rc) embed a multi-size robot portrait for the EXE as 101 and a 32-pixel Repair cursor as 102. In windowed mode `WM_SETCURSOR` and the presentation loop update the native pointer. In fullscreen the HUD draws an arrow, attack crosshair or Repair wrench. The wrench takes priority over attack feedback until the next click or cancellation.
+[Win32 resources](../assets/titan.rc) embed a multi-size robot portrait for the EXE as 101 and a 32-pixel Repair cursor as 102. In windowed mode `WM_SETCURSOR` and the presentation loop update the native pointer. The windowed Mac client uses an AppKit wrench cursor with its hotspot at the jaws. In fullscreen the HUD draws an arrow, attack crosshair or Repair wrench. The wrench takes priority over attack feedback until the next click or cancellation.
 
 Edge scrolling feeds the same camera movement as WASD or the arrow keys. The active strip is 3–10 pixels wide based on UI scale. Keyboard direction takes priority on each axis. Holding Shift accelerates movement. Ctrl, menus, loss of focus, box selection, minimap dragging and middle-button panning suppress edge scrolling.
 
@@ -178,6 +178,8 @@ Entry points stay separate, as they declare the bindings of their API. [shade.gl
 
 Navigation uses Y = 0. The water surface sits 4 cm above it to cover deck markings. `waveBand` evaluates gradient noise on a triangular lattice and returns height and analytic slopes. Four bands travel along different axes and at different speeds. Broad swells distort the smaller ripples. Local wind strength modulates chop and foam. This breaks up repeating rows of highlights at gameplay height. The combined slopes distort the reflected image. A Fresnel term controls the blend with the light scattered back out of the water. Uncovered pixels and screen edges fade into a sky gradient. Signed shore distance controls shallows, surf and the transition to deep water. Wet ground near sea level samples the same reflection, fading to sky highlights on higher terrain. The raster path uses one shared height for all puddles. With ray queries active, the shader traces reflections from the surface at each pixel.
 
+The planar and ray passes share the material rules in [daylight.glsl](../shaders/daylight.glsl). Each vertex contributes its ambient occlusion and an emissive mask chosen by object type. The lighting calculation dims unpowered buildings. Vulkan RT, DXR and Metal RT sample the sun shadow map at the reflected hit. Scene shaders take screen derivatives before discarding fragments of fading debris.
+
 ### Ground marks and effects
 
 `Client::groundMarks` divides the battlefield into 64 × 64 tiles of 18.75 m per side. The first 4,096 entries of the storage buffer contain ranges into the remaining records. The shader visits only the marks in its tile. A mark spanning multiple tiles appears in each affected tile. These records drive contact shadows, craters, blood, the stained ground of mineral fields, weapon range and selection rings, lamp illumination, Refinery chevrons and oriented wakes from boats and hovercraft. The renderer waits for the frame fence before growing the storage, sprite and overlay buffers. It updates the descriptor after storage reallocation.
@@ -194,7 +196,7 @@ Explosions seed their particles from stable event properties so the final blast 
 
 Vulkan keeps one frame in flight. Per-image completion semaphores prevent reuse during presentation. Temporary upload buffers and shader modules use scoped cleanup. The renderer skips geometry binding when there are no uploaded buffers or draws. Across backends, offscreen rendering uses the same scene and HUD pipelines. WIC encodes BGRA8 pixels after readback and the encoder must accept that pixel format.
 
-F12 requests a PNG in the executable’s `captures` directory. A skipped frame leaves the request pending through a resize. The client reports success only after writing the file. Directory creation or encoding failure produces a localized message and leaves the match running. Command-line captures propagate write failures to the process exit code.
+F12 saves PNGs to `captures` beside the executable. When this folder cannot be created or the encoder cannot write there, the game switches to `captures` beside the user profile. This is `%LOCALAPPDATA%\TitanCommand\captures` on Windows and `~/Library/Application Support/TitanCommand/captures` on macOS. A Mac app bundle goes straight to the profile location. Skipped frames preserve the request through a resize. The HUD confirms a successful write or reports the final failure. Explicit `--capture` destinations never change and failures produce a nonzero exit code.
 
 **Gameplay footage must retain the full fixed-height game view.** Record at the intended output resolution. Use panning, quarter-turns and cuts between matches to follow the action. Keep the 208 m vertical span throughout, including naval battles and model demonstrations during play. Exclude zooms, enlarged crops and close-up inserts. The Workshop preview belongs to the design interface.
 
@@ -322,11 +324,12 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 | `--windowed` | Start in a normal window with the native cursor. |
 | `--auto` / `--safe` | Force automatic selection or begin directly with DX11 and fall back to WARP. Explicit API switches override the saved renderer. |
 | `--vulkan`, `--dx11`, `--dx12`, `--opengl`, `--warp` | Require one renderer for this launch and disable automatic fallback. |
-| `--lite` | Request reduced Direct3D world and shadow dimensions. Automatic selection starts with DX11. |
+| `--lite` | On Windows, automatic selection starts with DX11. DX11 and DX12 use a 1440 × 810 pixel budget and up to 1024² shadows. Vulkan and OpenGL keep native dimensions. Hardware modes disable MSAA and ray tracing. On macOS, the switch disables both features. The saved MSAA setting alone leaves Metal ray quality unchanged. |
 | `--adapter N` | Select a zero-based hardware DXGI index. OpenGL and WARP reject this switch. |
 | `--safe --simulate-gpu-failure --smoke 8` | Inject a failure before initializing the first candidate and exercise WARP fallback. |
 | `--benchmark N` | Warm up for five frames, then time 5–3,600 frames. On macOS keep the window visible for Metal presentation timestamps. On Windows the benchmark uses a hidden window. |
-| `--rt on` / `--rt off` | Request inline ray queries on supported Vulkan and DX12 hardware or force raster lighting. Overrides the saved preference. |
+| `--rt on` / `--rt off` | Override the saved preference. Use `on` for ray queries on supported Vulkan, DX12 or Metal devices. Metal uses its balanced adaptive mode. Use `off` for raster lighting. |
+| `--rt full` | macOS only. Request Metal ray tracing at full display resolution. Use `--rt on` for automatic resolution adjustment. |
 
 ## Limitations
 

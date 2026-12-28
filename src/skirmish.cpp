@@ -159,9 +159,22 @@ bool Battle::sell(int id) {
     const int amount=saleValue(id);
     if (!amount) return false;
     credits[0]+=amount;
+    const bool pad=building(id)->type==Structure::Repair;
     std::erase_if(buildings,[&](const Building& site){return site.id==id;});
     updateHeadquarters();
     buildGraph();
+    // The foundation must already be gone when we lower a vehicle, even
+    // when the simulation is stopped in staging.
+    if(pad) for(auto& u:units) {
+        if(u.repairPad==id && u.role!=Role::Carrier) {
+            cancelRepair(u);
+            u.rescueDeclinedAt=0;
+        }
+        if(u.refitPad==id) {
+            u.path.clear();
+            cancelRefit(u);
+        }
+    }
     refresh();
     updateSight();
     return true;
@@ -194,22 +207,29 @@ void Battle::updateHeadquarters() {
     for (int p=0;p<settings.players;++p) if (!alive[p] && !defeated[p]) {
         defeated[p]=true;
         autoplay[p]=false;
-        for (auto& r:relays) {
-            if (r.owner==p) r.owner=-1;
-            if (r.capturing==p) {
-                r.capturing=-1;
-                for (const auto& u:units) {
-                    if (!alive[u.team] || !allied(p,u.team) || mobility(u)==Mobility::Air ||
-                        mobility(u)==Mobility::Water) continue;
-                    auto delta=u.pos-r.pos;
-                    delta.y=0;
-                    if (length(delta)<=relayRadius) { r.capturing=u.team; break; }
-                }
-                if (r.capturing<0) r.progress=0;
+        // An ally still in the ring can finish an interrupted takeover.
+        // Losing the former owner alone does not reset a rival's progress.
+        auto relinquish=[&](auto& post,Vec3 center,float radius) {
+            if(post.owner==p) post.owner=-1;
+            if(post.capturing!=p) return;
+            post.capturing=-1;
+            for(const auto& u:units) {
+                if(u.hp<=0 || !alive[u.team] || !allied(p,u.team) ||
+                   mobility(u)==Mobility::Air || mobility(u)==Mobility::Water) continue;
+                auto delta=u.pos-center;
+                delta.y=0;
+                if(lengthSq(delta)<=radius*radius) {post.capturing=u.team;return;}
             }
-        }
+            post.progress=0;
+        };
+        for(auto& rig:relays) relinquish(rig,rig.pos,relayRadius);
+        const auto& lots=titan::coverFor(arena);
+        for(int i=0;i<citySiteCount;++i)
+            if(city[i].depot) relinquish(city[i],lots[i].center,depotRadius);
         // Leave the final battlefield visible while the victory camera runs.
         if (winner>=0) continue;
+        for(const auto& u:units) if(u.team==p) wreck(u);
+        for(const auto& b:buildings) if(b.team==p) wreck(b);
         std::erase_if(units,[&](const Unit& u){return u.team==p;});
         std::erase_if(buildings,[&](const Building& b){return b.team==p;});
     }

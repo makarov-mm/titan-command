@@ -43,6 +43,55 @@ void click(Client& c,int button) {
     c.press(0,false);
     c.release(0,false);
 }
+void screenshotFallback() {
+    namespace fs=std::filesystem;
+    struct CaptureDevice {
+        fs::path last;
+        DrawResult result=DrawResult::Presented;
+        DrawResult draw(const Frame&,const fs::path& path) {
+            last=path;
+            return result;
+        }
+    } device;
+    auto client=std::make_unique<Client>();
+    auto& c=*client;
+    c.audio.mute(true);
+    const auto temp=fs::current_path()/("f12-"+std::to_string(processId()));
+    require(fs::create_directory(temp),"unique screenshot scratch directory");
+    const auto root=temp/"game",user=temp/"profile";
+    c.profile.file=user/"blueprints.txt";
+    ScreenshotCapture shots;
+    c.screenshot=true;
+    device.result=DrawResult::Skipped;
+    shots.draw(c,device,root);
+    require(c.screenshot && device.last.parent_path()==root/"captures","resize preserves F12");
+    device.result=DrawResult::CaptureFailed;
+    shots.draw(c,device,root);
+    require(c.screenshot && c.notice.empty(),"read-only captures directory schedules a retry");
+    device.result=DrawResult::Presented;
+    shots.draw(c,device,root);
+    require(!c.screenshot && c.notice=="Screenshot saved" && device.last.parent_path()==user/"captures" &&
+            device.last.extension()==".png","profile fallback writes PNG");
+    c.screenshot=true;
+    device.result=DrawResult::CaptureFailed;
+    shots.draw(c,device,root);
+    require(!c.screenshot && c.notice=="Cannot save screenshot","failure in both locations ends request");
+    // The top-level directory may itself be inaccessible. A path below
+    // a regular file reproduces the error even under an administrator.
+    Scratch blocked;
+    c.profile.file=blocked.file;
+    require(c.profile.write(),"create file blocking the primary folder");
+    c.profile.file=user/"blueprints.txt";
+    c.screenshot=true;
+    device.result=DrawResult::Presented;
+    ScreenshotCapture{}.draw(c,device,blocked.file);
+    require(!c.screenshot && device.last.parent_path()==user/"captures","directory creation fallback");
+    fs::remove(root/"captures");
+    fs::remove(root);
+    fs::remove(user/"captures");
+    fs::remove(user);
+    fs::remove(temp);
+}
 void pointerMotion(Client& c) {
     const auto w=c.camera.width,h=c.camera.height;
     c.camera.sidebar=300;
@@ -50,6 +99,19 @@ void pointerMotion(Client& c) {
     require(c.cursor.x==w*.5f && c.cursor.y==h*.5f,"cursor starts in the center of the whole display");
     movePointer(c,{4,-2},2.f);
     require(c.cursor.x==w*.5f+12 && c.cursor.y==h*.5f-6,"relative motion with backing scale and sensitivity");
+#ifdef _WIN32
+    AbsoluteMotion tablet;
+    const auto initial=c.cursor;
+    tablet.sample(c,nullptr,{1024,1024},{w,h});
+    require(c.cursor.x==initial.x && c.cursor.y==initial.y,"absolute input rebases at first packet");
+    tablet.sample(c,nullptr,{1324,1434},{w,h});
+    require(std::abs(c.cursor.x-initial.x-300*(w-1)/65535.f)<.001f &&
+            std::abs(c.cursor.y-initial.y-410*(h-1)/65535.f)<.001f,
+            "absolute pixels do not inherit mouse speed");
+    const auto previous=c.cursor;
+    tablet.sample(c,nullptr,{56150,2000},{2*w,h});
+    require(c.cursor.x==previous.x && c.cursor.y==previous.y,"no jump when changing desktop extent");
+#endif
     movePointer(c,{-9000,9000});
     require(c.cursor.x==0 && c.cursor.y==h-1,"clamp at lower left");
     movePointer(c,{9000,-9000});
@@ -220,6 +282,7 @@ int main() try {
 #ifdef _WIN32
     resources();
 #endif
+    screenshotFallback();
     play(960,540);
     play(1920,1080);
     play(3440,1369);

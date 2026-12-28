@@ -193,6 +193,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         ShowWindow(wnd,SW_SHOWNORMAL);
         state.sync(wnd);
     }
+    ScreenshotCapture screenshots;
     HCURSOR lastCursor{};
     auto prev=Clock::now();
     double accumulator=0;
@@ -244,23 +245,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             if(GetCursorPos(&pt) && WindowFromPoint(pt)==wnd &&
                ScreenToClient(wnd,&pt) && PtInRect(&rect,pt)) SetCursor(activeCursor);
         }
-        fs::path save;
-        if(c.screenshot) {
-            std::error_code ec;
-            fs::create_directories(root/"captures",ec);
-            if(ec) {
-                c.screenshot=false;
-                c.commandMessage("Cannot save screenshot",true);
-            } else save=root/"captures"/("Titan-"+std::to_string(GetTickCount64())+".png");
-        }
-        const auto result=renderer.draw(c.frame,save);
-        // Keep the request alive across swapchain changes. A presented frame
-        // with a capture path means the encoder finished writing the file.
-        if(c.screenshot && result!=DrawResult::Skipped) {
-            c.screenshot=false;
-            if(result==DrawResult::CaptureFailed) c.commandMessage("Cannot save screenshot",true);
-            else c.commandMessage("Screenshot saved");
-        }
+        screenshots.draw(c,renderer,root);
         if(opts.smoke) {
             if(++frames==5) benchStart=Clock::now();
             if(frames==opts.smoke) {

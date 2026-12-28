@@ -16,7 +16,7 @@ Choose **Skirmish** from the main menu or press **F2** to configure a match. You
 
 Allies share vision and appear on your minimap even without a Radar. They help defend drills and cannot damage your forces. Each player commands their own army and manages their own credits, power grid, production queues and construction sites.
 
-Losing your last completed HQ eliminates you. If other teams are still fighting, your forces leave the field and your drills become neutral. You can watch the rest of the battle. Your team wins if an ally holds the last surviving headquarters. **Restart** keeps the sector, teams, colors and AI settings.
+Losing your last completed HQ eliminates you. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins if an ally holds the last surviving headquarters. **Restart** keeps the sector, teams, colors and AI settings.
 
 ### Computer opponents
 
@@ -57,7 +57,7 @@ Open **Settings** from the main menu or the pause menu. Click the arrows beside 
 ### Display and mouse
 
 - **Display mode** starts in borderless fullscreen on Windows and macOS. While focused, the game stays on top and draws its own pointer. The hidden system pointer stays at the center of the display. **Alt+Tab** on Windows or **Command+Tab** on macOS releases the mouse until you return. Choose **Windowed** for the system pointer.
-- **Mouse speed** controls the fullscreen pointer. The default is **150%**. Adjust it from **50% to 300%** in steps of ten percentage points. Lower it for finer selection, or raise it to cross a wide display faster. Windowed play uses the system pointer speed.
+- **Mouse speed** controls relative motion in fullscreen. On Windows, absolute input from a tablet or remote desktop keeps its pixel scale. The default is **150%**. Adjust it from **50% to 300%** in steps of ten percentage points. Lower it for finer selection, or raise it to cross a wide display faster. Windowed play uses the system pointer speed.
 - **Camera speed** controls keyboard and edge scrolling separately. It starts at **100%** and ranges from **50% to 180%**. Hold **Shift** to pan faster.
 - **Show FPS** keeps the frame rate on screen. In battle, press **F3** to see the active renderer, adapter, scene resolution and FPS.
 

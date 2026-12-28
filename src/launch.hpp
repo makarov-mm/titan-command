@@ -1,9 +1,52 @@
 #pragma once
 #include "backend.hpp"
 #include "layout_ui.hpp"
+#include <chrono>
 #include <optional>
 
 namespace tc {
+// F12 can fall back to the profile directory. Explicit --capture paths
+// belong to the caller and must never be redirected.
+class ScreenshotCapture {
+    bool local=false;
+public:
+    DrawResult draw(Client& c,auto& renderer,const std::filesystem::path& root) {
+        namespace fs=std::filesystem;
+        if(!c.screenshot) return renderer.draw(c.frame,{});
+#ifdef __APPLE__
+        // Writing inside a signed application bundle invalidates its seal.
+        if(root.filename()=="MacOS" && root.parent_path().filename()=="Contents") local=true;
+#endif
+        const auto user=c.profile.file.parent_path();
+        const auto prepare=[](const fs::path& dir) -> fs::path {
+            if(dir.empty()) return {};
+            std::error_code ec;
+            const auto folder=dir/"captures";
+            fs::create_directories(folder,ec);
+            if(ec) return {};
+            const auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
+            return folder/("Titan-"+std::to_string(stamp)+".png");
+        };
+        auto path=prepare(local?user:root);
+        if(path.empty() && !local) {
+            local=true;
+            path=prepare(user);
+        }
+        const auto result=renderer.draw(c.frame,path);
+        if(result==DrawResult::Skipped) return result;
+        // An existing directory may be read-only. Retry once on the next
+        // frame rather than presenting the scene twice in one iteration.
+        if(result==DrawResult::CaptureFailed && !local && !user.empty() && user!=root) {
+            local=true;
+            return result;
+        }
+        c.screenshot=false;
+        const bool failed=path.empty() || result==DrawResult::CaptureFailed;
+        c.commandMessage(failed?"Cannot save screenshot":"Screenshot saved",failed);
+        return result;
+    }
+};
+
 struct Options {
     std::filesystem::path capture;
     Graphics graphics;

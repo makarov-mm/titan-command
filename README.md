@@ -10,7 +10,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 **Battlefield lighting.** Sunlight, skylight and up to sixteen local lights now combine in linear color. Explosions, burning wrecks and welding crews light up nearby walls. Smoke passes behind buildings, and cracks in concrete, ore crystals and wet surfaces catch the light. [How a frame is drawn](docs/engineering.md#lighting-and-water)
 
-**Traffic and combat.** Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. A mobile Bastion now accounts for the barrel angle when firing across a slope. [Movement and combat rules](docs/simulation.md#routes-and-combat)
+**Traffic and combat.** Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. Direct-fire units check each muzzle for cover. A mech can fire with one arm while the other is blocked. If every weapon is blocked during a focused attack, the unit looks for another firing position. [Movement and combat rules](docs/simulation.md#routes-and-combat)
 
 Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
@@ -28,7 +28,7 @@ The main menu runs its own skirmish. Two columns approach from opposite corners,
 
 **Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Settings.** Mouse speed controls the captured fullscreen pointer. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
 
 **Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, other settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
@@ -85,7 +85,7 @@ These PNGs show the same Jungle Ruins 4v4 skirmish at tick 5750. Each image is 3
 | [DX11 Lite](preview/DX11Lite.png) | Reduced | 1669 × 699 |
 | [WARP](preview/WARP.png) | Reduced | 1335 × 559 |
 
-The screenshots in this repository come from the game's own capture mode on software drivers with substitute fonts. They show what each mode draws and say nothing about its speed.
+The renderer comparisons above were captured on software drivers with substitute fonts. They illustrate image quality only.
 
 See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, startup paths, ray tracing requirements and hardware limitations. Physical Vega 3 testing is still pending.
 
@@ -96,7 +96,7 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 | ![A Carrier approaches an occupied Repair pad with a tank](preview/Recovery.png) | ![A surfaced submarine and a submerged contact near the shipyard](preview/Fleet.png) |
 
 * Complete a **Repair pad** for one free Carrier. The aircraft stays off the map until a ground vehicle falls to 30% health or less. It carries the vehicle to an available pad and circles above a busy one. Protect the incoming flight. A destroyed Carrier loses its cargo. After automatic rescue a Harvester resumes its previous mining order and delivers any cargo first. A stopped truck stays idle.
-* Select damaged vehicles and **right-click a Repair pad**. They enter one at a time, then park nearby. A new order removes a vehicle from the queue. Each pad restores 85 HP/s. Extra Carriers require a Helipad and a Repair pad. Every 30 seconds the recovery service can replace a loss up to the number of completed pads.
+* Select damaged vehicles and **right-click a Repair pad**. They enter one at a time, then park nearby. Changing orders releases the bay and checks for traffic at the exit. If the pad is sold or destroyed, the vehicle lands where the deck stood. Each pad restores 85 HP/s. Extra Carriers require a Helipad and a Repair pad. Every 30 seconds the recovery service can replace a loss up to the number of completed pads.
 * Select infantry and right-click an **APC** (6 seats), **Dropship** (8) or **Landing craft** (12). Select the transport and press **U** or click **Unload** on suitable terrain. Bring the boat close to shore.
 * **Submarines** detect one another within 120 m. A shot exposes the attacker for 2.5 seconds after its latest launch. Ordinary sight alone cannot track a silent boat.
 * Build a Radar and a **3 × 3 Technology center** for the **Bastion**. Press **R** to deploy or pack up in 2.5 seconds. Its 64 m mobile gun becomes a 34–145 m siege weapon. A move order automatically retracts the supports.
@@ -146,6 +146,8 @@ The same view shows snow settling, a thaw and dry pavement later in the match. S
 | ![Snow on Wind Cape](preview/WindSnow.png) | ![Wet asphalt and mud](preview/WindThaw.png) | ![After the ground dries](preview/WindDry.png) |
 
 ## Command by portrait
+
+Building names and construction percentages appear directly above the site. A black outline keeps the letters readable on snow, water and dark terrain. Unit status, repairs, capture progress and mineral counts use the same style. The bars below the labels still show health or progress.
 
 The sidebar uses pictures rendered from the game models. Hover over a square for its name, build time, statistics and any missing requirement. A gray padlock means a building or technology is missing. A red price means you need more credits. Click **Repair** above the tabs. The cursor becomes a wrench until the next click. Click a damaged building to toggle paid repairs or a damaged vehicle to send it for service. If no suitable repair site is reachable, an idle Engineer or repair truck can come to the vehicle. Right-click or **Esc** cancels targeting. **Sell** and **Power** manage existing buildings.
 
@@ -245,7 +247,7 @@ Watch the ground for paired tire marks, track impressions and alternating footpr
 
 Every map has two neutral **Repair depots**. Right-click one with ground forces or hovercraft and hold the 30 m ring uncontested for five seconds to capture it. Halt wounded vehicles within 36 m. The depot restores 70 HP per second to one allied vehicle at a time for free. Enemy troops inside the ring interrupt repairs and can take over. **T** then click a hostile or neutral depot to demolish it permanently.
 
-Right-click an apartment block with armed units to cut a lane through cover. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. The reopened road stays usable by both sides.
+Right-click an apartment block with armed units to cut a lane through cover. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. A hidden submarine cannot interrupt the work. The reopened road stays usable by both sides.
 
 | [Forward repairs](preview/Depot.png) | [Rebuilding a junction](preview/Crossing.png) |
 |---|---|
@@ -279,7 +281,7 @@ Right-click an apartment block with armed units to cut a lane through cover. As 
 | R while paused or after a result | Restart the current sector. |
 | F1 / F2 / F4 / F6 | Open help, configure a skirmish, open the Workshop or change languages. |
 | Tab / M | Toggle autopilot or mute game audio. Autopilot restores power to buildings you switched off. |
-| F3 / F5 / F12 | Show renderer, adapter, scene size and FPS, hide the HUD or save a PNG in `captures` beside the executable. |
+| F3 / F5 / F12 | Show renderer, adapter, scene size and FPS, hide the HUD or save a PNG. |
 
 ## Battlefields
 
@@ -317,7 +319,9 @@ brew install cmake ninja glslang spirv-cross
 
 Run `./build.sh Release test` for the 25 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 28 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 17 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
-Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys. **F12** saves screenshots in the executable’s `captures` folder.
+Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys.
+
+**F12** saves PNGs in `captures` beside the executable when possible. For read-only installs the game uses `%LOCALAPPDATA%\TitanCommand\captures` on Windows or `~/Library/Application Support/TitanCommand/captures` on macOS. A Mac app bundle always uses the latter folder.
 
 ### Windows
 
