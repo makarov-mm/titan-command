@@ -11,7 +11,7 @@ namespace tc {
 namespace {
 // The purchase sheet uses the actual articulated meshes. Render it once on
 // the CPU when constructing the atlas, before the graphics device exists.
-constexpr int tile=144, columns=Atlas::width/tile, startY=1024, size=tile*2;
+constexpr int tile=144, columns=Atlas::width/tile, startY=Atlas::portraitsY, size=tile*2;
 constexpr int presets=int(Structure::Count), rigs=presets+int(Role::Custom);
 constexpr int trucks=rigs+96, decks=trucks+8, drones=decks+6, count=drones+6;
 static_assert(startY+((count+columns-1)/columns)*tile<=Atlas::height);

@@ -8,7 +8,14 @@
 | Menus, exhibition battle, pointer and Win32 resources | [front.cpp](../src/front.cpp), [exhibition.cpp](../src/exhibition.cpp), [pointer.hpp](../src/pointer.hpp) and [titan.rc](../assets/titan.rc) |
 | City cover, crossings and forward repair models | [city.cpp](../src/city.cpp), [district.hpp](../titan/arena/district.hpp) and [depot.cpp](../src/depot.cpp) |
 | Commands, selection and frame composition | [client.cpp](../src/client.cpp) |
+| Network lobby, LAN discovery and TCP connections | [lobby.cpp](../src/lobby.cpp), [lan.cpp](../src/lan.cpp) and [transport.cpp](../src/transport.cpp) |
+| Lockstep turns, reconnection and host migration | [duel.cpp](../src/duel.cpp), [duel_protocol.hpp](../src/duel_protocol.hpp) and [migration.cpp](../src/migration.cpp) |
+| Network orders and local seat mapping | [net_orders.cpp](../src/net_orders.cpp) and [seat_view.cpp](../src/seat_view.cpp) |
+| Game saves, replay recording and playback | [archive.cpp](../src/archive.cpp) |
+| Custom map format and in-game editor | [map.cpp](../src/map.cpp) and [editor.cpp](../src/editor.cpp) |
 | Economy, combat and movement | [battle.hpp](../src/battle.hpp) and [battle.cpp](../src/battle.cpp) |
+| Stances, pursuit and queued orders | [tactics.cpp](../src/tactics.cpp) |
+| Neutral production sites and capture | [works.cpp](../src/works.cpp) |
 | Shared sight, map memory and interference | [vision.cpp](../src/vision.cpp) and [fog.glsl](../shaders/fog.glsl) |
 | Surface speed, mining routes, service orders and capture | [logistics.cpp](../src/logistics.cpp) |
 | Construction and minefields | [frontier.cpp](../src/frontier.cpp) and [field vehicles](../src/frontier.inc) |
@@ -39,12 +46,13 @@
 | Language catalog and local persistence | [i18n.cpp](../src/i18n.cpp) and [profile.cpp](../src/profile.cpp) |
 | German unit reactions and status reports | [radio.hpp](../src/radio.hpp), [radio.cpp](../src/radio.cpp) and [line index](../src/radio_lines.hpp) |
 | Procedural audio, WASAPI and AudioQueue output | [mixer.hpp](../src/mixer.hpp) and [audio.cpp](../src/audio.cpp) |
+| WAV and Ogg Vorbis decoding, radio bank loading | [sound_files.cpp](../src/sound_files.cpp) |
 
 ## Launch and settings
 
 The main menu opens on a separate [exhibition battle](../src/exhibition.cpp). It shares the loaded sector and meshes with the player’s match. It has its own units, clock, effects and tracks. A search finds a clear stretch of ground along world X, which projects from top left to bottom right at turn zero. Two columns of 24 troops approach on five lanes. Every 15 simulation ticks the director replaces losses, moves reserves closer to the weaker front and wears down stragglers and units that push too far past the center. Neither side has an HQ or a victory objective.
 
-Starting a match leaves the player in staging. Returning to the main menu from Pause keeps the match in memory. Resume restores its original camera and world state. The Workshop uses a separate studio view. Settings can change display mode immediately. Renderer and ray tracing preferences take effect at the next launch. Mouse speed scales raw fullscreen motion immediately and is independent of camera scrolling speed.
+Starting a match leaves the player in staging. In solo play, the double arrow beside Pause changes the number of fixed simulation steps budgeted by `Client::advanceFrame` per frame. The camera, interface and audio use real time at every speed. A [shared network pause](operations.md#shared-pause-and-chat) holds the next turn while clients continue servicing sockets. Returning to the main menu from a solo pause keeps the match in memory. Resume restores its original camera and world state. The Workshop uses a separate studio view. Settings can change display mode immediately. Renderer and ray tracing preferences take effect at the next launch. Mouse speed scales raw fullscreen motion immediately and is independent of camera scrolling speed.
 
 ### Fullscreen and pointer input
 
@@ -64,7 +72,9 @@ The local client controls player 0. Each other active slot runs its own AI. The 
 
 The `team` field on a unit, building or effect is the **owner slot**. Use owner equality for orders, production, mineral deliveries, repairs and building rights. Use `Battle::allied` to resolve hostility, splash damage, drill contests and victory. Allied forces share sight and remain visible on the minimap without Radar. Each eliminated player releases their drills. While opposing alliances remain, the simulation removes that player's units and buildings and continues the battle. The winner is a surviving slot, so the client tests whether that slot and player 0 are allies. If all sides lose their last qualifying building on the same tick, surviving unit counts decide the result by alliance. Include garrisons and all passengers, even inside a vehicle lifted by a Carrier. A tie favors the lowest active slot.
 
-`deploymentSites` reserves eight yards on each sector. The terrain, cover exclusions and painted aprons use the same positions. `startPoint` snaps the selected yard to the HQ grid for both the preview and deployment. The two-player layout keeps the original coastal starts. In 2v2 and 4v4 the first half of the roster deploys south and the second half north. The larger match layout assigns two fields to each of the eight possible yards and eight fields to the interior. All player counts retain the same 24-field mineral budget.
+Full-size sectors reserve eight yards. The [compact sites](../titan/arena/compact.hpp) place two or four pads inside the same parent landscape with a smaller play area. `sectorLimit` sets the camera clamp, radar crop, allowed building sites and the limits of the cached routing graph. `Skirmish::startIndex` maps each commander's position to a physical pad. Colors and teams are independent. Standard two-player games use the coastal mineral layer unless someone selects a different pair of pads. The squad layer supplies every yard on a full-size map. Compact maps carry a single set of deposits.
+
+The [ridge profiles](../titan/arena/cliffs.inc) generate the visible mesh and the collision footprints from the same surveyed centerlines. Passes follow road and bridge approaches. Solid sections participate in pathfinding, firing checks, construction validation, editor placement and radar generation. They have no destructible lot IDs. Air movement ignores the ridges.
 
 A deposit is a collection of passable mineral cells. Generation ranks cells by their occupied neighbors, so field edges thin out even at an irregular shore or a cutout around cover. The `rich` flag identifies high-value deposits. Harvester `richCargo` tracks their contribution to the load. The model picks a gold, mixed or multicolored pile independently of cargo height.
 
@@ -121,13 +131,14 @@ Keep the road centers and moisture function in `roads` aligned with [surfaceAt](
 
 [Sector generation](../titan/arena/sector.hpp) reserves the deployment yards, drill sites, mineral seeds and coastline before placing cover. `touchesRoad` tests the whole footprint against road and shoulder bands. Keep it aligned with the road axes when changing a sector. Approaches and buildings use rectangular collision bounds. Decorative balconies, broken windows and exposed steel share the parent obstacle. Bullet and movement checks do not track individual façade openings.
 
-Each sector includes four pairs of broken viaduct approaches. The two approach footprints block movement. The missing span leaves a 34 m opening over a usable road. An Engineer can open both approaches by rebuilding the junction at grade. Two other city lots contain neutral repair depots. [City simulation](city.md) tracks damage, roof height, progress and ownership separately for each match. Cover uses stable lot indices. Losing floors lowers the collision ceiling for shots. Clearing a lot or finishing a crossing updates the navigation graph. The renderer keeps the last observed stage under fog. [city.inc](../titan/arena/city.inc) generates floor slabs, damaged cladding, rebar, roof details and rubble. `masonry` in the ground shader weathers the concrete and brick surfaces. Wind Cape has the densest urban layout. Natural outcrops use fractured, sloping strata, separate rock spires and loose stones at the base.
+Each sector includes four pairs of broken viaduct approaches. The two approach footprints block movement. The missing span leaves a 34 m opening over a usable road. An Engineer can open both approaches by rebuilding the junction at grade. Two other city lots contain neutral repair depots. [City simulation](city.md) tracks damage, roof height, progress and ownership separately for each match. Cover uses stable lot indices. Losing floors lowers the collision ceiling for shots. Clearing a lot or finishing a crossing updates the navigation graph. The renderer keeps the last observed stage under fog. [city.inc](../titan/arena/city.inc) generates floor slabs, damaged cladding, rebar, roof details and rubble. `masonry` in the ground shader weathers the concrete and brick surfaces. Concrete Jungle has the densest urban layout. [Regional landmarks](../titan/arena/biomes.inc) use the same lot bounds as the simulation. The same 144 slots can hold birch copses, grain elevators, pump houses and navigational lights. [Coast outlines](../titan/water.hpp) combine the main bank with rounded canal cuts and island lobes. The placement checks, navigation graph, water mesh and radar sample this field. The first six road offsets repeat in Z on the new maps to leave space for the outer yards. Natural outcrops use fractured, sloping strata, separate rock spires and loose stones at the base.
 
 ### Assets and draw submission
 
 On a sector change the client builds the arena and model library, uploads vertices and indices to the selected backend and releases the CPU mesh. Draw chunks keep a mesh range, bounds and a shadow flag. The fixed camera uses one mesh per chunk. The client tests terrain and water chunks against the frustum, with extra room for nearby shadow casters. The model renderer culls distant structures and drills as well as units, mineral cells and debris.
 
-The external art file [arenas.bmp](../assets/arenas.bmp) contains a 3 × 2 sheet of sector previews. Keep the uncompressed 24-bit BGR format and bottom-up row order. [HUD initialization](../src/hud.cpp) combines it with GDI glyphs, model portraits and six generated minimaps in a 4096 × 2048 RGBA8 atlas (32 MiB). The live title scene uses the same procedural world geometry and materials as a match.
+[HUD initialization](../src/hud.cpp) bakes terrain relief and radar colors for each landscape from the simulation's terrain, roads, ridges and shoreline. The 4096 by 2304 RGBA8 atlas (36 MiB) also holds glyphs and model portraits. [Map selection](../src/interface.cpp) overlays the selected file's city blocks, crossings, ore, drills and deployment pads on the terrain.
+The live title scene uses the same procedural world geometry and materials as a match.
 
 [Portrait generation](../src/portraits.cpp) builds an extra model library at HUD initialization. A CPU rasterizer transforms articulated meshes, clips buried building foundations and depth-tests shaded triangles at 288 × 288 pixels. A depth-based ambient shade and the filmic curve of the renderer finish each tile, which is stored at 144 × 144 in the portrait region of the atlas. Up to eight threads share the cards. The sheet includes structures, preset units, 96 custom combat rigs, eight Harvesters and six configurations each for ships and aircraft. Keep `portraitId` and the enumeration in `bakePortraits` consistent when changing parts. Production, selection, control groups and the Workshop share the tiles. [overlay.glsl](../shaders/overlay.glsl) desaturates locked portraits, so they need no duplicate texture, and averages the footprint of an icon drawn below its native size.
 
@@ -223,7 +234,9 @@ The following Freesound excerpts are available under CC0. Offsets refer to the o
 
 One channel plays [German speech](radio.md) from the in-memory bank. The mixer interpolates 24 kHz mono samples, centers speech and adds a brief squelch at the edges of a transmission. Music and effects drop by up to 35% under speech and recover smoothly. A 100 ms gap separates responses. Routine unit reports never queue. The latest explicit command can wait up to 1.25 seconds. The command post can replace that pending reply with one alert and one construction report. Grid updates take precedence and keep the latest state. Simultaneous construction of different types gets a single general report. `Building::completedAt` and `Battle::baseHitAt` distinguish completion and incoming damage from sales, captures and changes to the building count. Returning to the main menu, resetting the battle, muting speech or losing the audio endpoint clears the channel. The client separately announces allied depot capture and loss, bridge completion and refits.
 
-OpenAI Sound generated four new instrumental pieces. The menu plays [Watch Office](../assets/title.pcm) followed by the [original theme](../assets/command.pcm), also made with OpenAI Sound. Both use 48 kHz stereo. Missions rotate through [Switchyard](../assets/mission-1.pcm), [Long Winter](../assets/mission-2.pcm) and [Voltage](../assets/mission-3.pcm) in 24 kHz stereo. Music and machinery files contain signed little-endian 16-bit PCM without headers.
+[Music](../assets/music) ships in stereo Ogg Vorbis. The two 48 kHz menu tracks are Steel Run (`title`, 106 seconds) and the original theme (`command`). Missions rotate through Switchyard (`mission-1`), Long Winter (`mission-2`) and Voltage (`mission-3`) at 24 kHz. OpenAI Sound generated the instrumental pieces. The original signed 16-bit little-endian PCM files remain in the source tree. Engine, track and hydraulic loops still ship in raw PCM.
+
+[Sound loading](../src/sound_files.cpp) checks the WAV override first, then the matching Ogg file. Music replacements need the matching stereo sample rate and a duration between one and 180 seconds. Each [German call](radio.md#recordings) decodes to 24 kHz mono. The loader bounds sample and file sizes and decodes outside the mixer lock. [Combat recordings and credits](sound-effects.md) document the edited weapon and blast effects.
 
 Each playlist loops with three-second equal-power crossfades. The two playlists fade between each other over one second and retain their positions. Pausing keeps the mission playlist playing. **Settings → Music** controls both, with mission music at 65% of the menu gain. Missing tracks are skipped independently.
 
@@ -250,7 +263,7 @@ Each plan line contains five part indices and a quoted design name. A Harvester 
 
 On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 17 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 26 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 38 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -260,11 +273,11 @@ cmake --build build/gpu --parallel 8
 ctest --test-dir build/gpu --output-on-failure --timeout 300
 ```
 
-[CMake](../CMakeLists.txt) copies the arena sheet, six [TCMAP templates](map-editor.md), five music tracks, three vehicle recordings and German radio bank to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
+[CMake](../CMakeLists.txt) copies [TCMAP files](map-editor.md) from `assets/maps`, five music tracks, three vehicle recordings, four combat recordings and 173 individual German calls to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
 
 | CPU suites | Selected checks |
 |---|---|
-| [map editor](../tests/editor_tests.cpp) | Authoring and validating the six packaged templates, user library, map edits, save, reload, restart and isolation of a running match |
+| [map editor](../tests/editor_tests.cpp) | Authoring and validating the fourteen packaged maps, user library, map edits, save, reload, restart and isolation of a running match |
 | [battle](../tests/battle_tests.cpp), [logistics](../tests/logistics_tests.cpp) and [navigation](../tests/navigation_tests.cpp) | Combat, resource delivery, service orders and traversable routes |
 | [traffic](../tests/traffic_tests.cpp) | Open factory exits, five trucks sharing a bay, common destinations, narrow lanes, uphill fire, shipyard privacy, mobile HQ damage and depot handovers |
 | [production](../tests/production_tests.cpp) and [rescue](../tests/rescue_tests.cpp) | Parallel production, cancellation, technology gates, recovery flights, pad queues and emergency landings |
@@ -276,15 +289,26 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [weather](../tests/weather_tests.cpp) | Map climates, track lifetime, wet soil, road traction, fog and deterministic transitions |
 | [map](../tests/map_tests.cpp) and [skirmish](../tests/skirmish_tests.cpp) | Every sector and player count, road clearance, open viaduct gaps, coastal placement, eight opening deliveries, allied fire, elimination, simultaneous objective losses with garrisons and nested passengers, building management and independent queues |
 | [vision](../tests/vision_tests.cpp) | Shared sight, drill sector coverage, fading map memory and jammer interference |
-| [camera](../tests/camera_tests.cpp) | Fixed vertical framing and 130,680 terrain rays over five viewport sizes, four rotations and six sectors |
+| [camera](../tests/camera_tests.cpp) | Fixed vertical framing and 261,360 terrain rays over five viewport sizes, four rotations and twelve landscapes |
 | [input](../tests/client_tests.cpp) and [translations](../tests/translation_tests.cpp) | Portraits, control groups, explicit demolition, minimap movement past shelters, bunker repairs, simultaneous takeovers, trail lifetime, UTF-8 profiles and localized controls |
 | [menu](../tests/menu_tests.cpp) | Menu navigation, settings, profile persistence, computer player rows and native icon and cursor resources |
 | [strategy](../tests/strategy_tests.cpp) and [city](../tests/city_tests.cpp) | AI economy recovery, shelter choice and evacuation, queues, refitting, depot control, jammed facades, crowded exits, destructible cover and interrupted route repairs |
-| [audio](../tests/audio_tests.cpp) | All sound effects, all packaged speech clips, event selection, rescue flights, radio priority, invalid banks, music looping, independent volumes, stereo mixing, mute and retry timing without an audio device |
+| [audio](../tests/audio_tests.cpp) and [effect audio](../tests/effect_audio_tests.cpp) | Radio, edited weapon recordings, malformed input, priority, mixing and retry timing without an audio device |
+| [tactics](../tests/tactics_tests.cpp) | Patrols, stance, queued orders, formation slots and mobile service |
+| [archive](../tests/archive_tests.cpp) | Checkpoints, replay, state restoration and damaged files |
+| [operations](../tests/operations_tests.cpp) | Campaign progression, factions, field refits, generators and income |
+| [transport](../tests/transport_tests.cpp), [orders](../tests/net_orders_tests.cpp), [duel](../tests/duel_tests.cpp) and [full match](../tests/duel_battle_tests.cpp) | Loopback TCP, command encoding, permissions, interrupted start confirmation, repeated connection loss, order recovery, AI takeover, a complete match and a deliberate divergence |
+| [LAN discovery](../tests/lan_tests.cpp), [lobby](../tests/lobby_tests.cpp), [co-op](../tests/coop_tests.cpp) and [eight players](../tests/network8_tests.cpp) | UDP listings, response validation, expiry, setup input, human and AI seats, early starts, simultaneous orders, fog, asymmetric disconnects, lost handover confirmations, mixed LAN and loopback elections, recovery controls, observer vision and alliance results |
 | [models](../tests/model_tests.cpp) | Culling, transformed normals, elevated geometry, animated muzzles and wreck fragments |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-`TC_GPU_TESTS=ON` adds **26 tests** for a total of 52. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 18 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Twelve cover title, settings, map editing, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+On Windows, `TC_GPU_TESTS=ON` adds **37 tests** for a total of 75. The [eight-process test](../tests/room_process.ps1) runs eight independent headless clients on loopback. Run it with `ctest --test-dir build/gpu -V -R "^eight_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs`. Each client checks all eight commanders' orders. The host then closes its sockets without sending a departure message. The other seven clients verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+
+The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
+
+Run `ctest --test-dir build/gpu -V -R "^migration_process$"` for the [host migration](operations.md#automatic-host-migration) presentation check. It starts three hidden DX11 clients with `--smoke-migration` on loopback. After the host exits via the pause menu, both survivors verify command ownership, the leader, colors and AI control. Logs and captures go to `build/gpu/migration-runs`.
+
+Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 25 image tests use automatic selection and write PNGs to the build directory. Twelve cover the full-size sectors. Thirteen cover title, settings, map editing, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, the network screen, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
@@ -295,7 +319,7 @@ Get-ChildItem build/gpu/bin/shaders/*.spv | ForEach-Object {
 }
 $env:VK_INSTANCE_LAYERS = "VK_LAYER_KHRONOS_validation"
 $env:VK_LAYER_VALIDATE_SYNC = "1"
-ctest --test-dir build/gpu --verbose --timeout 120 -R "^vk_present$"
+ctest --test-dir build/gpu --verbose --timeout 120 -R "^(vk_present|lobby_view)$"
 ```
 
 Check the layer output separately. Startup details, selected device, fallback reasons and timing go to `TitanCommand.log` beside the executable or in `%LOCALAPPDATA%\TitanCommand` when the game directory is read-only. Fatal startup errors also attempt to write `TitanCommand-error.log` beside the executable.
@@ -331,8 +355,13 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 |---|---|
 | `--editor` | Open the [tactical map editor](map-editor.md) on the chosen sector. Capture and smoke sessions skip the user library. |
 | `--menu` / `--options` | Select the title screen or settings for a capture. No arguments opens the main menu. Match arguments go directly to staging. |
-| `--arena pier` | Select a [sector code](../README.md#battlefields). |
-| `--players N` | Select 2–8 players with a separate alliance for each. |
+| `--arena pier` | Select a [sector code](../README.md#battlefields). Use `cut` for a 1v1 or `basin` for a 2v2 by default. |
+| `--players N` | Select a local free-for-all with two through eight commanders. |
+| `--mission N` | Start [campaign](operations.md) operation 1, 2 or 3. |
+| `--night` | Select night lighting for a skirmish or a hosted game. |
+| `--lobby` | Open the network panel with the specified match setup. No socket opens automatically. |
+| `--host PORT` / `--join IPv4 PORT` | Start or join a [direct match](operations.md#network-play) on a trusted network. Only the host supplies the roster. |
+| `--humans N` | Reserve the first 2 to 8 seats for people, including the host. Use with `--host` or `--lobby`. Example `--teams 11112222 --humans 6` gives six people and two computers. Without an explicit roster the game creates N human seats. |
 | `--teams DIGITS` | Set both the roster size and the alliance for each slot. Equal digits are allies. Use `1122` for 2v2, `1222` for 1v3 or `1234` for four independent players. |
 | `--colors DIGITS` | Supply one distinct digit per active slot after choosing the roster. In order, 1–8 select blue, red, green, yellow, purple, orange, cyan and pink. |
 | `--demo` / `--ticks N` | Give the AI all active slots or simulate 0–36,000 ticks before the first frame. With `--menu`, the ticks advance the exhibition. |

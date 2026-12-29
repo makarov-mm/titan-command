@@ -25,7 +25,7 @@ Surface surfaceAt(Arena arena,Vec3 p,float saturation) {
     const auto a=float(arena);
     const float dx=std::abs(std::remainder(p.x-13*a,200.f));
     const float dz=std::abs(p.z)>400.f ? std::abs(p.z-std::copysign(460.f,p.z)-13.f)
-                                       : std::abs(std::remainder(p.z-9*a,160.f));
+                                       : std::abs(std::remainder(p.z-titan::roadOffsetZ(arena),160.f));
     if (std::min(dx,dz)<9) return Surface::Road;
     const float wet=std::sin(.051f*p.x+.033f*p.z+2*a)+.65f*std::cos(.063f*p.z-.024f*p.x+a)
                      +.36f*std::sin(.119f*p.x+.105f*p.z);
@@ -122,6 +122,7 @@ void Battle::gather(Unit& u) {
             const int due=(rich?3:1)-u.partialCredit;
             const int paid=std::min(due,capacity[t]-credits[t]);
             credits[t]+=paid;
+            stats[t].income+=paid;
             if(paid<due) { u.partialCredit+=paid; break; }
             u.partialCredit=0;
             u.richCargo-=int(rich);
@@ -216,6 +217,7 @@ bool Battle::repair(const std::vector<int>& ids,int id) {
     for (auto& u:units) {
         if (u.team || std::find(ids.begin(),ids.end(),u.id)==ids.end()) continue;
         if (b ? u.role!=Role::Engineer : !v || !canService(u,*v)) continue;
+        u.clearOrders();
         u.triage=false;
         const bool same=u.repairId==id && u.capturing==bool(b && b->team);
         if (!same) {
@@ -236,12 +238,19 @@ bool Battle::repair(const std::vector<int>& ids,int id) {
 }
 
 void Battle::assist(Unit& u) {
-    // Idle medics stay with the squad. Only an explicit order sends one in pursuit.
-    if(u.role==Role::Medic && u.repairId<0 && u.path.empty() && u.boarding<0 &&
-       (ticks+u.id)%12==0) {
+    // An idle helper stays with its column. Only explicit jobs allow pursuit.
+    const bool scan=(ticks+u.id)%12==0;
+    if(u.role==Role::RepairTruck && (scan || (u.triage && u.repairId>=0)) &&
+       std::any_of(units.begin(),units.end(),[&](const Unit& v){return v.refitPad==u.id;})) {
+        if(u.triage) { u.repairId=-1; u.triage=false; resetWork(u); }
+        return;
+    }
+    if(scan && (u.role==Role::Medic || u.role==Role::RepairTruck) &&
+       !u.busy() && !u.patrolling && u.orders.empty()) {
         float worst=1;
-        for(const auto& v:units) if(canService(u,v) && distanceXZ(u.pos,v.pos)<=7.8f &&
-            v.hp/v.maxHp<worst && clearFire(centerOfUnit(u),centerOfUnit(v),u.id,v.id)) {
+        for(const auto& v:units) if(canService(u,v) &&
+            distanceXZ(u.pos,v.pos)<=unitSize(u)+unitSize(v)+4.8f &&
+            v.hp/v.maxHp<worst && clearFire(u.pos+Vec3{0,2.2f,0},centerOfUnit(v),u.id,v.id)) {
             u.repairId=v.id;
             u.triage=true;
             worst=v.hp/v.maxHp;
@@ -271,7 +280,7 @@ void Battle::assist(Unit& u) {
     };
     if (!legal(u.pos)) {
         resetWork(u);
-        if(u.role==Role::Medic && u.triage) {u.repairId=-1;return;}
+        if(u.triage) {u.repairId=-1;return;}
         if (ticks<u.retry) return;
         u.retry=ticks+20;
         if (!u.path.empty() && legal(u.path.back())) return;
@@ -427,6 +436,17 @@ int refitCost(const Unit& u,Design target) {
     if(d.roof!=target.roof) amount+=target.roof==2?100:target.roof==1?65:30;
     return amount?amount+20:0;
 }
+namespace {
+bool fieldBay(const Battle& b,const Unit& client,const Unit& truck,int requested) {
+    if(b.settings.doctrine[client.team]!=Doctrine::Caravan || truck.role!=Role::RepairTruck ||
+       truck.hp<=0 || truck.team!=client.team || !truck.path.empty() || truck.servicing ||
+       truck.repairPad>=0 || truck.boarding>=0 || (requested>=0 && truck.id!=requested) ||
+       distanceXZ(client.pos,truck.pos)>18.f) return false;
+    return std::none_of(b.units.begin(),b.units.end(),[&](const Unit& other) {
+        return other.id!=client.id && other.refitPad==truck.id;
+    });
+}
+}
 const char* Battle::canRefit(int unitId,Design d,int pad) const {
     const auto* u=find(unitId);
     if(winner>=0 || !u || u->team) return "Invalid order";
@@ -439,6 +459,8 @@ const char* Battle::canRefit(int unitId,Design d,int pad) const {
     if(std::none_of(buildings.begin(),buildings.end(),[pad](const Building& site) {
         return (pad<0 || site.id==pad) && !site.team && site.hp>0 && site.progress==1 &&
                site.type==Structure::Repair && !site.disabled;
+    }) && std::none_of(units.begin(),units.end(),[&](const Unit& truck){
+        return fieldBay(*this,*u,truck,pad);
     })) return "Requires repair pad";
     return credits[0]<refitCost(*u,d)?"Insufficient credits":nullptr;
 }
@@ -446,14 +468,19 @@ const char* Battle::refit(int unitId,Design d,std::string name,int pad) {
     if(const auto* issue=canRefit(unitId,d,pad)) return issue;
     auto& u=units[find(unitId)-units.data()];
     std::vector<std::pair<float,int>> sites;
+    for(const auto& truck:units) if(fieldBay(*this,u,truck,pad))
+        sites.emplace_back(distanceXZ(u.pos,truck.pos),truck.id);
     for(const auto& site:buildings)
         if((pad<0 || site.id==pad) && !site.team && site.hp>0 && site.progress==1 &&
            site.type==Structure::Repair && !site.disabled)
             sites.emplace_back(distanceXZ(u.pos,site.pos),site.id);
     std::sort(sites.begin(),sites.end());
     for(const auto& site:sites) {
-        auto path=serviceRoute(u,building(site.second)->pos,20);
-        if(path.empty()) continue;
+        std::vector<Vec3> path;
+        if(auto* bay=building(site.second)) {
+            path=serviceRoute(u,bay->pos,20);
+            if(path.empty()) continue;
+        }
         stop({unitId});
         u.refitPad=site.second;
         u.refitPaid=refitCost(u,d);
@@ -477,11 +504,17 @@ void Battle::cancelRefit(Unit& u) {
 }
 void Battle::updateRefit(Unit& u) {
     const auto* pad=building(u.refitPad);
-    if(!pad || pad->team!=u.team || pad->type!=Structure::Repair) {
+    const auto* truck=pad?nullptr:find(u.refitPad);
+    if(truck && fieldBay(*this,u,*truck,u.refitPad)) {
+        u.focus=u.target=-1;
+        if(partIssue(u.refitDesign,u.team)) return;
+        u.refitProgress=float(++u.refitTicks)/(9*tickRate);
+    } else if(!pad || pad->team!=u.team || pad->type!=Structure::Repair) {
         u.path.clear();
         cancelRefit(u);
         return;
     }
+    if(pad) {
     if(distanceXZ(u.pos,pad->pos)>20.f) {
         if(u.path.empty() && ticks>=u.retry) {
             u.path=serviceRoute(u,pad->pos,20);
@@ -498,6 +531,7 @@ void Battle::updateRefit(Unit& u) {
            distanceXZ(other.pos,pad->pos)<=20.f && !partIssue(other.refitDesign,other.team)) return;
     }
     u.refitProgress=float(++u.refitTicks)/(6*tickRate);
+    }
     if(u.refitProgress<1) return;
     // Replace weapons only. Preserve the chassis, damage, firing cooldowns,
     // unit ID, command groups and all existing orders for other vehicles.

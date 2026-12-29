@@ -2,45 +2,86 @@
 #include <cmath>
 
 namespace tc {
-Weather weatherAt(Arena arena,int ticks) {
+namespace {
+// Times in simulation seconds. A second shower only develops where there
+// is moisture left in the returning band of cloud over the lowlands.
+struct Climate {
+    float period, arrival, rain, drainage, shower, wind, sky;
+};
+constexpr Climate climate(Arena arena) {
+    switch(arena) {
+        case Arena::Polar:       return {269,38,0,226,0,1,.18f};
+        case Arena::Wind:        return {257,38,0,226,0,1.27f,.18f};
+        case Arena::Desert:      return {287,38,0,0,0,1.27f,.18f};
+        case Arena::Canyon:      return {275,38,.63f,158,0,1,.18f};
+        case Arena::Industrial:  return {263,29,.81f,196,0,.89f,.34f};
+        case Arena::Autumn:      return {291,22,.72f,221,.32f,1.14f,.29f};
+        case Arena::Flooded:     return {249,18,1,230,.66f,.81f,.36f};
+        case Arena::Concrete:    return {271,41,.92f,184,0,.77f,.24f};
+        case Arena::Breadbasket: return {307,51,.77f,168,0,1.19f,.12f};
+        case Arena::Archipelago: return {241,47,1,170,.92f,1.3f,.14f};
+        default:                 return {251,38,1,201,0,1,.18f};
+    }
+}
+}
+
+Weather weatherAt(Arena arena,int ticks,WeatherMode mode) {
     using titan::smoothstep;
+    const auto local=climate(arena);
     const float seconds=float(ticks)/tickRate;
-    // A front has distinct arrival, precipitation, thaw and drainage
-    // phases. Small differences in its return time change how the front
-    // lines up with the wind, even on a long match on a single map.
-    const bool polar=arena==Arena::Polar, cape=arena==Arena::Wind;
-    const bool cold=polar || cape;
-    const bool desert=arena==Arena::Desert;
-    const bool canyon=arena==Arena::Canyon;
-    const float period=polar?269.f:cape?257.f:desert?287.f:canyon?275.f:251.f;
-    const float t=std::fmod(seconds,period);
+    // Sample the clock directly. Joining a game or restoring a checkpoint
+    // never needs to replay an accumulator or restore a random seed.
+    const float t=std::fmod(seconds,local.period);
     const auto front=[&](float a,float b,float c,float d) {
         return smoothstep(a,b,t)*(1-smoothstep(c,d,t));
     };
+    const bool polar=arena==Arena::Polar, cape=arena==Arena::Wind;
+    const bool cold=polar || cape;
+    const bool desert=arena==Arena::Desert;
     Weather w;
-    const float overcast=front(13,60,78,123);
+    const float overcast=front(std::max(0.f,local.arrival-25),60,78,123);
     const float broken=front(152,176,183,224);
-    w.clouds=.18f+overcast*(desert?.32f:.76f)+broken*.33f;
-    w.sun=1-smoothstep(.22f,.94f,w.clouds);
-    const float precip=front(38,61,83,100);
-    if(cold) {
-        w.snowfall=precip;
-        // Full accumulation outlasts the last flakes. Sun breaks through
-        // first, then runoff peaks as the snow line recedes.
-        const float blanket=front(42,93,102,165);
-        w.snow=polar?.44f+.56f*blanket:blanket;
-        w.water=front(102,151,157,226)*(polar?.88f:1.f);
-    } else if(!desert) {
-        const float amount=canyon?.63f:1.f;
-        w.rain=precip*amount;
-        w.water=front(60,92,107,canyon?158.f:201.f)*amount;
+    const float band=overcast+.67f*broken;
+    if(mode==WeatherMode::Clear) {
+        w.clouds=.07f+.11f*band;
+    } else if(mode==WeatherMode::Rain || mode==WeatherMode::Snow) {
+        // A fixed forecast starts in progress. Vary the density and
+        // lag the surface response behind the strongest gusts.
+        w.clouds=.68f+.30f*band;
+        const float amount=.63f+.37f*band;
+        const float cover=.72f+.28f*(front(30,89,102,151)+.55f*front(158,194,203,236));
+        if(mode==WeatherMode::Rain) {
+            w.rain=amount;
+            w.water=cover;
+        } else {
+            w.snowfall=amount;
+            w.snow=cover;
+        }
+    } else {
+        w.clouds=local.sky+overcast*(desert?.32f:.94f-local.sky)+broken*(.33f+.28f*local.shower);
+        const float precip=front(local.arrival,61,83,100);
+        if(cold) {
+            w.snowfall=precip;
+            // Full accumulation outlasts the last flakes. Sun breaks through
+            // first, then runoff peaks as the snow line recedes.
+            const float blanket=front(42,93,102,165);
+            w.snow=polar?.44f+.56f*blanket:blanket;
+            w.water=front(102,151,157,226)*(polar?.88f:1.f);
+        } else if(!desert) {
+            w.rain=precip*local.rain+local.shower*front(158,175,182,199);
+            // Renew puddles from their current level. Adding the two
+            // amounts directly would over-saturate a slow-draining plain.
+            const float wet=front(60,92,107,local.drainage)*local.rain;
+            w.water=wet+(1-wet)*local.shower*front(167,189,193,232);
+        }
     }
+    w.sun=1-smoothstep(.22f,.94f,w.clouds);
 
     // Integrate the sinusoidal wind analytically. Multiplying the current
     // speed by time would make the cloud map jump when the wind changes.
     const float a=.119f*seconds+.82f*int(arena), b=.257f*seconds+1.35f;
     const float c=.098f*seconds+.5f*int(arena);
-    const float strength=desert || cape?1.27f:1.f;
+    const float strength=local.wind;
     w.wind=Vec3{4.8f+2.42f*std::cos(a)+1.08f*std::cos(b),0,-1.45f+2.78f*std::cos(c)}*strength;
     w.drift=Vec3{4.8f*seconds+(2.42f/.119f)*std::sin(a)+(1.08f/.257f)*std::sin(b),
                  0,-1.45f*seconds+(2.78f/.098f)*std::sin(c)}*strength;

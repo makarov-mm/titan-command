@@ -11,7 +11,7 @@ void check(bool yes,const char* why) {
     if(!yes) throw std::runtime_error(why);
 }
 bool equal(Vec3 a,Vec3 b) { return std::abs(a.x-b.x)+std::abs(a.z-b.z)<.01f; }
-int main(int argc,char** argv) {
+int main(int argc,char** argv) try {
     if(argc!=2 && argc!=3) return 2;
     const fs::path templates=argv[1];
     if(argc==3 && std::string_view(argv[2])=="--export") {
@@ -21,12 +21,19 @@ int main(int argc,char** argv) {
                 return 1;
             }
         }
+        for(int cap:{2,4}) {
+            const auto m=stockMap(compactArena(cap),cap);
+            if(!m.save(templates/stockFilename(m))) return 1;
+        }
         return 0;
     }
     const auto folder=fs::temp_directory_path()/("tc-editor-"+std::to_string(processId()));
     check(fs::create_directory(folder),"test folder in use");
+    const auto installed=folder/"installed";
+    check(fs::create_directory(installed),"temporary map install");
     for(int i=0;i<arenaCount;++i) {
-        const auto m=SectorMap::read(templates/mapFiles[i]);
+        fs::copy_file(templates/mapFiles[i],installed/mapFiles[i]);
+        const auto m=SectorMap::read(installed/mapFiles[i]);
         check(m && m->arena==Arena(i) && m->valid(),"missing stock sector");
         const auto original=stockMap(m->arena);
         check(m->rich==original.rich && m->altered.none(),"changed stock grades or damage");
@@ -42,6 +49,16 @@ int main(int argc,char** argv) {
         invalid.drills[3].x=100000;
         check(!invalid.valid(),"out-of-bounds rig");
     }
+    constexpr int standardCount=arenaCount+2;
+    for(int cap:{2,4}) {
+        const auto layout=stockMap(compactArena(cap),cap);
+        const auto filename=stockFilename(layout);
+        fs::copy_file(templates/filename,installed/filename);
+        check(layout.valid() && SectorMap::read(installed/filename)==layout,"compact template differs");
+        auto invalid=layout;
+        invalid.drills[1].x=sectorLimit(cap)+10;
+        check(!invalid.valid(),"compact drill outside battlefield");
+    }
     const auto bad=folder/"bad.tcmap";
     { std::ofstream out(bad);out<<"TCMAP 3 pier\nname No\n"; }
     check(!SectorMap::read(bad),"unknown version");
@@ -56,13 +73,87 @@ int main(int argc,char** argv) {
     c.audio.mute(true);
     c.camera.width=1390;c.camera.height=820;
     auto& e=c.charts;
-    e.templates=templates;
+    e.templates=installed;
     e.user=folder;
     c.reset(Arena::Pier);
     c.togglePanel(Panel::Maps);
+    check(e.library.size()==standardCount && e.current==0 && e.chosenFile.empty(),"packaged map catalog");
     auto click=[&](Vec2 p,int button=0) {
         c.pointer(p); c.press(button,false); c.release(button,false);
     };
+    const LayoutUI panel(c);
+    auto press=[&](int action) {
+        const auto box=panel.px(panel.box(action));
+        click({box.x+box.w*.5f,box.y+box.h*.5f});
+    };
+    press(PageForward);
+    check(e.current==8 && e.choice.arena==Arena::Industrial,"second map page");
+    for(int i=8;i<standardCount;++i) {
+        press(Change+i-8);
+        check(e.current==i && e.chosenFile.empty() && stockIndex(e.choice.arena,0)==i,"biome card");
+    }
+    for(auto mode:{WeatherMode::Clear,WeatherMode::Rain,WeatherMode::Snow}) {
+        press(WeatherChoice);
+        check(c.setup.weatherMode==mode,"cycle forecast");
+    }
+    press(NightMode);
+    press(StartMatch);
+    check(c.battle.arena==Arena::Archipelago && c.battle.night &&
+          c.battle.weather.snow>0 && c.battle.settings.weatherMode==WeatherMode::Snow,"night snowfall on islands");
+    c.togglePanel(Panel::Maps);
+    press(WeatherChoice);
+    press(NightMode);
+    press(PageBack);
+    check(e.current==0 && !c.setup.night && c.setup.weatherMode==WeatherMode::Dynamic,"return to dynamic weather");
+    for(int cap:{2,4}) {
+        const int index=cap==2?6:7;
+        c.key('1'+index,false,false);
+        check(e.choice.compact==cap && c.setup.compact==cap && c.setup.players==cap,"compact card");
+        c.activate(More);
+        c.activate(Preset+4);
+        check(c.setup.players==cap,"compact map roster cap");
+        c.activate(EditorOpen);
+        check(e.edit(e.draft.starts[4]) && e.selected==4,"compact start selection");
+        c.key(VK_ESCAPE,false,false);
+        c.key(VK_ESCAPE,false,false);
+        check(c.panel==Panel::Maps,"return to compact setup");
+        const auto original=c.setup;
+        const LayoutUI controls(c);
+        click(controls.startMarker(c,0));
+        check(e.swapPlayer==0,"select a numbered circle");
+        click(controls.startMarker(c,cap-1));
+        check(c.setup.positions[0]==cap-1 && c.setup.positions[cap-1]==0 &&
+              c.setup.colors==original.colors && c.setup.alliance==original.alliance,"swap starts alone");
+        const auto starts=c.setup.positions;
+        c.activate(Swatch+1);
+        check(c.setup.positions==starts && c.setup.colors[0]==original.colors[1],"independent color change");
+        c.activate(Swatch);
+        c.activate(StartMatch);
+        const auto& battle=c.battle;
+        check(c.panel==Panel::None && battle.settings.compact==cap &&
+              equal(battle.bases[0],e.active.starts[original.startIndex(cap-1)]),"deploy on chosen pad");
+        const float edge=sectorLimit(cap);
+        const Vec3 outside{edge+10,0,edge+10};
+        c.camera.center(outside);
+        check(c.camera.focus.x==edge && !battle.passable(outside) && !battle.passable(outside,Mobility::Air) &&
+              !battle.passable(outside,Mobility::Hover) && !battle.passable(outside,Mobility::Water),"compact limits");
+        check(battle.fields.size()==size_t(e.active.deposits()*40),"compact mineral patches");
+        c.togglePanel(Panel::Maps);
+        check(e.current==index && c.setup.positions==starts,"reopen exact compact map");
+    }
+    c.activate(Change);
+    c.activate(Preset);
+    const auto preview=LayoutUI(c);
+    const auto destination=e.choice.starts[c.setup.startIndex(6)];
+    click(preview.startMarker(c,0));
+    click(preview.startMarker(c,6));
+    check(c.setup.valid() && c.setup.oreLayer()==1 && c.setup.positions[0]==6,"duel on vacant squad pad");
+    c.activate(StartMatch);
+    check(equal(destination,c.battle.bases[0]) && c.battle.settings.players==2,"vacant pad deployment");
+    c.togglePanel(Panel::Maps);
+    click(preview.startMarker(c,6));
+    click(preview.startMarker(c,0));
+    check(c.setup.valid() && c.setup.oreLayer()==0 && c.setup.positions==Skirmish{}.positions,"return home");
     const auto r=LayoutUI(c).box(EditorOpen);
     click({r.x+10,r.y+10});
     check(c.panel==Panel::Editor && e.layer==0,"open editor");
@@ -99,7 +190,20 @@ int main(int argc,char** argv) {
     for(auto ch:std::wstring_view(L"Pier / 02")) c.character(ch);
     c.key(VK_RETURN,false,false);
     c.key('S',true,false);
-    check(c.panel==Panel::Maps && e.library.size()==1 && e.choice.name=="Pier / 02","save and scan");
+    check(c.panel==Panel::Maps && e.library.size()==standardCount+1 && e.current==standardCount && e.firstCard()==8 &&
+          e.choice.name=="Pier / 02" && e.writable(),"save and show the custom card");
+    // Match the exact team marker drawn on page two to the edited start.
+    c.hud.vertices=&c.frame.overlay;
+    c.drawPanel();
+    const LayoutUI layout(c);
+    Camera camera;
+    camera.turn=1;
+    camera.mapLimit=sectorLimit(e.choice.compact);
+    const RadarProjection projection(camera,layout.px(layout.sectorBox()));
+    const auto start=projection.project(e.choice.starts[0]);
+    check(std::any_of(c.frame.overlay.begin(),c.frame.overlay.end(),[&](const OverlayVertex& v) {
+        return v.color==faction(c.setup.colors[0]) && length(v.position-start)<.001f;
+    }),"preview uses edited deployment position");
     const auto file=e.chosenFile;
     c.activate(EditorOpen);
     click({1150,210});
@@ -111,7 +215,9 @@ int main(int argc,char** argv) {
     c.key(VK_ESCAPE,false,false);
     check(c.panel==Panel::Maps && !e.choice.rich[1][0],"discard isolated changes");
     check(file.parent_path()==folder && fs::is_regular_file(file),"safe path");
+    c.key(VK_LEFT,true,false);
     c.activate(Change+1);
+    check(e.choice.arena==Arena::Canyon && e.chosenFile.empty(),"numbered card on first page");
     c.activate(MapLeft);
     check(e.chosenFile.empty() && e.choice.arena==Arena::Pier,"stock select");
     c.activate(MapLeft);
@@ -119,7 +225,7 @@ int main(int argc,char** argv) {
     c.activate(EditorOpen);
     e.draft.name="Dockland";
     c.key('S',true,false);
-    check(e.library.size()==1 && e.choice.name=="Dockland","save changes");
+    check(e.library.size()==standardCount+1 && e.choice.name=="Dockland","save changes");
     c.activate(StartMatch);
     check(c.panel==Panel::None && c.mapTitle()=="Dockland","launch custom");
     const auto& b=c.battle;
@@ -127,12 +233,42 @@ int main(int argc,char** argv) {
     check(!b.city[tenement].hp && b.city[bridge].open && b.city[bridge+1].open,"lot state");
     check(std::any_of(b.fields.begin(),b.fields.end(),[](auto& f){return !f.deposit && f.rich;}),"custom ore");
     c.togglePanel(Panel::Maps);
+    c.activate(MapRight);
     c.activate(Change+1);c.activate(CancelMatch);c.restart(false);
     check(c.mapTitle()=="Dockland" && b.bases[0].x==240,"restart ignores abandoned selection");
     c.togglePanel(Panel::Maps);
+    c.key(VK_RIGHT,true,false);
     c.activate(Change);
     c.activate(StartMatch);
     check(c.charts.activeFile.empty() && b.bases[0].x==250 && b.city[tenement].hp>0,"stock restored");
-    fs::remove(file); fs::remove(bad); fs::remove(folder);
-    std::cout<<"Six sector templates and custom skirmish round trip passed.\n";
+    const auto extra=installed/"wharf.tcmap";
+    auto variant=*SectorMap::read(file);
+    variant.name="West Wharf";
+    check(variant.save(extra),"extra installed layout");
+    fs::remove(installed/mapFiles[1]);
+    // A changed layout under a stock name cannot be sent by arena ID.
+    variant.name="pier";
+    check(variant.save(installed/mapFiles[0]),"replace stock fixture");
+    c.togglePanel(Panel::Maps);
+    check(e.library.size()==standardCount+1 && e.choice.arena==Arena::Polar,"removed maps leave no cards");
+    c.key(VK_RIGHT,true,false);
+    c.key('1'+(standardCount-2)%Client::Cartography::pageSize,false,false);
+    check(e.chosenFile==installed/mapFiles[0] && !c.directSetup(),"modified stock treated as local");
+    c.key('1'+(standardCount-1)%Client::Cartography::pageSize,false,false);
+    check(e.chosenFile==extra && !e.writable() && e.choice.name=="West Wharf","installed variant selected");
+    c.activate(EditorOpen);
+    e.draft.name="Harbor";
+    c.key('S',true,false);
+    check(e.writable() && e.choice.name=="Harbor" && SectorMap::read(extra)->name=="West Wharf",
+          "editing an installed layout writes a profile copy");
+    fs::remove(e.chosenFile);
+    fs::remove(extra);
+    for(const auto& name:mapFiles) fs::remove(installed/name);
+    for(int cap:{2,4}) fs::remove(installed/stockFilename(stockMap(compactArena(cap),cap)));
+    fs::remove(installed);fs::remove(file);fs::remove(bad);fs::remove(folder);
+    std::cout<<standardCount<<" sector templates and custom skirmish round trip passed.\n";
+    return 0;
+} catch(const std::exception& e) {
+    std::cerr<<"Editor check failed: "<<e.what()<<'\n';
+    return 1;
 }

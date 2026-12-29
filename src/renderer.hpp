@@ -65,7 +65,8 @@ struct SpriteVertex {
 };
 static_assert(sizeof(SpriteVertex)==32);
 struct Atlas {
-    static constexpr int width = 4096, height = 2048;
+    static constexpr int width = 4096, height = 2304;
+    static constexpr int portraitsY = 1280;
     std::vector<uint32_t> pixels;
 };
 struct Frame {

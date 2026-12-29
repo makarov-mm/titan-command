@@ -5,7 +5,7 @@
 
 namespace tc {
 namespace {
-constexpr const char* actions[]={"Skirmish","Workshop","Settings","Controls","Quit game","Resume"};
+constexpr const char* actions[]={"Skirmish","Workshop","Settings","Controls","Quit game","Campaign","Resume"};
 constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
                                 "Ray tracing",
 #ifdef __APPLE__
@@ -15,7 +15,25 @@ constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
                                 "Camera speed","Mouse speed","Master volume","Battle sounds","Unit voices (DE)",
                                 "Interface sounds","Ambience","Music"};
 static_assert(std::size(labels)==optionCount);
-constexpr Ink panelColor=rgb(0x111517,246);
+constexpr Ink panelColor=chrome::panel;
+}
+void Client::startMission(int number) {
+    if(number<1 || number>3) { goHome(false); return; }
+    Skirmish config=preset(number==3?3:2);
+    config.mission=number;
+    config.night=number==2;
+    config.difficulty[1]=number==1?Difficulty::Easy:Difficulty::Normal;
+    config.doctrine[0]=number==2?Doctrine::Caravan:Doctrine::Union;
+    config.doctrine[1]=number==2?Doctrine::Union:Doctrine::Caravan;
+    if(number==3) {
+        config.alliance[2]=1;
+        config.difficulty[2]=Difficulty::Easy;
+        config.tactic[2]=Tactic::Fortress;
+        config.victory=VictoryRule::Headquarters;
+    }
+    charts.chosenFile.clear();
+    reset(number==1?Arena::Pier:number==2?Arena::Polar:Arena::Canyon,false,config);
+    audio.play(Cue::Deploy);
 }
 void Client::applyPreferences() {
     const auto& p=profile.prefs;
@@ -23,13 +41,14 @@ void Client::applyPreferences() {
     audio.levels(p.master,p.effects,p.interfaceLevel,p.ambience,p.music,p.voices);
 }
 void Client::goHome(bool keepMatch) {
+    if(networked) {duel->leave();networked=keepMatch=false;}
     cancelDrag();
     tool=None; placing=Structure::Count; attackMode=false;
     mainBackground=true;
     if(!exhibition) exhibition=std::make_unique<Exhibition>(battle.arena);
     audio.menu(true);
     canContinue=keepMatch && battle.winner<0;
-    focusMenu=canContinue?5:0;
+    focusMenu=canContinue?6:0;
     noticeTime=0;
     previous=panel=Panel::Main;
     ambienceDelay=0;
@@ -44,7 +63,7 @@ void Client::showSettings() {
 int Client::frontAction(Vec2 pos) const {
     LayoutUI l(*this);
     if(panel==Panel::Main) {
-        for(int i=0;i<5+int(canContinue);++i)
+        for(int i=0;i<6+int(canContinue);++i)
             if(l.box(FrontBattle+i).contains(pos)) return FrontBattle+i;
     } else {
         for(int i=0;i<optionCount;i++) for(int a:{OptionLeft+i,OptionRight+i})
@@ -56,7 +75,10 @@ int Client::frontAction(Vec2 pos) const {
 bool Client::frontActivate(int a) {
     if(a==Block || a==None) return true;
     if(panel==Panel::Maps) {
-        if(a>SkillChoice && a<SkillChoice+setup.players) {
+        if(a>=DoctrineChoice && a<DoctrineChoice+setup.players) {
+            auto& d=setup.doctrine[a-DoctrineChoice];
+            d=Doctrine((int(d)+1)%3);
+        } else if(a>SkillChoice && a<SkillChoice+setup.players) {
             auto& d=setup.difficulty[a-SkillChoice];
             d=Difficulty((int(d)+1)%int(Difficulty::Count));
         } else if(a>StyleChoice && a<StyleChoice+setup.players) {
@@ -111,6 +133,7 @@ bool Client::frontActivate(int a) {
     audio.play(Cue::Order);
     switch(a) {
     case FrontBattle:togglePanel(Panel::Maps);break;
+    case FrontCampaign:startMission(1);break;
     case FrontSettings:showSettings();break;
     case FrontHelp:togglePanel(Panel::Help);break;
     case FrontQuit:quit=true;break;
@@ -136,11 +159,18 @@ bool Client::frontKey(int k) {
         else if(k==VK_LEFT || k==VK_RIGHT) frontActivate((k==VK_LEFT?OptionLeft:OptionRight)+focusMenu);
         return true;
     }
-    const int count=canContinue?6:5;
+    const int count=canContinue?7:6;
     switch(k) {
-    case VK_UP:case VK_DOWN:focusMenu=(focusMenu+(k==VK_UP?count-1:1))%count;audio.play(Cue::Select);break;
+    case VK_UP:case VK_DOWN:{
+        constexpr int sequence[]={0,5,1,2,3,4,6};
+        const auto i=std::find(sequence,sequence+count,focusMenu)-sequence;
+        focusMenu=sequence[(i+(k==VK_UP?count-1:1))%count];
+        audio.play(Cue::Select);
+        break;
+    }
     case VK_RETURN:case VK_SPACE:frontActivate(FrontBattle+focusMenu);break;
     case VK_F1:frontActivate(FrontHelp);break;
+    case 'C':frontActivate(FrontCampaign);break;
     case VK_F2:frontActivate(FrontBattle);break;
     case VK_F4:frontActivate(FrontWorkshop);break;
     case VK_F6:togglePanel(Panel::Languages);break;
@@ -159,13 +189,11 @@ void Client::drawFront() {
         hud.text((r.x+align*r.w)*s,(r.y+.5f*(r.h-size))*s,size*s,str,c,align,true,track*s);
     };
     const int hover=action(cursor);
-    const auto face=[&](Rect r,Ink a,Ink b,float d=8.f){hud.plate(ui.px(r),a,b,d*s);};
     const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
     if(panel==Panel::Main) {
         const float left=ui.box(FrontBattle).x;
         box({0,0,w,h},rgb(0x0a0d10,23));
-        hud.gradient(ui.px({0,0,left+444,h}),rgb(0x0a0d10,241),rgb(0x0e1316,178),true);
-        hud.gradient(ui.px({left+444,0,290,h}),rgb(0x0e1316,178),rgb(0x0e1316,0),true);
+        box({0,0,left+409,h},rgb(0x0d1318,214));
         // The title is a stencil. Its diagonal cuts follow the armor seams.
         const float top=y-282;
         const auto stencil=[&](Ink ink,float off) {
@@ -191,13 +219,13 @@ void Client::drawFront() {
         stencil(white,0);
         fit({left+6,top+93,355,40},31,"COMMAND",ice,0,34.f);
         const int active=hover>=FrontBattle && hover<=FrontResume?hover:FrontBattle+focusMenu;
-        for(int i=0;i<5+int(canContinue);++i) {
+        for(int i=0;i<6+int(canContinue);++i) {
             const int a=FrontBattle+i;
             auto r=ui.box(a);
             const bool hot=a==active;
-            face(r,hot?rgb(0xecb051):rgb(0x5e656a),hot?rgb(0x34434e):rgb(0x191d21),11);
-            face({r.x+1,r.y+1,r.w-2,r.h-3},hot?rgb(0xecb051):rgb(0x252b2f),hot?rgb(0xe79b23):rgb(0x14181b),10);
-            const Ink stroke=hot?rgb(0x181e23):rgb(0xb68735);
+            const Ink fill=hot?chrome::primary(false):chrome::button(false);
+            box(r,fill);
+            const Ink stroke=hot?panelColor:ice;
             auto ox=r.x+32,oy=r.y+27;
             auto line=[&](float x1,float y1,float x2,float y2){edge({ox+x1,oy+y1},{ox+x2,oy+y2},2.4f,stroke);};
             if(i==0) {
@@ -220,33 +248,26 @@ void Client::drawFront() {
                 line(-6,3,6,3);
             } else if(i==4) {
                 hud.ring(Vec2{ox,oy+1}*s,9*s,2.6f*s,stroke);
-                box({ox-5,oy-11,10,8},hot?rgb(0xecb051):rgb(0x21272c));
+                box({ox-5,oy-11,10,8},fill);
                 line(0,-12,0,1);
             } else hud.tri({(ox-6)*s,(oy-10)*s},{(ox+10)*s,oy*s},{(ox-6)*s,(oy+10)*s},stroke);
-            box({r.x+61,r.y+11,1,32},alpha(stroke,.35f));
-            fit({r.x+80,r.y-1,r.w-152,r.h},22,t(actions[i]),hot?panelColor:white);
-            if(hot) {
-                for(int j=0;j<3;j++)
-                    edge({r.x+r.w-46+j*9.f,r.y+35},{r.x+r.w-38+j*9.f,r.y+18},4,alpha(stroke,.37f+.28f*j));
-            } else {
-                const char* shortcut[]={"F2","F4","","F1","","Esc"};
-                fit({r.x+r.w-73,r.y,52,r.h},14,shortcut[i],dim,1);
-            }
+            fit({r.x+68,r.y-1,r.w-134,r.h},22,t(actions[i]),hot?panelColor:white);
+            const char* shortcut[]={"F2","F4","","F1","","C","Esc"};
+            fit({r.x+r.w-73,r.y,52,r.h},14,shortcut[i],hot?panelColor:dim,1);
         }
         fit({left,h-66,400,32},14,"0.13.1     /     "+std::string(languageName(profile.language)),dim,0,1);
         if(noticeTime>0) fit({left,y+294,415,36},18,t(notice),ice);
         if((reportFPS || software) && renderer && fps>0) {
-            face({w-536,16,520,36},panelColor,panelColor);
+            box({w-536,16,520,36},panelColor);
             fit({w-524,16,492,36},17,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,1);
         }
-        if(muted) fit({left+285,h-66,188,32},15,t("Audio muted"),gold,1);
+        if(muted) fit({left+285,h-66,188,32},15,t("Audio muted"),chrome::hint,1);
     } else if(panel==Panel::Settings) {
         box({0,0,w,h},rgb(0x080b0d,135));
-        face({x-549,y-302,1098,608},rgb(0x7b8287),rgb(0x272d31),26);
-        face({x-547,y-300,1094,604},rgb(0x22272b),rgb(0x0d1012),25);
-        box({x-546,y-300,162,4},ice);
+        box({x-549,y-302,1098,608},panelColor);
+        hud.outline(ui.px({x-549,y-302,1098,608}),chrome::border,s);
         fit({x-514,y-281,306,52},34,t("Settings"),white);
-        if(noticeTime>0 || muted) fit({x-120,y-281,628,52},16,t(noticeTime>0?notice:"Audio muted"),gold,1);
+        if(noticeTime>0 || muted) fit({x-120,y-281,628,52},16,t(noticeTime>0?notice:"Audio muted"),chrome::hint,1);
         else if(renderer) fit({x-120,y-281,628,52},15,renderer->gpuName(),dim,1,1);
         for(int j=0;j<2;j++) {
             float left=j?x+22:x-514;
@@ -271,26 +292,20 @@ void Client::drawFront() {
             const bool hot=hover==OptionLeft+i || hover==OptionRight+i || focusMenu==i;
             const auto ink=hot?ice:white;
             const float ox=r.x-216;
-            hud.gradient(ui.px({ox,r.y,492,42}),hot?rgb(0x2e373d):rgb(0x191d20),rgb(0x111517),true);
-            if(hot) box({ox,r.y,3,42},ice);
+            box({ox,r.y,492,42},hot?rgb(0x253039):rgb(0x171f25));
             fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
             fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
-            if(i>=OptPan) {
-                const float fill=i==OptPan?(p.panSpeed-50)/130.f:i==OptMouse?(p.mouseSpeed-50)/250.f:std::stoi(values[i])*.01f;
-                box({r.x+47,r.y+38,182,2},rgb(0x33393d));
-                box({r.x+47,r.y+38,182*fill,2},hot?ice:rgb(0xb68735));
-            }
             for(int j:{OptionLeft+i,OptionRight+i}) {
                 auto k=ui.box(j);
-                face(k,j==hover?ice:rgb(0x353b40),j==hover?rgb(0xe79b23):rgb(0x202529),6);
+                box(k,chrome::button(j==hover));
                 Vec2 p1{k.x+20,k.y+21};
                 for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
-                    p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?panelColor:ice);
+                    p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?white:ice);
             }
         }
         const float note=ui.box(OptionLeft+int(OptMusic)).y+52;
-        face({x+22,note,492,52},rgb(0x14181b),rgb(0x0f1215),8);
-        fit({x+40,note+3,451,23},16,t("Restart to apply graphics changes"),gold);
+        box({x+22,note,492,52},chrome::well);
+        fit({x+40,note+3,451,23},16,t("Restart to apply graphics changes"),chrome::hint);
 #ifdef __APPLE__
         fit({x+40,note+26,451,22},14,std::string(t("Ray tracing"))+"    /    Metal",dim,0,.65f);
 #else
@@ -300,7 +315,7 @@ void Client::drawFront() {
         for(int a:{OptionsReset,OptionsBack}) {
             Rect r=ui.box(a);
             const bool done=a==OptionsBack;
-            face(r,done?(hover==a?white:rgb(0xecb051)):(hover==a?rgb(0x52595f):rgb(0x3b4145)),done?rgb(0xe79b23):rgb(0x262a2e));
+            box(r,done?chrome::primary(hover==a):chrome::button(hover==a));
             fit({r.x+8,r.y,r.w-16,r.h},18,t(done?"Back":"Restore defaults"),done?panelColor:white,.5f);
         }
     }

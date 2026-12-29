@@ -208,7 +208,7 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
     Graphics cfg{};
     cfg.api=Api::Metal;
 #endif
-    Renderer renderer(nullptr,bin,c.hud.makeAtlas(bin),cfg);
+    Renderer renderer(nullptr,bin,c.hud.makeAtlas(),cfg);
     c.renderer=&renderer;
     c.camera.resize(1280,720);
     c.audio.mute(true);

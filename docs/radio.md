@@ -1,6 +1,6 @@
 # Unit radio
 
-Titan Command has 162 original German lines, including 135 unit responses and 27 command post reports. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
+Titan Command has 173 original German lines, including 141 unit responses, 27 command post reports and five faction calls. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
 
 ## Who answers
 
@@ -25,13 +25,17 @@ The grid reports a shortage once and announces recovery when supply meets demand
 
 ## Recordings
 
-The script and characters are original. OpenAI Sound generated the German performances. The shipped clips have been trimmed, leveled, filtered and given short fades. The Machine now mixes more of the original voice with a quieter low pulse vocoder and a separate consonant band. This softens the metallic tone while keeping the words clear. The 27 new recordings follow the original unit lines in the bank. The game reads the finished samples locally without a speech service or a system voice installation.
+The script and characters are original. OpenAI Sound generated the German performances. The shipped clips have been trimmed, leveled, filtered and given short fades. The Machine now mixes more of the original voice with a quieter low pulse vocoder and a separate consonant band. This softens the metallic tone while keeping the words clear. The commander also reacts to a retreat, a confirmed kill or hostile units closing in from several directions. The Union mechanic and Caravan pilot identify their faction at deployment. The game reads the finished samples locally without a speech service or a system voice installation.
 
 During playback, a little filtered hiss and a brief squelch mark the start and end of transmissions. The channel stays silent between replies. Music and effects dip under each line, then return to their previous levels.
 
-The [bank](../assets/radio-de.pcm) starts with the four bytes `TCR1`, followed by the sample rate (24000), clip count and one sample count per clip. All counts are little-endian unsigned 32-bit integers. The payload is consecutive mono signed 16-bit little-endian PCM. The clip order follows [Line](../src/radio_lines.hpp). Keep that order when replacing recordings or preparing another language. A missing or malformed bank leaves the rest of the audio available.
+Each [German line](../assets/radio/de) is a separate Ogg Vorbis file. To replace a call, export a 24 kHz mono PCM16 WAV of up to ten seconds beside its Ogg file, with matching capitalization. For example, copy `CrewRing.wav` into `assets/radio/de` next to the executable and restart. Remove the WAV to return to the shipped call. A missing line leaves its own slot silent. [Weapon effects](sound-effects.md) have a separate override folder.
 
-The table below gives the shipped dialogue in bank order. The keys are internal and never appear on screen.
+[Source WAVs](../audio-source/radio/de) and the [script index](../audio-source/radio/de/script.json) are for editing. From the repository root, run `python tools/build_audio.py --only CrewRing` to encode one master. Run `python tools/build_audio.py` to rebuild the voices, index and both music playlists. Provide FFmpeg with libvorbis on PATH or pass `--ffmpeg` and its path. Run CMake again to stage the changed Ogg files in a developer build.
+
+The [individual WAV masters](../audio-source/radio/de) include all 162 recordings imported from the original TCR1 bank. The legacy bank header holds the sample rate, clip count and one sample count per clip in 32-bit little-endian words. The audio following it is mono signed 16-bit PCM. The portable game ships individual files. The [line identifiers](../src/radio_lines.hpp) match filenames and script keys.
+
+The tables below list the shipped dialogue in cue order. The keys are internal and never appear on screen.
 
 ### Squad leader
 
@@ -234,3 +238,24 @@ The table below gives the shipped dialogue in bank order. The keys are internal 
 | `FundsLow` | Nicht genug Geld. |
 | `MissionWin` | Sektor gesichert. Gute Arbeit! |
 | `MissionLoss` | Rückzug! Wir haben den Sektor verloren. |
+
+### Crew in combat
+
+| Line | German |
+|---|---|
+| `CrewPullBack` | Raus hier! Wir ziehen uns zurück. |
+| `CrewCover` | Gebt uns Deckung! Wir setzen zurück! |
+| `CrewRing` | Verdammt, wir sind eingekesselt! |
+| `CrewFlank` | Die kommen von allen Seiten! |
+| `CrewKill` | Volltreffer! Der ist erledigt. |
+| `CrewClear` | Weiter geht’s! |
+
+### Faction dispatch
+
+| Cue | Spoken German |
+|---|---|
+| `UnionRoll` | Hier ist die Gießerei. Schichtbeginn! |
+| `UnionPower` | Generator läuft. Strom ist da. |
+| `UnionForge` | Maschinen an! Wir bauen wieder. |
+| `CaravanRoll` | Hier ist die Karawane. Wir sind unterwegs. |
+| `CaravanBay` | Feldwerkstatt bereit. |

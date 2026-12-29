@@ -1,6 +1,12 @@
 # Titan Command 0.13.1 field guide
 
-**Eliminate all opposing commanders to win.** Everyone uses the same equipment. Build a Radar and a Technology center to unlock advanced designs. Army size is unlimited. Each production tab accepts 50 pending orders, including jobs in progress.
+**Eliminate all opposing commanders to win.** All commanders share the production catalog. Factions can change Line tank armor and speed. Build a Radar and a Technology center to unlock advanced designs. Army size is unlimited. Each production tab accepts 50 pending orders, including jobs in progress.
+
+## Campaign and field controls
+
+Press **C** on the main menu for [three linked operations](operations.md). The first two missions have drill objectives and the last is a two-front headquarters battle. **F7** saves a local game, **F8** loads it, **F9** toggles recording and **F11** opens the [replay viewer](archive.md).
+
+Use **Shift + right-click** for a queued attack-move or attack. Add **Ctrl** for a travel waypoint. Press **P** to patrol to the cursor, **K** to cycle stance and **L** to set the next formation. Each unit can store 32 extra legs. Idle Repair trucks service nearby machinery automatically. [Order details](tactics.md)
 
 ## Set up a skirmish
 
@@ -23,6 +29,16 @@ Allies share vision and appear on your minimap even without a Radar. They help d
 **Headquarters only** eliminates a commander who loses their last completed HQ. A captured HQ counts for its current owner under this rule. An unfinished HQ or a traveling crawler offers no protection.
 
 Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
+
+### Factions, light and neutral buildings
+
+Select the faction cell in a slot to cycle through Standard, Union and Caravan. A Union Factory can feed **45** power into the grid while production is disabled. A stationary Caravan Repair truck within **18 m** can refit a compatible vehicle in **nine seconds**. The [faction guide](factions.md) describes the visual differences.
+
+Choose **Night** for vehicle headlights and street lighting. Attack street furniture with **T** and a click. A section of cable falls when a supporting pole breaks. A neutral Factory or Helipad becomes yours after five uncontested seconds in its ring. [Capturing production sites](city.md#neutral-production-sites)
+
+For a network game with two to eight people, choose a stock map on **F2**. Set team letters, colors and computer settings, then press **N**. The host plays seat 01. Guests take the available **Human** seats in order. Click **8 humans** for a full room or click an individual seat to switch between **Human**, **AI** and **Closed**. For two friends against two computers choose **2v2** and leave the default seats as they are. [Hosting and joining](operations.md#network-play)
+
+If your last base falls, you can still watch through your allies’ sensors. Once your entire team is out, you can follow the remaining armies. Keep the game open during a brief outage. The connection panel counts down 25 seconds for automatic recovery. If a guest leaves, a computer takes over that army while the remaining players continue together. If the host leaves mid-match, another player automatically takes over hosting. A computer commands the former host's army. Your units, orders, alliances and camera stay with you. If only one guest remains when the host leaves, play continues locally and **F7** becomes available. [How host migration works](operations.md#automatic-host-migration)
 
 ### Computer opponents
 
@@ -94,7 +110,7 @@ If a selected renderer prevents startup, run `TitanCommand.exe --safe --lite` an
 
 ### Language and audio
 
-Choose **Language** to switch the interface. Set **Master volume** for the entire mix, then adjust **Battle sounds**, **Unit voices (DE)**, **Interface sounds**, **Ambience** and **Menu music** independently. Press **M** to mute or restore audio without changing the saved levels.
+Choose **Language** to switch the interface. Set **Master volume** for the entire mix, then adjust **Battle sounds**, **Unit voices (DE)**, **Interface sounds**, **Ambience** and **Music** independently. Press **M** to mute or restore audio without changing the saved levels.
 
 [German radio calls](radio.md) play at 85% by default with every interface language. Set **Unit voices (DE)** to 0% to keep the battle effects and silence the crew. When a group receives a command, only one participant responds. An Engineer in a mixed squad can confirm a takeover and a Medic can confirm treatment. A Carrier pilot reports rescue flights and delays at a busy Repair pad. Rapid orders and automatic reports share one channel, so some replies are intentionally skipped.
 
@@ -149,7 +165,7 @@ A powered **Jammer** blacks out a 126 m radius for opponents, including previous
 
 ## Minerals and drills
 
-Each arena has **24 fields** with 4,800 units of ore apiece. All 40 cells in a field are traversable. The eight densest cells hold 200 units each. Moving outwards, twelve hold 150, ten hold 100 and the ten sparsest hold 40 each. The small clusters along the edge run out first if you harvest from that side.
+Full-size maps have **24 fields**. Knife Pass has eight and Fern Basin has twelve. Each stock field holds 4,800 units of ore. All 40 cells in a field are traversable. The eight densest cells hold 200 units each. Moving outwards, twelve hold 150, ten hold 100 and the ten sparsest hold 40 each. The small clusters along the edge run out first if you harvest from that side.
 
 | Field | Credits per unit | Full 220-unit load | Whole field |
 |---|---:|---:|---:|
@@ -232,7 +248,7 @@ For example, if you lose a Power plant, turn off an idle Factory to free 30 powe
 ### Rally points
 
 1. Select an owned production building. You can set its destination during construction or while a queue is running.
-2. **Right-click** a clear position in the world or on the minimap. The gold flag and dashed line appear while you have that building selected. The line shows the destination. Units follow a navigable route around obstacles.
+2. **Right-click** a clear position in the world or on the minimap. The pale blue flag and dashed line appear while you have that building selected. The line shows the destination. Units follow a navigable route around obstacles.
 3. Right-click a new position to move the flag. Press **B** or right-click the selected building itself to remove it. An invalid destination leaves the previous flag in place.
 
 | Producer | Valid rally point | Behavior |
@@ -252,7 +268,7 @@ Completed weapons automatically engage the nearest eligible enemy unit within ra
 
 **Protect a column from drones.** Escort it with Rocketeers, a rocket-equipped vehicle, a missile ship or a gun or laser drone. The Brawler, Flanker and Marksman all carry rockets. Against aircraft those vehicles fire only the roof rockets. Switching to a howitzer or jammer removes their air defense. Riflemen, gunboats with deck cannons, flame weapons, Striders and bombers cannot engage aircraft.
 
-Select a gun or start placing one to see its firing radius. Your color shows normal operation, amber shows the potential range of an unpowered gun and red marks an invalid placement. The circle includes the powered Radar bonus. Cover can still block a shot. The table gives base ranges and full-power reload times.
+Select a gun or start placing one to see its firing radius. Your color shows normal operation, pale blue shows the potential range of an unpowered gun and red marks an invalid placement. The circle includes the powered Radar bonus. Cover can still block a shot. The table gives base ranges and full-power reload times.
 
 | Defense | Cost | Power | Time | HP | Range | Fire control |
 |---|---:|---:|---:|---:|---:|---|
@@ -270,7 +286,7 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 
 ### Wall placement
 
-Choose **Defense → Wall**. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 245 credits. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns amber. Click to place all segments together, then continue from the new end or turn a corner. **Esc** or right-click ends placement.
+Choose **Defense → Wall**. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 245 credits. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns pale blue. Click to place all segments together, then continue from the new end or turn a corner. **Esc** or right-click ends placement.
 
 Each cell takes damage independently. The top section drops as health falls below 66% and again below 33%. A destroyed cell becomes a vehicle-width opening. Walls cannot extend the construction radius of other buildings or scout through fog.
 
@@ -320,7 +336,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
-| Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 every 1.25 s. |
+| Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 every 1.25 s. Union has 1,400 HP and 12.5 m/s. Caravan has 1,125 HP and 16 m/s. |
 | Brawler | Factory | 120 | 8 s | 1,500 | 8.5 m/s | 40 m | Heavy legs, twin rotary guns and rockets. Lead a push or hold a drill under fire. |
 | Flanker | Factory | 90 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. |
 | Marksman | Factory | 140 | 9 s | 1,150 | 11 m/s | 69 m | Light legs, twin lasers and rockets. Support a slower front line from an open lane. |
@@ -357,12 +373,12 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 
 Stars appear beside the health bar. Hover over a fighting unit for its next threshold. Shots, blasts and mines count the HP removed from enemy units, buildings and enemy-held posts. Excess damage beyond a kill earns nothing. Simultaneous hits share credit proportionally. Damage to friendly forces, neutral buildings and scenery earns nothing.
 
-| Enemy HP removed | Stars | Maximum HP and weapon damage | Line tank HP / damage per shot |
+| Total enemy HP removed | Stars | Maximum HP and weapon damage | Line tank HP / damage per shot |
 |---:|---:|---:|---:|
 | 0 | 0 | Base | 1,250 / 100 |
-| 500 | 1 | +10% | 1,375 / 110 |
-| 1,500 | 2 | +20% | 1,500 / 120 |
-| 3,000 | 3, Veteran | +30% | 1,625 / 130 |
+| 2,000 | 1 | +10% | 1,375 / 110 |
+| 6,000 | 2 | +20% | 1,500 / 120 |
+| 12,000 | 3, Veteran | +30% | 1,625 / 130 |
 
 Promotion preserves the current health percentage. Repair, lifting, boarding and a compatible refit preserve experience. Bonuses do not change range, movement speed or reload time.
 
@@ -370,7 +386,7 @@ Promotion preserves the current health percentage. Repair, lifting, boarding and
 
 **Medic.** An idle Medic treats the nearby human soldier with the lowest percentage of health. It stays put if that patient leaves. To have a Medic follow a wounded soldier until treatment finishes, select the Medic and right-click the patient. For a damaged bot, give the same order to an Engineer or a Repair truck.
 
-**Minelayer.** **N** or **Lay mine** places a mine under each ready vehicle. An amber ring marks a fresh charge. It arms after two seconds, reloads in six seconds and needs 8 m of separation from allied mines. Friendly troops pass safely. Enemy ground units trigger the mine. Aircraft, hovercraft and ships pass over it. The blast deals up to 900 damage, tapering to zero at 13 m. Cover blocks the blast. The mine retains its layer's firepower at planting. Mines remain hidden from enemies and stay armed after losing the vehicle.
+**Minelayer.** **N** or **Lay mine** places a mine under each ready vehicle. A pale blue ring marks a fresh charge. It arms after two seconds, reloads in six seconds and needs 8 m of separation from allied mines. Friendly troops pass safely. Enemy ground units trigger the mine. Aircraft, hovercraft and ships pass over it. The blast deals up to 900 damage, tapering to zero at 13 m. Cover blocks the blast. The mine retains its layer's firepower at planting. Mines remain hidden from enemies and stay armed after losing the vehicle.
 
 **HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. In Headquarters only, deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
 
@@ -430,7 +446,7 @@ Press **T** and click, or use **Shift + right-click** with armed units, to destr
 
 ### Opening a crossing
 
-Select an Engineer and right-click a broken viaduct approach. The Engineer walks into reach and takes **eight uninterrupted seconds** to restore the route. An enemy ground unit near either approach or a hit on the Engineer interrupts work. Guard both ends until the crossing opens. The Engineer survives a successful job.
+Select an Engineer and right-click a broken viaduct approach. The Engineer walks into reach and takes **eight uninterrupted seconds** to restore the route. An enemy ground unit near either approach or a hit on the Engineer interrupts work. Guard both ends until the crossing opens. The Engineer survives a successful job. The restored approaches share 720 HP. Destroy the span to close the route until the next repair.
 
 Use **T** and click a neutral or enemy building to order demolition. A collapsing garrison scatters its occupants and costs each 15% of current health. Shells and bombs can damage buildings near an impact. Buildings show two damage stages before collapse. The wreckage becomes traversable after the final collapse.
 
@@ -463,7 +479,7 @@ Damaged apartment blocks, broken viaduct approaches, rock outcrops and shipping 
 
 ## Coastal operations
 
-All six sectors have a navigable coast connecting the coastal bases. An inland player can reach the shore by capturing the coastal drill or extending their construction radius. The shoreline is on the **east** of Pier 07, Polar Station and Jungle Ruins and on the **west** of Red Canyon, Wind Cape and Sahara. The minimap rotates with the camera. The white outline marks the camera footprint and clicks outside the diamond have no effect. Blue water, pale shallows and triangular vessel markers help you plot an approach.
+The twelve full-size sectors have a navigable coast connecting the coastal bases. The compact sectors cover only part of the parent shoreline. An inland player can reach the shore by capturing the coastal drill or extending their construction radius. The shoreline is on the **east** of Pier 07, Polar Station, Jungle Ruins, Autumn Frontier, Flooded District and Archipelago. It is on the **west** of Red Canyon, Wind Cape, Sahara, Industrial Wasteland, Concrete Jungle and Breadbasket. Watch for inlets extending inland on both sides of the map center. The minimap rotates with the camera. The white outline marks the camera footprint and clicks outside the diamond have no effect. Blue water, pale shallows and triangular vessel markers help you plot an approach.
 
 **Build a port.** Choose **Base → Shipyard**. Green icons suggest valid sites near your completed structures. The camera brings a site into view if needed. The yard faces the water automatically. Its center must be within 5.1 m of the bank. Both ends of the landward platform must be dry and both ends of the slip must reach water. A site still needs the ordinary 54 m build radius, room for its 20 × 20 m footprint and a clear launch point 17 m in front of its center. The shipyard and the arrow turn together as you move the preview.
 

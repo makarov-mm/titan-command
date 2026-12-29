@@ -2,6 +2,99 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Terrain and deployment
+
+The Windows x64 Release build passed **75/75 checks**. `tests.bat` ran all 38 CPU suites in 242.52 seconds. The 37 additional graphics, presentation and multiplayer tests passed in 223.71 seconds, including the eight-process network game. All 14 shader modules passed `spirv-val --target-env vulkan1.3`. With Khronos validation and synchronization checks enabled, `vk_present`, `lobby_view`, `setup`, `capture_flooded` and `capture_breadbasket` passed again on a GeForce RTX 4060 Laptop GPU with ray tracing. The logs contained no validation diagnostics. The 223 entries in the portable Windows ZIP matched the staged files, including all [fourteen maps](../assets/maps). A fresh extraction ran the Autumn Frontier setup screen with snow selected and an Archipelago match with dynamic weather.
+
+The [navigation suite](../tests/navigation_tests.cpp) checks that ships can reach the inlets from the starting port, including the side canals of Flooded District and the three sounds of Archipelago. Separate checks covered all 336 ordered two-player start pairs on the six new maps. Every pair had a land route and both neutral workshops. In twelve deployments with two or eight players, ground troops could reach all 11,520 ore cells, 60 drill approaches and 24 workshop approaches.
+
+The [weather suite](../tests/weather_tests.cpp) samples ten simulated minutes per landscape and checks all four forecasts. Save and replay tests cover forecast persistence. Network tests check that a guest receives the host's night and snow settings and that LAN discovery reports rain. To compare the same rainy frame across Vulkan, OpenGL, Direct3D 11, Direct3D 12, Lite and WARP, we used `--arena flooded --demo --ticks 1320 --weather rain --turn 0 --focus 219 392 --width 1280 --height 720`.
+
+The [skirmish suite](../tests/skirmish_tests.cpp) exercises all 56 ordered pairs of duel starts on an eight-pad layout and every pair on both small layouts. The [editor suite](../tests/editor_tests.cpp) selects numbered markers, swaps occupied starts, moves a player to a vacant pad, changes color independently and checks the actual HQ positions. It also checks the camera and mobility boundaries on [Knife Pass](../preview/KnifePass.png) and [Fern Basin](../preview/FernBasin.png).
+
+The [pause controls](operations.md#shared-pause-and-chat) have six slots on both clients. An automated two-window check exercised a guest pause, chat, the host's blocked resume and the guest's successful resume. Network checks use protocol **10** and discovery format **3** over loopback on a single Windows PC. Physical LANs, VPN routing, macOS and mixed-platform sessions were outside this run.
+
+## Network play and map selection
+
+The Windows x64 Release build passed **69/69 checks**. `tests.bat` ran 38 CPU suites in 72.65 seconds. The graphics build ran 31 more checks in 77.28 seconds, including an eight-process network game. The [portable package](../tools/package.ps1) contained 215 files. Every entry matched its staged copy. The six map files and the new menu recording matched their sources.
+
+Two separate game windows exchanged chat messages during a [shared pause](../preview/SharedPause.png). The guest paused the game. The host could leave but could not resume the battle. The guest resumed it. The [network tests](../tests/network8_tests.cpp) also cover a change of host while another player holds the pause. These checks used match protocol **8** over loopback on one Windows PC. A physical LAN, VPN routing, macOS and mixed-platform matches were outside this run.
+
+The [map selector](../preview/Setup.png) and [LAN browser](../preview/LanJoin.png) show previews generated from map data. Solo speed checks count simulation ticks at 1×, 2× and 4×. All 14 shader modules passed `spirv-val --target-env vulkan1.3`. With Khronos validation and synchronization checks enabled, `vk_present`, `lobby_view` and `setup` passed again on a GeForce RTX 4060 Laptop GPU with ray tracing active. The logs contained no validation diagnostics.
+
+## Audit R5
+
+[Network fixes and coverage](audit-r5.md) · [Room setup and recovery](operations.md#network-play) · [Source index](engineering.md#project-map)
+
+The Windows x64 Release build passed **69/69 checks** across two runs. `tests.bat` ran all 38 CPU suites in 98.54 seconds with three workers. The graphics build ran all 31 additional tests in 90.09 seconds with two workers. In the eight-process match, all eight clients confirmed the opening orders at tick 181. After the host closed its sockets, the seven survivors agreed on the successor, seven new orders and the same winner at tick 302.
+
+All 14 SPIR-V modules passed `spirv-val --target-env vulkan1.3`. Both `vk_present` and `lobby_view` passed again with the Khronos validation layer and synchronization checks enabled on a GeForce RTX 4060 Laptop GPU. Ray tracing was active in both runs. The logs contained no validation diagnostics.
+
+The network tests keep old sockets open to reproduce two one-sided connection failures. They verify that the host accepts an early reconnect, resends a missed handover decision and charges an outstanding purchase once. A three-client startup test drops one guest before roster confirmation and checks the settings retained on the two other screens. Recovery controls are checked with one guest missing and again with every guest missing.
+
+The Windows tests run on one PC. The mixed-address election test uses real loopback sockets and marks one seat as a LAN participant. It checks the choice of host twice, including the return to local hosting after the LAN participant leaves. Physical LAN and VPN routing, macOS and cross-platform play were outside this run.
+
+## Audit R4
+
+[Findings and regression coverage](audit-r4.md) · [Current network protocol](operations.md#protocol-and-tests) · [Save and replay checks](archive.md)
+
+The Windows x64 Release build passed **69/69 tests** in 147.15 seconds with three CTest workers. This included 38 CPU suites and 31 additional tests. All eight processes in the host-loss test confirmed the first 181 ticks. After the host closed its sockets, seven clients agreed on the new host, executed new orders and reported the same winner at tick 302.
+
+All 14 SPIR-V modules passed Vulkan 1.3 validation. With the Khronos validation layer and synchronization checks enabled, `vk_present` and `lobby_view` passed again on a GeForce RTX 4060 Laptop GPU with ray tracing active. No validation diagnostics appeared. All 216 portable ZIP entries matched their staged files.
+
+The network tests use separate clients on one Windows machine. A guest places a wall and extends it while another seat builds. The test checks the final cells on both clients and verifies a single charge. A second scenario follows the selected bunker through a change in building ID, evacuates a rifleman, switches stance twice and cancels a purchase with an exact budget. Other cases check incompatible joins, direct custom-map hosting, recovery keys and the synchronized state of cargo, shelters, works, mines and bridges.
+
+The archive suite decodes checksummed states with out-of-order building and unit IDs and mismatched occupants in residential buildings and bunkers. It checks that rejection preserves the live battle. LAN tests use synthetic interface lists and real loopback sockets. Physical multi-adapter networks, VPN routing, macOS and mixed-platform matches were outside this Windows run.
+
+## Automatic host migration
+
+The Windows x64 Release build passed **69/69 tests** with three CTest workers in 305.46 seconds. The run included 38 CPU suites and 31 additional Windows checks. The seven-language suite checked 524 keys. All 14 shader modules passed SPIR-V validation for Vulkan 1.3. Vulkan presentation and the network panel passed again with the Khronos validation layer and synchronization validation enabled.
+
+* In [eight independent headless processes](../tests/room_process.cpp), all eight commanders issued orders. At tick 181 the host closed its sockets without sending a departure message. The other seven continued with seat 02 as host, verified AI control of seat 01 and issued fresh orders. After scripted destruction of seven headquarters they all identified the same winner at tick 302.
+* [In-process tests](../tests/network8_tests.cpp) covered five consecutive host changes, an interleaved roster, reconnection to a promoted host, active AI construction by the former host's army and automatic local continuation for the final guest. When the old host broadcast a purchase to only part of the room, both the lagging-successor and lagging-guest cases charged the purchase once and preserved the next queued order.
+* [Three hidden DX11 clients](../tests/duel_process.ps1) ran a match on Pier 07. The host exited through the pause menu. Both survivors checked colors, controllers and new tank orders. The same test passed from the extracted portable ZIP. All 216 archive entries matched the staged files. [New host](../preview/NewHost.png) · [Other player](../preview/HostChange.png)
+
+These probes used loopback on a single Windows computer. Physical LANs, private VPNs, macOS and mixed-platform play remain unverified. That run used match protocol 6. The current build uses protocol 9. Host migration still requires direct TCP connectivity between the remaining players. See [host migration](operations.md#automatic-host-migration).
+
+## Eight-player network matches
+
+Windows x64 Release passed **68/68 tests** in 139.50 seconds with three CTest workers. This configuration includes 38 CPU suites, 29 presentation and graphics checks and one additional network test. All 14 shader modules passed SPIR-V validation for Vulkan 1.3. Vulkan presentation and the network panel passed again with the Khronos validation layer and synchronization validation enabled. The translation suite checked 521 keys across seven languages.
+
+* [Eight separate processes](../tests/room_process.cpp) joined the same match with AI disabled. Each headless client verified its own seat and the stance orders of all eight armies. After scripted destruction of seven headquarters, every process reported the same winner at tick 182. The test checks result synchronization without waiting for a full eight-player battle.
+* [Eight in-process clients](../tests/network8_tests.cpp) checked simultaneous purchases, movement, rejection of orders for an ally, two disconnected guests rejoining, AI takeover after a departure and offline play from the last slot. Mixed rosters covered both early-start choices and a cancelled reservation ahead of a connected player.
+* Two DX11 instances launched from the extracted Windows ZIP. One advertised a four-seat room, the other selected the listing and joined the host's team. Filling the two remaining slots with AI produced a 2v2 match. The probe checked window minimization, reconnection, orders, credits and the guest leaving. All 216 archive entries matched their staged files.
+* The network panel was inspected at 1920 × 1080 in English and 960 × 540 in Russian. [Room setup and controls](operations.md#network-play)
+
+All network connections in these checks used loopback on a single Windows computer. Physical LAN discovery, routed play, macOS and mixed-platform sessions remain unverified. Protocol 5 requires all players to use the new build.
+
+## Network play and co-op
+
+The Windows x64 Release build passed **66/66 tests** in 143.25 seconds with three workers. The run covered 37 CPU suites and 29 graphics checks. All 14 shader modules passed SPIR-V validation for Vulkan 1.3. The Vulkan presentation and network screen checks passed with the Khronos validation layer and synchronization validation enabled. No diagnostics were reported. All 216 portable ZIP entries matched their staged files.
+
+* Two separate DX11 processes completed a direct duel probe and a co-op probe. In the latter the guest queried a temporary UDP port, selected the listing and joined the host and two computers over TCP. Both scenarios exercised a minimized client, connection loss, recovery, a factory purchase, credit checks and offline handover. The co-op probe passed again from the extracted ZIP.
+* Simulation tests covered a 2v2 with distinct AI settings, a three-way free-for-all and an eight-seat battle. An eliminated commander could watch surviving allies without exposing rival positions. After an alliance was eliminated, it could observe the remaining battle.
+* A pre-change eight-player save loaded and re-encoded with the same 16,753 bytes. Additional tests checked guest saves after a handover with three, five, six, seven and eight seats. The restored simulations matched the originals after 300 further ticks. Guest handover saves require the updated build.
+* All 504 interface keys passed the seven-language check. The network panel was reviewed in Russian at 960 × 540 and in English at 1920 × 1080.
+
+Network probes used loopback on a single Windows computer. Discovery over a physical LAN, routed play, macOS and mixed-platform sessions remain unverified. Protocol 4 requires the same build at both ends.
+
+## Direct duel recovery
+
+The Windows x64 Release build passed **61/61 tests** in 98.75 seconds with three workers. The run covered 34 CPU suites and 27 graphics checks. All 14 SPIR-V modules passed Vulkan 1.3 validation. With Khronos validation and synchronization checks enabled, Vulkan RT presented and resized successfully on the RTX 4060 Laptop GPU. No validation diagnostics were reported.
+
+* In the complete two-client simulation, the guest won on tick 12,126. Both clients agreed on the result, with four host and seven guest casualties. Separate tests cut the link on both sides during orders and checked that a tank arrived and was charged for exactly once.
+* Two hidden DX11 processes connected over loopback. The guest advanced from tick 55 to 145 while minimized. The host interrupted the connection at tick 185. Both clients verified the factory, credits and four tank orders at tick 245. The guest left through the menu and the host continued against the computer from tick 294.
+* All 216 ZIP entries matched the staged files. Two copies launched from the extracted ZIP repeated the process check successfully.
+* An additional run kept the host disconnected through the entire countdown. The guest stayed on tick 2,106 for 25 seconds, handed the other army to the computer, advanced 110 ticks and saved with F7. Loading with F8 restored the same serialized battle state.
+
+All network tests used a single Windows computer. A separate physical network, macOS input, mixed-platform play and public internet latency remain unverified.
+
+## Operations, city fighting and network play
+
+The Windows x64 Release build passed **59/59 tests** in 123.54 seconds with three workers. The 33 CPU suites include seven new suites. The 26 graphics checks cover presentation and captures. All 14 SPIR-V modules passed Vulkan 1.3 validation. The 216 files in the portable ZIP matched the staged runtime and launcher notes. The unpacked game started the second operation on an RTX 4060 Laptop GPU with Vulkan ray tracing, resized and exited normally. All 173 WAV masters have matching script entries and Ogg assets. The first 162 match the original TCR1 samples byte for byte.
+
+The two-client test runs over loopback on a single Windows computer. It negotiates a night battle, checks each commander’s seat and colors, issues orders on both sides, powers a Factory, produces a tank and detects a forced mismatch. This setup does not verify physical network routing or matches between different operating systems. The macOS hardware checks below predate this update.
+
 ## Command post, defenses and selection
 
 The Windows x64 Release build passed **52/52 tests** in 87.89 seconds with three workers. All 14 shader modules passed SPIR-V validation. The Vulkan presentation check also passed with the Khronos validation layer and synchronization checks enabled.
@@ -100,14 +193,23 @@ The initial tests of these changes ran on Linux without a GPU. The Windows execu
 | Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
 | Input | 1 | Single and multiple Harvesters across four chassis, reversed and mixed boxes, support units, Shift, control groups, Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work, bunker repairs, minimap movement past garrisons and explicit demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
 | Map editor | 1 | Stock sectors, serialized user layouts, validation, undo, save, reload, discard, deployment and restart. |
-| Translations | 1 | 394 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Translations | 1 | 524 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
 | Models | 1 | Structure and bunker previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
 | Menu | 1 | Main menu, Workshop, controls, 13 Windows settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
-| Audio | 1 | All 29 effect cues, machinery recordings, facade returns, both playlists, 162 German voice clips, role mapping, command and status timing, bank validation, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
+| Audio | 1 | All 29 effect cues, machinery recordings, facade returns, both playlists, 173 German voice clips, role mapping, command and status timing, bank validation, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
+| Weapon recordings | 1 | Edited field recordings, cue selection and WAV overrides. |
+| Field orders | 1 | Routes, patrols, pursuit limits, formations and automatic service. |
+| Operations | 1 | Faction abilities, campaign timing, handover between missions and end-of-battle scores. |
+| Archives | 1 | Checkpoint round trips, interrupted recording, replay controls, damaged data and the return to live play. |
+| Direct play | 4 | TCP transport, command encoding, malformed messages, ownership, synchronization through repeated outages, AI takeover, a complete two-client battle and divergence detection. |
+| Network setup and co-op | 4 | LAN discovery and expiry, seat configuration, both early-start options, concurrent orders, recovery, player colors, shared sensors, AI activity, observer vision, elimination and alliance victory. |
+| Eight separate clients | 1 | Eight headless processes verify unique seats, an abrupt host loss, the new host, AI ownership and post-migration orders before scripted HQ destruction. |
+| Host migration in three windows | 1 | A menu exit, automatic election in two surviving DX11 processes, preserved seat colors and new orders for both players. |
+| Two-process presentation | 2 | Direct duel and 2v2 co-op via loopback discovery. Hidden DX11 windows, minimized guest, forced connection loss, order and credit reconciliation, guest departure and AI handover. |
 | Compatibility | 1 | Adapter classification, all seven preset mappings, ray tracing and fullscreen defaults, fallback order, renderer isolation, edge scrolling and software pointer geometry at 960 × 540, 1920 × 1080 and 3440 × 1369. Six 90-second exhibition battles. |
 | Presentation | 8 | Hidden windows with audio muted and resize requested halfway through. Automatic selection (60 frames), DX11, OpenGL, DX12 and Vulkan (30 each), DX11 Lite (24), WARP (12) and Safe mode with simulated hardware failure (8). |
 | Interface and fleet | 8 | English title, Russian settings and map editor, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
-| Match setup | 4 | Eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
+| Match setup | 5 | Network panel, eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
 | Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
 
 ## Original Windows release 0.13.1

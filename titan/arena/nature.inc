@@ -282,8 +282,8 @@ void soil(WorldData& w,bool jungle) {
 // Irregular interlocking tree crowns fill the gap between palms and distant hills.
 // A dark core carries the volume of the crown. Loose sprays of leaves
 // around it break up the outline and catch the light one by one.
-void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
-    const Vec3 tint=lerp(forest,fern,rng.range(0,.64f));
+void leafCrown(Yard& b,Vec3 p,float r,Rng& rng,int leaves,Vec3 tint,Vec3 tips) {
+
     for (int i=0;i<leaves;++i) {
         // Even spacing over the upper three quarters of the crown.
         const float y=1-1.5f*(i+.5f)/leaves;
@@ -293,7 +293,7 @@ void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
         const Vec3 across=normalize(cross(along,outward));
         const float size=rng.range(.55f,1.05f)*std::clamp(r*.24f,.8f,2.4f);
         const Vec3 n=normalize(outward+up*.35f+across*rng.range(-.4f,.4f));
-        const Vec3 hue=lerp(tint,fern,rng.range(0.f,.75f))*(rng.range(.62f,1.30f)*(.72f+.34f*std::max(0.f,y)));
+        const Vec3 hue=lerp(tint,tips,rng.range(0.f,.75f))*(rng.range(.62f,1.30f)*(.72f+.34f*std::max(0.f,y)));
         b.paint(hue*.72f,M::Concrete);
         const auto k=b.vertex(at-along*size,n,{});
         b.paint(hue,M::Concrete);
@@ -320,6 +320,84 @@ void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
             }
         }
     }
+}
+
+void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
+    leafCrown(b,p,r,rng,leaves,lerp(forest,fern,rng.range(0,.64f)),fern);
+}
+
+// Conifers have uneven whorls of branches and a pale, upward-facing
+// crust in polar sectors. They share the original lot's collision envelope.
+void spruce(Yard& b,Vec3 p,float height,float width,Rng& rng,bool snow) {
+    b.paint({.155f,.081f,.041f},M::Concrete);
+    b.cylinder(p,p+up*(height*.91f),width*.107f,width*.034f,6);
+    const auto green=lerp(Vec3{.026f,.069f,.057f},Vec3{.12f,.205f,.098f},rng.unit());
+    for(int tier=0;tier<6;++tier) {
+        const auto root=p+up*(height*(.13f+tier*.128f));
+        const float span=width*(1.f-.131f*tier);
+        const float rise=height*.225f;
+        const float offset=tier*2.39f;
+        constexpr int rays=16;
+        const auto top=b.vertex(root+up*rise,up,{});
+        for(int j=0;j<rays;++j) {
+            const auto v=radial(offset+2*pi*j/rays);
+            const auto n=normalize(v*rise+up*span);
+            const auto end=root+v*(span*rng.range(.89f,1.08f)*(j%2?.63f:1.f))+
+                           up*(rise*rng.range(-.16f,.12f));
+            const float light=(.77f+.055f*tier)*rng.range(.81f,1.16f);
+            b.paint(green*light,M::Concrete);
+            b.vertex(end,n,{});
+            b.paint(snow?lerp(green,frost,rng.range(.58f,.91f)):green*1.15f,M::Concrete);
+            b.vertex(lerp(end,root+up*rise,rng.range(.14f,.34f)),n,{});
+        }
+        for(int j=0;j<rays;++j) {
+            const auto a=top+1+2*j,d=top+1+2*((j+1)%rays);
+            b.triangle(a,a+1,d);
+            b.triangle(d,a+1,d+1);
+            b.triangle(a+1,top,d+1);
+        }
+    }
+}
+
+bool grove(Yard& b,Arena arena,const Cover& c,int id) {
+    if(arena==Arena::Jungle || arena==Arena::Desert) return false;
+    Rng rng(hash32(id,int(arena),1127));
+    const bool snow=arena==Arena::Polar;
+    const bool dry=arena==Arena::Canyon;
+    const float ground=groundHeight(arena,c.center);
+    const float height=2*c.half.y-ground;
+    if(height<6 || !rng.chance(snow?.31f:dry?.13f:.24f)) return false;
+    const float x=c.half.x,z=c.half.z;
+    // Raised retaining walls explain why this green lot is impassable.
+    const auto crest=std::max(ground+.71f,district::slab(arena,c)+.47f);
+    if(2*c.half.y-crest<5) return false;
+    b.transform=Mat4::translation({c.center.x,0,c.center.z});
+    b.paint(dry?sandstone:district::cement*.66f,M::FacadeConcrete);
+    b.beveledBox({0,crest*.5f,0},{x,crest*.5f,z},.21f);
+    b.paint(snow?frost*.7f:dry?sandstone*.62f:forest*.75f,M::Concrete);
+    b.box({0,crest,0},{x-.41f,.15f,z-.41f});
+    const int nx=std::max(2,int(x/3.2f)),nz=std::max(2,int(z/3.2f));
+    const auto width=std::min(x/nx,z/nz);
+    for(int i=0;i<nx;++i) for(int j=0;j<nz;++j) {
+        if((i||j) && rng.chance(dry?.36f:.16f)) continue;
+        const auto root=Vec3{x*(2*(i+rng.range(.38f,.62f))/nx-1),crest+.05f,
+                             z*(2*(j+rng.range(.38f,.62f))/nz-1)};
+        const auto high=(2*c.half.y-crest)*((i||j)?rng.range(.57f,.98f):1.f);
+        if(snow || dry || rng.chance(.38f)) spruce(b,root,high,width*rng.range(.64f,.95f),rng,snow);
+        else {
+            const auto crown=std::min(width*.79f,high*.43f);
+            const auto fork=root+up*(high*.47f);
+            b.paint({.138f,.091f,.059f},M::Concrete);
+            b.cylinder(root,fork,.27f,.16f,6);
+            for(int k=0;k<3;++k) {
+                const auto tip=root+radial(i+2.1f*k)*(crown*.57f)+up*(high-crown*(.66f+.31f*k));
+                b.paint({.112f,.07f,.041f},M::Concrete);
+                b.cylinder(fork,tip,.154f,.062f,5);
+                canopy(b,tip,crown*.78f,rng,29);
+            }
+        }
+    }
+    return true;
 }
 
 void rainforest(WorldData& w) {

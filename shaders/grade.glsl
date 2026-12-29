@@ -13,6 +13,12 @@ vec3 develop(vec3 c,int arena) {
     if(arena==3) {exposure=.60; saturation=.96; cool=vec3(-.010,.008,.012); warm=vec3(.020,.011,-.022);}
     if(arena==4) {exposure=.46; saturation=.95;}
     if(arena==5) {exposure=.31; saturation=.96; cool=vec3(.004,-.001,.012); warm=vec3(.016,.006,-.018);}
+    if(arena==6) {exposure=.48; saturation=.94; cool=vec3(-.007,.006,.014); warm=vec3(.029,.009,-.016);}
+    if(arena==7) {exposure=.44; saturation=.97; cool=vec3(-.008,.001,.012); warm=vec3(.022,.007,-.018);}
+    if(arena==8) {exposure=.50; saturation=.94; cool=vec3(-.016,.005,.012); warm=vec3(.011,.005,-.011);}
+    if(arena==9) {exposure=.44; saturation=.93;}
+    if(arena==10) {exposure=.39; saturation=.97;}
+    if(arena==11) {exposure=.37; saturation=1.03;}
     c=filmic(c*exposure);
     c=pow(c,V3(1./2.2));
     float l=dot(c,vec3(.2126,.7152,.0722));

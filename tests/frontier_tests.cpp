@@ -107,12 +107,14 @@ void medical() {
     require(b.find(101)->hp==b.find(101)->maxHp,"explicit pursuit and treatment");
     for(Role role:{Role::GunnerBot,Role::FlameBot,Role::LaserBot}) {
         b.units={soldier(Role::Medic,100,p),soldier(role,101,p+Vec3{5,0,0}),
-                 soldier(Role::Engineer,102,p+Vec3{5,0,-5}),soldier(Role::RepairTruck,103,p+Vec3{10,0,0})};
+                 soldier(Role::Engineer,102,p+Vec3{5,0,-5})};
         auto& bot=b.units[1];
         bot.hp-=150;
         require(!b.repair({100},101),"medics cannot heal bots");
         advance(b,72);
         require(b.find(101)->hp==b.find(101)->maxHp-150,"automatic triage ignores bots");
+        // Keep the automatic repair truck out of the Medic-only interval.
+        b.units.push_back(soldier(Role::RepairTruck,103,p+Vec3{10,0,0}));
         require(b.repair({102},101) && b.repair({103},101),"field repairs accepted by bots");
         advance(b,3*tickRate);
         require(b.find(101)->hp==b.find(101)->maxHp,"engineer and truck repair bots");
@@ -133,8 +135,10 @@ void explosives() {
     require(b.mines.size()==1,"mine needs arming time");
     b.units.back().pos=p+Vec3{4,0,0};
     b.step();
-    require(b.mines.empty() && b.find(101)->hp==350 && b.find(100)->hp==1485 && b.find(100)->maxHp==1485 &&
-            b.find(100)->damageDealt==900,"one blast with attribution and friendly protection");
+    const auto* layer=b.find(100);
+    require(b.mines.empty() && b.find(101)->hp==350 && layer && layer->hp==layer->maxHp &&
+            layer->maxHp==spec(Role::Minelayer).hp && layer->damageDealt==900 && layer->stars==0,
+            "one mine earns damage credit without promotion or friendly fire");
     advance(b,mineReload);
     b.units.pop_back();
     require(!b.layMines({100}),"renewed charge");

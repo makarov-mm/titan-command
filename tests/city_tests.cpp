@@ -98,6 +98,52 @@ void houses(Arena map) {
         for(const auto& v:b.units) if(v.id!=u->id) check(length(v.pos-u->pos)>3,"scatter on separate ground");
     }
 }
+void claimWorks(Arena map) {
+    Battle b;
+    b.reset(map);
+    b.autoplay={};
+    for(int i=0;i<2;++i) {
+        const auto& yard=b.works[i];
+        check(yard.active && !b.passable(yard.pos),"reserve both neutral production sites");
+        const auto at=onGround(map,yard.pos+Vec3{22,0,0});
+        const auto other=onGround(map,yard.pos-Vec3{22,0,0});
+        check(b.passable(at) && b.passable(other),"clear capture approaches");
+        b.units={soldier(101,Role::Engineer,at)};
+        advance(b,2*tickRate);
+        check(yard.claimant==0 && yard.heldTicks>0,"patrol starts claim");
+        b.units.push_back(soldier(102,Role::Engineer,other,1));
+        b.step();
+        check(!yard.heldTicks && yard.active,"opposition interrupts capture");
+        b.units.pop_back();
+        advance(b,claimTicks);
+        const auto& claimed=b.buildings.back();
+        check(!yard.active && claimed.builder==-1 && claimed.type==worksType(i) && claimed.team==0 &&
+              !victoryTarget(claimed,b.settings.victory) && !b.sell(claimed.id),"usable non-victory site cannot be sold");
+        check(b.produce(i?Role::Helicopter:Role::Tank),"orders accepted at captured facility");
+        check(b.cancel(claimed.id),"order cancellation after capture");
+    }
+}
+void utilities(Arena map) {
+    Battle b;
+    b.reset(map);
+    b.autoplay={};
+    check(b.street.size()>=5 && b.street.size()%5==0,"utility run on each map");
+    const auto& pole=b.street.front().prop;
+    check(pole.cableTo==1 && b.streetLightOn(3),"lamp draws power from an intact span");
+    b.units={soldier(101,Role::Tank,onGround(map,pole.pos+Vec3{-pole.side*10,0,9}))};
+    b.updateSight();
+    check(b.attack({101},streetTargetBase),"demolish visible utility pole");
+    advance(b,tickRate*4);
+    check(!b.street.front().hp && !b.streetLightOn(3) && b.street[1].hp>0 &&
+          !b.attack({101},streetTargetBase),"power loss cuts local light and drops dead target");
+    const auto p=b.street[2].prop.pos+Vec3{0,1.1f,0};
+    b.effects.push_back({Fx::Shell,p,p,0,0,.01f});
+    b.step();
+    check(!b.street[2].hp && b.street[2].knownGone,"indirect fire damages wrecks");
+    b.units.front().pos=b.bases[0];
+    b.updateSight();
+    check(!b.canSee(0,b.street[4].prop.pos) && !b.attack({101},streetTargetBase+4),"street furniture cannot be targeted through fog");
+}
 void streetFight() {
     Battle b;
     b.reset(Arena::Wind);
@@ -314,11 +360,30 @@ void exercise(Arena map) {
     check(b.traversable(a,d) && b.traversable(d,a,Mobility::Hover) && b.passable(west) &&
           b.passable(east) && b.cityAt(east)<0,"new direct route");
     check(b.find(engineer.id) && b.find(engineer.id)->crossing<0,"crew survives repair");
+    check(left.hp==crossingHealth && right.hp==crossingHealth,"restored plates have health");
+    b.units={soldier(301,Role::Tank,a),soldier(302,Role::Tank,onGround(map,west)),
+             soldier(303,Role::Engineer,onGround(map,east))};
+    b.updateSight();
+    check(b.attack({301},cityTargetBase+ramp),"attack open crossing");
+    advance(b,tickRate);
+    check(left.hp<crossingHealth && left.hp==right.hp,"paired ramp damage");
+    b.dealDamage(-1,0,cityTargetBase+ramp+1,1000);
+    b.step();
+    check(!left.open && !right.open && !left.hp && !right.hp && !b.traversable(a,d),
+          "both ruined ramps obstruct travel again");
+    for(const auto& u:b.units) check(b.passable(u.pos,mobility(u)),"survivors moved off collapsed deck");
+    b.units={engineer};
+    b.updateSight();
+    check(b.cityOrder({engineer.id},ramp),"repair again after sabotage");
+    advance(b,9*tickRate);
+    check(left.open && right.open && b.traversable(a,d),"second engineering pass restores passage");
     b.reset(map);
     check(!b.city[ramp].open && b.city[house].hp==site.maxHp,"reset restores city");
 }
 }
 int main() {
+    for(int i=0;i<titan::arenaCount;++i) claimWorks(Arena(i));
+    for(int i=0;i<titan::arenaCount;++i) utilities(Arena(i));
     streetFight();
     bunkers();
     for(int i=0;i<titan::arenaCount;++i) houses(Arena(i));

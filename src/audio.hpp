@@ -8,7 +8,7 @@ namespace tc {
 
 enum class Cue { Select, Order, Invalid, Queue, Ready, Gun, Laser, Shell, Flame, Explosion, Captured, Victory, Defeat,
                  Rocket, Heavy, Collapse, Weld, Treads, Rotor, Ore, Surf, Wind, Hangar, Debit, Warning, Deploy,
-                 Engine, Hydraulic, Suspension, Count };
+                 Engine, Hydraulic, Suspension, Rain, Count };
 
 // Relative delay and direction of the strongest audible facade.
 struct Reflection {

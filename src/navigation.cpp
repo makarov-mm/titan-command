@@ -30,8 +30,8 @@ Vec3 direction(float angle) {return {std::sin(angle),0,-std::cos(angle)};}
 Vec3 point(Arena arena,Vec3 p,Mobility mode) {
     return mode==Mobility::Air?Vec3{p.x,24,p.z}:onGround(arena,p);
 }
-bool inBounds(Vec3 p,float r) {
-    return std::abs(p.x)<=limit-r && std::abs(p.z)<=limit-r;
+bool inBounds(Vec3 p,float r,float extent) {
+    return std::abs(p.x)<=extent-r && std::abs(p.z)<=extent-r;
 }
 bool surfaceOK(Arena arena,Vec3 p,Mobility m) {
     if(m==Mobility::Hover || m==Mobility::Air) return true;
@@ -44,14 +44,14 @@ bool surfaceOK(Arena arena,Vec3 p,Mobility m) {
 struct CoastGrid {
     std::vector<unsigned char> mask;
     std::vector<Links> edges;
-    explicit CoastGrid(Arena arena):mask(nodeCount),edges(nodeCount) {
+    CoastGrid(Arena arena,float extent):mask(nodeCount),edges(nodeCount) {
         for(int i=0;i<nodeCount;++i) {
             Vec3 p=cell(i);
-            if(!inBounds(p,unitRadius)) continue;
+            if(!inBounds(p,unitRadius,extent)) continue;
             const float depth=waterDepth(arena,p);
             mask[i]=bit(Mobility::Hover);
             if(depth<=-unitRadius) mask[i]|=bit(Mobility::Land);
-            if(depth>=boatRadius && inBounds(p,boatRadius)) mask[i]|=bit(Mobility::Water);
+            if(depth>=boatRadius && inBounds(p,boatRadius,extent)) mask[i]|=bit(Mobility::Water);
         }
         // A nonempty mask implies a full ring of in-bounds indices around
         // this node. Only the four forward edges need a shoreline query.
@@ -74,10 +74,10 @@ struct CoastGrid {
     }
 };
 
-const CoastGrid& coastGrid(Arena a) {
-    static thread_local std::array<std::unique_ptr<CoastGrid>,titan::arenaCount> grids;
-    auto& grid=grids[std::size_t(a)];
-    if(!grid) grid=std::make_unique<CoastGrid>(a);
+const CoastGrid& coastGrid(Arena a,int compact) {
+    static thread_local std::array<std::unique_ptr<CoastGrid>,titan::arenaCount+2> grids;
+    auto& grid=grids[compact?titan::arenaCount+(compact==4):int(a)];
+    if(!grid) grid=std::make_unique<CoastGrid>(a,sectorLimit(compact));
     return *grid;
 }
 
@@ -113,7 +113,7 @@ Mobility mobility(const Unit& u) {
 
 bool Battle::passable(Vec3 p,Mobility m) const {
     const float r=radius(m);
-    if(!inBounds(p,r)) return false;
+    if(!inBounds(p,r,sectorLimit(settings.compact))) return false;
     if(m==Mobility::Air) return true;
     if(!surfaceOK(arena,p,m)) return false;
     if(movementBins.empty()) return true;
@@ -127,7 +127,8 @@ bool Battle::passable(Vec3 p,Mobility m) const {
 
 bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
     const float r=radius(m);
-    if(!inBounds(a,r) || !inBounds(b,r)) return false;
+    const auto extent=sectorLimit(settings.compact);
+    if(!inBounds(a,r,extent) || !inBounds(b,r,extent)) return false;
     if(m==Mobility::Air) return true;
     if(!surfaceOK(arena,a,m) || !surfaceOK(arena,b,m)) return false;
 
@@ -161,10 +162,13 @@ void Battle::buildGraph() {
     obstacles.assign(cover.begin(),cover.end());
     for(int i=0;i<citySiteCount;++i)
         obstacles[i]=titan::damagedPlot(arena,cover[i],city[i].stage(),city[i].depot);
+    const auto& cliffs=titan::cliffsFor(arena);
+    obstacles.insert(obstacles.end(),cliffs.begin(),cliffs.end());
     for(const Relay& r:relays) obstacles.push_back({r.pos+Vec3{0,3,0},{2,3,2}});
+    for(int i=0;i<2;++i) if(works[i].active) obstacles.push_back(worksLot(works[i],i));
     for(const auto& b:buildings) obstacles.push_back(foundation(b));
 
-    const auto& coast=coastGrid(arena);
+    const auto& coast=coastGrid(arena,settings.compact);
     navigation=coast.mask;
     links=coast.edges;
     movementBins.resize(binCount*binCount);
@@ -348,7 +352,7 @@ bool Battle::launchSlot(Vec3 exit,const std::vector<Vec3>& taken,Mobility m,Vec3
 }
 
 Vec3 Battle::slot(Vec3 desired,const std::vector<Vec3>& taken,Mobility m) const {
-    const float edge=limit-radius(m);
+    const float edge=sectorLimit(settings.compact)-radius(m);
     desired.x=std::clamp(desired.x,-edge,edge);
     desired.z=std::clamp(desired.z,-edge,edge);
     const float separation2=m==Mobility::Water?144.f:100.f;
@@ -373,7 +377,7 @@ Vec3 Battle::slot(Vec3 desired,const std::vector<Vec3>& taken,Mobility m) const 
         if(m!=Mobility::Air && (navigation.empty() || !(navigation[i]&bit(m)))) return;
         const auto p=cell(i);
         const float d=distance2(p,desired);
-        if(d<best && inBounds(p,radius(m)) && free(p)) {best=d;result=p;}
+        if(d<best && inBounds(p,radius(m),sectorLimit(settings.compact)) && free(p)) {best=d;result=p;}
     };
     for(int ring=0;ring<side;++ring) {
         for(int j=-ring;j<=ring;++j) {

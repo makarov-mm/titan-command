@@ -17,6 +17,11 @@ void verifyMap(Arena arena,int players) {
                      titan::arenaCodes[int(arena)].data(),players,player,message);
         std::exit(EXIT_FAILURE);
     };
+    for(const auto& site:b.works) {
+        check(site.active && !b.passable(site.pos),"missing or permeable neutral workshop");
+        for(Vec3 offset:{Vec3{22,0,0},Vec3{0,0,22}})
+            check(b.passable(site.pos+offset) && b.passable(site.pos-offset),"blocked neutral workshop exits");
+    }
     if(players==2) {
         int approaches=0, cityBlocks=0, depots=0, towers=0, eastWest=0, northSouth=0;
         const auto& lots=titan::coverFor(arena);

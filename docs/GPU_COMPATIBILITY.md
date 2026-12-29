@@ -285,6 +285,6 @@ The 0.11.0 gallery has 11 pairs plus seven additional interface and map images. 
 
 1. Keep simulation and camera changes in shared code. Test navigation, AI, fog and shooting without a GPU before investigating visual differences.
 2. Mirror new materials, terrain records, hit effects and HUD primitives in GLSL and HLSL. Verify matrix order, reversed depth, normal packing, team tints and vertex layout. Restore the DX11 UV stream if world materials begin using authored UVs.
-3. Put new costly passes behind backend capabilities. Keep small scene bounds and a native HUD in Lite. Monitor upload and peak memory on UMA. Recheck all six arenas and an eight-player battle.
+3. Put new costly passes behind backend capabilities. Keep small scene bounds and a native HUD in Lite. Monitor upload and peak memory on UMA. Recheck all twelve full-size arenas and an eight-player battle.
 4. Build and validate the universal executable from a clean tree after changing graphics. Check GL compilation on a real driver, Vulkan validation, DX12 debug output, forced hardware, WARP and pre-frame failure recovery. Compare the same camera and tick.
 5. Keep Vulkan, DX12 and OpenGL delay-loaded. Inspect imports with `dumpbin /dependents` and confirm DX11 starts before any Vulkan calls on integrated hardware. Test the single extracted ZIP from a different working directory. Recheck the archive allowlist when adding assets.

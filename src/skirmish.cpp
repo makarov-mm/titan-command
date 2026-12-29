@@ -4,14 +4,24 @@
 
 namespace tc {
 bool Skirmish::valid() const {
-    if (players<2 || players>maxPlayers) return false;
+    if (unsigned(weatherMode)>=unsigned(WeatherMode::Count)) return false;
+    if (players<2 || players>maxPlayers || mission<0 || mission>3) return false;
+    if (compact && ((compact!=2 && compact!=4) || players>compact || mission)) return false;
     if (victory!=VictoryRule::AllBases && victory!=VictoryRule::Headquarters) return false;
+    std::array<bool,maxPlayers> occupied{};
+    for (int i=0;i<maxPlayers;++i) {
+        const int pad=positions[i];
+        if (pad<0 || pad>=maxPlayers || occupied[pad]) return false;
+        if (compact && (i>=compact ? pad!=i : pad>=compact)) return false;
+        occupied[pad]=true;
+    }
     bool hostile=false;
     std::array<bool,maxPlayers> used{};
     for (int i=0;i<players;++i) {
         if (alliance[i]<0 || alliance[i]>=maxPlayers || colors[i]<0 ||
             colors[i]>=maxPlayers || used[colors[i]] ||
             difficulty[i]<Difficulty::Easy || difficulty[i]>=Difficulty::Count ||
+            doctrine[i]<Doctrine::Standard || doctrine[i]>Doctrine::Caravan ||
             tactic[i]<Tactic::Balanced || tactic[i]>=Tactic::Count) return false;
         used[colors[i]]=true;
         hostile|=alliance[i]!=alliance[0];
@@ -217,7 +227,7 @@ bool Battle::togglePower(int id) {
 
 int Battle::saleValue(int id) const {
     const auto* site=building(id);
-    if(winner>=0 || !site || site->team!=0 || site->progress<1 || occupants(id)) return 0;
+    if(winner>=0 || !site || site->team!=0 || site->builder<0 || site->progress<1 || occupants(id)) return 0;
     if (site->type==Structure::HQ &&
         std::none_of(buildings.begin(),buildings.end(),[&](const Building& other){
             return other.id!=id && !other.team && other.type==Structure::HQ &&

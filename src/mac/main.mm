@@ -28,7 +28,7 @@ Options arguments(int count,char** argv) {
     return parseOptions(count,args.data());
 }
 
-int gameKey(unsigned code) {
+constexpr int gameKey(unsigned code) {
     // Use physical positions so changing the input language keeps WASD and shortcuts.
     constexpr unsigned letters[]={
         kVK_ANSI_A,kVK_ANSI_B,kVK_ANSI_C,kVK_ANSI_D,kVK_ANSI_E,kVK_ANSI_F,kVK_ANSI_G,
@@ -37,9 +37,15 @@ int gameKey(unsigned code) {
         kVK_ANSI_V,kVK_ANSI_W,kVK_ANSI_X,kVK_ANSI_Y,kVK_ANSI_Z};
     constexpr unsigned digits[]={kVK_ANSI_0,kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,
         kVK_ANSI_5,kVK_ANSI_6,kVK_ANSI_7,kVK_ANSI_8,kVK_ANSI_9};
+    constexpr unsigned keypad[]={kVK_ANSI_Keypad0,kVK_ANSI_Keypad1,kVK_ANSI_Keypad2,kVK_ANSI_Keypad3,
+        kVK_ANSI_Keypad4,kVK_ANSI_Keypad5,kVK_ANSI_Keypad6,kVK_ANSI_Keypad7,kVK_ANSI_Keypad8,kVK_ANSI_Keypad9};
     for(int i=0;i<26;++i) if(letters[i]==code) return 'A'+i;
-    for(int i=0;i<10;++i) if(digits[i]==code) return '0'+i;
+    for(int i=0;i<10;++i) {
+        if(digits[i]==code) return '0'+i;
+        if(keypad[i]==code) return VK_NUMPAD0+i;
+    }
     switch(code) {
+        case kVK_ANSI_Period:case kVK_ANSI_KeypadDecimal:return VK_OEM_PERIOD;
         case kVK_Delete:return VK_BACK;
         case kVK_Tab:return VK_TAB;
         case kVK_Return:case kVK_ANSI_KeypadEnter:return VK_RETURN;
@@ -55,10 +61,23 @@ int gameKey(unsigned code) {
         case kVK_F4:return VK_F4;
         case kVK_F5:return VK_F5;
         case kVK_F6:return VK_F6;
+        case kVK_F7:return VK_F7;
+        case kVK_F8:return VK_F8;
+        case kVK_F9:return VK_F9;
+        case kVK_F11:return VK_F11;
         case kVK_F12:return VK_F12;
         default:return 0;
     }
 }
+
+// The held table is indexed by translated virtual keys, including punctuation.
+constexpr std::size_t keyCount=256;
+static_assert([] {
+    for(unsigned code=0;code<128;++code)
+        if(std::size_t(gameKey(code))>=keyCount) return false;
+    return gameKey(kVK_ANSI_Period)==VK_OEM_PERIOD && gameKey(kVK_ANSI_KeypadDecimal)==VK_OEM_PERIOD &&
+           gameKey(kVK_ANSI_Keypad0)==VK_NUMPAD0 && gameKey(kVK_ANSI_Keypad9)==VK_NUMPAD9;
+}());
 
 NSCursor* repairCursor() {
     // Draw the same wrench as the fullscreen pointer in logical points.
@@ -98,7 +117,7 @@ struct Window {
     TitanWindow* win;
     NSRect saved{};
     bool fullscreen=false,locked=false,focused=false;
-    std::array<bool,128> held{};
+    std::array<bool,keyCount> held{};
     unsigned buttons=0;
     static constexpr auto style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|
         NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
@@ -177,7 +196,8 @@ struct Window {
                 held.fill(false);
                 buttons=0;
                 c.cancelDrag();
-                if(c.playing() && !c.battle.autoplay[0]) c.panel=Panel::Pause;
+                c.closeChat();
+                if(!c.networked && c.panel==Panel::None && c.playing() && !c.battle.autoplay[0]) c.panel=Panel::Pause;
             }
         } else if(fullscreen) {
             lock(c);
@@ -203,8 +223,9 @@ struct Window {
         bool ctrl=flags&NSEventModifierFlagControl,shift=flags&NSEventModifierFlagShift;
         if(event.type==NSEventTypeKeyDown || event.type==NSEventTypeKeyUp) {
             const int key=gameKey(event.keyCode);
+            const bool mapped=key>0 && std::size_t(key)<held.size();
             if(event.type==NSEventTypeKeyUp) {
-                held[key]=false;
+                if(mapped) held[key]=false;
                 return true;
             }
             if(flags&NSEventModifierFlagCommand) {
@@ -213,12 +234,12 @@ struct Window {
                 else return false;
                 return true;
             }
-            if(key && (!event.isARepeat || key==VK_BACK)) c.key(key,ctrl,shift);
-            if(!ctrl && c.typing && key<VK_F1) {
+            if(mapped && (!event.isARepeat || key==VK_BACK)) c.key(key,ctrl,shift);
+            if(!ctrl && (c.typing || c.chatting) && (key<VK_F1 || key==VK_OEM_PERIOD)) {
                 NSString* text=event.characters;
                 for(NSUInteger i=0;i<text.length;++i) c.character([text characterAtIndex:i]);
             }
-            held[key]=true;
+            if(mapped) held[key]=true;
             return true;
         }
 
@@ -263,7 +284,7 @@ struct Window {
             else c.pointer(pos);
         }
         auto flags=NSEvent.modifierFlags;
-        if(c.panel!=Panel::None || (flags&NSEventModifierFlagControl)) return;
+        if(c.panel!=Panel::None || c.chatting || (flags&NSEventModifierFlagControl)) return;
         auto move=edgeScroll(c);
         const bool right=held['D'] || held[VK_RIGHT],left=held['A'] || held[VK_LEFT];
         const bool down=held['S'] || held[VK_DOWN],up=held['W'] || held[VK_UP];
@@ -279,7 +300,7 @@ void run(const Options& opts,const fs::path& root) {
     std::unique_ptr<Window> window;
     if(opts.capture.empty()) window=std::make_unique<Window>(opts);
     auto view=window?window->win.contentView:nil;
-    Renderer renderer((__bridge void*)view,root,c.hud.makeAtlas(root),opts.graphics);
+    Renderer renderer((__bridge void*)view,root,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(!window) return;
     auto win=window->win;
@@ -298,9 +319,9 @@ void run(const Options& opts,const fs::path& root) {
     auto lastFrame=prev;
     std::vector<double> timings;
     if(opts.benchmark) timings.reserve(opts.benchmark);
-    double accumulator=0;
     int frames=0;
     ScreenshotCapture screenshots;
+    id<NSObject> duelActivity=nil;
     while(!c.quit && (win.visible || win.miniaturized || NSApp.hidden)) @autoreleasepool {
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
@@ -311,10 +332,26 @@ void run(const Options& opts,const fs::path& root) {
         }
         [NSApp updateWindows];
         if(c.quit || (!win.visible && !win.miniaturized && !NSApp.hidden)) break;
-        if(win.miniaturized || NSApp.hidden) {
+        const bool hidden=win.miniaturized || NSApp.hidden;
+        if(duelActivity && (!hidden || !c.networked)) {
+            [NSProcessInfo.processInfo endActivity:duelActivity];
+            duelActivity=nil;
+        }
+        if(hidden) {
             if(!opts.smoke) window->focus(c);
-            [NSThread sleepForTimeInterval:.05];
-            prev=Clock::now();
+            if(c.networked) {
+                // App Nap must not freeze the other player's simulation.
+                if(!duelActivity) duelActivity=[NSProcessInfo.processInfo
+                    beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                    reason:@"Synchronizing a live Titan Command duel"];
+                [NSThread sleepForTimeInterval:1./tickRate];
+                const auto now=Clock::now();
+                c.advanceFrame(std::min(.15f,std::chrono::duration<float>(now-prev).count()));
+                prev=now;
+            } else {
+                [NSThread sleepForTimeInterval:.05];
+                prev=Clock::now();
+            }
             continue;
         }
         if(!opts.smoke) window->display(c.profile.prefs.fullscreen);
@@ -326,12 +363,7 @@ void run(const Options& opts,const fs::path& root) {
         prev=now;
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
         window->pan(c,elapsed);
-        c.update(elapsed);
-        accumulator=c.playing()?accumulator+elapsed:0.;
-        while(accumulator>=1./tickRate && c.playing()) {
-            c.tick();
-            accumulator-=1./tickRate;
-        }
+        c.advanceFrame(elapsed);
         c.compose();
         if(window->locked) drawPointer(c);
         else if(window->focused && c.cursor.x>=0) {
@@ -364,6 +396,8 @@ void run(const Options& opts,const fs::path& root) {
             if(!opts.benchmark && frames==opts.smoke/2) [win setContentSize:NSMakeSize(1024,640)];
         }
     }
+    if(c.networked && c.duel->ready) c.duel->leave();
+    if(duelActivity) [NSProcessInfo.processInfo endActivity:duelActivity];
     if(opts.smoke && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
 }
 }

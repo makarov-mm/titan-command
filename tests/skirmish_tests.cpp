@@ -53,6 +53,67 @@ void rules() {
     for(int p=0;p<8;++p)check(b.count(p)==8 && b.queue[p].empty(),"eight factories");
 }
 
+void startingPositions() {
+    auto options=preset(4,2);
+    options.positions[0]=1;
+    check(!options.valid(),"duplicate start");
+    options.positions[0]=-1;
+    check(!options.valid(),"negative start");
+    options.positions[0]=8;
+    check(!options.valid(),"out-of-roster start");
+    options.positions={3,2,0,1,4,5,6,7};
+    options.compact=2;
+    check(!options.valid(),"four seats on a duel map");
+    options.compact=0;
+    std::swap(options.colors[0],options.colors[1]);
+    check(options.valid(),"independent position and color");
+    Battle b;
+    b.reset(Arena::Wind,options);
+    for(int p=0;p<options.players;++p) {
+        const auto expected=startPoint(b.arena,4,options.positions[p]);
+        check(b.color(p)==options.colors[p] && b.allied(0,p)==(p<2) &&
+              lengthSq(b.startingPoint(p)-expected)<.01f && lengthSq(b.bases[p]-expected)<.01f,
+              "pad choice changed color, alliance or HQ");
+    }
+    for(int cap:{2,4}) for(int count=2;count<=cap;++count) {
+        auto rules=preset(count);
+        rules.compact=cap;
+        std::swap(rules.positions[0],rules.positions[count-1]);
+        const auto map=stockMap(compactArena(cap),cap);
+        b.reset(map.arena,rules);
+        for(int p=0;p<count;++p) {
+            const int pad=rules.startIndex(p);
+            check(pad>=0 && map.hasPad(pad) && lengthSq(b.bases[p]-onGround(map.arena,map.starts[pad]))<.01f,
+                  "inactive compact pad");
+        }
+    }
+    // Every ordered pair of distinct pads is a legal duel. Only the
+    // original diagonal gets the dedicated two-player resource layout.
+    for(int cap:{0,2,4}) {
+        const int limit=cap?cap:8;
+        auto base=preset(2);
+        base.compact=cap;
+        for(int x=0;x<limit;++x) for(int y=0;y<limit;++y) if(x!=y) {
+            auto rules=base;
+            std::swap(rules.positions[0],rules.positions[x]);
+            std::swap(rules.positions[1],rules.positions[y==0?x:y]);
+            check(rules.valid() && rules.startIndex(0)==base.padAt(x) && rules.startIndex(1)==base.padAt(y),
+                  "unavailable duel start");
+            check(rules.oreLayer()==(!cap && (x>1 || y>1)),"duel ore supply");
+            if(x==0 && y==1) continue;
+            rules.setPlayers(limit);
+            check(rules.valid() && rules.startIndex(0)==base.padAt(x) && rules.startIndex(1)==base.padAt(y),
+                  "added armies moved existing starts");
+        }
+    }
+    auto defaults=preset(2);
+    defaults.setPlayers(4);
+    check(defaults.startIndex(1)==1 && defaults.startIndex(2)==4,"default four-player formation");
+    defaults.compact=4;
+    std::swap(defaults.positions[0],defaults.positions[6]);
+    check(!defaults.valid(),"compact game accepted a missing pad");
+}
+
 void automaticDeployment() {
     auto options=preset(8,4);
     for(int t=0;t<options.players;++t) {
@@ -344,6 +405,7 @@ void tools() {
 }
 int main() {
     rules();
+    startingPositions();
     automaticDeployment();
     alliances();
     allBases();

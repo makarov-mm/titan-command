@@ -1,0 +1,64 @@
+TCMAP 1 concrete
+name concrete
+start -300 460
+start 430 460
+start -270 170
+start 430 170
+start -290 -460
+start 430 -460
+start -210 -150
+start 430 -150
+drill -376 -26
+drill -62 -246
+drill 72 -12
+drill 205 258
+drill 444 20
+duel -220 470 0
+duel -210 -450 0
+duel -190 550 0
+duel -180 -540 0
+duel -320 560 0
+duel -310 -560 0
+duel -100 320 1
+duel -100 -310 1
+duel 110 410 0
+duel 110 -410 0
+duel 360 490 0
+duel 360 -490 0
+duel 520 310 0
+duel 520 -310 0
+duel 390 120 0
+duel 390 -110 0
+duel 250 190 1
+duel 250 -190 1
+duel 100 100 0
+duel 100 -100 0
+duel -70 150 0
+duel -70 -150 0
+duel -220 90 1
+duel -220 -90 1
+squad -210 470 0
+squad 520 470 0
+squad -180 180 0
+squad 520 180 0
+squad -200 -450 0
+squad 520 -450 0
+squad -120 -140 0
+squad 520 -140 0
+squad -210 560 0
+squad 520 560 0
+squad -180 270 0
+squad 520 270 0
+squad -200 -560 0
+squad 520 -560 0
+squad -120 -250 0
+squad 520 -250 0
+squad 80 410 0
+squad 80 100 1
+squad 250 410 0
+squad 250 100 1
+squad 80 -400 0
+squad 80 -100 1
+squad 250 -400 0
+squad 250 -100 1
+end

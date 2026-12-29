@@ -1,4 +1,5 @@
 #include "mixer.hpp"
+#include "sound_files.hpp"
 #include "radio.hpp"
 #include <algorithm>
 #include <array>
@@ -58,7 +59,7 @@ void channels() {
     m.effects=0;
     check(!m.play(Cue::Rocket,0,1,0) && !m.play(Cue::Ore,0,1,0),"battle volume");
     m.ambience=0;
-    check(!m.play(Cue::Surf,0,1,0) && m.play(Cue::Order,0,1,0),"ambience independence");
+    check(!m.play(Cue::Surf,0,1,0) && !m.play(Cue::Rain,0,1,0) && m.play(Cue::Order,0,1,0),"ambience independence");
     m.ui=0;
     check(!m.mix(samples.data(),512) && !m.play(Cue::Debit,0,1,0),"UI volume stops ongoing audio");
     m.onTitle=true;
@@ -245,6 +246,28 @@ void dispatch() {
         const auto line=Radio::construction(Structure(i));
         check(line>=Line::BuildHQ && line<Line::BuildMany,"all structures map to a specific report");
     }
+    Radio crew;
+    Unit tank;
+    tank.role=Role::Tank;
+    tank.id=99;
+    tank.hp=440; tank.maxHp=1000; tank.range=32; tank.hurt=.5f;
+    tank.path={{32,0,0}};
+    check(crew.reply(tank,Call::Move,1)==Line::CrewPullBack,"damaged crew pulling back");
+    Battle battle;
+    battle.reset(Arena::Pier);
+    tank.hp=850;
+    battle.units={tank};
+    battle.units[0].lastKillTick=battle.ticks=120;
+    check(crew.observe(battle,8)==Line::CrewKill,"confirmed crew kill");
+    battle.ticks+=6;
+    check(crew.observe(battle,12)==Line::Count,"do not repeat kill");
+    for(int x:{-20,20,30}) {
+        auto enemy=tank; enemy.team=1; enemy.id=100+x;
+        enemy.pos={float(x),0,0}; battle.units.push_back(enemy);
+    }
+    battle.updateSight();
+    battle.ticks+=6;
+    check(crew.observe(battle,16)==Line::CrewRing,"visible hostiles on both sides");
     Radio base;
     check(base.dispatch(Line::BaseHit,1)==Line::BaseHit && base.dispatch(Line::BaseHit,21)==Line::Count &&
           base.dispatch(Line::BaseHit,24)==Line::BaseHit,"repeated enemy fire throttled");
@@ -330,9 +353,13 @@ void dispatch() {
 }
 
 void packagedRadio(const char* path) {
-    std::ifstream file(path,std::ios::binary);
     Mixer m;
-    m.bank=sound::RadioBank::read(file);
+    m.bank=sound::loadRadioFiles(path);
+    for(auto name:{"command","title","mission-1","mission-2","mission-3"}) {
+        const unsigned rate=name[0]=='m'?24000:48000;
+        const auto track=sound::loadSoundFile(std::filesystem::path(path)/"music"/name,2,rate,360*rate);
+        check(track.size()>=2*rate,"packaged music");
+    }
     check(!m.bank.pcm.empty(),"packaged German speech bank");
     std::array<float,1024> out{};
     for(unsigned id=0;id<unsigned(Line::Count);++id) {

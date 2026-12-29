@@ -57,6 +57,7 @@ void railway(WorldData& w,Arena arena) {
             b.rect({dx,-.5f*(z+end),y},width,.5f*(end-z));
         };
         for(float z=start;z<std::min(start+80,kLimit-4);z+=2) {
+            if(arena>=Arena::Industrial && waterDepth(arena,{x,0,z+1})>-3.f) continue;
             // Test the transverse road at a point outside the central shoulder.
             const bool crossing=touchesRoad(arena,{x+39,0,z+1});
             if(!crossing) {
@@ -139,6 +140,92 @@ void wreck(Yard& b,Vec3 p,int id) {
         }
     }
     b.transform=base;
+}
+
+// Short kerbside utility runs are separate from the rooftop transmission
+// lines. Each span and the lit lens can disappear without a mesh upload.
+void streetFurniture(WorldData& world,Arena arena) {
+    const auto plan=streetPlan(arena);
+    int id=0;
+    for(const auto& prop:plan) {
+        ++id;
+        auto& mesh=world.streetMeshes.emplace_back();
+        Yard b,ruin;
+        const auto p=prop.pos;
+        const float side=prop.side;
+        b.transform=ruin.transform=Mat4::translation(p);
+        if(prop.kind==StreetKind::Car) {
+            b.transform=yaw(p,pi*.5f);
+            wreck(b,{},id);
+            ruin.paint(ink,M::DarkMetal);
+            ruin.beveledBox({0,.17f,0},{1.07f,.21f,2.44f},.12f);
+            ruin.paint(oxide*.65f,M::GalvanizedSteel);
+            ruin.beam({-.9f,.24f,-1.7f},{.88f,.95f,-.5f},.078f,.09f);
+            ruin.beam({-.93f,.3f,1.56f},{-.88f,.84f,-.51f},.073f,.09f);
+            ruin.paint(ink);
+            ruin.cylinder({1.45f,.13f,.64f},{1.45f,.41f,.64f},.54f,.50f,8);
+        } else if(prop.kind==StreetKind::Pole) {
+            b.paint(cement,M::Concrete);
+            b.cylinder({0,-.35f,0},{0,10.64f,0},.36f,.188f,7);
+            b.paint(tar,M::DarkMetal);
+            b.box({0,10,0},{1.94f,.138f,.151f});
+            for(float x:{-1.6f,0.f,1.6f}) {
+                b.paint(zinc,M::GalvanizedSteel);
+                b.rod({x,10,0},{x,10.91f,0},.065f,5);
+                b.paint(faded,M::WindowGlass);
+                for(float h:{10.32f,10.55f,10.78f})
+                    b.cylinder({x,h,0},{x,h+.16f,0},.20f,.124f,6);
+            }
+            b.paint(oxide,M::DarkMetal);
+            for(float s:sides) b.beam({0,8.48f,0},{s*1.52f,10,0},.082f,.067f);
+            if(prop.cableTo>=0) {
+                Yard wire;
+                wire.paint(ink,M::DarkMetal);
+                for(float x:{-1.6f,0.f,1.6f}) {
+                    const Vec3 insulator{x,10.93f,0};
+                    wire.cable(p+insulator,plan[prop.cableTo].pos+insulator,1.52f,.064f);
+                }
+                mesh.cable=append(world,wire.mesh);
+            }
+            ruin.paint(cement*.72f,M::Concrete);
+            ruin.cylinder({0,-.36f,0},{.22f,1.35f,0},.35f,.31f,6);
+            ruin.beam({.21f,.4f,.42f},{-1.f,.21f,5.55f},.27f,.27f);
+            ruin.paint(ink,M::DarkMetal);
+            ruin.beam({-2.55f,.49f,5.03f},{.34f,.39f,5.96f},.11f,.12f);
+        } else if(prop.kind==StreetKind::Light) {
+            b.paint(steel*.76f,M::GalvanizedSteel);
+            b.cylinder({0,-.25f,0},{0,7.89f,0},.24f,.11f,7);
+            b.beam({0,7.86f,0},{-1.34f*side,8.83f,0},.108f,.117f);
+            b.beam({-1.34f*side,8.83f,0},{-2.71f*side,8.83f,0},.095f,.097f);
+            b.paint(tar,M::PaintedMetal);
+            b.box({-2.7f*side,8.75f,0},{.81f,.15f,.378f});
+            b.paint(ochre*.76f,M::PaintedMetal);
+            b.cylinder({0,-.1f,0},{0,1.53f,0},.34f,.29f,7);
+            Yard lens;
+            lens.use(arena==Arena::Polar?M::LampCold:M::LampWarm);
+            lens.box(prop.head(),{.72f,.073f,.33f});
+            mesh.lens=append(world,lens.mesh);
+            ruin.paint(steel*.48f,M::GalvanizedSteel);
+            ruin.beam({0,.12f,0},{-1.f,.23f,-5.f},.13f,.16f);
+            ruin.beam({-1,.23f,-5},{-3.52f,.27f,-6.27f},.104f,.114f);
+            ruin.box({-3.52f,.27f,-6.27f},{.81f,.15f,.38f});
+        } else {
+            b.paint(cement,M::FacadeConcrete);
+            for(float z:{-6.f,0.f,6.f}) b.box({0,1.11f,z},{.17f,1.38f,.16f});
+            for(float s:sides) {
+                b.paint(steel*.55f,M::GalvanizedSteel);
+                for(float y:{.43f,2.22f}) b.box({0,y,s*3.f},{.08f,.1f,3});
+                for(int j=0;j<11;++j) b.box({0,1.33f,s*(j+.5f)*.535f},{.071f,.91f,.057f});
+                b.paint(oxide,M::PaintedMetal);
+                b.beam({0,.41f,0},{0,2.21f,6*s},.062f,.068f);
+                ruin.paint(tar,M::DarkMetal);
+                ruin.beam({0,.28f,0},{-1.73f,.16f,5.83f*s},.1f,.12f);
+                ruin.beam({0,1.04f,0},{-.36f,.42f,5.56f*s},.081f,.097f);
+            }
+        }
+        mesh.intact=append(world,b.mesh);
+        mesh.debris=append(world,ruin.mesh);
+    }
 }
 
 float slab(Arena arena,const Cover& c) {
@@ -472,7 +559,7 @@ void yardPaths(WorldData& world,Arena arena,const Cover* stationLot,const std::v
                 for(;gap<best;gap+=1) {
                     const auto q=p+v*gap;
                     const float road=axis?(std::abs(q.z)>400.f?std::abs(q.z-std::copysign(460.f,q.z)-13):
-                        std::abs(std::remainder(q.z-9.f*int(arena),160.f))):std::abs(std::remainder(q.x-13.f*int(arena),200.f));
+                        std::abs(std::remainder(q.z-roadOffsetZ(arena),160.f))):std::abs(std::remainder(q.x-13.f*int(arena),200.f));
                     if(road<9.5f) break;
                     auto touches=[&](Vec3 pos,float dx,float dz) {
                         return std::abs(q.x-pos.x)<dx+width && std::abs(q.z-pos.z)<dz+width;
@@ -540,26 +627,32 @@ struct District {
     std::vector<const Cover*> factories;
 
     District(WorldData& world,Arena arena) {
-        if(arena==Arena::Jungle || arena==Arena::Desert) return;
+        if(arena==Arena::Jungle || arena==Arena::Desert || arena==Arena::Archipelago ||
+           arena==Arena::Breadbasket || arena==Arena::Autumn) return;
         const auto& lots=coverFor(arena);
-        railway(world,arena);
+        const bool flooded=arena==Arena::Flooded;
+        if(!flooded) railway(world,arena);
         float best=1e6f;
         for(const auto& c:lots) {
+            if(arena>=Arena::Industrial && &c<lots.data()+8) continue;
             if(c.kind!=CoverKind::Local || c.half.z<7.f || c.half.x<7.f) continue;
             const float dx=trackX(arena)-c.center.x-c.half.x;
             if(dx<2 || dx>24 || c.half.y*2-slab(arena,c)<6.55f) continue;
             const float cost=dx+std::abs(c.center.z)*.019f-c.half.z*.28f;
-            if(cost<best) { best=cost; hall=&c; }
+            if(!flooded && cost<best) { best=cost; hall=&c; }
         }
         // Cluster service buildings beside the tracks and outer freight
         // aprons. Elsewhere retain the location's distinctive local cover.
         for(const auto& c:lots) {
+            if(arena>=Arena::Industrial && &c<lots.data()+8) continue;
             if(c.kind!=CoverKind::Local || &c==hall || std::min(c.half.x,c.half.z)<7.f ||
                2*c.half.y-slab(arena,c)<5.4f) continue;
             const auto v=c.center;
             const bool byRail=std::abs(v.x-trackX(arena))<62;
             const bool quay=std::abs(bankAt(arena,v.z)-v.x*coasts[int(arena)].side)<106;
-            const float density=byRail?.77f:quay?.72f:arena==Arena::Canyon?.055f:arena==Arena::Wind?.49f:.34f;
+            const float density=flooded?0.f:arena==Arena::Industrial?(byRail?.58f:.27f):
+                arena==Arena::Concrete?(byRail?.28f:.07f):
+                byRail?.77f:quay?.72f:arena==Arena::Canyon?.055f:arena==Arena::Wind?.49f:.34f;
             if(unitFloat(hash32(int(v.x/78),int(v.z/93),int(arena)+55))<density)
                 factories.push_back(&c);
         }

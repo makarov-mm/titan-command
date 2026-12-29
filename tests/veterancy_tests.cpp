@@ -96,18 +96,22 @@ void ranks() {
         check(u.stars==stars && close(u.maxHp,health) && close(u.hp,health*.5f) &&
               close(firepower(u),1.f+.10f*stars),"rank bonuses preserve damage fraction and do not compound");
     };
-    hit(499,0,1250);
+    // Check both sides of each cumulative damage threshold.
+    hit(1999,0,1250);
     hit(1,1,1375);
-    hit(1000,2,1500);
-    hit(1500,3,1625);
+    hit(3999,1,1375);
+    hit(1,2,1500);
+    hit(5999,2,1500);
+    hit(1,3,1625);
     hit(500,3,1625);
     b.units.push_back(make(Role::Minelayer,502,1,p-Vec3{0,0,30}));
     b.updateSight();
     check(b.attack({501},502),"veteran line tank attack");
     b.step();
-    check(close(b.find(501)->damageDealt,3630) && close(b.find(502)->maxHp-b.find(502)->hp,130),
+    check(close(b.find(501)->damageDealt,12630) && close(b.find(502)->maxHp-b.find(502)->hp,130),
           "three-star cannon deals 130 actual damage");
     b.units.push_back(make(Role::GunnerBot,503,0,p+Vec3{0,0,16}));
+    b.buildings[1].hp=b.buildings[1].maxHp;
     b.dealDamage(503,0,hq,4000);
     b.dealDamage(502,1,503,b.find(503)->maxHp);
     b.step();
@@ -188,11 +192,12 @@ void areaWeapons() {
     b.step();
     check(b.effects.size()==1 && b.effects[0].kind==Fx::Shell && b.effects[0].shooter==501 &&
           b.find(501)->damageDealt==0,"launch alone earns nothing");
-    b.dealDamage(501,0,b.buildings[1].id,500);
+    b.dealDamage(501,0,b.buildings[1].id,2000);
     run(b,120);
     const float direct=b.find(502)->maxHp-b.find(502)->hp;
     const float splash=b.find(503)->maxHp-b.find(503)->hp;
-    check(close(direct,176.f) && splash>0 && close(b.find(501)->damageDealt,500+direct+splash),
+    check(b.find(501)->stars==1 && close(direct,176.f) && splash>0 &&
+          close(b.find(501)->damageDealt,2000+direct+splash),
           "launch power survives promotion in flight and every enemy splash counts");
 
     b.units={make(Role::Helicopter,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,10})};
@@ -215,9 +220,10 @@ void mineCredit() {
     check(!b.layMines({501}),"arm mine");
     b.units[0].pos=p-Vec3{0,0,45};
     b.units.push_back(make(Role::Minelayer,502,1,p));
-    b.dealDamage(501,0,b.buildings[1].id,500);
+    // The first mine was planted before promotion. The second earns star two.
+    b.dealDamage(501,0,b.buildings[1].id,4110);
     run(b,2*tickRate);
-    check(b.mines.empty() && close(b.find(501)->damageDealt,1400.f) &&
+    check(b.mines.empty() && b.find(501)->stars==1 && close(b.find(501)->damageDealt,5010.f) &&
           close(b.find(502)->maxHp-b.find(502)->hp,900),"mine uses firepower at planting");
     run(b,mineReload);
     b.units[0].pos=p-Vec3{0,0,28};
@@ -226,7 +232,7 @@ void mineCredit() {
     b.units[1].pos=p-Vec3{0,0,28};
     b.units[1].hp=b.units[1].maxHp;
     run(b,2*tickRate);
-    check(close(b.find(501)->damageDealt,2390.f) && b.find(501)->stars==2 &&
+    check(close(b.find(501)->damageDealt,6000.f) && b.find(501)->stars==2 &&
           close(b.find(502)->maxHp-b.find(502)->hp,990),"mine damage contributes to next rank");
 }
 
@@ -238,14 +244,15 @@ void storedVeteran() {
     // Hold a rocketeer in a transport when a delayed attack
     // lands. Its experience belongs to the original ID, not to the carrier.
     craft.passengers.push_back(make(Role::Rocketeer,503,0,p));
+    craft.passengers.front().damageDealt=1400;
     b.dealDamage(503,0,502,600);
     b.step();
     check(b.find(501)->damageDealt==0 && !b.find(503) && b.find(501)->passengers.front().stars==1 &&
-          close(b.find(501)->passengers.front().damageDealt,600),"airborne or embarked source keeps credit");
+          close(b.find(501)->passengers.front().damageDealt,2000),"airborne or embarked source keeps credit");
 
     b=setup();
     b.units.push_back(make(Role::Brawler,501,0,b.bases[0]-Vec3{0,0,35}));
-    b.dealDamage(501,0,b.buildings[1].id,3100);
+    b.dealDamage(501,0,b.buildings[1].id,12100);
     b.step();
     bool placed=false;
     for(int z=-45;z<=45 && !placed;z+=10) for(int x=-85;x<=85 && !placed;x+=10)
@@ -256,7 +263,7 @@ void storedVeteran() {
     check(!b.refit(501,{2,1,1,0,0},"Veteran"),"start refit");
     run(b,35*tickRate);
     const auto* u=b.find(501);
-    check(u && u->role==Role::Custom && u->stars==3 && close(u->damageDealt,3100) &&
+    check(u && u->role==Role::Custom && u->stars==3 && close(u->damageDealt,12100) &&
           close(health,u->maxHp) && close(health,spec(Role::Brawler).hp*1.3f),"refit preserves all three stars");
 }
 }

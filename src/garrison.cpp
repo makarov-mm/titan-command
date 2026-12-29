@@ -85,6 +85,7 @@ bool Battle::enter(const std::vector<int>& ids,int id,int team) {
             }
             if(path.empty()) continue;
         }
+        u.clearOrders();
         u.path=std::move(path);
         u.crossing=u.repairId=u.focus=u.target=u.lane=-1;
         u.servicing=u.capturing=u.triage=u.attackMove=false;

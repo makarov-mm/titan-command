@@ -1,0 +1,64 @@
+TCMAP 1 archipelago
+name archipelago
+start 130 460
+start -430 460
+start 200 190
+start -430 190
+start 140 -460
+start -430 -460
+start 190 -130
+start -430 -130
+drill -444 20
+drill -205 258
+drill -72 -43
+drill -7 -246
+drill 200.285706 113
+duel 40 470 0
+duel 50 -450 0
+duel 10 550 0
+duel 20 -540 0
+duel 150 560 0
+duel 160 -560 0
+duel -170 330 1
+duel -170 -330 1
+duel -110 410 0
+duel -110 -410 0
+duel -360 490 0
+duel -360 -490 0
+duel -520 310 0
+duel -520 -310 0
+duel -390 120 0
+duel -390 -110 0
+duel -250 190 1
+duel -250 -190 1
+duel -100 100 0
+duel -100 -100 0
+duel 70 150 0
+duel 70 -150 0
+duel 140 110 1
+duel 140 -110 1
+squad 40 470 0
+squad -520 470 0
+squad 110 200 0
+squad -520 200 0
+squad 50 -450 0
+squad -520 -450 0
+squad 100 -120 0
+squad -520 -120 0
+squad 40 560 0
+squad -520 560 0
+squad 110 260 0
+squad -520 260 0
+squad 50 -560 0
+squad -520 -560 0
+squad 100 -190 0
+squad -520 -190 0
+squad -80 410 0
+squad -80 100 1
+squad -240 410 0
+squad -240 100 1
+squad -80 -400 0
+squad -80 -100 1
+squad -240 -400 0
+squad -240 -100 1
+end

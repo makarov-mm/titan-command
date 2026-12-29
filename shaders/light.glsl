@@ -43,7 +43,7 @@ vec2 cloudShade(vec3 p,vec3 L) {
                .16*noise(air*.036-.17*scene.front.xy);
     float cloud=smoothstep(.525,.737,veil+.495*(scene.weather.x-.25));
     float sunbreak=1.-smoothstep(.20,.42,veil);
-    return vec2(mix(1.05,.40,cloud)+.22*sunbreak*scene.weather.y,cloud);
+    return vec2(mix(1.05,.40,cloud)+.22*sunbreak*max(0.,scene.weather.y),cloud);
 }
 
 float sunVisibility(vec3 p,vec3 N) {

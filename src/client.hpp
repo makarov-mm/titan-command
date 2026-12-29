@@ -2,6 +2,10 @@
 #include "audio.hpp"
 #include "radio.hpp"
 #include "battle.hpp"
+#include "archive.hpp"
+#include "duel.hpp"
+#include "lan.hpp"
+#include "net_orders.hpp"
 #include "hud.hpp"
 #include "models.hpp"
 #include "exhibition.hpp"
@@ -10,10 +14,15 @@
 #include <unordered_map>
 
 namespace tc {
-enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor };
+enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor, Connection, Network };
 enum class Tab { Base, Defense, Designs, Infantry, Vehicles, Naval, Air, Count };
 struct Client {
     Battle battle;
+    archive::Session archive;
+    bool archiveKey(int k,bool shift);
+    void recordFrame(bool finish=false);
+    void playFrame();
+    void endPlayback(bool failed=false);
     std::unique_ptr<Exhibition> exhibition;
     Skirmish setup;
     Arena arenaChoice=Arena::Pier;
@@ -28,18 +37,25 @@ struct Client {
         int layer{}, selected=-1, mode{};
         const char* message=nullptr;
         bool discard{};
+        int current{},swapPlayer=-1;
+        static constexpr int pageSize=8;
+        int firstCard() const { return current/pageSize*pageSize; }
+        bool writable() const { return !chosenFile.empty() && chosenFile.parent_path()==user; }
         void scan();
-        void choose(Arena a);
+        void choose(Arena a,int compact=0);
+        void select(int index);
         void cycle(int direction);
         bool save(bool copy);
         bool edit(Vec3 point);
     } charts;
+    void applyMapChoice();
     void openEditor();
     void drawEditor();
     void editorKey(int key,bool ctrl);
     void editorClick(Vec2 p,bool right);
     std::string_view mapTitle() const;
     void restart(bool demo);
+    void startMission(int number);
 
     int tool{};
     Camera camera;
@@ -69,6 +85,14 @@ struct Client {
     std::deque<Trail> trails;
     std::unordered_map<int,TrailOrigin> trailOrigins;
     std::vector<int> selected;
+    Formation formationMode{Formation::Box};
+    static constexpr const char* formationName(Formation f) {
+        return f==Formation::Line?"Line formation":f==Formation::Column?"Column formation":
+               f==Formation::Wedge?"Wedge formation":"Box formation";
+    }
+    static constexpr const char* stanceName(Stance s) {
+        return s==Stance::Aggressive?"Aggressive":s==Stance::Hold?"Hold position":"Defensive";
+    }
     std::vector<Vec3> berths;
     int nextBerthCheck{};
     std::array<std::vector<int>,10> groups;
@@ -93,6 +117,12 @@ struct Client {
     int markerTeam{}, hoverId{-1};
 
     void reset(Arena arena,bool demo=false,Skirmish options={},const SectorMap* chosen=nullptr);
+    // Real time drives the camera and interface. Only the fixed simulation
+    // step budget scales when fast-forwarding a local match.
+    double tickBudget{};
+    int gameSpeed=1;
+    bool speedAvailable() const { return !networked && !archive.playing && !staging && battle.winner<0; }
+    void advanceFrame(float elapsed);
     void update(float seconds);
     void stepWorld();
     void tick();
@@ -104,6 +134,35 @@ struct Client {
     void drawWeather(const Battle&,const Camera&);
     void drawHud();
     void drawPanel();
+    bool networked{},addressFocused{};
+    bool chatting{},chatError{};
+    std::string chatDraft;
+    bool chatAvailable() const {
+        return networked && duel && duel->ready && (panel==Panel::None || panel==Panel::Pause);
+    }
+    void closeChat() { chatting=chatError=false;chatDraft.clear(); }
+    void chatKey(int key);
+    void drawChat();
+    std::string duelAddress,networkPort=std::to_string(Duel::defaultPort);
+    bool portFocused{},replacePort{};
+    enum class SeatKind { Closed, Human, Computer };
+    std::array<SeatKind,maxPlayers> networkSlots{};
+    struct Roster {
+        Skirmish rules;
+        int humans{};
+        void keep(int active);
+        bool valid() const { return humans>1 && (humans&1) && rules.valid(); }
+    };
+    void resetNetworkSlots(int mask=3);
+    Roster networkRoster() const;
+    int lanPage{};
+    LanDiscovery lan;
+    bool lobbyAction(int action);
+    void lobbyKey(int key);
+    void drawLobby();
+    bool directSetup() const { return setup.players==2 && charts.chosenFile.empty(); }
+    std::unique_ptr<Duel> duel;
+    NetOrders orders();
     bool software=false, mainBackground=false, canContinue=false;
     int focusMenu=0;
     Panel optionsReturn=Panel::Main;
@@ -140,7 +199,7 @@ struct Client {
         int enemy=-1, friendly=-1, city=-1;
     };
     enum class Support { None, RepairUnit, RepairBuilding, Capture };
-    Aim aim(Vec2 p,bool map) const;
+    Aim aim(Vec2 p,bool map,bool demolish=false) const;
     Support support(const Aim& target) const;
     const Mineral* oreAt(Vec3 point) const;
     Vec3 movePoint(Vec2 p,bool map,Vec3 destination) const;
@@ -151,7 +210,7 @@ struct Client {
     int entryTarget(const Aim& pick) const;
     bool exitShelter();
     const Building* rallyProducer() const;
-    void order(Vec2 p,bool engage,bool ctrl=false);
+    void order(Vec2 p,bool engage,bool ctrl=false,bool append=false);
     void keepHarvestersSeparate();
     void focusSquad();
     void commandMessage(std::string s,bool error=false);
@@ -164,7 +223,11 @@ struct Client {
     int hitBuilding(Vec2 p,int team) const;
     int action(Vec2 p) const;
     bool activate(int button);
-    bool playing() const { return panel==Panel::None && !staging; }
+    void syncPausePanel();
+    bool canResume() const {
+        return !networked || (duel->ready && (duel->pauseOwner()<0 || duel->pauseOwner()==duel->seat));
+    }
+    bool playing() const { return networked || (panel==Panel::None && !staging); }
     bool showingFinalBlast() const;
     bool buildingMode() const { return placing!=Structure::Count; }
     Vec3 buildPoint() const;

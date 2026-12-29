@@ -19,13 +19,25 @@ int peer(const titan::Cover& box,int i) {
 
 void Battle::initCity() {
     city={};
+    street.clear();
+    for(const auto& prop:titan::streetPlan(arena)) {
+        const auto covered=std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
+            const auto lot=foundation(b);
+            return std::abs(lot.center.x-prop.pos.x)<lot.half.x+prop.half.x &&
+                   std::abs(lot.center.z-prop.pos.z)<lot.half.z+prop.half.z;
+        });
+        street.push_back({prop,covered?0.f:prop.durability()});
+    }
     const auto& plots=titan::coverFor(arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& box=plots[i];
         if(box.kind==titan::CoverKind::Tenement) {
             const float floors=std::round((2*box.half.y-titan::groundHeight(arena,box.center))/4);
             city[i].hp=city[i].maxHp=510+90*floors;
-        } else if(box.kind!=titan::CoverKind::Local) city[i].bridge=true;
+        } else if(box.kind!=titan::CoverKind::Local) {
+            city[i].bridge=true;
+            city[i].maxHp=crossingHealth;
+        }
     }
 }
 
@@ -40,7 +52,14 @@ int Battle::cityAt(Vec3 point) const {
     return -1;
 }
 
+bool Battle::cityContact(int team,int id) const {
+    if(!cityHostile(team,id)) return false;
+    return id>=streetTargetBase ? canSee(team,street[id-streetTargetBase].prop.pos) :
+                                 cityVisible(team,id-cityTargetBase);
+}
+
 bool Battle::cityHostile(int team,int id) const {
+    if(id>=streetTargetBase) return id-streetTargetBase<int(street.size()) && street[id-streetTargetBase].hp>0;
     if(id<cityTargetBase || id>=cityTargetBase+citySiteCount) return false;
     const auto& c=city[id-cityTargetBase];
     return c.hp>0 && !allied(team,c.owner);
@@ -49,12 +68,16 @@ bool Battle::cityHostile(int team,int id) const {
 // Aim just inside the near face. A wall counts as within reach before its
 // center does, particularly for bombers directly over broad apartment blocks.
 Vec3 Battle::cityAim(int index,Vec3 from) const {
+    if(index>=citySiteCount) {
+        const auto& p=street[index-citySiteCount].prop;
+        return p.pos+Vec3{0,p.half.y,0};
+    }
     const auto& box=obstacles[index];
     Vec3 point=box.center;
     for(int axis:{0,2}) point[axis]+=std::clamp(from[axis]-box.center[axis],
                                              1.f-box.half[axis],box.half[axis]-1.f);
     const auto ground=titan::groundHeight(arena,point);
-    point.y=std::max(ground+1.5f,ground+(2*box.half.y-ground)*.58f);
+    point.y=city[index].bridge?ground+.45f:std::max(ground+1.5f,ground+(2*box.half.y-ground)*.58f);
     return point;
 }
 
@@ -102,6 +125,17 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
 }
 
 void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source,int origin) {
+    for(int i=0;i<int(street.size());++i) {
+        const auto& s=street[i];
+        if(s.hp<=0) continue;
+        const auto& p=s.prop;
+        const auto delta=point-p.pos;
+        const Vec3 nearest=p.pos+Vec3{std::clamp(delta.x,-p.half.x,p.half.x),
+                    std::clamp(delta.y,.25f,p.half.y*2),std::clamp(delta.z,-p.half.z,p.half.z)};
+        const float gap=length(nearest-point);
+        if(gap<radius && clearFire(point,nearest,origin,streetTargetBase+i))
+            dealDamage(source,team,streetTargetBase+i,damage*(1-gap/radius));
+    }
     for(int i=0;i<citySiteCount;++i) {
         auto& c=city[i];
         if(c.hp<=0 || allied(team,c.owner)) continue;
@@ -114,11 +148,76 @@ void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source,
     }
 }
 
+// The repaired plates share the road. Clear only the space reclaimed by
+// the two fallen ramps. Active ground routes are checked again by advance().
+void Battle::rerouteCrossings() {
+    const auto& plots=titan::coverFor(arena);
+    std::vector<Vec3> taken;
+    for(const auto& u:units) if(mobility(u)!=Mobility::Air) taken.push_back(u.pos);
+    for(auto& u:units) {
+        const auto m=mobility(u);
+        if(m!=Mobility::Hover && m!=Mobility::Land) continue;
+        if(passable(u.pos,m)) continue;
+        for(int i=0;i<citySiteCount;++i) {
+            const auto& c=city[i];
+            const auto& ramp=plots[i];
+            if(!c.bridge || c.open || c.lastThreat!=ticks ||
+               std::abs(u.pos.x-ramp.center.x)>ramp.half.x+unitRadius ||
+               std::abs(u.pos.z-ramp.center.z)>ramp.half.z+unitRadius) continue;
+            const auto p=slot(u.pos,taken,m);
+            u.pos=u.waypoint=p;
+            u.velocity={};
+            u.stalledAt=ticks;
+            taken.push_back(p);
+            if(!u.path.empty()) u.path=route(p,slot(u.path.back(),{},m),m);
+            break;
+        }
+    }
+}
+
 void Battle::updateCity() {
     const auto& plots=titan::coverFor(arena);
-    bool changed=false;
+    bool changed=false,closed=false;
+    for(auto& s:street) {
+        if(s.incoming>0 && s.hp>0) {
+            s.hp=std::max(0.f,s.hp-s.incoming);
+            if(!s.hp && canSee(0,s.prop.pos)) {
+                const auto p=s.prop.pos;
+                Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},0,0,1.9f};
+                blast.phase=1;
+                blast.extent=s.prop.kind==titan::StreetKind::Car?Vec3{4,2,4}:Vec3{2,2,2};
+                effects.push_back(blast);
+            }
+        }
+        s.incoming=0;
+        if(!s.hp && !s.knownGone && canSee(0,s.prop.pos)) s.knownGone=true;
+    }
     for(int i=0;i<citySiteCount;++i) {
         auto& site=city[i];
+        if(site.bridge) {
+            if(!site.open || plots[i].kind!=titan::CoverKind::WestApproach) continue;
+            auto& other=city[i+1];
+            const float damage=site.incoming+other.incoming;
+            site.incoming=other.incoming=0;
+            if(damage<=0) continue;
+            site.hp=other.hp=std::max(0.f,site.hp-damage);
+            if(site.hp>0) continue;
+            for(int j:{i,i+1}) {
+                auto& ramp=city[j];
+                ramp.open=false;
+                ramp.progress=0;
+                ramp.lastThreat=ticks;
+                if(cityVisible(0,j)) {
+                    const auto p=onGround(arena,plots[j].center);
+                    Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},0,0,3.8f};
+                    blast.phase=3;
+                    blast.extent={plots[j].half.x,2.f,plots[j].half.z};
+                    effects.push_back(blast);
+                }
+            }
+            changed=closed=true;
+            continue;
+        }
         if(site.incoming<=0) continue;
         site.lastThreat=ticks;
         const auto old=site.stage();
@@ -171,6 +270,7 @@ void Battle::updateCity() {
             if(west.progress>.99999f) {
                 west.progress=1;
                 west.open=east.open=true;
+                west.hp=east.hp=crossingHealth;
                 west.worker=east.worker=-1;
                 for(auto& u:units) if(u.crossing==i || u.crossing==i+1) {
                     u.crossing=-1;
@@ -184,6 +284,7 @@ void Battle::updateCity() {
     }
     if(changed) {
         buildGraph();
+        if(closed) rerouteCrossings();
         for(int i=0;i<citySiteCount;++i)
             if(city[i].hp<=0 && occupants(cityTargetBase+i)) releaseCrew(cityTargetBase+i,plots[i],true);
     }

@@ -2,6 +2,13 @@
 // by the open ground of each arena.
 GLOBAL vec3 sunBeam, skyZenith, skyHorizon, skyBounce;
 void setDaylight(int arena) {
+    if(scene.weather.y<0.) {
+        sunBeam=vec3(.32,.54,1.02);
+        skyZenith=vec3(.055,.105,.24);
+        skyHorizon=vec3(.17,.24,.35);
+        skyBounce=vec3(.065,.083,.118);
+        return;
+    }
     sunBeam=vec3(3.42,2.86,2.18);
     skyZenith=vec3(.30,.47,.78);
     skyHorizon=vec3(.60,.70,.80);
@@ -35,6 +42,41 @@ void setDaylight(int arena) {
         skyZenith=vec3(.33,.46,.72);
         skyHorizon=vec3(.80,.70,.56);
         skyBounce=vec3(.50,.35,.19);
+    }
+    if(arena==6) {
+        sunBeam=vec3(3.28,2.50,1.86);
+        skyZenith=vec3(.31,.43,.57);
+        skyHorizon=vec3(.72,.65,.56);
+        skyBounce=vec3(.22,.192,.161);
+    }
+    if(arena==7) {
+        sunBeam=vec3(3.70,2.71,1.76);
+        skyZenith=vec3(.28,.44,.69);
+        skyHorizon=vec3(.76,.71,.61);
+        skyBounce=vec3(.26,.17,.085);
+    }
+    if(arena==8) {
+        sunBeam=vec3(2.81,2.64,2.25);
+        skyZenith=vec3(.30,.43,.54);
+        skyHorizon=vec3(.59,.71,.73);
+        skyBounce=vec3(.13,.185,.16);
+    }
+    if(arena==9) {
+        sunBeam=vec3(3.21,2.80,2.36);
+        skyZenith=vec3(.31,.49,.79);
+        skyBounce=vec3(.24,.25,.27);
+    }
+    if(arena==10) {
+        sunBeam=vec3(3.48,2.85,2.02);
+        skyZenith=vec3(.28,.47,.77);
+        skyHorizon=vec3(.76,.74,.66);
+        skyBounce=vec3(.36,.27,.12);
+    }
+    if(arena==11) {
+        sunBeam=vec3(3.64,3.21,2.58);
+        skyZenith=vec3(.21,.46,.78);
+        skyHorizon=vec3(.54,.77,.84);
+        skyBounce=vec3(.25,.33,.31);
     }
 }
 vec3 skyRadiance(vec3 direction,float rough) {

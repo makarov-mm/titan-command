@@ -28,12 +28,25 @@ const char* Battle::deployVehicle(int id) {
     const float health=crawler->hp/crawler->maxHp;
     std::erase_if(units,[id](const Unit& u){return u.id==id;});
     place(type,0,p,true);
+    buildings.back().deployedFrom=id;
     buildings.back().hp*=health; // Deployment does not repair battle damage.
     buildGraph();
     refresh();
     updateSight();
     effects.push_back({Fx::Spawn,p,p,0,0,1.3f});
     return nullptr;
+}
+
+int Battle::wallAt(Vec3 p) const {
+    for(const auto& b:buildings) if(!b.team && b.type==Structure::Wall &&
+        b.pos.x==p.x && b.pos.z==p.z && b.hp>0) return b.id;
+    return -1;
+}
+
+int Battle::extendWallFrom(Vec3 from,Vec3 until) {
+    // IDs assigned in a local preview can shift when another seat builds first.
+    const int anchor=wallAt(from);
+    return anchor<0?-1:extendWall(anchor,until);
 }
 
 WallPlan Battle::wallPlan(int anchor,Vec3 until) const {

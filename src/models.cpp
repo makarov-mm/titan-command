@@ -965,6 +965,8 @@ std::vector<MeshRange> splitSite(MeshData& mesh, MeshRange body, Structure type)
 }
 } // namespace
 
+#include "doctrine.inc"
+
 void Models::build(WorldData& world) {
     const auto first=world.mesh.vertices.size();
     buildRigs(world);
@@ -1062,10 +1064,12 @@ void Models::build(WorldData& world) {
             measure(site.barrel);
         }
     }
+    buildFittings(world);
+    for(auto part:{foundry.tracks,convoy.tracks,fieldKit}) measure(part);
 }
 
 void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
-                      Arena arena, float time, bool fine) const {
+                      Arena arena, float time, bool fine, Doctrine doctrine) const {
     const auto& f=fleet[variant(u.team)];
     const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber;
     const bool ship=u.role==Role::Gunboat || u.role==Role::Corvette;
@@ -1082,12 +1086,17 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const float gait=smoothstep(.04f,2.f,length(u.velocity));
     const bool transport=u.role==Role::Harvester;
     const bool burner=u.role==Role::FlameTank;
+    const auto* fittings=doctrine==Doctrine::Union?&foundry:doctrine==Doctrine::Caravan?&convoy:nullptr;
     if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
         const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
         drawFieldTank(frame,u,craft,arena,clock,tint);
+        if(fittings && u.role!=Role::Crawler)
+            emit(frame,fittings->tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
     } else if(u.role>=Role::Carrier && u.role<=Role::Bastion) {
         const auto& craft=f.expedition[int(u.role)-int(Role::Carrier)];
         drawExpedition(frame,u,craft,f.stabilizer,tint,arena,clock,gait,time);
+        if(fittings && u.role==Role::APC)
+            emit(frame,fittings->tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
     } else if (isVehicle(u.role) || transport || burner) {
         const auto d=burner?Design{1}:u.design;
         const auto kit=u.role==Role::Custom || transport || burner ? spec(d).kit:u.kit;
@@ -1121,6 +1130,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             emit(frame,part,transform,{1,u.hurt,float(u.team),finish});
         }
         const auto& basis=pose.parts[mech::Crawler];
+        if(fittings && d.drive==1)
+            emit(frame,fittings->tracks,basis*T(up*.46f)*Mat4::scale({.96f,1,.91f}),tint);
         if (wheels) {
             emit(frame,f.wheels,basis,tint);
             axleSet(frame,f.tire,basis,phase*1.05f/1.25f,tint);
@@ -1168,6 +1179,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             return;
         }
         emit(frame,f.repair.body,body,tint);
+        if(doctrine==Doctrine::Caravan) emit(frame,fieldKit,body,tint);
         const float pitch=u.servicing?.32f+.038f*std::sin(clock*3):.34f;
         const float yaw=u.servicing ? u.yaw : u.baseYaw+pi;
         const auto arm=T(u.pos+up*5.89f)*ry(-yaw)*rx(pitch);
@@ -1273,6 +1285,19 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
                  Mat4::scale({size,size,size}),{});
         }
     }
+    for(int i=0;i<int(world.streetMeshes.size()) && i<int(battle.street.size());++i) {
+        const auto& site=battle.street[i];
+        const auto& mesh=world.streetMeshes[i];
+        const int to=site.prop.cableTo;
+        if(!frustum.intersects(site.prop.pos,to>=0?56.f:13.f)) continue;
+        if(site.knownGone) {
+            emit(frame,mesh.debris,{},{});
+            continue;
+        }
+        emit(frame,mesh.intact,{},{});
+        if(to>=0 && !battle.street[to].knownGone) emit(frame,mesh.cable,{},{});
+        if(battle.night && battle.streetLightOn(i)) emit(frame,mesh.lens,{},{});
+    }
     for(const auto& lot:world.cityLots) {
         const auto& city=battle.city[lot.index];
         const auto center=plots[lot.index].center;
@@ -1310,6 +1335,21 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
             emit(frame,fleet[variant(team)].scaffold,origin*Mat4::scale({h.x,2*h.y*level,h.z}),tint);
         }
         emit(frame,model.body,base,tint);
+        const auto doctrine=battle.settings.doctrine[team];
+        if(doctrine!=Doctrine::Standard) {
+            // Sink the taller attachments into the pad until their supports
+            // have risen. Keep the existing press and all other pivots intact.
+            const Mat4 deck=base*T(-up*(7.f*(1.f-building.progress)));
+            const auto& fittings=doctrine==Doctrine::Union?foundry:convoy;
+            emit(frame,fittings.sites[int(building.type)],deck,tint);
+            if(doctrine==Doctrine::Union && building.type==Structure::Factory) {
+                const bool generating=complete && building.disabled;
+                const Vec4 live{3,0,float(team),1};
+                const auto rotation=generating?ry(3.1f*time):Mat4{};
+                emit(frame,flywheel,deck*T(wheelHub)*rotation,live);
+                if(generating) emit(frame,generator,deck,live);
+            }
+        }
         if (!model.moving.indexCount) continue;
         const float phase=time+building.id*.43f;
         Mat4 motion;
@@ -1345,6 +1385,16 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
             emit(frame,model.barrel,base*motion*gun,tint);
         }
     }
+    for(int i=0;i<2;++i) {
+        const auto& yard=battle.works[i];
+        if(!yard.active || !frustum.intersects(yard.pos,36.f) || !battle.canSee(0,yard.pos)) continue;
+        const auto type=worksType(i);
+        const auto& model=outpost.structures[0][int(type)];
+        const auto base=siteTransform(yard.pos,type,0.f);
+        const Vec4 neutral{3,0,-1,-1};
+        emit(frame,model.body,base,neutral);
+        if(model.moving.indexCount) emit(frame,model.moving,base,neutral);
+    }
     for (const auto& r:battle.relays) {
         if (!frustum.intersects(r.pos,42.f)) continue;
         const int holder=battle.canSee(0,r.pos)?r.owner:-1;
@@ -1367,7 +1417,14 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         // Retain off-screen casters within the longest ground shadow.
         if (!frustum.intersects(u.pos,48.f)) continue;
         if (!battle.allied(0,u.team) && !battle.canSeeUnit(0,u)) continue;
-        drawUnit(frame,world,u,battle.arena,time,camera.ppm()>10 && frustum.intersects(u.pos,18.f));
+        const auto doctrine=battle.settings.doctrine[u.team];
+        drawUnit(frame,world,u,battle.arena,time,camera.ppm()>10 && frustum.intersects(u.pos,18.f),doctrine);
+        if(doctrine==Doctrine::Caravan && u.refitPad>=0) {
+            const auto* truck=battle.find(u.refitPad);
+            if(truck && truck->role==Role::RepairTruck && battle.canSeeUnit(0,*truck))
+                emit(frame,deployedBay,groundFrame(truck->pos,truck->baseYaw,battle.arena),
+                     {3,truck->hurt,float(truck->team),2});
+        }
         if(u.role==Role::Carrier) if(const auto* load=battle.airlift(u.id)) {
             // Assemble the carried rig on its normal footing first. Raise the
             // entire set of parts, including independently grounded wheels.
@@ -1376,7 +1433,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
             suspended.yaw=suspended.baseYaw=u.baseYaw;
             suspended.velocity={};
             const auto first=frame.draws.size();
-            drawUnit(frame,world,suspended,battle.arena,time,false);
+            drawUnit(frame,world,suspended,battle.arena,time,false,battle.settings.doctrine[suspended.team]);
             const float length=std::min(11.9f,std::max(3.f,u.pos.y-suspended.pos.y-.28f));
             const Mat4 offset=T(u.pos-suspended.pos-up*length);
             for(auto i=first;i<frame.draws.size();++i) frame.draws[i].model=offset*frame.draws[i].model;
@@ -1446,7 +1503,8 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         u.phase=e.phase;
         // Recreate the destroyed machine from its saved loadout. Lock its
         // animation at the instant of impact, then separate the rigid links.
-        drawUnit(frame,world,u,battle.arena,battle.time-e.age,false);
+        const auto doctrine=e.team>=0 && e.team<maxPlayers?battle.settings.doctrine[e.team]:Doctrine::Standard;
+        drawUnit(frame,world,u,battle.arena,battle.time-e.age,false,doctrine);
     }
     const auto seed=hash32(int(e.from.x*80),int(e.from.z*80),e.team);
     for(size_t i=first;i<frame.draws.size();++i) {

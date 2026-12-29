@@ -3,6 +3,11 @@
 #include "core/random.hpp"
 
 namespace titan {
+// Repeat the road grid within the central pair of deployment rows. A large
+// positive offset would push the inner yards into the southern bases.
+inline constexpr float roadOffsetZ(Arena arena) {
+    return 9.f*(int(arena)%6);
+}
 // Sector plans use the same metre coordinates as the simulation. The sign of
 // the coastal axis flips on western shores. Z always increases to the south.
 inline float bankAt(Arena arena,float z) {
@@ -32,7 +37,7 @@ inline std::array<Vec3,8> deploymentSites(Arena arena) {
     std::array<Vec3,8> sites{};
     for (int end:{0,1}) {
         const float dz=end?-1.f:1.f;
-        const float z=10.f*std::round((dz*160.f+9.f*int(arena)-13.f)/10.f);
+        const float z=10.f*std::round((dz*160.f+roadOffsetZ(arena)-13.f)/10.f);
         const int row=end*4;
         sites[row]=outer[end];
         sites[row+1]={-430*shore,0,dz*460};
@@ -47,13 +52,19 @@ inline std::array<Vec3,8> deploymentSites(Arena arena) {
 inline std::array<Vec3,5> drillSites(Arena arena) {
     const auto side=coasts[std::size_t(arena)].side;
     // The inland objective and the two intermediate oilfields reward a
-    // flanking march. Only the outer coastal well is in reach of naval guns.
-    constexpr float coastalZ[]={-26,-20,24,44,8,-20};
+    // flanking march. The coastal well is in reach of naval guns, and inland
+    // waterways expose some of the central wells to naval fire as well.
+    constexpr float coastalZ[]={-26,-20,24,44,8,-20,74,55,72,-26,24,113};
+    static_assert(std::size(coastalZ)==arenaCount);
     const auto z=coastalZ[int(arena)];
     std::array<Vec3,5> sites{{
         {-444*side,0,20}, {-205*side,0,258}, {-72*side,0,-12},
         {62*side,0,-246}, {(bankAt(arena,z)-34)*side,0,z}
     }};
+    if(arena==Arena::Flooded || arena==Arena::Archipelago) {
+        sites[2].z=-43;
+        sites[3].x=-7;
+    }
     if(side<0) std::reverse(sites.begin(),sites.end());
     return sites;
 }
@@ -79,6 +90,18 @@ inline std::array<Vec3,24> mineralSites(Arena arena) {
         sites[18+t]={-103*side,0,103*dz};
         sites[20+t]={70*side,0,151*dz};
         sites[22+t]={(bankAt(arena,96*dz)-60)*side,0,96*dz};
+        // Concentrate the rich deposits at the mouths of the new waterways
+        // while keeping the whole patch accessible by ground harvester.
+        if(arena==Arena::Industrial) sites[22+t]={-164,0,113*dz};
+        if(arena==Arena::Concrete) {
+            sites[6+t]={-102,0,315*dz};
+            sites[22+t]={-221,0,88*dz};
+        }
+        if(arena==Arena::Flooded || arena==Arena::Archipelago) {
+            sites[6+t]={arena==Arena::Flooded?-252.f:-171.f,0,328*dz};
+            sites[22+t]={arena==Arena::Flooded?191.f:139.f,0,114*dz};
+            if(arena==Arena::Flooded) sites[20+t]={-3,0,175*dz};
+        }
     }
     return sites;
 }
@@ -89,7 +112,7 @@ inline bool touchesRoad(Arena arena,Vec3 center,Vec3 half={}) {
     const float x=center.x-13.f*int(arena);
     if(std::abs(x)<half.x+16.5f || std::abs(std::remainder(x,200.f))<half.x+12.5f) return true;
     for(int row=-3;row<=3;++row) {
-        const float z=row==-3?-447.f:row==3?473.f:row*160.f+9.f*int(arena);
+        const float z=row==-3?-447.f:row==3?473.f:row*160.f+roadOffsetZ(arena);
         if(std::abs(center.z-z)<half.z+12.5f) return true;
     }
     return false;
@@ -122,6 +145,11 @@ inline Layout makeLayout(Arena arena) {
         if(detail::shoreDistance(coast,c.center.x,c.center.z)>-length(Vec2{c.half.x,c.half.z})-7) return false;
         for(auto p:yards) if(overlaps(p,76,80)) return false;
         for(auto p:rigs) if(overlaps(p,29,29)) return false;
+        // Leave level, reachable service lots on the mainland. Without
+        // these clearings the only available outpost may be on an islet.
+        if(arena==Arena::Autumn && overlaps({145,0,-35},26,26)) return false;
+        if(arena==Arena::Archipelago &&
+           (overlaps({-150,0,290},30,31) || overlaps({65,0,115},26,26))) return false;
         // Preserve the long southern firing lane at the canyon switchbacks.
         if(arena==Arena::Canyon && (overlaps(rigs[1]+Vec3{20,0,44},12,60) ||
             overlaps(rigs[1]+Vec3{32,0,0},42,12))) return false;
@@ -140,13 +168,29 @@ inline Layout makeLayout(Arena arena) {
     };
     const bool canyon=arena==Arena::Canyon;
     const bool low=arena==Arena::Wind;
-    const bool urban=arena==Arena::Pier || arena==Arena::Polar;
+    const bool urban=arena==Arena::Pier || arena==Arena::Polar ||
+                     arena==Arena::Concrete || arena==Arena::Flooded;
+    const bool steel=arena==Arena::Industrial;
+    if(arena>=Arena::Industrial) {
+        // Keep a recognizable landmark just beyond the construction apron
+        // of each yard. Try the inward skyline first, then wrap to the sides.
+        for(auto home:yards) {
+            const float dz=home.z>0?-1.f:1.f;
+            const auto prior=n;
+            for(float offset:{0.f,32.f,-32.f,56.f,-56.f}) {
+                if(place(block(home.x+offset,home.z+dz*96,13,10,steel?21.f:15.f)) ||
+                   place(block(home.x-96*s,home.z+offset,13,10,steel?23.f:14.f)) ||
+                   place(block(home.x+offset,home.z-dz*96,13,10,steel?19.f:14.f))) break;
+            }
+            if(n==prior) place(block(home.x-104*s,home.z+dz*65,13,10,steel?22.f:15.f));
+        }
+    }
     // The island landmark and the two approach gates make a fixed frame
     // around the randomized districts and keep the starting view legible.
     if(arena==Arena::Pier) place(block(-38,55,14,9,12));
     for(const auto island:coast.islands) if(island.y>0)
         place(block(s*island.x,island.z,14,12,low?8.f:15.f));
-    for(auto h:homes) {
+    if(arena<Arena::Industrial) for(auto h:homes) {
         const float f=h.z>0?-1.f:1.f;
         place(block(h.x-105*s,h.z+12*f,14,10,12));
         place(block(h.x+9*s,h.z+102*f,15,10,low?6.f:10.f));
@@ -159,7 +203,7 @@ inline Layout makeLayout(Arena arena) {
         for(int lane:{1,-1,0,2,-2}) {
             if (n>=endOfGates+8) break;
             const float x=13.f*int(arena)+lane*200.f;
-            const float z=9.f*int(arena)+row*160.f+(row%2?67.f:86.f);
+            const float z=roadOffsetZ(arena)+row*160.f+(row%2?67.f:86.f);
             const auto prior=n;
             for(float way:{-1.f,1.f}) {
                 auto c=block(x+way*34.f,z,17.f,9.f,11.f);
@@ -181,10 +225,12 @@ inline Layout makeLayout(Arena arena) {
             float d=float(random(8,canyon?24:14));
             if(low) {w+=6;d=7;}
             if((along&&canyon) || (!along&&urban)) std::swap(w,d);
-            const float height=float(low?random(5,9):canyon?random(12,23):random(7,17));
+            const float height=float(low?random(5,9):canyon?random(12,23):
+                steel?random(14,24):arena>=Arena::Industrial?random(9,17):random(7,17));
             auto c=block(s*x,z,w,d,height);
             // Keep each sector's local landmarks between groups of apartments.
-            const int density=low?69:urban?44:canyon?24:29;
+            const int density=arena==Arena::Concrete?51:arena==Arena::Flooded?38:steel?25:
+                arena>=Arena::Industrial?23:low?69:urban?44:canyon?24:29;
             const int district=(int(n/4)*47+int(n)*17+23*int(arena))%100;
             if(district<density) {
                 c.kind=CoverKind::Tenement;

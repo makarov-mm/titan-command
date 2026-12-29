@@ -4,15 +4,26 @@
 
 ## Reading the weather
 
+Wind gets louder during gusts. Near a shore, the surf rises with it. The rain layer adds small splashes over a continuous wash. The **Ambience** volume controls all three.
+
+Choose the forecast before starting a skirmish. **Dynamic weather** follows the local climate and is the default. **Clear skies** keeps precipitation off and the ground dry. **Rain** starts on wet ground and **Snow** starts with a settled layer. These two forecasts vary in strength without switching to another kind of weather. All four settings work on every map, including the two compact battlefields. The host chooses one forecast for everyone in a network battle. Click the forecast next to **Daylight** in **F2** to change it. From the command line, use `--weather dynamic`, `--weather clear`, `--weather rain` or `--weather snow`. Combine any of these with `--night`.
+
 Wind carries patches of shade and sunlight across the map. Watch for airborne leaves and scraps, drifting smoke and dust. As the cloud cover thickens, the light cools and shadows soften. A gap in the clouds can light up one district while the next block stays in shade.
 
-| Sector | First front | After the front |
+| Sector in Dynamic mode | First front | After the front |
 |---|---|---|
 | Wind Cape | Snow builds up on the ground and rooftops. Road markings stay faintly visible. | Sunlight returns, the snow melts and mud spreads across soft ground. Puddles shrink as the surface dries. |
 | Polar Station | New snow deepens the existing cover. | A thaw exposes wet roads and patches of ground. Some snow remains between storms. |
 | Pier 07 and Jungle Ruins | Rain darkens the ground and raises small ripples in puddles. | Roads glisten for a while after the rain stops. Saturated soil gradually drains. |
-| Red Canyon | The rain is lighter. | The ground dries earlier than in Jungle Ruins. |
-| Sahara | Gusts blow through alternating cloud and sun. | The dry weather continues. |
+| Red Canyon and Knife Pass | The rain is lighter. | The ground dries earlier than in Jungle Ruins. |
+| Fern Basin | Rain falls through low tropical mist. | Wet soil drains on the Jungle Ruins schedule. |
+| Sahara | Gusts lift dust off the dunes. | The dry weather continues. |
+| Industrial Wasteland | Broad cloud banks bring early rain across the factory yards. | The pavement dries under a partly cloudy sky. |
+| Autumn Frontier | Gusts carry ochre and rust-colored leaves through low mist. | A second shower briefly slows drainage. |
+| Flooded District | Rain starts early in the canals. | A second band of rain keeps the banks muddy longer. |
+| Concrete Jungle | A heavy shower hits the streets. | The urban surface drains relatively quickly. |
+| Breadbasket | Dry gusts lift dust and chaff before a late shower. | The fields dry quickly and stay clear longer. |
+| Archipelago | Coastal spray accompanies a short squall. | A second squall arrives as the first puddles drain. |
 
 Use roads to move wheeled vehicles through a wet district. Rain and meltwater turn patches of soil to mud, where wheels lose more speed than tracks. Paved roads retain their normal traction even when covered in puddles. Water routes and shorelines stay in place. Select one ground unit and hover over its portrait in the bottom strip to check the surface and speed multiplier.
 
@@ -20,7 +31,7 @@ Snow records individual boots and walker feet, wheel marks and parallel tread im
 
 ## Timing and verification
 
-The [weather clock](../src/weather.cpp) uses the same 60 simulation ticks per second as movement. All players experience the same front. Pausing freezes it, and replaying the same map at a given tick reproduces the conditions. The first minute keeps the starting traction. In the colder sectors, snowfall starts around 38 seconds, reaches full strength by 61 seconds and ends at 100 seconds. Thaw starts at 102 seconds. The surface dries by 226 seconds. Fronts repeat every 251–287 seconds depending on the map. Wind continues to vary across cycles.
+The [weather clock](../src/weather.cpp) uses the same 60 simulation ticks per second as movement. Pausing freezes it, and replaying the same map and forecast at a given tick reproduces the conditions. Dynamic mode preserves starting traction through the first minute. In the colder sectors, snowfall starts around 38 seconds, reaches full strength by 61 seconds and ends at 100 seconds. Thaw starts at 102 seconds. The surface dries by 226 seconds. In the three sectors with a second shower, rain returns between 158 and 199 seconds. Fronts repeat every 241–307 seconds depending on the map. Wind continues to vary across cycles.
 
 After a Release build, run these PowerShell commands from the repository root to compare three stages on Wind Cape at the gameplay camera height.
 
@@ -30,4 +41,4 @@ After a Release build, run these PowerShell commands from the repository root to
 .\run.bat --arena wind --demo --ticks 14040 --clean --width 1440 --height 810 --capture DryWind.png
 ```
 
-The [weather test](../tests/weather_tests.cpp) samples ten minutes per sector and checks front transitions, wind displacement, surface changes, footprints, tread marks, pause behavior and visibility. The [particle pass](../src/weather_fx.cpp) reconstructs visible parcels from their positions in the moving air. Each frame draws at most 2,800 snowflakes or raindrops and 80 scraps, using at most 17,760 sprite vertices. They are tested against the scene, so rain falls behind a roof. No particle history carries over to the next frame. Footprints share the [ground contact budget](effects.md#storage-and-lifetime).
+The [weather test](../tests/weather_tests.cpp) samples ten minutes per sector and checks all four forecasts, wind displacement, surface changes, footprints, tread marks, pause behavior and visibility. The [particle pass](../src/weather_fx.cpp) reconstructs visible parcels from their positions in moving air. Each frame draws at most 2,480 snowflakes or raindrops, 240 impact rings, 48 wisps of mist or dust and 160 scraps of debris, using at most 17,568 sprite vertices. They are depth-tested against the scene, so a roof hides the rain below it. No particle history carries over to the next frame. Footprints share the [ground contact budget](effects.md#storage-and-lifetime).

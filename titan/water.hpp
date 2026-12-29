@@ -2,17 +2,24 @@
 #include "layout.hpp"
 #include <limits>
 #include <vector>
+#include <utility>
 
 namespace titan {
+struct Inlet {
+    // Metres in coastal coordinates. Rounded cuts form river mouths, canals
+    // and sheltered basins on both sides of the centre line.
+    float x,z,halfX,halfZ,radius;
+};
 // A coast is a north-to-south polyline. X is measured towards the seaward
 // edge, so the same signed-distance query also describes the western shores.
 struct Coast {
     float side;
     std::array<Vec2,10> bank;
-    std::array<Vec3,2> islands; // Center X, radius, center Z in coastal coordinates.
+    std::array<Vec3,10> islands; // Center X, radius, center Z in coastal coordinates.
+    std::array<Inlet,5> inlets{};
 };
-// The chart coordinates are in five-metre units. Keep the same headlands
-// and island outlines when changing the size of the playable square.
+// Banks and islands are charted in five-metre units. Inlets use world
+// metres so their ends line up with streets and harbor buildings.
 inline constexpr auto coasts=[] {
     std::array<Coast,arenaCount> result{{
     // Pier 07: dredged basins and a long container quay.
@@ -32,7 +39,33 @@ inline constexpr auto coasts=[] {
            {50,-7},{48,14},{78,44},{62,72},{58,120}}}, {{{85,10,5},{88,9,-86}}}},
     // Sahara: a flooded wadi with a sandbar and a shallow southern elbow.
     {-1, {{{46,-120},{46,-77},{71,-51},{81,-35},{62,-18},
-           {54,2},{39,18},{44,32},{66,62},{66,120}}}, {{{78,13,21},{89,7,44}}}}
+           {54,2},{39,18},{44,32},{66,62},{66,120}}}, {{{78,13,21},{89,7,44}}}},
+    // Steelworks. Two loading arms and an enclosed turning basin.
+    {-1, {{{68,-120},{68,-58},{81,-57},{81,-21},{62,-20},
+           {62,16},{75,17},{75,59},{60,60},{60,120}}}, {{{91,10,3},{98,6,-82}}},
+        {{{211,10,124,30,4},{260,-66,75,21,4}}}},
+    // Autumn river: wooded bends and gravel spits.
+    {1, {{{51,-120},{51,-75},{68,-42},{63,-25},{46,-12},
+          {58,5},{74,23},{78,41},{63,76},{63,120}}}, {{{92,11,45},{86,8,-35},{76,6,-91}}}},
+    // Inundated city blocks, with two side streets open to patrol boats.
+    {1, {{{62,-120},{62,-71},{76,-70},{76,-17},{51,-16},
+          {51,19},{68,20},{68,59},{56,60},{56,120}}}, {{{79,8,-4},{95,11,65}}},
+        {{{52,26,267,26,5},{133,-310,282,29,6},{161,315,212,25,5},
+          {-155,-43,23,76,6},{70,-236,21,80,5}}}},
+    // Concrete embankments stepped around the canal district.
+    {-1, {{{73,-120},{73,-60},{57,-59},{57,-23},{82,-22},
+           {82,13},{69,14},{69,66},{75,67},{75,120}}}, {{{98,8,-1},{86,8,-44}}},
+        {{{274,314,114,19,4},{266,-330,110,20,4}}}},
+    // Low agricultural terraces overlooking a broad river.
+    {-1, {{{62,-120},{62,-76},{78,-42},{74,-19},{56,-10},
+           {52,5},{65,17},{79,38},{57,76},{57,120}}}, {{{80,9,0},{95,11,46},{86,7,88}}}},
+    // Island chain. Three navigable sounds leave narrow land connections
+    // between the four peninsulas and the western supply road.
+    {1, {{{42,-120},{42,-76},{34,-53},{53,-30},{49,-17},
+          {32,7},{52,28},{55,45},{40,77},{40,120}}},
+        {{{78,13,8},{81,18,-41},{76,16,-92},{90,14,-85},{101,9,-11},
+          {100,13,34},{80,15,54},{69,10,59},{79,18,95},{95,11,99}}},
+        {{{20,35,245,39,39},{75,-322,170,41,41},{70,335,188,32,32}}}}
     }};
     for(auto& c:result) {
         for(auto& p:c.bank) p=p*(kLimit/120.f);
@@ -57,8 +90,17 @@ inline float shoreDistance(const Coast& coast,float x,float z) {
         a=b;
     }
     float distance=std::sqrt(nearest)*(wet?1.f:-1.f);
-    for(Vec3 island:coast.islands) if(island.y>0)
+    for(auto cut:coast.inlets) {
+        if(!cut.halfX) break;
+        const float u=std::abs(p.x-cut.x)-cut.halfX+cut.radius;
+        const float v=std::abs(p.y-cut.z)-cut.halfZ+cut.radius;
+        const float edge=std::min(0.f,std::max(u,v))+length(Vec2{std::max(0.f,u),std::max(0.f,v)});
+        distance=std::max(distance,cut.radius-edge);
+    }
+    for(Vec3 island:coast.islands) {
+        if(!island.y) break;
         distance=std::min(distance,length(p-Vec2{island.x,island.z})-island.y);
+    }
     return distance;
 }
 // The one-metre scalar field is shared by the mesh, pathfinder, HUD and
@@ -81,11 +123,11 @@ struct ShoreField {
 } // namespace detail
 
 // Horizontal distance from the bank in metres. Positive is open water.
-// Water surfaces are at world Y=0, including in the two heightfield maps.
+// Water surfaces are at world Y=0 on every landscape.
 inline float waterDepth(Arena arena,Vec3 p) {
-    static const std::array<detail::ShoreField,arenaCount> fields{
-        detail::ShoreField(coasts[0]),detail::ShoreField(coasts[1]),detail::ShoreField(coasts[2]),
-        detail::ShoreField(coasts[3]),detail::ShoreField(coasts[4]),detail::ShoreField(coasts[5])};
+    static const auto fields=[]<std::size_t... I>(std::index_sequence<I...>) {
+        return std::array{detail::ShoreField(coasts[I])...};
+    }(std::make_index_sequence<arenaCount>{});
     return fields[std::size_t(arena)].sample(p);
 }
 // The shore is bilinear in each one-metre cell, so along a straight

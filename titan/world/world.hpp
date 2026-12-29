@@ -34,12 +34,19 @@ struct MechModel {
 struct CityLot {
     int index{};
     std::array<MeshRange,4> stages{};
+    // Two well-separated broken windows per damage stage, in world space.
+    std::array<std::array<Vec3,2>,2> vents{};
+};
+
+struct StreetMesh {
+    MeshRange intact, debris, cable, lens;
 };
 
 struct WorldData {
     MeshData mesh;
     std::vector<DrawChunk> chunks;
     std::vector<CityLot> cityLots;
+    std::vector<StreetMesh> streetMeshes;
     std::vector<StaticLight> lights;
     std::array<MechModel, kMechCount> mechs;
 };

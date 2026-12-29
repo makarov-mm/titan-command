@@ -1,4 +1,46 @@
-# Tactical playtests · 0.11.0
+# Field orders
+
+Select the units first. **F1** lists the tactical shortcuts. The same keys work on Windows and macOS.
+
+## Waypoints
+
+Right-click the first destination. Append legs while the squad is still travelling.
+
+| Input | Order |
+| --- | --- |
+| Shift + right-click on open ground | Add an attack-move. The squad pauses to engage targets it can hit. |
+| Ctrl + Shift + right-click on open ground | Add a move. The squad can fire while travelling. |
+| Shift + right-click on a visible enemy | Add a focus attack. This also overrides an Engineer's usual capture action. |
+| T, then left-click | Issue an immediate attack-move or force an attack on the target. |
+| B | Stop, clear the route and end a patrol. |
+
+An idle unit starts its first leg immediately. Each unit can hold 32 additional movement or attack orders. A normal right-click replaces the orders of units that can carry it out. Specialist commands such as boarding, repair and refitting use their own rules. A queued attack is checked again on arrival. If the target has disappeared into fog, the crew skips it. The route marker keeps its original location, so it cannot track hidden units.
+
+The selected column shows a representative route. Red marks attack orders and blue marks travel. Each leg runs through pathfinding independently. A new wall or a destroyed bridge may force a detour.
+
+## Patrol
+
+Point at the desired turnaround point on the terrain or minimap and press **P**. Each unit alternates between its starting position and its assigned slot at the far end. The patrol will stop to fight. A replacement order or **B** ends the patrol. A queued order takes over at the next turnaround. Harvesters keep their industrial orders.
+
+## Stance
+
+Press **K** to cycle the selected combat units through the following settings. A mixed selection follows the first armed unit's next setting. Hover over a single combat unit's portrait to read its stance.
+
+| Stance | Behavior |
+| --- | --- |
+| Defensive | The default. Engage enemies in range and chase only explicit targets. |
+| Aggressive | Idle combat units can pursue a visible enemy up to 32 m from their post. They return if the target breaks contact. Bombers and deployed Bastions keep their usual flight and firing rules. |
+| Hold position | Halt and cover the current position. Only targets within firing range are eligible for focus fire. A new movement order can still move the unit. |
+
+## Formations
+
+Press **L** to cycle through box, line, column and wedge. The next movement or patrol order uses the selected formation. A line faces the direction of travel. Use a column for a narrow street and a wedge to advance with one vehicle ahead. The formation specifies arrival slots. Units can break formation to navigate obstacles. Ground, hover, sea and air groups each choose compatible slots.
+
+## Field repair
+
+An idle Repair truck checks for damaged friendly machinery within crane reach every 12 simulation ticks. It works on the most damaged unit by health percentage first. It needs a clear line to the hull. Automatic service stays in place. Right-click a damaged vehicle to follow it instead. A truck busy refitting a vehicle cannot provide automatic repairs at the same time.
+
+## Tactical playtests · 0.11.0
 
 The [field guide](field-guide.md) covers controls and unit statistics. The recorded duels below used version 0.11.0. In 0.13.0 every army opens with one Headquarters, two Line tanks and three Riflemen. Establish mining before committing to a second front. The last section proposes future variations.
 

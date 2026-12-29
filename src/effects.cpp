@@ -16,7 +16,9 @@ Vec3 linear(Ink ink) {
 }
 Vec3 dustOf(Arena arena,float snow) {
     constexpr Vec3 soils[]{{.30f,.285f,.265f},{.46f,.265f,.155f},{.80f,.84f,.90f},{.21f,.165f,.115f},
-                           {.29f,.275f,.245f},{.60f,.46f,.30f}};
+                           {.29f,.275f,.245f},{.60f,.46f,.30f},{.26f,.19f,.15f},{.40f,.25f,.12f},
+                           {.17f,.20f,.16f},{.34f,.33f,.31f},{.56f,.40f,.18f},{.55f,.49f,.31f}};
+    static_assert(std::size(soils)==titan::arenaCount);
     return lerp(soils[int(arena)],soils[2],smoothstep(.2f,.7f,snow));
 }
 
@@ -612,16 +614,36 @@ void Client::drawDust(const Battle& active,const Camera& cam,bool title) {
     }
 }
 
-void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle) {
+void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle,const WorldData& world) {
     const auto frustum=Frustum::fromMatrix(camera.matrix());
     const Sprites fx(stream,camera);
     const Particles air{fx,{.09f,.72f,1},battle.weather.wind,dustOf(battle.arena,battle.weather.snow)};
     const auto& lots=coverFor(battle.arena);
+    if(battle.night) for(int i=0;i<int(battle.street.size());++i) if(battle.streetLightOn(i)) {
+        const auto p=battle.street[i].prop.head();
+        if(!frustum.intersects(p,5.f) || !battle.canSee(0,p)) continue;
+        const Vec3 tint=battle.arena==Arena::Polar?Vec3{.66f,.86f,1}:Vec3{1,.68f,.3f};
+        fx.glow(p,2.4f,tint,3.8f);
+    }
+    // Flame jets rise from the same broken panes as the surviving geometry.
+    for(const auto& lot:world.cityLots) {
+        const auto& site=battle.city[lot.index];
+        const int stage=site.stage();
+        if(!stage || stage==3 || site.depot || !frustum.intersects(lots[lot.index].center,46.f) ||
+           !battle.cityVisible(0,lot.index)) continue;
+        for(int j=0;j<stage;++j) {
+            const auto outlet=lot.vents[stage-1][j];
+            if(outlet.y==0) continue;
+            const auto seed=lot.index*.42f+j*.79f;
+            air.blaze(outlet,battle.time,stage==1?1.32f:2.f,seed);
+            air.exhaust(outlet,battle.time,seed,.61f,true,.53f);
+        }
+    }
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=battle.city[i];
         const bool fixing=site.depot && site.worker>=0 && site.hp>0;
         if(!fixing && !(site.bridge && site.progress>0 && !site.open) &&
-           !(site.hp>0 && site.stage()>0)) continue;
+           !(!site.bridge && site.hp>0 && site.stage()>0)) continue;
         const auto& plot=lots[i];
         if(!battle.cityVisible(0,i) || !frustum.intersects(plot.center,38.f)) continue;
         const auto floor=onGround(battle.arena,plot.center);

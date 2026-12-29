@@ -5,7 +5,7 @@ void channelSurface(WorldData& world, Arena arena) {
     constexpr int cells=40;
     constexpr float step=3.f, width=step*cells;
     const auto& coast=coasts[std::size_t(arena)];
-    for (float v=-kLimit;v<kLimit;v+=width) for (float u=0;u<kLimit;u+=width) {
+    for (float v=-kLimit;v<kLimit;v+=width) for (float u=-kLimit;u<kLimit;u+=width) {
         const float start=coast.side>0?u:-u-width;
         if (waterDepth(arena,{start+width*.5f,0,v+width*.5f}) < -width*.72f-6.f) continue;
         Yard water;
@@ -30,7 +30,8 @@ void channelSurface(WorldData& world, Arena arena) {
 // and leave the middle of the islands clear for hovercraft.
 void foreshore(WorldData& world, Arena arena) {
     const auto& coast=coasts[std::size_t(arena)];
-    const bool quay=arena==Arena::Pier || arena==Arena::Wind;
+    const bool quay=arena==Arena::Pier || arena==Arena::Wind || arena==Arena::Industrial ||
+                    arena==Arena::Concrete || arena==Arena::Flooded;
     Yard bank;
     Rng rng(703+int(arena)*349);
     // Keep details in short runs along the bank for camera culling.
@@ -54,7 +55,7 @@ void foreshore(WorldData& world, Arena arena) {
             bank.rod(stem-side,stem+side,.135f,8);
         } else {
             const bool polar=arena==Arena::Polar;
-            const Vec3 rock=polar?frost:arena==Arena::Jungle?limestone:sandstone;
+            const Vec3 rock=polar?frost:(arena==Arena::Jungle || arena==Arena::Archipelago)?limestone:sandstone;
             const int count=1+int(rng.range(0,3.8f));
             for (int j=0;j<count;++j) {
                 const float size=rng.range(.17f,1.05f);
@@ -64,7 +65,7 @@ void foreshore(WorldData& world, Arena arena) {
                 bank.paint(rock*rng.range(.58f,1.24f),M::Concrete);
                 bank.cylinder(foot,high+sea*.08f,size,size*(polar?.91f:.68f),5+j%3);
             }
-            if (arena==Arena::Jungle && rng.chance(.79f))
+            if ((arena==Arena::Jungle || arena==Arena::Archipelago) && rng.chance(.79f))
                 fronds(bank,p-sea*.83f+up*.34f,rng.range(1.1f,2.4f),9,4,rng);
         }
     };
@@ -75,6 +76,15 @@ void foreshore(WorldData& world, Arena arena) {
         for (float end=3.5f;end<width;end+=quay?10.f:rng.range(2.f,8.f)) {
             const auto v=a+delta*(end/width);
             decorate({coast.side*v.x,0,v.y},sea);
+        }
+    }
+    // Do not put bollards or rocks in a junction where channels meet.
+    for(const auto cut:coast.inlets) if(cut.halfX>0) {
+        for(float sign:sides) {
+            for(float x=cut.radius-cut.halfX;x<cut.halfX-cut.radius;x+=8)
+                decorate({coast.side*(cut.x+x),0,cut.z+sign*cut.halfZ},{0,0,-sign});
+            for(float z=cut.radius-cut.halfZ;z<cut.halfZ-cut.radius;z+=8)
+                decorate({coast.side*(cut.x+sign*cut.halfX),0,cut.z+z},{-sign*coast.side,0,0});
         }
     }
     for (auto island:coast.islands) if (island.y>0) {

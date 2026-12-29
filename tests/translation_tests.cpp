@@ -41,6 +41,18 @@ void checkDictionary() {
     for (int i = 0; i < int(Structure::Count); ++i) requireKey(spec(Structure(i)).name);
     for (int i = 0; i <= int(Role::Custom); ++i) requireKey(spec(Role(i)).name);
     requireKey(spec(Design{}).name);
+    for(const auto* key:{"Network","Network game","LAN games","Find LAN games","Host on LAN",
+            "Host by IP","Ally connected","Ally left","Continue with AI","Leave match",
+            "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket",
+            "Archipelago","Dynamic weather","Clear skies","Rain","Snow",
+            "Knife Pass","Fern Basin","2 humans","4 humans","Click two circles to move or swap players.",
+            "Choose a second start or click again to cancel.","Game speed","Chat","Send to all","Message not sent","Pause requested","Paused by player",
+            "Only you can resume","Only that player can resume",
+            "Host","Human","AI","Closed","8 humans","Fill with AI","Start now","Players connected",
+            "Choosing a new host","You are the host. AI took over the former host's army.",
+            "Host changed. AI took over the former host's army.",
+            "Co-op","Versus","Visible in LAN games","LAN search unavailable","Use a port from 1 to 65535."})
+        requireKey(key);
     for (auto key : {"MSAA", "Balanced", "Balanced tactics", "Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
                      "Match format", "Player", "Players", "Team", "Color", "You", "Free for all", "Spectating",
                      "Victory condition", "All bases", "Headquarters only", "Destroy all enemy bases.",
@@ -78,6 +90,9 @@ void checkDictionary() {
 void checkRadar(const Atlas& atlas) {
     for (int i=0;i<arenaCount;++i) {
         const auto uv=Hud::radarUV(Arena(i));
+        const auto chart=Hud::terrainUV(Arena(i));
+        check(chart.x>0 && chart.y>0 && chart.x+chart.w<Atlas::width && chart.y+chart.h<Atlas::height,
+              "Out-of-bounds terrain preview");
         check(uv.x>=0 && uv.x+uv.w<Atlas::width && uv.y>=0 && uv.y+uv.h<Atlas::height,
               "Out-of-bounds radar texture");
         int wet=0,dry=0;
@@ -88,12 +103,25 @@ void checkRadar(const Atlas& atlas) {
             const Vec3 point{kLimit*(2.f*x/40.f-1.f),0,kLimit*(2.f*z/40.f-1.f)};
             const float depth=titan::waterDepth(Arena(i),point);
             check((ink>>24)==255,"Blank radar texel");
+            const int cx=int(chart.x+x*chart.w/40.f),cy=int(chart.y+z*chart.h/40.f);
+            const auto paper=atlas.pixels[cy*Atlas::width+cx];
+            check((paper>>24)==255,"Blank terrain preview texel");
+            if(depth>2.f) check(paper==ink,"Preview coast does not match radar",arenaCodes[i]);
             if(std::abs(depth)<2.f) continue;
+            auto ridge=[](Ink c) {return c==rgb(0x9b9a91) || c==rgb(0x1b2022) || c==rgb(0x494544);};
+            const bool blocked=titan::touchesCliff(Arena(i),point);
+            check(ridge(ink)==blocked && ridge(paper)==blocked,"Radar ridge footprint",arenaCodes[i]);
+            if(blocked) {
+                check(depth<0 && surfaceAt(Arena(i),point)!=Surface::Road,"Ridge on road or water",arenaCodes[i]);
+                ++dry;
+                continue;
+            }
             const bool water=ink!=rgb(0x172b33) && ink!=rgb(0x334651) && ink!=rgb(0x3b342d);
             check(water==(depth>0),"Radar and shore disagree",arenaCodes[i]);
             if(!water) {
                 const auto surface=surfaceAt(Arena(i),point);
                 check((ink==rgb(0x334651))==(surface==Surface::Road),"Missing radar road",arenaCodes[i]);
+                if(surface==Surface::Road) check(paper==rgb(0x384448),"Missing preview road",arenaCodes[i]);
                 check((ink==rgb(0x3b342d))==(surface==Surface::Mud),"Missing radar mud",arenaCodes[i]);
             }
             if(water) ++wet;
@@ -186,7 +214,7 @@ void checkConstructionLabel(const Hud& hud) {
                 if(std::abs(center.x)>119 || center.y< -33 || center.y> -8) continue;
                 check(length(a.uv-b.uv)+length(a.uv-d.uv)>0,"Solid background behind construction label");
                 if(a.color==rgb(0x000000)) outline=true;
-                if(a.color==gold) fill=true;
+                if(a.color==chrome::hint) fill=true;
             }
             check(outline && fill,"Missing construction text or outline");
         }
@@ -204,13 +232,10 @@ void checkText() {
 
     // Test the generated atlas in memory without a window or Vulkan device.
     Hud hud;
-    const auto atlas = hud.makeAtlas(std::filesystem::exists("assets/arenas.bmp") ? "." : "bin");
+    const auto atlas = hud.makeAtlas();
     checkRadar(atlas);
     checkConstructionLabel(hud);
     check(atlas.pixels.front() == 0xffffffffu, "Solid texel");
-    for (const int x : {0, 416, 832, 1247})
-        for (const int y : {608, 816, 1023})
-            check(atlas.pixels[y*Atlas::width+x] >> 24 == 255, "Missing preview texel");
     std::vector<OverlayVertex> vertices;
     hud.vertices = &vertices;
     const auto checkIcon = [&](std::string_view key) {

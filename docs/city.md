@@ -76,7 +76,7 @@ The firing position and camera stay fixed. The same building loses floors in two
 
 An enemy ground patrol within 12 m of either approach stops work and resets progress. Hitting the Engineer also resets progress. If the Engineer survives and keeps the order, work resumes when the area is safe. Moving the Engineer away, pressing **B**, giving another service order or losing the Engineer cancels the job.
 
-The repair opens an east-west lane through both formerly solid approaches. A low field deck crosses the existing road at grade, so traffic from all directions shares the junction. This route stays open for the rest of the skirmish. It is not a second elevated navigation layer or a bridge over navigable water.
+The repair opens an east-west lane through both formerly solid approaches. A low field deck crosses the existing road at grade, so traffic from all directions shares the junction. Both approaches share **720 HP** when restored. Press **T** and click either visible ramp to cut the east-west route again. Artillery and bombs can also damage it. A collapse breaks both ramps and moves stranded ground units to separate nearby positions. The north-south road stays open. An Engineer can repeat the repair. A normal right-click on the open deck remains a move order.
 
 | [Blocked approaches](../preview/Closed.png) | [Work in progress](../preview/Crossing.png) | [Column crossing](../preview/Open.png) |
 |---|---|---|
@@ -92,6 +92,18 @@ If the enemy controls the route, select armed units, press **T** and click a vis
 
 [Capturing the post](../preview/Claim.png) · [Repairing a vehicle](../preview/Depot.png)
 
+## Neutral production sites
+
+Scout opposing flanks for a dark Factory or Helipad. An **F** or **H** on the minimap marks an unclaimed site under direct observation. Move an infantry squad, vehicle or hovercraft into the circle and hold it for **five uninterrupted seconds**. Each circle has a 33 m radius. Aircraft and watercraft do not claim the site. Enemy presence resets progress. Allies can help hold the circle, but the first commander to maintain a presence receives the site.
+
+A captured site becomes a normal production line, draws power and accepts rally points. An Engineer can take it from its owner. Destroyed sites are gone for the rest of the match. A seized neutral site cannot be sold and never counts as a victory objective.
+
+## Street furniture and trees
+
+Street lights, power poles, fences and abandoned cars beside the roads are targets for **T** followed by a left-click. They also take blast damage. Ordinary movement orders can cross the verge. Breaking either pole drops that span of cable and cuts the nearby street light at night. These short utility runs are separate from base power and high-voltage lines above industrial roofs.
+
+The [roadside layout](../titan/arena/street.hpp) avoids deployment yards, drill pads, water and ore seams. Raised garden lots reuse solid cover footprints. Snow collects on conifers in the polar sector, while sheltered temperate districts have leafy trees. Tropical areas retain their palms. Fires vent through broken windows in damaged residential buildings.
+
 ## Implementation and tests
 
 - [City simulation](../src/city.cpp) keeps the cover index stable as a building takes damage. Attack orders, area damage, Engineer work and movement clearance use the same site state.
@@ -99,4 +111,5 @@ If the enemy controls the route, select armed units, press **T** and click a vis
 - [Movement](../src/navigation.cpp) removes opened plots from obstacle buckets and rebuilds route connectivity. Demolishing multiple buildings on one tick requires a single city graph refresh.
 - [Depot control](../src/skirmish.cpp) handles contest, recapture and repairs. [Visual effects](../src/effects.cpp) and [debris](../src/models.cpp) use the simulation clock.
 - [Garrisons](../src/garrison.cpp) reserve seats, resolve entry, aim at visible targets and find separate landing positions after a collapse. [Command tests](../tests/new_orders_tests.cpp) cover entry and exit with the mouse, deployment and the evacuation shortcut.
-- [City tests](../tests/city_tests.cpp) cover all six sectors, direct fire, blast damage, missing upper floors, blocked and restored routes, interrupted repairs and match resets.
+- [Neutral site placement](../src/works.cpp) reserves clear lots after deploying bases, oil drills and mineral cells.
+- [City tests](../tests/city_tests.cpp) cover all twelve full-size sectors, direct fire, blast damage, missing upper floors, repeated crossing collapse and restoration, interrupted repairs, broken power lines and contested neutral sites.

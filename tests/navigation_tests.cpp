@@ -35,6 +35,44 @@ void movementClasses() {
     }
 }
 
+void cliffRoutes(Arena arena) {
+    Battle b;
+    b.reset(arena);
+    const auto& ridges=titan::cliffsFor(arena);
+    check(!ridges.empty(),"missing terrain barriers");
+    bool detour=false;
+    for(const auto& section:ridges) {
+        const auto p=section.center;
+        check(!titan::touchesRoad(arena,p,section.half),"cliff over a paved route");
+        check(!b.passable(p) && !b.passable(p,Mobility::Hover) && b.passable(p,Mobility::Air),
+              "incorrect cliff mobility masks");
+        for(const auto& lot:titan::coverFor(arena))
+            check(std::abs(p.x-lot.center.x)>section.half.x+lot.half.x ||
+                  std::abs(p.z-lot.center.z)>section.half.z+lot.half.z,"cliff intersecting a city lot");
+        if(detour || std::max(std::abs(p.x),std::abs(p.z))>300) continue;
+        // Find a cross-section with open ground on both flanks. Moving
+        // through either pass should require more than a single waypoint.
+        for(auto offset:{Vec3{23,0,0},Vec3{0,0,23}}) {
+            Vec3 from=onGround(arena,p-offset);
+            const auto to=onGround(arena,p+offset);
+            if(!b.passable(from) || !b.passable(to)) continue;
+            check(!b.traversable(from,to) && !b.traversable(from,to,Mobility::Hover) &&
+                  b.traversable(from,to,Mobility::Air),"cliff sweep cut through solid terrain");
+            auto& scout=b.units.front();
+            scout.pos=from;
+            if(b.move({scout.id},to) || scout.path.size()<2) continue;
+            float distance=0;
+            for(auto waypoint:scout.path) {
+                check(b.traversable(from,waypoint),"route crosses a cliff");
+                distance+=length(waypoint-from);
+                from=waypoint;
+            }
+            if(length(from-to)<1 && distance>95) {detour=true;break;}
+        }
+    }
+    check(detour,"no meaningful detour around an inner ridge");
+}
+
 void advance(Battle& b, int ticks) {
     for (int i=0;i<ticks;++i) {
         b.step();
@@ -150,6 +188,27 @@ void cruise(Battle b, const Ports& p) {
     }
 }
 
+void inlandWaterways(Battle b,const Ports& ports) {
+    // Every charted inlet must connect to navigable water, including the
+    // side canals in Flooded District and the three sounds of Archipelago.
+    const auto& coast=titan::coasts[int(b.arena)];
+    const int ship=ports.boat[0];
+    for(const auto& inlet:coast.inlets) {
+        if(!inlet.halfX) break;
+        const Vec3 end{coast.side*inlet.x,0,inlet.z};
+        check(!b.passable(end) && b.passable(end,Mobility::Water) && b.passable(end,Mobility::Hover),
+              "wrong access to inlet");
+        b.stop({ship});
+        check(!b.move({ship},end),"boat cannot reach inland waterway");
+        auto last=b.find(ship)->pos;
+        for(auto point:b.find(ship)->path) {
+            check(b.traversable(last,point,Mobility::Water),"inlet route crossed a bank");
+            last=point;
+        }
+        check(length(last-end)<1,"route terminated outside inlet");
+    }
+}
+
 void coastalFire(Battle b, const Ports& p) {
     check(!b.attack({p.boat[0]},p.yard[1]),"ship cannot target an unseen port");
     check(!b.move({p.boat[0]},p.exit[1]),"scouting route to enemy shore");
@@ -228,10 +287,12 @@ int main() {
     for (int i=0;i<titan::arenaCount;++i) {
         std::printf("Testing %s\n",titan::arenaCodes[i].data());
         Battle b;
+        cliffRoutes(Arena(i));
         developed(b,Arena(i));
         b.autoplay={false,false};
         const auto ports=commission(b);
         cruise(b,ports);
+        inlandWaterways(b,ports);
         coastalFire(b,ports);
         islandDetour(b,ports);
         blockedExit(b,ports);

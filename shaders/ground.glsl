@@ -1,5 +1,11 @@
 // The same soil ends up in the ruts and on the running gear.
 vec3 localClay(int arena) {
+    if(arena==6) return vec3(.115,.059,.030);
+    if(arena==7) return vec3(.138,.072,.036);
+    if(arena==8) return vec3(.082,.084,.057);
+    if(arena==9) return vec3(.10,.10,.099);
+    if(arena==10) return vec3(.164,.089,.036);
+    if(arena==11) return vec3(.271,.215,.136);
     return arena==2?vec3(.215,.235,.255):arena==3?vec3(.058,.040,.026):
            arena==1?vec3(.180,.090,.050):arena==5?vec3(.250,.172,.105):vec3(.105,.088,.070);
 }
@@ -138,7 +144,84 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
     s.wet=0.;
     s.rough=.86;
     s.paved=0.;
-    if(arena==0 || arena==4) {
+    if(arena==6 || arena==8 || arena==9) {
+        // Iron stains, flood silt and successive repairs break up the paved blocks.
+        hardstand(s,p,grain,fine,mottling,false);
+        vec3 deposit=relief(p*vec2(.085,.044)+V2(.35*wide.x));
+        float deposition=smoothstep(.39,.73,.60*deposit.x+.26*broad+.14*grain.x);
+        if(arena==6) {
+            vec3 runoff=relief(p*vec2(.48,.068)+V2(.26*grain.x));
+            float oxide=smoothstep(.38,.73,.46*deposition+.39*runoff.x+.15*fine.x);
+            s.albedo*=vec3(.62,.60,.59);
+            s.albedo=mix(s.albedo,vec3(.208,.067,.024)*(.68+.74*grain.x),oxide*.85);
+            float ash=smoothstep(.53,.87,.27*grain.x+.58*wide.x+.15*fine.x);
+            s.albedo*=1.-ash*.67;
+            s.slope+=.16*runoff.yz*oxide;
+            s.wet+=.14*ash;
+        } else if(arena==8) {
+            vec3 silt=mix(vec3(.095,.077,.044),vec3(.072,.103,.042),wide.x);
+            float tide=smoothstep(.37,.69,.36*mottling+.54*deposit.x+.1*fine.x);
+            s.albedo=mix(s.albedo*vec3(.66,.77,.73),silt*(.58+.76*grain.x),tide);
+            s.wet+=.36*deposition;
+            s.rough-=.16*deposition;
+            s.slope+=.19*grain.yz*tide;
+        } else {
+            // Different paving contracts on neighbouring blocks. Aggregate
+            // and repair seams stay visible even under a thin film of rain.
+            vec2 lot=floor((p-vec2(117.,27.))/vec2(50.,40.));
+            float age=hash(lot);
+            vec3 recast=mix(vec3(.66,.72,.81),vec3(1.,1.02,1.04),age);
+            s.albedo*=recast*(1.-.18*deposition);
+            vec4 rubble=fragments(p+V2(.86*wide.x),2.1,.28*deposition,.41);
+            s.albedo=mix(s.albedo*(1.-.66*rubble.y),vec3(.077,.081,.090),rubble.x);
+            s.slope+=.77*rubble.zw;
+        }
+        s.paved=arena==8?.43:.88;
+        s.slope+=.061*grain.yz;
+    } else if(arena==7) {
+        // Broken ribbons of fallen leaves over olive grass and shaded humus.
+        vec3 mat=relief(p*vec2(.29,.14)+V2(wide.x*.60));
+        float grass=smoothstep(.37,.69,.54*mat.x+.34*broad+.12*fine.x);
+        s.albedo=mix(vec3(.147,.075,.037),vec3(.162,.168,.061),grass);
+        float litter=smoothstep(.39,.70,.58*wide.x+.22*mat.x+.20*fine.x);
+        vec4 leaves=fragments(p+V2(.65*mat.x),.96,.21+.71*litter,.34);
+        vec3 fallen=mix(vec3(.32,.058,.012),vec3(.61,.286,.041),grain.x);
+        s.albedo=mix(s.albedo,fallen,.38*litter+.60*leaves.x);
+        s.albedo*=(.73+.56*mottling)*(1.-.42*leaves.y);
+        s.slope=.24*grain.yz+.14*mat.yz+.42*leaves.zw;
+    } else if(arena==10) {
+        // Two farms on either side of the road. Furrows turn with the
+        // field, stopping at grass margins and tractor headlands.
+        vec2 plot=(p-vec2(130.,36.))/vec2(100.,80.);
+        vec2 cell=floor(plot);
+        float variety=hash(cell+V2(3.));
+        bool rotated=hash(cell+V2(61.))>.5;
+        vec2 rows=rotated?p.yx:p;
+        vec2 delta=(V2(.5)-abs(fract(plot)-V2(.5)))*vec2(100.,80.);
+        float margin=smoothstep(.9,4.4,min(delta.x,delta.y)+1.4*(grain.x-.5));
+        float run=rows.x+.33*sin(rows.y*.063)+.11*grain.x;
+        float phase=run*4.3;
+        float furrow=sin(phase)*resolved(1.46);
+        float rut=abs(abs(fract(run/19.)-.5)*19.-1.55);
+        float lane=1.-smoothstep(.20,.60,rut);
+        vec3 crop=variety<.23?vec3(.163,.088,.041):variety<.49?vec3(.118,.153,.049):
+                  mix(vec3(.41,.234,.058),vec3(.52,.377,.118),wide.x);
+        crop*=(.80+.42*grain.x+.15*furrow-.25*lane)*(.70+.56*broad);
+        s.albedo=mix(vec3(.095,.114,.039)*(.74+.55*fine.x),crop,margin);
+        s.slope=.20*grain.yz+.13*fine.yz+margin*vec2(rotated?0.:1.,rotated?1.:0.)*
+                (.26*cos(phase)*resolved(1.46));
+        s.rough=.94;
+    } else if(arena==11) {
+        // The coastal apron is level. Vegetation thickens into higher,
+        // sheltered ground, while coral fragments collect on the dry sand.
+        float cover=smoothstep(.41,.68,.4*wide.x+.3*broad+.24*grain.x+.06*fine.x+.13*min(1.,spot.y));
+        vec3 sand=mix(vec3(.42,.32,.187),vec3(.63,.53,.352),mottling);
+        vec3 scrub=mix(vec3(.048,.108,.042),vec3(.134,.202,.057),fine.x);
+        vec4 coral=fragments(p+V2(wide.x),2.25,.25*(1.-cover),.44);
+        s.albedo=mix(sand,scrub,cover)*(.83+.31*grain.x)*(1.-.48*coral.y);
+        s.albedo=mix(s.albedo,vec3(.27,.204,.149),coral.x);
+        s.slope=(.18+.23*cover)*grain.yz+.11*wide.yz+.65*coral.zw;
+    } else if(arena==0 || arena==4) {
         hardstand(s,p,grain,fine,mottling,arena==0);
         if(arena==4) {
             // Grass takes over from the joints and the low corners.
@@ -230,7 +313,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
 void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     float a=float(arena);
     vec2 span=vec2(200.,160.);
-    vec2 axis=p-vec2(13.,9.)*a;
+    vec2 axis=p-vec2(13.*a,9.*(a-6.*floor(a/6.)));
     vec2 offset=axis+.5*span;
     offset=offset-span*floor(offset/span)-.5*span;
     if(abs(p.y)>400.) offset.y=p.y-(sign(p.y)*460.+13.);
@@ -286,7 +369,7 @@ void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     s.albedo=mix(s.albedo,s.albedo*.62+vec3(.030,.026,.020),loose);
     // Pedestrian crossings and scored curb stones survive in the urban
     // sectors. Pavement markings wear away in larger, connected patches.
-    bool district=arena==0 || arena==2 || arena==4;
+    bool district=arena==0 || arena==2 || arena==4 || arena==6 || arena==8 || arena==9;
     if(district) {
         float gap=max(abs(offset.x),abs(offset.y));
         float crossingFade=smoothstep(.22,.62,.48*broad+.52*noise(p*.34));

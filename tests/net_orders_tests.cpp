@@ -1,0 +1,193 @@
+#include "net_orders.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <memory>
+
+namespace {
+using namespace tc;
+using Bytes=std::vector<std::uint8_t>;
+
+void check(bool ok,const char* why) {
+    if(!ok) {
+        std::fprintf(stderr,"Network orders: %s\n",why);
+        std::exit(EXIT_FAILURE);
+    }
+}
+void word(Bytes& bytes,std::size_t offset,unsigned value) {
+    for(int i=0;i<4;++i) bytes.at(offset+i)=std::uint8_t(value>>(8*i));
+}
+void replay() {
+    Battle local;
+    local.reset(Arena::Pier);
+    local.autoplay={};
+    const auto peer=std::make_unique<Battle>(local);
+    Bytes stream;
+    NetOrders orders(local,&stream);
+    const int actor=local.units.front().id;
+    const auto p=local.bases[0]+Vec3{40.f*titan::coasts[int(local.arena)].side,0,0};
+    check(orders.setStance({actor},Stance::Hold),"local stance");
+    check(stream.size()==14,"nested stop recorded twice");
+    check(orders.build(Structure::Factory,p),"new local factory");
+    check(NetOrders::apply(*peer,stream),"apply tick");
+    check(peer->find(actor)->stance==Stance::Hold && peer->credits==local.credits &&
+          peer->buildings.back().type==Structure::Factory,"state mismatch");
+    local.buildings.back().progress=peer->buildings.back().progress=1;
+    stream.clear();
+    Design d;
+    d.drive=1;
+    const std::string label="Panzer 42 / Сталь";
+    check(orders.produce(Role::Custom,0,d,label),"order custom plan");
+    check(orders.produce(Role::Tank) && orders.cancelOrder(Role::Tank),"stock queue and cancel");
+    check(NetOrders::apply(*peer,stream),"replay production");
+    const auto& queue=peer->buildings.back().queue;
+    check(queue.size()==1 && queue.front().design==d && queue.front().planName==label &&
+          peer->credits==local.credits,"wrong plan, name or charge");
+
+    // Exercise the remaining actions. Requests that have become impossible in the
+    // intervening simulation are ordinary gameplay failures, not protocol errors.
+    stream.clear();
+    const int old=12345;
+    orders.move({actor},peer->units.front().pos,true,Formation::Wedge,March::Patrol);
+    orders.stop({actor});
+    orders.repair({actor},old);
+    orders.attack({actor},streetTargetBase,true);
+    orders.harvest({actor},local.fields.front().pos);
+    orders.enter({old},old);
+    check(!orders.evacuate(old),"evacuated a missing site");
+    orders.embark({actor},old);
+    orders.unload({old});
+    orders.queueRepair({old},old);
+    orders.sendToRepair(old);
+    orders.refit(old,d,label);
+    orders.toggleSiege({old});
+    check(orders.deployVehicle(old),"deployed a missing truck");
+    orders.layMines({old});
+    orders.cityOrder({old},0);
+    orders.approachDepot({old},1);
+    check(orders.extendWall(old,p)<0,"unknown wall anchor");
+    orders.sell(old);
+    orders.togglePower(old);
+    orders.toggleRepair(old);
+    orders.setRally(old,p);
+    orders.clearRally(old);
+    unsigned count=0;
+    for(std::size_t i=0;i<stream.size();++count) {
+        unsigned n=0;
+        for(int j=0;j<4;++j) n|=unsigned(stream.at(i+1+j))<<(j*8);
+        i+=5+n;
+    }
+    check(count==20 && NetOrders::apply(*peer,stream),"incomplete tag coverage");
+    check(NetOrders::apply(*peer,{}),"idle frame");
+
+    // An engineer captures the factory after its power switch was queued.
+    // The following unrelated order must still reach its original owner.
+    stream.clear();
+    const auto factory=local.buildings.back().id;
+    check(orders.togglePower(factory) && orders.setStance({actor},Stance::Defensive),"orders before capture");
+    peer->buildings.back().team=1;
+    check(NetOrders::apply(*peer,stream) && !peer->building(factory)->disabled &&
+          peer->find(actor)->stance==Stance::Defensive,"capture interrupted the tick or changed hostile power");
+    check(NetOrders(*peer,nullptr).setStance({actor},Stance::Aggressive) &&
+          peer->find(actor)->stance==Stance::Aggressive,"offline delegation");
+
+    stream.clear();
+    Vec3 cell{};
+    bool found=false;
+    for(int z=-40;z<=40 && !found;z+=10) for(int x=-50;x<=30 && !found;x+=10) {
+        cell=snapBuild(Structure::Wall,local.bases[0]+Vec3{float(x),0,float(z)});
+        found=!local.canBuild(Structure::Wall,cell) && !local.canBuild(Structure::Wall,cell+Vec3{buildCell,0,0});
+    }
+    check(found,"wall plot");
+    const auto anchor=orders.extendWall(-1,cell);
+    check(anchor>0 && !stream.empty(),"initial wall tag");
+    auto bad=stream;
+    word(bad,5,unsigned(-2));
+    check(!NetOrders::apply(*peer,bad),"invalid wall sentinel");
+    const auto length=stream.size();
+    check(orders.extendWall(-1,cell)<0 && stream.size()==length,"blocked wall retained in packet");
+    const auto end=cell+Vec3{buildCell,0,0};
+    check(orders.extendWall(anchor,end)>0 && NetOrders::apply(*peer,stream) &&
+          peer->wallAt(cell)>0 && peer->wallAt(end)>0,"connected wall tags");
+}
+
+void malformed() {
+    Battle local;
+    local.reset(Arena::Pier);
+    local.autoplay={};
+    const int actor=local.units.front().id;
+    const int foe=local.units.back().id;
+    const int enemyHQ=local.buildings.back().id;
+    check(local.buildings.back().team==1,"enemy HQ fixture");
+    const auto peer=std::make_unique<Battle>(local);
+    const auto before=peer->find(actor)->stance;
+    Bytes prefix;
+    check(NetOrders(local,&prefix).setStance({actor},Stance::Hold),"valid prefix");
+    check(before!=Stance::Hold && local.find(foe)->team,"invalid test setup");
+    auto reject=[&](Bytes tail,const char* why) {
+        auto bytes=prefix;
+        bytes.insert(bytes.end(),tail.begin(),tail.end());
+        check(!NetOrders::apply(*peer,bytes) && peer->find(actor)->stance==before,why);
+    };
+    for(std::size_t n=1;n<prefix.size();++n) reject(Bytes(prefix.begin(),prefix.begin()+n),"partial record accepted");
+    auto bad=prefix;
+    bad.front()=255;
+    reject(bad,"unknown opcode");
+    bad=prefix; word(bad,1,0xffffffff);
+    reject(bad,"oversized record");
+    bad=prefix; word(bad,5,0xffffffff);
+    reject(bad,"oversized selection");
+    bad=prefix; word(bad,9,foe);
+    const auto theirStance=peer->find(foe)->stance;
+    check(NetOrders::apply(*peer,bad) && peer->find(foe)->stance==theirStance,"foreign unit received order");
+    bad=prefix; bad.back()=255;
+    reject(bad,"invalid stance");
+    Bytes stream;
+    NetOrders orders(local,&stream);
+    orders.togglePower(local.buildings.front().id);
+    word(stream,5,local.buildings.back().id);
+    check(NetOrders::apply(*peer,stream) && !peer->buildings.back().disabled,"foreign building received order");
+    stream.clear();
+    orders.move({actor},local.units.front().pos);
+    bad=stream; word(bad,13,0x7fc00000);
+    reject(bad,"NaN coordinate");
+    bad=stream; bad[25]=2;
+    reject(bad,"invalid boolean");
+    stream.clear();
+    check(!orders.produce(Role::Tank) && !orders.cancelOrder(Role::Tank) && stream.empty(),
+          "a rejected purchase or refund was recorded");
+    const auto p=local.bases[0]+Vec3{40.f*titan::coasts[int(local.arena)].side,0,0};
+    check(local.build(Structure::Factory,p),"factory for production payload");
+    local.buildings.back().progress=1;
+    check(orders.produce(Role::Custom,0,{},"Тест"),"valid production payload");
+    bad=stream; word(bad,6,1);
+    reject(bad,"foreign production seat");
+    bad=stream; bad[10]=255;
+    reject(bad,"bad design");
+    bad=stream; bad.back()=0xc0;
+    reject(bad,"invalid UTF-8");
+    reject(Bytes(NetOrders::tickBudget,0),"oversized tick");
+    stream.clear();
+    orders.setStance({actor,actor},Stance::Hold);
+    orders.move({actor},{std::numeric_limits<float>::infinity(),0,0});
+    orders.produce(Role::Custom,0,{},std::string(97,'A'));
+    orders.produce(Role::Custom,0,{},"\xed\xa0\x80");
+    orders.enter({foe},123,1);
+    orders.stop({foe});
+    orders.sell(enemyHQ);
+    check(stream.empty(),"invalid local input was recorded");
+    stream.assign(NetOrders::tickBudget-1,0);
+    const auto balance=local.credits;
+    check(orders.extendWall(-1,local.bases[0])<0 && local.credits==balance &&
+          stream.size()==NetOrders::tickBudget-1,"overflow accepted a wall");
+    check(!orders.setStance({actor},Stance::Aggressive) && local.find(actor)->stance==Stance::Hold &&
+          stream.size()==NetOrders::tickBudget-1,"budget overflow altered prediction");
+}
+}
+
+int main() {
+    replay();
+    malformed();
+}

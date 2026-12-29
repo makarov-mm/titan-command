@@ -9,7 +9,7 @@ vec4 overlay(vec2 uv,vec4 tint,vec2 dx,vec2 dy) {
     } else {
         bool locked=uv.x>1.;
         if(locked) uv.x-=2.;
-        vec2 span=(abs(dx)+abs(dy))*vec2(4096.,2048.);
+        vec2 span=(abs(dx)+abs(dy))*vec2(4096.,2304.);
         int taps=int(clamp(ceil(max(span.x,span.y)*.5-.15),1.,4.));
         LOOP for(int y=0;y<taps;y++) LOOP for(int x=0;x<taps;x++) {
             vec2 at=(vec2(float(x),float(y))+V2(.5))/float(taps)-V2(.5);

@@ -1,0 +1,64 @@
+TCMAP 1 autumn
+name autumn
+start 240 460
+start -430 460
+start 310 160
+start -430 160
+start 180 -460
+start -430 -460
+start 250 -160
+start -430 -160
+drill -444 20
+drill -205 258
+drill -72 -12
+drill 62 -246
+drill 282.666656 55
+duel 160 470 0
+duel 100 -450 0
+duel 130 550 0
+duel 70 -540 0
+duel 260 560 0
+duel 200 -560 0
+duel 190 320 1
+duel 130 -320 1
+duel -110 410 0
+duel -110 -410 0
+duel -360 490 0
+duel -360 -490 0
+duel -520 310 0
+duel -520 -310 0
+duel -390 120 0
+duel -390 -110 0
+duel -250 190 1
+duel -250 -190 1
+duel -100 100 0
+duel -100 -100 0
+duel 70 150 0
+duel 70 -150 0
+duel 290 100 1
+duel 220 -100 1
+squad 150 470 0
+squad -520 470 0
+squad 220 170 0
+squad -520 170 0
+squad 90 -450 0
+squad -520 -450 0
+squad 160 -150 0
+squad -520 -150 0
+squad 150 560 0
+squad -520 560 0
+squad 220 260 0
+squad -520 260 0
+squad 90 -560 0
+squad -520 -560 0
+squad 160 -260 0
+squad -520 -260 0
+squad -80 410 0
+squad -80 100 1
+squad -240 410 0
+squad -240 100 1
+squad -80 -400 0
+squad -80 -100 1
+squad -240 -400 0
+squad -240 -100 1
+end

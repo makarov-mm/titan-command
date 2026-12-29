@@ -9,7 +9,7 @@ namespace tc {
 enum class Call { Select, Move, Attack, AttackMove, Stop, Gather, Repair, Capture, Heal,
                   Rebuild, Garrison, Board, Unload, Deploy, Pack, Mine, Service, Refit,
                   Ready, Hurt, Repeat, Count };
-enum class Report { Rescue, Damage, Production, Mining, Sortie, Objective, Count };
+enum class Report { Rescue, Damage, Production, Mining, Sortie, Objective, Encircled, Kill, Count };
 
 // Presentation state only. The simulation never consults speech timers or choices.
 class Radio {
@@ -23,13 +23,13 @@ public:
     Line last() const { return lastLine; }
 private:
     struct Watch {
-        bool critical{},loaded{},holding{},rich{},full{},announceReload{};
+        bool surrounded{},critical{},loaded{},holding{},rich{},full{},announceReload{};
         int bombs{},seen{},pad=-1,nearPadSince{};
     };
     std::unordered_map<int,Watch> watches;
     std::array<float,int(Report::Count)> nextReport{};
     std::array<std::array<unsigned,int(Call::Count)>,6> variant{};
-    unsigned rescueCycle{};
+    unsigned rescueCycle{},ringCycle{},killCycle{};
     float nextFunds{},nextStorage{},nextAlarm{};
     Line lastLine=Line::Count;
     float nextInput{},nextSelect{},quietUntil{},lastSelect=-10.f,nextJoke{};

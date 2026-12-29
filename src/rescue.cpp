@@ -19,8 +19,8 @@ bool critical(const Unit& u) {
 bool padFor(const Building* b,int team) {
     return b && b->hp>0 && b->team==team && b->type==Structure::Repair && b->progress>=1;
 }
-Vec3 entryPoint(Vec3 pos) {
-    constexpr float edge=titan::kLimit-6;
+Vec3 entryPoint(Vec3 pos,int compact) {
+    const float edge=sectorLimit(compact)-6;
     if(std::abs(pos.x)>std::abs(pos.z)) pos.x=std::copysign(edge,pos.x);
     else pos.z=std::copysign(edge,pos.z);
     pos.y=32;
@@ -196,7 +196,7 @@ void Battle::staffCarriers() {
             if(!casualty) break;
             // deploy may reallocate units. Copy the destination first.
             const int id=casualty->id;
-            deploy(Role::Carrier,t,entryPoint(casualty->pos));
+            deploy(Role::Carrier,t,entryPoint(casualty->pos,settings.compact));
             auto& c=units.back();
             c.rescueTarget=id;
             c.pos.y=32;
@@ -234,7 +234,7 @@ void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
         }
     }
     if(c.passengers.empty()) {
-        if(fly(c,entryPoint(c.pos),32)) {
+        if(fly(c,entryPoint(c.pos,settings.compact),32)) {
             if(!c.retiring && !defeated[t]) ++reserveCarriers[t];
             c.hp=0;
         }
@@ -305,7 +305,7 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
         // Different holding points keep loaded craft individually targetable.
         const float a=2.4f*waiting;
         const float r=13.f+3.f*std::sqrt(float(waiting));
-        constexpr float edge=titan::kLimit-6;
+        const float edge=sectorLimit(settings.compact)-6;
         auto p=center+Vec3{std::sin(a)*r,0,std::cos(a)*r};
         p.x=std::clamp(p.x,-edge,edge);
         p.z=std::clamp(p.z,-edge,edge);

@@ -119,11 +119,12 @@ struct Camera {
         }
         return base;
     }
+    float mapLimit=kLimit;
     void center(Vec3 p) {
         scrollSpeed={};
         // Store the intersection of the central ray with the zero-height plane.
         p -= eyeDir()*(p.y/eyeDir().y);
-        focus = {std::clamp(p.x,-kLimit,kLimit), 0, std::clamp(p.z,-kLimit,kLimit)};
+        focus = {std::clamp(p.x,-mapLimit,mapLimit), 0, std::clamp(p.z,-mapLimit,mapLimit)};
     }
     void drag(Vec2 from,Vec2 to,float elevation) {
         if(dot(to-from,to-from)<.00001f) return;

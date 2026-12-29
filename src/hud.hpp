@@ -9,9 +9,18 @@ constexpr Ink rgb(uint32_t hex,int a=255) {
 }
 constexpr Ink alpha(Ink c,float a) { return (c&0xffffffu) | (uint32_t(saturate(a)*255)<<24); }
 constexpr Ink ice=rgb(0xa8d3df), red=rgb(0xf0644f), gold=rgb(0xf0b04a), white=rgb(0xf0f2f2), dim=rgb(0x9aa4aa);
+// Flat controls share the same state colors in every view. Reserve warm
+// metallic ink for mineral symbols and rank stars on the battlefield.
+namespace chrome {
+constexpr Ink panel=rgb(0x10161b,249),border=rgb(0x39464e),well=rgb(0x0b1115);
+constexpr Ink selected=rgb(0x435f70),disabled=rgb(0x1b2329),muted=rgb(0x83919a);
+constexpr Ink hint=rgb(0xc3dce8);
+constexpr Ink button(bool hot) {return hot?rgb(0x3c505d):rgb(0x29343c);}
+constexpr Ink primary(bool hot) {return hot?white:hint;}
+}
 inline constexpr Ink palette[]={rgb(0x55a9ff),red,rgb(0x5cdd89),rgb(0xffdb44),
                                 rgb(0xb891ff),rgb(0xff913d),rgb(0x42ebed),rgb(0xff7ac1)};
-constexpr Ink faction(int color) { return color>=0 && color<int(std::size(palette))?palette[color]:gold; }
+constexpr Ink faction(int color) { return color>=0 && color<int(std::size(palette))?palette[color]:chrome::hint; }
 struct Rect {
     float x,y,w,h;
     bool contains(Vec2 p) const { return p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h; }
@@ -20,6 +29,7 @@ struct Rect {
 // The same transform drives the texture, tactical symbols, viewport and clicks.
 struct RadarProjection {
     Vec2 center,east,south;
+    float extent;
     RadarProjection(const Camera& camera,Rect bounds);
     Vec2 direction(Vec3 v) const { return east*v.x+south*v.z; }
     Vec2 project(Vec3 p) const { return center+direction(p); }
@@ -31,18 +41,17 @@ struct Hud {
     struct Glyph { float x,y,w,h,advance; };
     static constexpr int maxGlyphs = 328;
     Glyph glyphs[2][maxGlyphs]{};
-    Atlas makeAtlas(const std::filesystem::path& folder);
+    Atlas makeAtlas();
     static Rect radarUV(Arena arena);
-    void radarImage(const RadarProjection& projection,Arena arena);
+    static Rect terrainUV(Arena arena);
+    void radarImage(const RadarProjection& projection,Arena arena,bool relief=false);
     std::vector<OverlayVertex>* vertices{};
     void tri(Vec2 a,Vec2 b,Vec2 c,Ink ink);
     void line(Vec2 a,Vec2 b,float width,Ink ink);
     void circle(Vec2 p,float radius,Ink ink);
     void ring(Vec2 p,float radius,float width,Ink ink,float progress=1);
     void rect(Rect r,Ink ink);
-    void gradient(Rect r,Ink start,Ink end,bool horizontal=false);
     void enamel(Rect r,float scale);
-    void plate(Rect r,Ink top,Ink bottom,float cut);
     void outline(Rect r,Ink ink,float width=1);
     void image(Rect r,Rect uv,Ink ink);
     void text(float x,float y,float size,std::string_view s,Ink ink=white,float align=0,bool bold=true,float tracking=0);

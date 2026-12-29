@@ -69,6 +69,23 @@ void markings(inout Decal s,vec2 p,bool wet) {
     LOOP for(int i=first;i<last;i++) {
         vec4 v=mark[i];
         vec2 off=p-v.xy;
+        if(v.z== -85.) {
+            bool tower=v.w>400.;
+            float reach=tower?55.:21.;
+            float yaw=v.w-reach*10.;
+            vec2 dir=vec2(sin(yaw),-cos(yaw));
+            float axial=dot(off,dir);
+            if(axial>0. && axial<reach) {
+                float across=abs(dot(off,vec2(dir.y,-dir.x)));
+                float width=(tower?2.5:1.75)+axial*(tower?.16:.23);
+                float fade=1.-smoothstep(.42*reach,reach,axial);
+                float start=tower?11.:2.6;
+                fade*=smoothstep(start,start*1.6,axial);
+                float edge=1.-smoothstep(.25*width,width,across);
+                s.pool+=(tower?vec3(1.10,1.48,1.78):vec3(1.82,1.58,1.07))*(fade*edge);
+            }
+            continue;
+        }
         if(v.z< -100.) {
             if(wet) continue;
             if(v.z< -400.) {

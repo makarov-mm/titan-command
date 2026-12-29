@@ -202,6 +202,13 @@ void weather(inout Finish f,vec4 params,vec3 geometric,int m) {
         float ember=smoothstep(.80,.96,gouge)*smoothstep(.55,1.,damage)*(.6+.4*sin(scene.eye.w*5.+20.*grit));
         f.glow+=vec3(3.4,.75,.10)*(ember*.55);
     }
+    // A thin rain film catches skylight on roofs, armour and exposed steel.
+    // Avoid washing out windows, lamps, whitecaps and the ground material.
+    if(kind<=3 && kind!=2 && m!=16 && m!=254 && scene.front.z>.01) {
+        float rain=scene.front.z*smoothstep(.15,.91,geometric.y)*(.62+.38*f.grain);
+        f.rough=mix(f.rough,max(.16,f.rough*.55),rain);
+        f.base*=1.-.16*rain;
+    }
     // Accumulation on roofs and exposed machinery follows up-facing
     // geometry. Leave team paint legible and avoid covering the water.
     if(m!=16 && kind!=2 && kind<=3 && scene.weather.z>.04) {

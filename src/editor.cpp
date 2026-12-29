@@ -24,8 +24,10 @@ Rect control(int id) {
     }
 }
 Vec2 boardOrigin(const Client& c) { return {c.camera.width/c.scale()/2-644,c.camera.height/c.scale()/2-374}; }
-Vec2 project(Vec3 p) { return {chart.x+span*(.5f+p.x/1200),chart.y+span*(.5f+p.z/1200)}; }
-Vec3 unproject(Vec2 p) { return {((p.x-chart.x)/span-.5f)*1200,0,((p.y-chart.y)/span-.5f)*1200}; }
+Vec3 unproject(Vec2 p,const SectorMap& map) {
+    const float width=2*sectorLimit(map.compact);
+    return {((p.x-chart.x)/span-.5f)*width,0,((p.y-chart.y)/span-.5f)*width};
+}
 int plot(Arena arena,Vec3 p) {
     const auto& lots=coverFor(arena);
     for(int i=0;i<citySiteCount;++i) {
@@ -39,7 +41,7 @@ int plot(Arena arena,Vec3 p) {
 std::span<Vec3> markers(Client::Cartography& e) {
     if(e.mode==Starts) return e.draft.starts;
     if(e.mode==Drills) return e.draft.drills;
-    return e.draft.ore[e.layer];
+    return std::span<Vec3>{e.draft.ore[e.layer]}.first(e.draft.deposits());
 }
 void moveMarker(SectorMap& map,const Client::Cartography& e,Vec3 p) {
     if(e.mode==Starts) map.starts[e.selected]=p;
@@ -49,8 +51,9 @@ void moveMarker(SectorMap& map,const Client::Cartography& e,Vec3 p) {
 int nearest(Client::Cartography& e,Vec3 p) {
     const auto sites=markers(e);
     int found=-1;
-    float best=27;
+    float best=27*sectorLimit(e.draft.compact)/kLimit;
     for(int i=0;i<int(sites.size());++i) {
+        if(e.mode==Starts && !e.draft.hasPad(i)) continue;
         const float d=length(sites[i]-p);
         if(d<best) {best=d;found=i;}
     }
@@ -58,47 +61,76 @@ int nearest(Client::Cartography& e,Vec3 p) {
 }
 }
 
-void Client::Cartography::choose(Arena a) {
+void Client::Cartography::choose(Arena a,int compact) {
+    // Network sessions and missions identify a layout by its built-in ID.
+    // Modified files with a familiar filename are local skirmishes instead.
     chosenFile.clear();
-    if(!templates.empty()) {
-        auto stock=SectorMap::read(templates/mapFiles[int(a)]);
-        if(stock && stock->arena==a) {choice=*stock;return;}
-    }
-    choice=stockMap(a);
+    choice=stockMap(a,compact);
 }
+
 void Client::Cartography::scan() {
     library.clear();
-    if(user.empty()) return;
-    std::error_code ec;
-    fs::directory_iterator it(user,ec);
-    for(int n=0;!ec && it!=fs::directory_iterator{} && n<2048 && library.size()<256;it.increment(ec),++n) {
-        const auto& file=*it;
-        std::error_code err;
-        if(file.path().extension()!=".tcmap" || !fs::is_regular_file(file.symlink_status(err))) continue;
-        auto map=SectorMap::read(file.path());
-        if(map && Hud::supports(map->name)) library.push_back({*map,file.path()});
+    auto collect=[&](const fs::path& folder,bool installed) {
+        if(folder.empty()) return;
+        const auto first=library.size();
+        std::error_code ec;
+        fs::directory_iterator it(folder,ec);
+        for(int n=0;!ec && it!=fs::directory_iterator{} && n<2048 && library.size()-first<256;it.increment(ec),++n) {
+            const auto& file=*it;
+            std::error_code err;
+            if(file.path().extension()!=".tcmap" || !fs::is_regular_file(file.symlink_status(err))) continue;
+            auto map=SectorMap::read(file.path());
+            if(!map || !Hud::supports(map->name)) continue;
+            const bool stock=installed && file.path().filename()==stockFilename(*map) &&
+                             *map==stockMap(map->arena,map->compact);
+            library.push_back({std::move(*map),stock?fs::path{}:file.path()});
+        }
+        // Keep the original eight cards on page one. Additional stock maps
+        // follow by filename, including variants of the same landscape.
+        std::sort(library.begin()+first,library.end(),[](const Entry& a,const Entry& b) {
+            if(a.path.empty() && b.path.empty()) {
+                return stockIndex(a.data.arena,a.data.compact)<stockIndex(b.data.arena,b.data.compact);
+            }
+            return a.path<b.path;
+        });
+    };
+    collect(templates,true);
+    if(user!=templates) collect(user,false);
+    // Headless clients and installations with no readable maps can still play.
+    if(library.empty()) {
+        for(int i=0;i<int(Arena::Industrial);++i) library.push_back({stockMap(Arena(i)),{}});
+        for(int cap:{2,4}) library.push_back({stockMap(compactArena(cap),cap),{}});
+        for(int i=int(Arena::Industrial);i<arenaCount;++i) library.push_back({stockMap(Arena(i)),{}});
     }
-    std::sort(library.begin(),library.end(),[](const auto& a,const auto& b){return a.path<b.path;});
+    const auto match=std::find_if(library.begin(),library.end(),[&](const Entry& e){
+        return e.path==chosenFile && (!chosenFile.empty() || (e.data.arena==choice.arena && e.data.compact==choice.compact));
+    });
+    select(match==library.end()?0:int(match-library.begin()));
 }
+
+void Client::Cartography::select(int index) {
+    if(index<0 || index>=int(library.size())) return;
+    current=index;
+    swapPlayer=-1;
+    choice=library[index].data;
+    chosenFile=library[index].path;
+}
+
 void Client::Cartography::cycle(int direction) {
-    int index=int(choice.arena);
-    for(int i=0;i<int(library.size());++i) if(library[i].path==chosenFile) index=arenaCount+i;
-    const int total=arenaCount+int(library.size());
-    index=(index+direction+total)%total;
-    if(index<arenaCount) choose(Arena(index));
-    else {
-        const auto& e=library[index-arenaCount];
-        choice=e.data;chosenFile=e.path;
-    }
+    const int total=int(library.size());
+    if(total) select((current+direction+total)%total);
 }
+
 bool Client::Cartography::save(bool copy) {
     if(user.empty() || !draft.valid() || !Hud::supports(draft.name)) return false;
     std::error_code ec;
     fs::create_directories(user,ec);
     if(ec) return false;
     fs::path file=chosenFile;
-    if(copy || file.empty()) {
-        if(library.size()>=256) return false;
+    if(copy || !writable()) {
+        if(std::count_if(library.begin(),library.end(),[&](const Entry& e){
+            return !e.path.empty() && e.path.parent_path()==user;
+        })>=256) return false;
         // The user-facing title is never interpreted as a filesystem path.
         for(int i=1;i<=2048;++i) {
             file=user/("sector-"+std::to_string(i)+".tcmap");
@@ -152,18 +184,34 @@ bool Client::Cartography::edit(Vec3 point) {
     selected=-1;
     return true;
 }
+void Client::applyMapChoice() {
+    arenaChoice=charts.choice.arena;
+    const int cap=charts.choice.compact;
+    if(setup.compact==cap) return;
+    setup.compact=cap;
+    setup.positions=Skirmish{}.positions;
+    if(cap) {
+        const auto defaults=preset(cap,cap/2);
+        setup.players=cap;
+        setup.alliance=defaults.alliance;
+    }
+    resetNetworkSlots();
+}
 void Client::restart(bool demo) {
     charts.chosenFile=charts.activeFile;
-    reset(battle.arena,demo,battle.settings,&charts.active);
+    reset(battle.arena,demo,battle.rematch(),&charts.active);
 }
 std::string_view Client::mapTitle() const {
-    return charts.activeFile.empty()?t(maps[int(battle.arena)]):std::string_view(charts.active.name);
+    const auto& map=charts.active;
+    if(!charts.activeFile.empty()) return map.name;
+    if(map.compact) return t(map.name);
+    return map.name==titan::arenaCodes[int(battle.arena)]?t(maps[int(battle.arena)]):std::string_view(map.name);
 }
 void Client::openEditor() {
     auto& e=charts;
     e.draft=e.choice;
-    if(e.chosenFile.empty()) e.draft.name=std::string(t(maps[int(e.draft.arena)]))+" II";
-    e.layer=setup.players>2;
+    if(e.chosenFile.empty()) e.draft.name=std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II";
+    e.layer=setup.oreLayer();
     e.history.clear(); e.message=nullptr; e.discard=false;
     e.mode=Starts; e.selected=-1;
     panel=Panel::Editor;
@@ -191,7 +239,7 @@ void Client::editorKey(int k,bool ctrl) {
     if(k==VK_ESCAPE && e.selected>=0) {e.selected=-1;e.message=nullptr;return;}
     if(k==VK_ESCAPE) id=Leave;
     else if(ctrl && k=='Z') id=Undo;
-    else if(ctrl && k=='S') id=e.chosenFile.empty()?SaveCopy:SaveMap;
+    else if(ctrl && k=='S') id=e.writable()?SaveMap:SaveCopy;
     else if(k>='1' && k<='5') id=ToolBase+(k-'1');
     else if(k=='M') audio.mute(muted=!muted);
     if(id>=0) {
@@ -208,7 +256,7 @@ void Client::editorClick(Vec2 p,bool right) {
     e.discard=false;
     if(right) {e.selected=-1;return;}
     if(chart.contains(p)) {
-        const bool ok=e.edit(unproject(p));
+        const bool ok=e.edit(unproject(p,e.draft));
         if(!ok) e.message="Invalid position";
         audio.play(ok?Cue::Select:Cue::Invalid);
         return;
@@ -218,10 +266,10 @@ void Client::editorClick(Vec2 p,bool right) {
         e.selected=-1;
         switch(i) {
         case NameBox:typing=replaceName=true;break;
-        case Layer2:case Layer8:e.layer=i-Layer2;break;
+        case Layer2:case Layer8:if(e.draft.compact) return; e.layer=i-Layer2;break;
         case Leave:
             if(!confirm && (!e.history.empty() || e.draft.name!=(e.chosenFile.empty()?
-                std::string(t(maps[int(e.draft.arena)]))+" II":e.choice.name))) e.discard=true;
+                std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II":e.choice.name))) e.discard=true;
             else panel=Panel::Maps;
             break;
         case Undo:
@@ -232,7 +280,7 @@ void Client::editorClick(Vec2 p,bool right) {
             }
             break;
         case SaveMap:case SaveCopy:
-            if(i==SaveMap && e.chosenFile.empty()) return;
+            if(i==SaveMap && !e.writable()) return;
             if(e.save(i==SaveCopy)) {
                 arenaChoice=e.choice.arena;
                 panel=Panel::Maps;
@@ -265,20 +313,25 @@ void Client::drawEditor() {
     auto button=[&](int id,std::string_view title,bool hot=false) {
         auto r=control(id);
         const bool over=r.contains(mouse);
-        hud.rect(px(r),hot?gold:over?rgb(0x33484c):rgb(0x263033));
-        hud.outline(px(r),hot?gold:over?ice:border,s);
+        hud.rect(px(r),hot?chrome::primary(over):chrome::button(over));
         fit({r.x+10,r.y,r.w-20,r.h},19,title,hot?dark:white);
     };
     hud.rect({0,0,camera.width,camera.height},rgb(0x080c0f,199));
     hud.rect(px({0,0,1288,748}),paper);
     hud.outline(px({0,0,1288,748}),border,s);
-    hud.rect(px({0,0,162,4}),gold);
     hud.rect(px({710,0,1,748}),border);
     fit({30,7,450,44},22,std::string("TC  /  ")+std::string(t(maps[int(m.arena)])),ice,0);
-    const auto point=unproject(mouse);
+    const auto point=unproject(mouse,m);
+    const auto extent=sectorLimit(m.compact);
+    const auto scaleMap=span/(2*extent);
+    const auto project=[&](Vec3 p) {
+        return Vec2{chart.x+span*.5f+p.x*scaleMap,chart.y+span*.5f+p.z*scaleMap};
+    };
     const auto coord=snapBuild(Structure::Silo,point);
-    if(chart.contains(mouse)) fit({490,7,200,44},17,"X "+std::to_string(int(coord.x))+"   Z "+std::to_string(int(coord.z)),gold,1);
-    hud.image(px(chart),Hud::radarUV(m.arena),rgb(0xffffff));
+    if(chart.contains(mouse)) fit({490,7,200,44},17,"X "+std::to_string(int(coord.x))+"   Z "+std::to_string(int(coord.z)),chrome::hint,1);
+    auto uv=Hud::terrainUV(m.arena);
+    const float crop=.5f*(1.f-extent/kLimit);
+    hud.image(px(chart),{uv.x+crop*uv.w,uv.y+crop*uv.h,uv.w*extent/kLimit,uv.h*extent/kLimit},white);
     for(int i=1;i<12;++i) {
         const float gap=span*i/12;
         hud.rect(px({chart.x+gap,chart.y,1,span}),rgb(0xbad1d1,27));
@@ -288,8 +341,9 @@ void Client::drawEditor() {
     int hoverLot=e.mode==Lots && chart.contains(mouse)?plot(m.arena,point):-1;
     for(int i=0;i<citySiteCount;++i) {
         const auto& lot=lots[i];
+        if(std::abs(lot.center.x)+lot.half.x>extent || std::abs(lot.center.z)+lot.half.z>extent) continue;
         const Vec2 p=project(lot.center);
-        const float w=lot.half.x*span/1200,h=lot.half.z*span/1200;
+        const float w=lot.half.x*scaleMap,h=lot.half.z*scaleMap;
         const int west=lot.kind==CoverKind::EastApproach?i-1:i;
         const Rect r=px({p.x-w,p.y-h,w*2,h*2});
         const bool base=lot.kind==CoverKind::Local;
@@ -300,7 +354,7 @@ void Client::drawEditor() {
         hud.rect(r,ink);
         hud.outline(r,dark,s);
     }
-    for(int i=0;i<24;++i) {
+    for(int i=0;i<m.deposits();++i) {
         const auto p=xy(project(m.ore[e.layer][i]));
         const Ink ink=m.rich[e.layer][i]?rgb(0xd19cfa):gold;
         hud.circle(p,s*9,dark); hud.circle(p,s*7,ink);
@@ -313,10 +367,13 @@ void Client::drawEditor() {
         fit({p.x-10,p.y-10,20,20},14,std::string(1,char('A'+i)),white);
     }
     for(int i=0;i<maxPlayers;++i) {
+        if(!m.hasPad(i)) continue;
         const auto p=project(m.starts[i]);
-        const int count=e.layer?std::max(3,setup.players):2;
+        const int count=m.compact || e.layer==setup.oreLayer()?setup.players:e.layer?std::max(3,setup.players):2;
+        auto rules=setup;
+        if(count!=rules.players) rules=preset(count);
         int player=-1;
-        for(int j=0;j<count;++j) if(deploymentSeat(count,j)==i) player=j;
+        for(int j=0;j<count;++j) if(rules.startIndex(j)==i) player=j;
         const bool active=player>=0;
         hud.circle(xy(p),s*13,dark);
         hud.circle(xy(p),s*11,active?faction(setup.colors[player]):border);
@@ -328,7 +385,7 @@ void Client::drawEditor() {
         if(hover>=0) hud.ring(xy(project(markers(e)[hover])),15*s,2*s,white);
         if(e.selected>=0) {
             const auto p=xy(project(markers(e)[e.selected]));
-            hud.ring(p,17*s,2*s,gold);
+            hud.ring(p,17*s,2*s,chrome::hint);
             if(chart.contains(mouse)) {
                 const auto ghost=xy(project(coord));
                 auto preview=m;
@@ -342,21 +399,26 @@ void Client::drawEditor() {
     }
     hud.outline(px(chart),border,2*s);
     fit({734,17,380,46},29,t("Map editor"),white,0);
-    fit({1095,17,161,46},15,"TCMAP  /  01",dim,1);
+    fit({1095,17,161,46},15,m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
     fit({734,59,510,32},16,t("Map name"),ice,0);
     hud.rect(px(control(NameBox)),dark);
-    hud.outline(px(control(NameBox)),typing?gold:border,s);
-    fit({750,93,490,48},21,m.name+(typing?"_":""),typing?gold:white,0);
-    button(Layer2,"1 vs 1",e.layer==0);
-    button(Layer8,"3 - 8   /   "+std::string(t("Players")),e.layer==1);
+    hud.outline(px(control(NameBox)),typing?chrome::hint:border,s);
+    fit({750,93,490,48},21,m.name+(typing?"_":""),typing?chrome::hint:white,0);
+    if(m.compact) {
+        fit(control(Layer2),19,m.compact==2?"1 vs 1":"2 vs 2",white);
+        const auto meters=std::to_string(int(2*extent));
+        fit(control(Layer8),19,meters+" x "+meters+" m",ice);
+    } else {
+        button(Layer2,"1 vs 1",e.layer==0);
+        button(Layer8,"3 - 8   /   "+std::string(t("Players")),e.layer==1);
+    }
     const Ink colors[]={palette[0],rgb(0x72e7c2),gold,rgb(0xd19cfa),ice};
     for(int i=0;i<5;++i) {
         const auto r=control(ToolBase+i);
         const bool hot=e.mode==i;
         const auto ink=colors[i];
-        hud.rect(px(r),hot?rgb(0x354549):r.contains(mouse)?rgb(0x2c363a):rgb(0x222b2e));
-        if(hot) hud.rect(px({r.x,r.y,4,r.h}),ink);
-        fit({r.x+9,r.y,40,r.h},16,"0"+std::to_string(i+1),ink);
+        hud.rect(px(r),hot?chrome::selected:chrome::button(r.contains(mouse)));
+        fit({r.x+9,r.y,40,r.h},16,"0"+std::to_string(i+1),chrome::hint);
         fit({r.x+61,r.y,400,r.h},19,t(labels[i]),hot?white:light,0);
         const auto p=xy({r.x+r.w-26,r.y+r.h*.5f});
         if(i==1 || i==4) hud.rect({p.x-6*s,p.y-6*s,12*s,12*s},ink);
@@ -367,11 +429,11 @@ void Client::drawEditor() {
     fit({734,478,522,30},18,t(hint),invalid || e.message?red:ice,0);
     fit({734,511,522,23},15,t("Right-click to cancel"),dim,0);
     button(Undo,std::string(t("Undo"))+"    /    Ctrl + Z");
-    if(e.chosenFile.empty()) {
+    if(!e.writable()) {
         hud.rect(px(control(SaveMap)),dark);
         fit(control(SaveMap),16,t("Read only"),dim);
     } else button(SaveMap,t("Save changes"),true);
-    button(SaveCopy,t("Save as new"),e.chosenFile.empty());
+    button(SaveCopy,t("Save as new"),!e.writable());
     button(Leave,t(e.discard?"Discard changes?":"Back"),e.discard);
 }
 } // namespace tc

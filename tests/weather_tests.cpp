@@ -35,6 +35,21 @@ void fronts(Arena arena) {
     } else if(arena!=Arena::Desert) {
         check(peak.rain>.5f && peak.water>.4f && peak.snow==0,"rain front");
     } else check(peak.water==0 && peak.snow==0 && peak.rain==0,"wet desert");
+
+    const auto second=weatherAt(arena,179*tickRate);
+    const bool shower=arena==Arena::Autumn || arena==Arena::Flooded || arena==Arena::Archipelago;
+    check((second.rain>.3f)==shower,"second regional rain band");
+    for(int tick=0;tick<600*tickRate;tick+=31) {
+        const auto clear=weatherAt(arena,tick,WeatherMode::Clear);
+        const auto rain=weatherAt(arena,tick,WeatherMode::Rain);
+        const auto snow=weatherAt(arena,tick,WeatherMode::Snow);
+        check(clear.sun==1 && clear.rain==0 && clear.water==0 && clear.snowfall==0 && clear.snow==0,
+              "clear preset changed to precipitation");
+        check(rain.rain>=.6f && rain.rain<=1 && rain.water>=.7f && rain.water<=1 &&
+              rain.snow==0 && rain.snowfall==0,"rain preset dried out or froze");
+        check(snow.snowfall>=.6f && snow.snowfall<=1 && snow.snow>=.7f && snow.snow<=1 &&
+              snow.rain==0 && snow.water==0,"snow preset thawed");
+    }
 }
 
 void drainage() {
@@ -59,6 +74,24 @@ void drainage() {
         }
     }
     check(paved>100 && sea>100 && mud>100,"insufficient surface coverage");
+}
+
+void forecast() {
+    Skirmish rules;
+    check(rules.weatherMode==WeatherMode::Dynamic,"forecast default");
+    rules.weatherMode=WeatherMode::Count;
+    check(!rules.valid(),"invalid forecast accepted");
+    Battle b;
+    for(auto mode:{WeatherMode::Rain,WeatherMode::Snow,WeatherMode::Clear}) {
+        rules.weatherMode=mode;
+        b.reset(Arena::Pier,rules);
+        for(int tick=0;tick<5;++tick) {
+            const auto w=weatherAt(Arena::Pier,tick,mode);
+            check(b.ticks==tick && b.weather.snow==w.snow && b.weather.rain==w.rain &&
+                  b.weather.water==w.water && b.weather.clouds==w.clouds,"match ignored forecast");
+            b.step();
+        }
+    }
 }
 
 void prints(Client& c) {
@@ -89,13 +122,17 @@ void particles(Client& c) {
     auto& b=c.battle;
     c.camera.resize(1920,1080);
     c.camera.focus={};
-    const auto draw=[&](Arena arena,int second) {
+    const auto draw=[&](Arena arena,int second,WeatherMode mode=WeatherMode::Dynamic) {
         b.arena=arena;
         b.time=float(second);
-        b.weather=weatherAt(arena,second*tickRate);
+        b.weather=weatherAt(arena,second*tickRate,mode);
         c.frame.sprites.clear();
         c.drawWeather(b,c.camera);
-        check(c.frame.sprites.size()<=2800*6+80*12,"weather vertex budget");
+        check(c.frame.sprites.size()<=(2480+240+48+160)*6,"weather vertex budget");
+    };
+    const auto has=[&](Sprite kind) {
+        return std::any_of(c.frame.sprites.begin(),c.frame.sprites.end(),
+            [&](const auto& v){ return int(v.kind)==int(kind); });
     };
     std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(1));
     draw(Arena::Wind,76);
@@ -107,25 +144,38 @@ void particles(Client& c) {
         check(length(c.frame.sprites[i].position-vertices[i].position)<.001f,"weather advanced on pause");
     draw(Arena::Jungle,76);
     check(c.frame.sprites.size()>1200,"no rain");
+    draw(Arena::Autumn,0);
+    check(has(Sprite::Chip) && has(Sprite::Gas),"missing autumn leaf litter or low mist");
+    c.camera.resize(3440,1440);
+    c.camera.focus={530,0,0};
+    draw(Arena::Pier,0,WeatherMode::Rain);
+    check(has(Sprite::Streak) && has(Sprite::Ring),"missing rain impacts at sea");
+    draw(Arena::Pier,0,WeatherMode::Clear);
+    check(!has(Sprite::Streak) && !has(Sprite::Ring),"rain persisted under clear skies");
+    c.camera.focus={};
+    c.camera.resize(1920,1080);
     bool litter=false;
     for(int sec=0;sec<40 && !litter;++sec) {
         draw(Arena::Desert,sec);
-        litter=!c.frame.sprites.empty();
+        litter=has(Sprite::Chip);
     }
     check(litter,"no wind-blown debris");
     std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(0));
     draw(Arena::Wind,76);
     check(c.frame.sprites.empty(),"weather revealed a hidden area");
+    draw(Arena::Flooded,77);
+    check(c.frame.sprites.empty(),"rain or mist revealed a hidden area");
 }
 }
 
 int main() try {
     for(int i=0;i<titan::arenaCount;++i) fronts(titan::Arena(i));
     drainage();
+    forecast();
     auto client=std::make_unique<tc::Client>();
     prints(*client);
     particles(*client);
-    std::cout<<"Six weather cycles, snow and thaw, traction, footprints, debris and fog verified.\n";
+    std::cout<<"Regional weather cycles, presets, runoff, traction, prints, spray and fog verified.\n";
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<e.what()<<'\n';

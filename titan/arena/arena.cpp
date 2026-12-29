@@ -4,6 +4,7 @@
 #include "core/random.hpp"
 #include "arena/terrain.hpp"
 #include "arena/district.hpp"
+#include "arena/street.hpp"
 #include "world/materials.hpp"
 #include "world/world.hpp"
 
@@ -73,6 +74,15 @@ std::string_view stencil(char glyph) {
 }
 
 struct Yard : MeshBuilder {
+    std::array<Vec3,2>* vents=nullptr;
+    void shattered(Vec3 local) {
+        if(!vents) return;
+        const auto p=transformPoint(transform,local);
+        auto& a=(*vents)[0];
+        auto& b=(*vents)[1];
+        if(a.y==0) a=p;
+        else if(length(p-a)>6.f && (b.y==0 || length(p-a)>length(b-a))) b=p;
+    }
     void paint(Vec3 tint, M m = M::PaintedMetal) { color = tinted(m, tint); }
     void use(M m) { color = tinted(m); }
     void rod(Vec3 a, Vec3 b, float radius, int n = 6) { cylinder(a, b, radius, radius, n, false); }
@@ -195,9 +205,11 @@ void deck(WorldData& w,Arena arena) {
         }
     }
 
+    // Rural roads keep only the asphalt and its painted traffic lanes.
+    if(arena==Arena::Autumn || arena==Arena::Archipelago || arena==Arena::Breadbasket) return;
     Yard p;
     const Mat4 plane = Mat4::fromBasis(right, -out, up, {});
-    const float roadX=13.f*int(arena), roadZ=9.f*int(arena);
+    const float roadX=13.f*int(arena), roadZ=roadOffsetZ(arena);
     const auto crane=plane*Mat4::translation({roadX,0,0});
     const auto junction=plane*Mat4::translation({roadX,-roadZ,0});
     constexpr Vec3 oldWhite{.36f,.345f,.298f};
@@ -649,8 +661,14 @@ void clearing(Yard&,Arena,const Cover&,int);
 void fieldCrossing(Yard&,Arena,const Cover&,int);
 void viaduct(Yard&,Arena,const Cover&,int);
 void installation(Yard&,Arena,const Cover&,int,bool);
+bool grove(Yard&,Arena,const Cover&,int);
+void localLandmark(Yard&,Arena,const Cover&,int);
+#include "cliffs.inc"
+
 void shelters(WorldData& w,Arena arena) {
+    escarpments(w,arena);
     const district::District buildings(w,arena);
+    district::streetFurniture(w,arena);
     int id=0;
     for (const Cover& c : coverFor(arena)) {
         Yard site;
@@ -661,6 +679,7 @@ void shelters(WorldData& w,Arena arena) {
             for(int stage=0;stage<4;++stage) {
                 Yard layer;
                 if(c.kind==CoverKind::Tenement) {
+                    if(stage==1 || stage==2) layer.vents=&lot.vents[stage-1];
                     if(stage<3) tenement(layer,arena,c,id,stage);
                     else clearing(layer,arena,c,id);
                     if(!stage) district::billboard(layer,arena,c,id);
@@ -670,7 +689,12 @@ void shelters(WorldData& w,Arena arena) {
             }
             continue;
         }
-        if(!buildings.draw(site,arena,c,id)) {
+        if(buildings.draw(site,arena,c,id)) {
+            chunk(w,site);
+            continue;
+        }
+        if(arena>=Arena::Industrial) localLandmark(site,arena,c,id);
+        else if(!grove(site,arena,c,id)) {
             if (arena!=Arena::Pier) installation(site,arena,c,id,true);
             else if (c.half.y>=6) shed(w,site,id,c,true);
             else stack(site,id,c,true);
@@ -1274,6 +1298,7 @@ void bluff(WorldData& w, Vec3 base, float facing, float width, float depth, floa
 }
 
 #include "nature.inc"
+#include "biomes.inc"
 #include "city.inc"
 #include "water.inc"
 
@@ -1605,6 +1630,10 @@ void coast(WorldData& w) {
 
 } // namespace
 
+const std::vector<Cover>& cliffsFor(Arena arena) {
+    return cliffPlan(arena).sections;
+}
+
 const Layout& coverFor(Arena arena) {
     return hasTerrain(arena)?terrainFor(arena).cover:layouts[std::size_t(arena)];
 }
@@ -1618,7 +1647,8 @@ void buildArena(WorldData& world,Arena arena) {
         return;
     }
     deck(world,arena);
-    perimeter(world);
+    vergeGrowth(world,arena);
+    if(arena<Arena::Industrial) perimeter(world);
     shelters(world,arena);
     if (arena!=Arena::Pier) {
         surroundings(world,arena);

@@ -388,10 +388,14 @@ void checkControls(Client& c,Arena map) {
     c.key(VK_TAB,false,false);
     require(!c.battle.autoplay[0] && c.selected.size()==6,"return to manual");
     c.key(VK_F2,false,false);
-    click(c,buttonCenter(c,Change+(int(map)+1)%arenaCount));
+    const auto nextMap=Arena((int(map)+1)%arenaCount);
+    const int card=stockIndex(nextMap,0);
+    if(card/Client::Cartography::pageSize!=c.charts.current/Client::Cartography::pageSize)
+        click(c,buttonCenter(c,PageForward));
+    click(c,buttonCenter(c,Change+card%Client::Cartography::pageSize));
     require(c.panel==Panel::Maps && c.battle.arena==map,"previewing another arena preserves match");
     click(c,buttonCenter(c,StartMatch));
-    require(c.battle.arena!=map && c.battle.ticks==0 && c.staging,"switch arena");
+    require(c.battle.arena==nextMap && c.battle.ticks==0 && c.staging,"switch arena");
 }
 void harvesterRectangles(Client& c) {
     c.reset(Arena::Pier);
@@ -1252,9 +1256,12 @@ void navalOrders(Client& c,Arena arena) {
     click(c,c.camera.screen(centerOfUnit(boat)));
     require(c.selected.size()==1 && c.selected.front()==boat.id,"select boat");
     c.key('B',false,false);
-    click(c,c.mini({0,0,50}),1);
-    require(c.notice=="Water route only" && boat.path.empty(),"minimap rejects landing a ship");
     const auto side=titan::coasts[int(arena)].side;
+    // The central lane is navigable on the flooded and island maps.
+    const Vec3 inland{-345*side,0,50};
+    require(titan::waterDepth(arena,inland)<-10,"dry inland order fixture");
+    click(c,c.mini(inland),1);
+    require(c.notice=="Water route only" && boat.path.empty(),"minimap rejects landing a ship");
     click(c,c.mini({side*555,0,-265}),1);
     require(!boat.path.empty(),"minimap sea move");
 }
@@ -1356,5 +1363,5 @@ int main() {
     captureAndInput(c);
     blueprintTest(c);
     closingBlast(c);
-    std::cout << "Input checks passed on six arenas at three sizes.\n";
+    std::cout << "Input checks passed on twelve arenas at three sizes.\n";
 }

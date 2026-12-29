@@ -11,7 +11,10 @@ inline constexpr unsigned rate=48000;
 using Samples=std::vector<std::int16_t>;
 struct Recordings {
     Samples engine, tracks, hydraulic;
+    // A nonempty clip fully replaces the corresponding procedural cue.
+    std::array<Samples,unsigned(Cue::Count)> effects{};
 };
+void loadEffects(const std::filesystem::path& assets,Recordings& recordings);
 
 struct Voice {
     Cue cue{};
@@ -20,6 +23,7 @@ struct Voice {
     unsigned delay{};
     float echoLeft{}, echoRight{}, filtered{};
     unsigned offset{};
+    float rainBand{}, drop{}, phase{}, frequency{};
     float sample(const Recordings& recordings);
 };
 

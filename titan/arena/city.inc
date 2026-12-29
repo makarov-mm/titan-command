@@ -26,8 +26,11 @@ void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) 
     const auto base=yaw({c.center.x,0,c.center.z},(across?0.f:.5f)*pi+plan.index(2)*pi);
     const float x=std::max(c.half.x,c.half.z)-.93f,z=std::min(c.half.x,c.half.z)-1.04f;
     const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
-    const bool office=tower && plan.chance(.58f),brick=!tower && plan.chance(.46f);
-    const Vec3 stone=arena==Arena::Polar?Vec3{.63f,.67f,.69f}:Vec3{.63f,.58f,.47f};
+    const bool office=tower && plan.chance(arena==Arena::Concrete?.87f:.58f);
+    const bool brick=!tower && plan.chance(arena==Arena::Industrial?.88f:.46f);
+    const Vec3 stone=arena==Arena::Polar?Vec3{.63f,.67f,.69f}:
+        arena==Arena::Flooded?Vec3{.39f,.48f,.415f}:arena==Arena::Concrete?Vec3{.47f,.49f,.53f}:
+        arena==Arena::Archipelago?Vec3{.84f,.794f,.67f}:Vec3{.63f,.58f,.47f};
     const Vec3 wall=(brick?Vec3{.46f,.19f,.113f}:lerp(stone,steel,plan.range(.04f,.59f)))*(1-.18f*damage);
     const Vec3 accents[]{navy,{.45f,.148f,.061f},{.08f,.28f,.26f},{.57f,.36f,.118f}};
     const Vec3 trim=accents[plan.index(4)];
@@ -92,6 +95,9 @@ void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) 
                     b.paint(ink,M::DarkMetal);
                     b.rect({u,y+sill+h,.035f},w+.085f,h+.092f);
                     if(shattered) {
+                        b.shattered({u,y+sill+h,.67f});
+                        b.paint(ink*.52f,M::ConcreteDark);
+                        b.rect({u,y+sill+1.94f*h,.145f},w,.19f*h);
                         b.paint(steel*.63f);
                         b.beam({u-w,y+sill,.08f},{u+w,y+sill+h*1.5f,.5f},.069f,.08f);
                         continue;
@@ -181,10 +187,13 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
     const bool hotel=id%3==0,polar=arena==Arena::Polar,jungle=arena==Arena::Jungle;
     const Vec3 clay{.54f,.195f,.098f};
     const auto facade=id%3==1?M::FacadeBrick:M::FacadeConcrete;
-    const Vec3 concrete=polar?Vec3{.56f,.60f,.61f}:Vec3{.46f,.432f,.348f};
+    const Vec3 concrete=polar?Vec3{.56f,.60f,.61f}:
+        arena==Arena::Flooded?Vec3{.29f,.38f,.34f}:arena==Arena::Concrete?Vec3{.45f,.48f,.53f}:
+        arena==Arena::Archipelago?Vec3{.69f,.62f,.55f}:Vec3{.46f,.432f,.348f};
     const Vec3 wall=lerp(concrete,clay,id%4==0?.92f:rng.range(.11f,.41f))*(1-.23f*damage);
     const Vec3 enamelBand=hotel?Vec3{.045f,.35f,.34f}:id%2?Vec3{.71f,.275f,.044f}:Vec3{.132f,.186f,.235f};
-    const auto floorColor=polar?Vec3{.486f,.553f,.626f}:Vec3{.123f,.127f,.122f};
+    const auto floorColor=polar?Vec3{.486f,.553f,.626f}:
+        arena==Arena::Archipelago?Vec3{.068f,.19f,.17f}:Vec3{.123f,.127f,.122f};
     const float x=h.x-.86f,z=h.z-.86f;
     const int nx=std::clamp(int(x*.51f),4,8),nz=std::clamp(int(z*.51f),4,8);
     const float dx=2*x/nx,dz=2*z/nz;
@@ -242,7 +251,13 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
                         b.paint(wall*.89f,facade);
                         b.box({-.31f,rise*.52f,.14f},{.79f,rise*.42f,.11f});
                     }
-                    if(rng.chance(.7f)) {
+                    if(damage && (i*3+j*5+k+side)%5<damage) {
+                        b.shattered({.12f,rise*.55f,.81f});
+                        b.paint(ink,M::ConcreteDark);
+                        b.rect({.33f,rise*.5f+.31f,-.16f},r-.39f,(rise-1.42f)*.5f);
+                        b.paint(steel*.48f,M::DarkMetal);
+                        b.beam({-.41f,1.02f,.16f},{.58f,rise-.46f,.55f},.062f,.068f);
+                    } else if(rng.chance(.7f)) {
                         b.paint(ink,rng.chance(.18f)?M::DarkMetal:M::WindowGlass);
                         b.rect({.33f,rise*.5f+.31f,-.16f},r-.39f,(rise-1.42f)*.5f);
                         b.paint(steel*.52f);
@@ -292,7 +307,7 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
             b.paint(steel);
             for (int l=-2;l<3;++l) b.box({px,top+1.02f,pz+l*.49f},{1.18f,.051f,.071f});
         }
-        if(!damage && jungle && rng.chance(.24f)) {
+        if(!damage && (jungle || arena==Arena::Archipelago) && rng.chance(.24f)) {
             fronds(b,{px,roof+.5f,pz},rng.range(1.7f,3.8f),7,3,rng);
             if(i%3==0) canopy(b,{px,roof+.7f,pz},rng.range(1.7f,3.3f),rng,34);
         }

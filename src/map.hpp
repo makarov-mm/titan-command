@@ -12,18 +12,38 @@ namespace tc {
 struct SectorMap {
     titan::Arena arena{};
     std::string name;
+    int compact{};
+    int capacity() const { return compact?compact:8; }
+    int deposits() const { return compact?4+2*compact:24; }
+    bool hasPad(int i) const { return !compact || i==0 || i==4 || (compact==4 && (i==1 || i==5)); }
     std::array<titan::Vec3,8> starts{};
     std::array<titan::Vec3,5> drills{};
     std::array<std::array<titan::Vec3,24>,2> ore{};
     std::array<std::array<bool,24>,2> rich{};
     std::bitset<std::tuple_size_v<titan::Layout>> altered;
+    bool operator==(const SectorMap&) const = default;
     bool valid() const;
     bool save(const std::filesystem::path&) const;
     static std::optional<SectorMap> read(const std::filesystem::path&);
 };
-SectorMap stockMap(titan::Arena arena);
+constexpr float sectorLimit(int compact) {
+    return compact==2?300.f:compact==4?400.f:titan::kLimit;
+}
+constexpr titan::Arena compactArena(int compact) {
+    return compact==2?titan::Arena::Canyon:titan::Arena::Jungle;
+}
+// Stable file order and room IDs. Slots 6 and 7 belong to the compact sectors.
+constexpr int stockIndex(titan::Arena arena,int compact) {
+    return compact?6+(compact==4):int(arena)+(arena>=titan::Arena::Industrial?2:0);
+}
+inline constexpr int compactPads[]{0,4,1,5};
+SectorMap stockMap(titan::Arena arena,int compact=0);
 int deploymentSeat(int players,int slot);
 inline constexpr const char* mapFiles[]={"pier.tcmap","canyon.tcmap","polar.tcmap",
-    "jungle.tcmap","wind.tcmap","desert.tcmap"};
+    "jungle.tcmap","wind.tcmap","desert.tcmap","industrial.tcmap","autumn.tcmap",
+    "flooded.tcmap","concrete.tcmap","breadbasket.tcmap","archipelago.tcmap"};
 static_assert(std::size(mapFiles)==int(titan::Arena::Count));
+inline const char* stockFilename(const SectorMap& map) {
+    return map.compact==2?"cut.tcmap":map.compact==4?"basin.tcmap":mapFiles[int(map.arena)];
+}
 }

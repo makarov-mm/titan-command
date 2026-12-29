@@ -28,6 +28,16 @@ void Battle::updateSight() {
     std::array<unsigned char,maxPlayers> friends{};
     for(int a=0;a<settings.players;++a)for(int b=0;b<settings.players;++b)
         if(allied(a,b)) friends[a]|=static_cast<unsigned char>(1<<b);
+    // A fallen commander still shares the surviving allies' sensors. Only
+    // after the entire alliance falls can they observe the other armies.
+    if(winner<0 && settings.players>2) {
+        unsigned living=0;
+        for(int p=0;p<settings.players;++p) if(!defeated[p]) living|=1u<<p;
+        unsigned char viewers=0;
+        for(int p=0;p<settings.players;++p) if(!(friends[p]&living))
+            viewers|=static_cast<unsigned char>(1u<<p);
+        if(viewers) for(auto& mask:friends) mask|=viewers;
+    }
     const auto jam=[&](int owner,Vec3 p,float radius) {
         disk(interference,p,radius,static_cast<unsigned char>(~friends[owner]));
     };
@@ -113,6 +123,19 @@ void Battle::updateSight() {
     if(active) for(int i=0;i<sightCells;++i) {
         interference[i]&=static_cast<unsigned char>(~close[i]);
         current[i]&=static_cast<unsigned char>(~interference[i]);
+    }
+    // Shared terrain extends beyond a compact battlefield. Keep those
+    // margins dark even when a drill reveals an entire sector.
+    if(settings.compact) {
+        const int inset=int(std::round((titan::kLimit-sectorLimit(settings.compact))/pitch));
+        for(int row=0;row<N;++row) {
+            auto begin=current.begin()+row*N;
+            if(row<inset || row>=N-inset) std::fill_n(begin,N,std::uint8_t{});
+            else {
+                std::fill_n(begin,inset,std::uint8_t{});
+                std::fill_n(begin+N-inset,inset,std::uint8_t{});
+            }
+        }
     }
     if(!sight.empty()) for(int i=0;i<sightCells;++i) {
         unsigned lost=sight[i]&~current[i];

@@ -123,6 +123,10 @@ Line Radio::pick(const Unit& u,Call call) {
         case Call::Stop:return CrewStop;
         case Call::Attack:return choose({sub?CrewTorpedo:CrewTarget,CrewFire,sub?CrewTarget:CrewAttack});
         case Call::AttackMove:if(u.range>0) return CrewAdvance; break;
+        case Call::Move:
+            if(u.range>0 && u.hurt>0 && u.hp<=.55f*u.maxHp && !u.path.empty() &&
+               lengthSq(u.path.back()-u.pos)>18*18) return choose({CrewPullBack,CrewCover});
+            break;
         case Call::Mine:return CrewMine;
         case Call::Pack:return CrewPack;
         case Call::Deploy:return u.role==Role::Crawler?CrewBase:u.role==Role::BunkerTruck?CrewBunker:CrewDeploy;
@@ -163,7 +167,7 @@ Line Radio::reply(const Unit& u,Call call,float now) {
 
 Line Radio::report(Line line,Report event,float now) {
     // Drop stale reports instead of building a narration queue in a firefight.
-    constexpr float spacing[]{1.9f,12.f,7.f,28.f,7.f,4.f};
+    constexpr float spacing[]{1.9f,12.f,7.f,28.f,7.f,4.f,24.f,14.f};
     static_assert(std::size(spacing)==int(Report::Count));
     if(line==Line::Count || event==Report::Count || now<quietUntil || now<nextReport[int(event)])
         return Line::Count;
@@ -185,7 +189,7 @@ Line Radio::construction(Structure site) {
 
 Line Radio::dispatch(Line line,float now) {
     // These are actionable events even when a unit has just replied.
-    if(line<Line::BuildHQ || line>=Line::Count) return Line::Count;
+    if(line<Line::BuildHQ || line>Line::MissionLoss) return Line::Count;
     if(line==Line::FundsLow) {
         if(now<nextFunds) return Line::Count;
         nextFunds=now+10.f;
@@ -219,10 +223,33 @@ Line Radio::observe(const Battle& b,float now) {
         if(u.team || u.hp<=0) continue;
         auto& state=watches[u.id];
         const bool first=!state.seen;
-        state.seen=b.ticks;
         const bool low=u.hp<=(speaker(u)==Speaker::Machine?.30f:.50f)*u.maxHp;
-        if(low && !state.critical && u.hurt>0) offer(pick(u,Call::Hurt),Report::Damage);
+        bool surrounded=false;
+        if(speaker(u)==Speaker::Crew && u.range>0) {
+            // Evaluate only crews actually taking fire. Require three visible
+            // armed attackers, with at least two on opposite sides.
+            if(u.hurt>.05f) {
+                int count=0;
+                Vec3 firstDir{};
+                bool opposite=false;
+                for(const auto& v:b.units) {
+                    const auto d=v.pos-u.pos;
+                    if(b.allied(0,v.team) || v.range<=0 || lengthSq(d)>65*65 || lengthSq(d)<1 ||
+                       !b.canSeeUnit(0,v)) continue;
+                    if(!count++) firstDir=normalize(d);
+                    else if(dot(firstDir,normalize(d))<-.42f) opposite=true;
+                    if(count>=3 && opposite) { surrounded=true; break; }
+                }
+            }
+            if(surrounded && !state.surrounded)
+                offer(ringCycle++%2?Line::CrewFlank:Line::CrewRing,Report::Encircled);
+            if(b.ticks-u.lastKillTick<6 && u.lastKillTick>state.seen)
+                offer(killCycle++%2?Line::CrewClear:Line::CrewKill,Report::Kill);
+        }
+        state.surrounded=surrounded;
+        if(!surrounded && low && !state.critical && u.hurt>0) offer(pick(u,Call::Hurt),Report::Damage);
         state.critical=low;
+        state.seen=b.ticks;
         if(u.role==Role::Carrier) {
             const bool carrying=!u.passengers.empty();
             const auto* pad=b.building(u.repairPad);

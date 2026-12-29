@@ -15,11 +15,19 @@ public:
     void setColors(Frame& frame, const Battle& battle) const;
     void draw(Frame& frame, const titan::WorldData& world, const Battle& battle, const Camera& camera) const;
     void drawUnit(Frame& frame, const titan::WorldData& world, const Unit& unit,
-                  Arena arena, float time, bool fine=true) const;
+                  Arena arena, float time, bool fine=true, Doctrine doctrine=Doctrine::Standard) const;
     void preview(Frame& frame, Structure type, Vec3 pos, bool valid, float yaw=0.f) const;
 
 private:
     art::Outpost outpost;
+    // The paint roles are resolved at draw time, so every player shares
+    // these meshes, including the new owner of a captured building.
+    struct Fittings {
+        std::array<titan::MeshRange,int(Structure::Count)> sites{};
+        titan::MeshRange tracks{};
+    } foundry, convoy;
+    titan::MeshRange flywheel{}, generator{}, fieldKit{}, deployedBay{};
+    void buildFittings(titan::WorldData& world);
     art::Assembly depotModels[2]{};
     titan::MeshRange concreteShard;
     void buildDepot(titan::WorldData& world);

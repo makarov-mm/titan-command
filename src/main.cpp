@@ -12,6 +12,7 @@
 #include <psapi.h>
 #include "graphics.hpp"
 #include "pointer.hpp"
+#include "duel_probe.hpp"
 
 namespace {
 using namespace tc;
@@ -110,7 +111,8 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_KILLFOCUS:
             mouse.release();
             c->cancelDrag();
-            if(c->playing() && !c->battle.autoplay[0]) c->panel=Panel::Pause;
+            c->closeChat();
+            if(!c->networked && c->panel==Panel::None && c->playing() && !c->battle.autoplay[0]) c->panel=Panel::Pause;
             return 0;
         case WM_CAPTURECHANGED: c->cancelDrag(); return 0;
         case WM_KEYDOWN:
@@ -179,7 +181,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     const auto wnd=window.get();
     auto& c=*client;
     gpuLog("Building HUD atlas");
-    Renderer renderer(wnd,root,c.hud.makeAtlas(root),opts.graphics);
+    Renderer renderer(wnd,root,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
     WindowState state{&c,{},{}};
@@ -193,10 +195,11 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         ShowWindow(wnd,SW_SHOWNORMAL);
         state.sync(wnd);
     }
+    DuelProbe probe;
+    if(opts.duelProbe>=0) probe.begin(c,opts.duelProbe,opts.coopProbe,opts.migrationProbe);
     ScreenshotCapture screenshots;
     HCURSOR lastCursor{};
     auto prev=Clock::now();
-    double accumulator=0;
     int frames=0;
     auto benchStart=prev;
     while(!c.quit) {
@@ -207,12 +210,21 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             DispatchMessageW(&msg);
         }
         if(c.quit) break;
+        if(opts.duelProbe>=0 && probe.frame(wnd,c)) break;
         if(!opts.smoke) state.sync(wnd);
         RECT rect;
         GetClientRect(wnd,&rect);
         if(IsIconic(wnd) || rect.right==0 || rect.bottom==0) {
-            WaitMessage();
-            prev=Clock::now();
+            // A minimized duel still owes its opponent the next simulation turn.
+            if(c.networked) {
+                MsgWaitForMultipleObjectsEx(0,nullptr,1000/tickRate,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                const auto now=Clock::now();
+                c.advanceFrame(std::min(.15f,std::chrono::duration<float>(now-prev).count()));
+                prev=now;
+            } else {
+                WaitMessage();
+                prev=Clock::now();
+            }
             continue;
         }
         c.camera.resize(float(rect.right),float(rect.bottom));
@@ -221,7 +233,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         float elapsed=std::min(.15f,std::chrono::duration<float>(now-prev).count());
         prev=now;
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
-        if(c.panel==Panel::None && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
+        if(c.panel==Panel::None && !c.chatting && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
             float x=float(down('D')||down(VK_RIGHT))-float(down('A')||down(VK_LEFT));
             float y=float(down('S')||down(VK_DOWN))-float(down('W')||down(VK_UP));
             const auto edge=edgeScroll(c);
@@ -229,12 +241,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             if(!y) y=edge.y;
             c.camera.scroll({x,y},elapsed*(c.profile.prefs.panSpeed*.01f),down(VK_SHIFT));
         }
-        c.update(elapsed);
-        accumulator=c.playing()?accumulator+elapsed:0.;
-        while(accumulator>=1./tickRate && c.playing()) {
-            c.tick();
-            accumulator-=1./tickRate;
-        }
+        c.advanceFrame(elapsed);
         c.compose();
         if(state.pointer.locked()) drawPointer(c);
         const auto activeCursor=state.pointer.locked()?nullptr:gameCursor(c);
@@ -245,8 +252,11 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             if(GetCursorPos(&pt) && WindowFromPoint(pt)==wnd &&
                ScreenToClient(wnd,&pt) && PtInRect(&rect,pt)) SetCursor(activeCursor);
         }
-        screenshots.draw(c,renderer,root);
-        if(opts.smoke) {
+        if(const auto file=opts.duelProbe>=0?probe.capture(c):nullptr) {
+            if(renderer.draw(c.frame,fs::current_path()/file)!=DrawResult::Presented)
+                throw std::runtime_error("Cannot capture connection panel");
+        } else screenshots.draw(c,renderer,root);
+        if(opts.smoke && opts.duelProbe<0) {
             if(++frames==5) benchStart=Clock::now();
             if(frames==opts.smoke) {
                 if(opts.benchmark) {
@@ -262,6 +272,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
                 SetWindowPos(wnd,nullptr,0,0,1024,640,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         }
     }
+    if(c.networked && c.duel->ready) c.duel->leave();
     if(opts.smoke && !hasFrame()) throw std::runtime_error("No frame was presented");
     return 0;
 }
@@ -282,7 +293,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
         auto opts=arguments();
         const bool interactive=opts.capture.empty() && !opts.smoke;
         const auto filePath=Profile::defaultPath();
-        startLog(root,filePath.parent_path(),interactive);
+        startLog(opts.duelProbe>=0?fs::current_path():root,filePath.parent_path(),interactive);
         if(interactive) {
             Profile profile;
             profile.read(filePath);

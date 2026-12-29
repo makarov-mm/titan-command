@@ -189,6 +189,26 @@ void garrisonOrders(Client& c) {
     c.key('U',false,false);
     check(c.selected==std::vector<int>{604} && b.garrisons.empty(),"U evacuates a selected bunker");
 }
+void fastForward(Client& c) {
+    start(c);
+    c.staging=false;
+    for(int speed:{1,2,4}) {
+        check(c.gameSpeed==speed,"unexpected speed step");
+        const int before=c.battle.ticks;
+        c.advanceFrame(.05f);
+        check(c.battle.ticks==before+3*speed,"fast forward skipped simulation steps");
+        action(c,Pause);
+        c.advanceFrame(.05f);
+        check(c.battle.ticks==before+3*speed,"local pause did not stop fast forward");
+        action(c,Resume);
+        action(c,FastForward);
+    }
+    check(c.gameSpeed==1,"speed did not cycle back");
+    action(c,FastForward);
+    start(c);
+    check(c.gameSpeed==1,"new match retained fast forward");
+}
+
 void mines(Client& c) {
     start(c);
     auto& b=c.battle;
@@ -361,6 +381,7 @@ int main() {
     c.audio.mute(true);
     for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1440}}) {
         c.camera.resize(size.x,size.y);
+        fastForward(c);
         mines(c);
         supportSelection(c);
         deployByClick(c,0);

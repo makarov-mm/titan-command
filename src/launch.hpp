@@ -55,7 +55,13 @@ struct Options {
     Arena arena=Arena::Pier;
     Skirmish match{};
     int ticks=0, turn=-1, smoke=0, width=1600, height=900;
-    bool demo=false, clean=false, maps=false, help=false, workshop=false;
+    bool night=false;
+    int mission=0;
+    unsigned short port{};
+    int duelProbe=-1,humanPlayers{};
+    bool coopProbe=false,migrationProbe=false;
+    std::string peer;
+    bool demo=false, clean=false, maps=false, lobby=false, help=false, workshop=false;
     std::optional<Language> language;
     Tab tab=Tab::Base;
     std::optional<Vec3> focus;
@@ -69,7 +75,9 @@ struct Options {
 };
 inline Options parseOptions(int count,const wchar_t* const* argv) {
     Options options;
-    bool launchMatch=false;
+    bool launchMatch=false,customSeats=false;
+    int compact=0;
+    WeatherMode weather=WeatherMode::Dynamic;
     for(int i=1;i<count;++i) {
         std::wstring arg=argv[i];
         auto next=[&](){
@@ -120,10 +128,54 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
         }
         if(arg!=L"--width" && arg!=L"--height" && arg!=L"--lang" && arg!=L"--menu" && arg!=L"--options")
             launchMatch=true;
+        if(arg==L"--players" || arg==L"--teams" || arg==L"--colors") customSeats=true;
         if(arg==L"--menu") options.menu=true;
         else if(arg==L"--options") options.menu=options.options=true;
         else if(arg==L"--capture") options.capture=next();
         else if(arg==L"--demo") options.demo=true;
+        else if(arg==L"--mission") {
+            auto value=next();
+            if(value.size()!=1 || value[0]<L'1' || value[0]>L'3') throw std::runtime_error("Expected mission 1 to 3.");
+            options.mission=int(value[0]-L'0');
+        }
+#ifdef _WIN32
+        else if(arg==L"--smoke-duel" || arg==L"--smoke-coop" || arg==L"--smoke-migration") {
+            options.coopProbe=arg==L"--smoke-coop";
+            options.migrationProbe=arg==L"--smoke-migration";
+            const auto digits=next();
+            if(digits.empty() || digits.size()>5 || digits.find_first_not_of(L"0123456789")!=std::wstring::npos ||
+               std::stoi(digits)>65535) throw std::runtime_error("Expected a loopback probe port.");
+            options.duelProbe=std::stoi(digits);
+        }
+#endif
+        else if(arg==L"--host" || arg==L"--join") {
+            if(options.port) throw std::runtime_error("Choose one network mode.");
+            if(arg==L"--join") {
+                auto peer=next();
+                if(peer.empty() || peer.size()>15 || peer.find_first_not_of(L"0123456789.")!=std::wstring::npos)
+                    throw std::runtime_error("Expected an IPv4 address.");
+                for(wchar_t ch:peer) options.peer.push_back(char(ch));
+            }
+            auto value=next();
+            if(value.empty() || value.size()>5 || value.find_first_not_of(L"0123456789")!=std::wstring::npos ||
+               std::stoi(value)<1 || std::stoi(value)>65535) throw std::runtime_error("Expected TCP port 1 to 65535.");
+            options.port=static_cast<unsigned short>(std::stoi(value));
+        }
+        else if(arg==L"--night") options.night=true;
+        else if(arg==L"--weather") {
+            const auto code=next();
+            if(code==L"dynamic") weather=WeatherMode::Dynamic;
+            else if(code==L"clear") weather=WeatherMode::Clear;
+            else if(code==L"rain") weather=WeatherMode::Rain;
+            else if(code==L"snow") weather=WeatherMode::Snow;
+            else throw std::runtime_error("Expected dynamic, clear, rain or snow.");
+        }
+        else if(arg==L"--humans") {
+            const auto digits=next();
+            if(digits.size()!=1 || digits[0]<L'2' || digits[0]>L'8')
+                throw std::runtime_error("Specify 2 to 8 human players.");
+            options.humanPlayers=int(digits[0]-L'0');
+        }
         else if(arg==L"--players") options.match=preset(std::stoi(next()));
         else if(arg==L"--teams" || arg==L"--colors") {
             const auto digits=next();
@@ -158,6 +210,7 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             if(!options.language) throw std::runtime_error("Unknown language code.");
         }
         else if(arg==L"--maps") options.maps=true;
+        else if(arg==L"--lobby") options.lobby=options.maps=true;
         else if(arg==L"--editor") options.editor=options.maps=true;
         else if(arg==L"--help") options.help=true;
         else if(arg==L"--ticks") options.ticks=std::clamp(std::stoi(next()),0,36000);
@@ -167,12 +220,42 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
         else if(arg==L"--smoke") options.smoke=std::max(1,std::stoi(next()));
         else if(arg==L"--arena") {
             auto code=next();
+            compact=code==L"cut"?2:code==L"basin"?4:0;
+            if(compact) {options.arena=compactArena(compact);continue;}
             int a=0;
             while(a<arenaCount && std::filesystem::path(arenaCodes[a]).wstring()!=code) ++a;
             if(a==arenaCount) throw std::runtime_error("Unknown arena code.");
             options.arena=Arena(a);
         } else throw std::runtime_error("Unknown command-line argument.");
     }
+    if(options.duelProbe>=0) {
+        if(options.port || options.menu || options.maps || options.demo || options.help || options.shipyard ||
+           options.workshop || options.smoke || options.ticks || !options.capture.empty() || options.mission ||
+           customSeats || options.arena!=Arena::Pier) throw std::runtime_error("Incompatible duel probe options.");
+        options.smoke=1;
+        options.windowed=true;
+        if(options.migrationProbe) options.match=preset(3);
+    }
+    if(options.humanPlayers) {
+        if((!options.port && !options.lobby) || !options.peer.empty() ||
+           (customSeats && options.humanPlayers>options.match.players))
+            throw std::runtime_error("Choose human seats on the host or in the network lobby.");
+        if(!customSeats) options.match=preset(options.humanPlayers);
+    }
+    if(options.port) {
+        if(options.menu || options.maps || options.demo || options.help || options.shipyard || options.workshop ||
+           options.smoke || options.ticks || !options.capture.empty() || options.mission || (customSeats && !options.peer.empty()))
+            throw std::runtime_error("Only the host can choose the network roster. Use an interactive match.");
+        if(!customSeats && !options.humanPlayers) options.match=preset(2);
+    }
+    if(compact) {
+        if(options.mission || options.duelProbe>=0 || !options.peer.empty())
+            throw std::runtime_error("Choose a compact map in a skirmish or on the host.");
+        if(!customSeats && !options.humanPlayers) options.match=preset(compact,compact/2);
+        options.match.compact=compact;
+    }
+    options.match.night=options.night;
+    options.match.weatherMode=weather;
     if(!launchMatch) options.menu=true;
     if(!options.match.valid()) throw std::runtime_error("Choose distinct colors and at least two opposing sides.");
     return options;
@@ -190,11 +273,17 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     c.charts.templates=root/"assets"/"maps";
     if(!c.profile.file.empty()) c.charts.user=c.profile.file.parent_path()/"maps";
     gpuLog("Building arena and models");
-    c.reset(opts.arena,opts.demo,opts.match);
+    if(opts.mission) c.startMission(opts.mission);
+    else c.reset(opts.arena,opts.demo,opts.match);
+    if(opts.port) {
+        c.duel=std::make_unique<Duel>();
+        const int humans=opts.humanPlayers?(1<<opts.humanPlayers)-1:3;
+        if(!c.duel->begin(c,opts.peer,opts.port,nullptr,humans)) throw std::runtime_error("Cannot open a network game.");
+    }
     if(!offscreen && !opts.smoke) {
         // Select a soundtrack only after reset, which otherwise starts a match.
-        c.audio.theme(root/"assets"/"command.pcm");
-        c.audio.radioBank(root/"assets"/"radio-de.pcm");
+        c.audio.theme(root/"assets");
+        c.audio.radioBank(root/"assets");
         c.audio.menu(opts.menu);
     }
     if(opts.turn>=0) c.camera.turn=opts.turn;
@@ -216,7 +305,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         c.tab=Tab::Base;
         c.activate(Card+int(Structure::Shipyard));
     }
-    if(opts.focus) c.camera.center(onGround(opts.arena,*opts.focus));
+    if(opts.focus) c.camera.center(onGround(c.battle.arena,*opts.focus));
     if(offscreen && opts.shipyard && !c.berths.empty())
         c.pointer(c.camera.screen(c.berths.front()));
     if(opts.workshop) c.openWorkshop();
@@ -228,6 +317,10 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     }
     c.software=opts.graphics.api==Api::Warp;
     if(opts.menu && opts.maps) c.togglePanel(Panel::Maps);
+    if(opts.lobby) {
+        if(opts.humanPlayers) c.resetNetworkSlots((1<<opts.humanPlayers)-1);
+        c.activate(NetworkSetup);
+    }
     if(opts.editor) c.openEditor();
     if(opts.options) c.showSettings();
     if(offscreen) {

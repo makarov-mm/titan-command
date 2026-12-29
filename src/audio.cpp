@@ -1,4 +1,5 @@
 #include "mixer.hpp"
+#include "sound_files.hpp"
 
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <mutex>
 #include <fstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -52,9 +54,23 @@ constexpr Profile profiles[] = {
     { .57f,.14f,210 }, { .84f,.14f,270 }, { 1.28f,.12f,425 }, { .72f,.13f,275 }, // machinery
     { 3.8f,.14f,840 }, { 4.2f,.115f,840 }, { 4.3f,.14f,840 }, // surf, wind, hangar
     { .21f,.14f,55 }, { .9f,.19f,1600 }, { .58f,.16f,170 },
-    { .91f,.115f,290 }, { .63f,.12f,315 }, { .46f,.10f,650 } // driveline, hydraulic piston, suspension
+    { .91f,.115f,290 }, { .63f,.12f,315 }, { .46f,.10f,650 }, // driveline, hydraulic piston, suspension
+    { 4.f,.135f,840 } // rainfall
 };
 static_assert(std::size(profiles) == unsigned(Cue::Count));
+
+void loadEffects(const std::filesystem::path& assets,Recordings& recordings) {
+    constexpr const char* names[]{
+        "Select","Order","Invalid","Queue","Ready","Gun","Laser","Shell","Flame","Explosion",
+        "Captured","Victory","Defeat","Rocket","Heavy","Collapse","Weld","Treads","Rotor","Ore",
+        "Surf","Wind","Hangar","Debit","Warning","Deploy","Engine","Hydraulic","Suspension","Rain"
+    };
+    static_assert(std::size(names)==unsigned(Cue::Count));
+    constexpr unsigned hz=rate/2;
+    const auto folder=assets/"effects";
+    for(unsigned i=0;i<std::size(names);++i)
+        recordings.effects[i]=loadSoundFile(folder/names[i],1,hz,hz*8,hz/100);
+}
 
 // Random start points prevent a whole convoy from repeating the same stroke.
 // The engine and tracks overlap under a short window, actuators play from rest.
@@ -67,6 +83,20 @@ static float fieldSample(const Samples& pcm,float at,unsigned offset) {
 // Chassis resonance and filtered noise follow the weapon design of Titan
 // Rivals. The command deck uses relay clicks, scanner sweeps and servos.
 float Voice::sample(const Recordings& recordings) {
+    // One-shots never wrap. Preserve the recorded attack, including the first
+    // few milliseconds of a shot. The common mixer handles pan, gain and echo.
+    if(cue!=Cue::Count) {
+        const auto& clip=recordings.effects[unsigned(cue)];
+        if(!clip.empty()) {
+            const float at=float(frame)*(.5f*pitch);
+            const auto index=unsigned(at);
+            const float fade=std::min(1.f,float(length-frame)/96.f);
+            ++frame;
+            if(index>=clip.size()) return 0.f;
+            const auto next=index+1<clip.size()?index+1:index;
+            return std::lerp(float(clip[index]),float(clip[next]),at-index)*(fade/32768.f);
+        }
+    }
     const float t = float(frame) * pitch / float(rate);
     seed = 1664525u * seed + 1013904223u;
     const float noise = float(seed >> 8) * (2.f / 16777216.f) - 1.f;
@@ -144,6 +174,27 @@ float Voice::sample(const Recordings& recordings) {
         s=(.31f*noise+2.3f*low)*exp(-4.75f*t)+
           (.33f*sin(15200*t)+.18f*sin(21324*t)+.34f*noise)*pulse(69*t+3*sin(24*t),9.f)*exp(-4*t);
         break;
+    case Cue::Rain: {
+        // A broad wash under individual splashes. A droplet's pitch rises
+        // briefly as its air pocket shrinks. Each overlapping voice gets
+        // its own seed and stereo position, so showers do not repeat.
+        rainBand+=.33f*(noise-rainBand);
+        if((seed>>20)<3 && drop<.015f) {
+            drop=.09f+.25f*float((seed>>9)&255)/255.f;
+            frequency=(.085f+.29f*float(seed&511)/511.f)*pitch;
+            phase=0;
+        }
+        float tap=0;
+        if(drop>.0001f) {
+            phase+=frequency;
+            frequency*=1.00027f;
+            tap=drop*(.45f*sin(phase)+rainBand);
+            drop*=.993f;
+        }
+        const float window=sin(3.141593f*frame/length);
+        s=(.37f*low+.24f*rainBand+.023f*noise+tap)*window*window;
+        break;
+    }
     case Cue::Surf: case Cue::Wind: case Cue::Hangar: {
         const float swell=std::sin(3.141593f*frame/length);
         s=cue==Cue::Surf?(1.1f*low+.072f*noise)*(.71f+.26f*sin(4*t+low)):
@@ -197,7 +248,7 @@ float Voice::sample(const Recordings& recordings) {
 static int priority(Cue cue) {
     if (cue==Cue::Victory || cue==Cue::Defeat) return 3;
     if (cue==Cue::Captured || cue==Cue::Warning) return 2;
-    if (cue>=Cue::Surf && cue<=Cue::Hangar) return -2;
+    if ((cue>=Cue::Surf && cue<=Cue::Hangar) || cue==Cue::Rain) return -2;
     if ((cue>=Cue::Weld && cue<=Cue::Ore) || cue>=Cue::Engine) return -1;
     if (cue>=Cue::Rocket && cue<=Cue::Collapse) return 0;
     return cue>=Cue::Gun && cue<=Cue::Explosion ? 0 : 1;
@@ -224,6 +275,8 @@ bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection ref
     random=1664525u*random+1013904223u;
     const float pitch=priority(cue)<=0 ? .93f+.14f*float(random>>16)/65535.f : 1.f;
     *slot={cue,gain*std::sqrt(1-pan),gain*std::sqrt(1+pan),pitch,0,0,unsigned(rate*p.seconds),random};
+    const auto& clip=recordings.effects[i];
+    if(!clip.empty()) slot->length=unsigned(std::ceil(2.f*float(clip.size())/pitch));
     slot->offset=random>>8;
     if(reflection.gain>0 && std::isfinite(reflection.pan) && std::isfinite(reflection.delay)) {
         const float side=std::clamp(reflection.pan,-1.f,1.f);
@@ -264,19 +317,23 @@ RadioBank RadioBank::read(std::istream& file) {
 
 static constexpr unsigned radioGap=rate/10;
 bool Mixer::say(Line line,bool order,std::uint64_t now) {
-    if(muted || onTitle || !master || !speech || now<retryAfter ||
-       unsigned(line)>=unsigned(Line::Count) || bank.pcm.empty()) return false;
+    const auto available=[&](Line clip) {
+        const auto id=unsigned(clip);
+        return id<unsigned(Line::Count) && bank.offsets[id]<bank.offsets[id+1] && bank.offsets[id+1]<=bank.pcm.size();
+    };
+    if(muted || onTitle || !master || !speech || now<retryAfter || !available(line)) return false;
     if(radio.current==Line::Count && !radio.gap) {
         radio.current=line;
         return true;
     }
     // Reserve two bounded slots for the command post. A grid transition
     // supersedes stale grid news. Don't interrupt the speaker mid-word.
-    if(line>=Line::BuildHQ) {
+    if(line>=Line::BuildHQ && line<=Line::MissionLoss) {
         radio.pending=Line::Count;
-        if(line<=Line::BuildMany)
-            radio.construction=combineBuilds(radio.construction,line);
-        else if(line<=Line::GridUp || radio.alert>Line::GridUp) {
+        if(line<=Line::BuildMany) {
+            const auto group=combineBuilds(radio.construction,line);
+            radio.construction=available(group)?group:line;
+        } else if(line<=Line::GridUp || radio.alert>Line::GridUp) {
             if(line>Line::BaseHit && radio.alert==Line::BaseHit) return false;
             radio.alert=line;
         } else return false;
@@ -673,9 +730,8 @@ void Audio::play(Cue cue,float pan,float volume,Reflection reflection) {
     m.startOutput();
 }
 
-void Audio::radioBank(const std::filesystem::path& path) {
-    std::ifstream file(path,std::ios::binary);
-    auto bank=sound::RadioBank::read(file);
+void Audio::radioBank(const std::filesystem::path& assets) {
+    auto bank=sound::loadRadioFiles(assets);
     std::lock_guard lock(impl_->mutex);
     impl_->mixer.radio={};
     std::swap(impl_->mixer.bank,bank);
@@ -708,24 +764,24 @@ static sound::Samples readPcm(const std::filesystem::path& path,unsigned channel
     return samples;
 }
 
-void Audio::theme(const std::filesystem::path& path) {
-    // The title runs at 48 kHz. Missions and mono machinery use 24 kHz.
-    // Read outside the audio lock. Missing field recordings retain synthesis.
-    const auto assets=path.parent_path();
+void Audio::theme(const std::filesystem::path& assets) {
+    // Read and decode outside the audio lock. Old developer builds may
+    // still have their original PCM tracks beside the new music directory.
+    const auto add=[&](sound::Playlist& list,const char* name,unsigned hz) {
+        const auto limit=hz*2*180;
+        auto song=sound::loadSoundFile(assets/"music"/name,2,hz,limit,hz*2);
+        if(song.empty()) song=readPcm(assets/(std::string(name)+".pcm"),2,limit);
+        if(song.size()>=hz*2) list.tracks.push_back(std::move(song));
+    };
     sound::Playlist title(sound::Playlist::FullRate);
-    for(const auto& file:{assets/"title.pcm",path}) {
-        auto song=readPcm(file,2,sound::rate*2*180);
-        if(song.size()>=sound::rate*2) title.tracks.push_back(std::move(song));
-    }
+    for(auto name:{"title","command"}) add(title,name,sound::rate);
     sound::Playlist playlist(sound::Playlist::HalfRate);
-    for(auto name:{"mission-1.pcm","mission-2.pcm","mission-3.pcm"}) {
-        auto song=readPcm(assets/name,2,sound::rate*180);
-        if(song.size()>=sound::rate) playlist.tracks.push_back(std::move(song));
-    }
+    for(auto name:{"mission-1","mission-2","mission-3"}) add(playlist,name,sound::rate/2);
     constexpr unsigned maxClip=sound::rate/2*4;
     sound::Recordings recordings{readPcm(assets/"engine.pcm",1,maxClip),
                                   readPcm(assets/"tracks.pcm",1,maxClip),
                                   readPcm(assets/"hydraulics.pcm",1,maxClip)};
+    sound::loadEffects(assets,recordings);
     std::lock_guard lock(impl_->mutex);
     std::swap(impl_->mixer.title,title);
     std::swap(impl_->mixer.playlist,playlist);

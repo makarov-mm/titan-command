@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <initializer_list>
 #include <stdexcept>
 
@@ -25,21 +24,26 @@ constexpr float lineHeight = 40.f;
 constexpr int cellWidth = 56, cellHeight = 52, columns = Atlas::width / cellWidth;
 constexpr int sheetHeight = 9 * cellHeight;
 constexpr Vec2 solid{.5f / Atlas::width, .5f / Atlas::height};
-constexpr int previewWidth = 3 * 416, previewTop = 608;
+constexpr int chartW=361,chartH=201,chartCols=3,chartTop=608;
+constexpr int firstSheet=6, extraTop=1024;
+constexpr int previewWidth=chartCols*chartW;
 static_assert(columns * 9 >= 2 * Hud::maxGlyphs);
-static_assert(sheetHeight + sheetHeight/4 <= previewTop);
+static_assert(sheetHeight + sheetHeight/4 <= chartTop);
+static_assert(chartTop+chartH*((firstSheet+chartCols-1)/chartCols)<=extraTop);
 static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
 
 // The coastline is stored in world XZ order. Projecting the four texture
 // corners rotates the entire radar surface without rebuilding the atlas.
 constexpr int radarW=321, radarH=241, radarTop=704;
 static_assert(radarTop >= sheetHeight + sheetHeight/2 && radarTop+radarH<=Atlas::height);
-static_assert(previewWidth + radarW*arenaCount <= Atlas::width);
+// A second strip below the glyphs holds one row of paired charts and radars.
+static_assert(extraTop+std::max(chartH,radarH)<=Atlas::portraitsY);
+static_assert((arenaCount-firstSheet)*(chartW+radarW)<=Atlas::width);
 
 // A brushed, dark enamel sheet in the free strip beside the radar atlas.
 // One texel of padding keeps filtered samples off the neighboring imagery.
 constexpr int metalX=3500,metalY=480,metalW=332,metalH=424;
-static_assert(metalX>=previewWidth+Atlas::width/2 && metalX>=previewWidth+radarW*arenaCount);
+static_assert(metalX>=previewWidth+Atlas::width/2 && metalX>=previewWidth+radarW*firstSheet);
 static_assert(metalX+metalW<=Atlas::width && metalY>=sheetHeight && metalY+metalH<=1024);
 void makeEnamel(Atlas& atlas) {
     for(int y=0;y<metalH;++y) for(int x=0;x<metalW;++x) {
@@ -68,16 +72,78 @@ Ink radarColor(Arena arena,Vec3 point) {
     return rgb(0x140000u | (green<<8) | blue);
 }
 
+// The setup screen has no fog or moving units. Use the extra contrast to
+// show the actual ridges and road network on each landscape. Starts, ore,
+// drills and intact blocks are added from the selected file at draw time.
+Ink reliefColor(Arena arena,Vec3 p) {
+    constexpr Ink soil[]={rgb(0x697980),rgb(0xb16c49),rgb(0xb1c4cb),rgb(0x477450),
+                          rgb(0x79865b),rgb(0xc69e65),rgb(0x79675a),rgb(0xac733c),
+                          rgb(0x668174),rgb(0x788088),rgb(0xbd9e54),rgb(0x70a666)};
+    static_assert(std::size(soil)==arenaCount);
+    const float depth=waterDepth(arena,p);
+    if(depth>=-.65f) return radarColor(arena,p);
+    const auto surface=surfaceAt(arena,p);
+    if(surface==Surface::Road) return rgb(0x384448);
+    const auto normal=groundNormal(arena,p);
+    const float light=std::clamp(.94f-.93f*normal.x-.65f*normal.z+.018f*groundHeight(arena,p),.55f,1.42f);
+    const float intensity=surface==Surface::Mud?.78f*light:light;
+    auto channel=[&](int bit) {
+        return uint32_t(std::min(255.f,float((soil[int(arena)]>>bit)&255)*intensity))<<bit;
+    };
+    return 0xff000000u|channel(0)|channel(8)|channel(16);
+}
+
+// Bake the physical ledges into both map scales. A light crest along the
+// northwestern lip distinguishes a ridge from the flat roof of a city lot.
+void stampRidges(Atlas& atlas,Arena arena,Rect uv) {
+    const int width=int(uv.w)+1,height=int(uv.h)+1,stride=width+2;
+    std::vector<unsigned char> rock((height+2)*stride);
+    auto world=[](int i,float span) {return kLimit*(2.f*i/span-1.f);};
+    for(const auto& block:cliffsFor(arena)) {
+        const auto axis=[](float v,float scale) {
+            return int(std::round((v/kLimit+1.f)*.5f*scale));
+        };
+        const int x0=axis(block.center.x-block.half.x,uv.w);
+        const int z0=axis(block.center.z-block.half.z,uv.h);
+        const int x1=axis(block.center.x+block.half.x,uv.w);
+        const int z1=axis(block.center.z+block.half.z,uv.h);
+        for(int z=std::max(0,z0);z<std::min(height,z1+1);++z) {
+            if(std::abs(world(z,uv.h)-block.center.z)>block.half.z) continue;
+            for(int x=std::max(0,x0);x<std::min(width,x1+1);++x)
+                if(std::abs(world(x,uv.w)-block.center.x)<=block.half.x)
+                    rock[(z+1)*stride+x+1]=1;
+        }
+    }
+    for(int z=0;z<height;++z) {
+        auto* row=atlas.pixels.data()+(int(uv.y)+z)*Atlas::width+int(uv.x);
+        for(int x=0;x<width;++x) {
+            const int i=(z+1)*stride+x+1;
+            if(!rock[i]) continue;
+            const bool lip=!rock[i-stride] || !rock[i-1];
+            row[x]=lip?rgb(0x9b9a91):!rock[i+stride] || !rock[i+1]?rgb(0x1b2022):rgb(0x494544);
+        }
+    }
+}
+
 void makeRadarMaps(Atlas& atlas) {
     for(int i=0;i<arenaCount;++i) {
+        const auto chart=Hud::terrainUV(Arena(i)),radar=Hud::radarUV(Arena(i));
+        for(int y=0;y<chartH;++y) {
+            const float z=kLimit*(2.f*y/(chartH-1)-1.f);
+            auto* dst=atlas.pixels.data()+(int(chart.y)+y)*Atlas::width+int(chart.x);
+            for(int x=0;x<chartW;++x)
+                dst[x]=reliefColor(Arena(i),{kLimit*(2.f*x/(chartW-1)-1.f),0,z});
+        }
         for(int y=0;y<radarH;++y) {
             const float z=kLimit*(2.f*y/(radarH-1)-1.f);
-            auto* dst=atlas.pixels.data()+(radarTop+y)*Atlas::width+previewWidth+i*radarW;
+            auto* dst=atlas.pixels.data()+(int(radar.y)+y)*Atlas::width+int(radar.x);
             for(int x=0;x<radarW;++x) {
                 const float east=kLimit*(2.f*x/(radarW-1)-1.f);
                 dst[x]=radarColor(Arena(i),{east,0,z});
             }
         }
+        stampRidges(atlas,Arena(i),Hud::terrainUV(Arena(i)));
+        stampRidges(atlas,Arena(i),Hud::radarUV(Arena(i)));
     }
 }
 
@@ -174,41 +240,16 @@ struct FontSheet {
 
 #endif
 
-// The three-by-two arena sheet is a bottom-up, 24-bit BGR bitmap.
-void loadPreviews(Atlas& atlas, const std::filesystem::path& path) {
-    constexpr int width = previewWidth, height = 2 * 208;
-    static_assert(width <= Atlas::width && previewTop + height <= Atlas::height);
-    std::ifstream file(path, std::ios::binary);
-    std::array<unsigned char,54> header{};
-    file.read(reinterpret_cast<char*>(header.data()),header.size());
-    const auto word=[&](int i) {return uint32_t(header[i]) | (uint32_t(header[i+1])<<8);};
-    const auto dword=[&](int i) {return word(i) | (word(i+2)<<16);};
-    if (!file || word(0)!=0x4d42 || dword(18)!=width || dword(22)!=height ||
-        word(28)!=24 || dword(30)!=0)
-        throw std::runtime_error("Missing or invalid arena previews in assets/arenas.bmp");
-    file.seekg(dword(10));
-    std::array<unsigned char, width * 3> row{};
-    for (int y = previewTop + height - 1; y >= previewTop; --y) {
-        if (!file.read(reinterpret_cast<char*>(row.data()), row.size()))
-            throw std::runtime_error("Incomplete arena preview sheet");
-        auto* dst = atlas.pixels.data() + y * Atlas::width;
-        for (int x = 0; x < width; ++x) {
-            const auto* p = &row[3*x];
-            dst[x] = 0xff000000u | (p[0] << 16) | (p[1] << 8) | p[2];
-        }
-    }
-}
-
 void quad(std::vector<OverlayVertex>& out, OverlayVertex a, OverlayVertex b,
           OverlayVertex c, OverlayVertex d) {
     out.insert(out.end(), {a, b, c, a, c, d});
 }
 } // namespace
 
-RadarProjection::RadarProjection(const Camera& camera,Rect bounds) {
+RadarProjection::RadarProjection(const Camera& camera,Rect bounds):extent(camera.mapLimit) {
     const auto right=camera.right(),down=camera.down();
-    const float width=2*kLimit*(std::abs(right.x)+std::abs(right.z));
-    const float height=2*kLimit*(std::abs(down.x)+std::abs(down.z));
+    const float width=2*extent*(std::abs(right.x)+std::abs(right.z));
+    const float height=2*extent*(std::abs(down.x)+std::abs(down.z));
     const float scale=.98f*std::min(bounds.w/width,bounds.h/height);
     center={bounds.x+.5f*bounds.w,bounds.y+.5f*bounds.h};
     east=Vec2{right.x,down.x}*scale;
@@ -223,7 +264,7 @@ Vec3 RadarProjection::unproject(Vec2 p) const {
 
 bool RadarProjection::contains(Vec2 p) const {
     const Vec3 point=unproject(p);
-    return std::max(std::abs(point.x),std::abs(point.z))<=kLimit+.01f;
+    return std::max(std::abs(point.x),std::abs(point.z))<=extent+.01f;
 }
 
 std::vector<Vec2> RadarProjection::footprint(const Camera& camera) const {
@@ -239,9 +280,9 @@ std::vector<Vec2> RadarProjection::footprint(const Camera& camera) const {
         if(polygon.empty()) return {};
         next.clear();
         auto a=polygon.back();
-        float da=kLimit-sign*a[axis];
+        float da=extent-sign*a[axis];
         for(Vec3 b:polygon) {
-            const float db=kLimit-sign*b[axis];
+            const float db=extent-sign*b[axis];
             if((da<0)!=(db<0)) next.push_back(lerp(a,b,da/(da-db)));
             if(db>=0) next.push_back(b);
             a=b;
@@ -256,17 +297,26 @@ std::vector<Vec2> RadarProjection::footprint(const Camera& camera) const {
 }
 
 Rect Hud::radarUV(Arena arena) {
+    if(int(arena)>=firstSheet)
+        return {(int(arena)-firstSheet)*(chartW+radarW)+chartW+.5f,extraTop+.5f,radarW-1.f,radarH-1.f};
     return {previewWidth+int(arena)*radarW+.5f,radarTop+.5f,radarW-1.f,radarH-1.f};
 }
 
-void Hud::radarImage(const RadarProjection& radar,Arena arena) {
-    const Rect uv=radarUV(arena);
+Rect Hud::terrainUV(Arena arena) {
+    if(int(arena)>=firstSheet)
+        return {(int(arena)-firstSheet)*(chartW+radarW)+.5f,extraTop+.5f,chartW-1.f,chartH-1.f};
+    return {int(arena)%chartCols*chartW+.5f,chartTop+int(arena)/chartCols*chartH+.5f,chartW-1.f,chartH-1.f};
+}
+
+void Hud::radarImage(const RadarProjection& radar,Arena arena,bool relief) {
+    const Rect uv=relief?terrainUV(arena):radarUV(arena);
     const auto corner=[&](float x,float z) {
         const Vec2 texel{(uv.x+x*uv.w)/Atlas::width,(uv.y+z*uv.h)/Atlas::height};
         const Vec3 position{(2*x-1)*kLimit,0,(2*z-1)*kLimit};
         return OverlayVertex{radar.project(position),texel,rgb(0xffffff)};
     };
-    quad(*vertices,corner(0,0),corner(1,0),corner(1,1),corner(0,1));
+    const float lo=.5f*(1.f-radar.extent/kLimit),hi=1.f-lo;
+    quad(*vertices,corner(lo,lo),corner(hi,lo),corner(hi,hi),corner(lo,hi));
 }
 
 void Hud::radarFog(const RadarProjection& radar,const Battle& battle) {
@@ -275,14 +325,14 @@ void Hud::radarFog(const RadarProjection& radar,const Battle& battle) {
         const Vec3 position{(2*x-1)*kLimit,0,(2*z-1)*kLimit};
         return OverlayVertex{radar.project(position),{x-20.f,z},white};
     };
-    quad(*vertices,at(0,0),at(1,0),at(1,1),at(0,1));
+    const float lo=.5f*(1.f-radar.extent/kLimit),hi=1.f-lo;
+    quad(*vertices,at(lo,lo),at(hi,lo),at(hi,hi),at(lo,hi));
 }
 
 void bakePortraits(Atlas& atlas);
-Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
+Atlas Hud::makeAtlas() {
     Atlas atlas;
     atlas.pixels.resize(Atlas::width * Atlas::height, 0x00ffffffu);
-    loadPreviews(atlas, folder / "assets" / "arenas.bmp");
     makeRadarMaps(atlas);
 
 #ifdef __APPLE__
@@ -404,29 +454,6 @@ void Hud::rect(Rect r, Ink ink) {
     if (r.w <= 0 || r.h <= 0) return;
     quad(*vertices, {{r.x,r.y},solid,ink}, {{r.x+r.w,r.y},solid,ink},
                     {{r.x+r.w,r.y+r.h},solid,ink}, {{r.x,r.y+r.h},solid,ink});
-}
-
-void Hud::gradient(Rect r,Ink start,Ink end,bool horizontal) {
-    const auto [x,y,w,h]=r;
-    if(w<=0 || h<=0) return;
-    quad(*vertices, {{x,y},solid,start}, {{x+w,y},solid,horizontal?end:start},
-                   {{x+w,y+h},solid,end},{{x,y+h},solid,horizontal?start:end});
-}
-
-// Opposing chamfers. Match the ramp across the translucent face.
-void Hud::plate(Rect r,Ink top,Ink bottom,float cut) {
-    const auto [x,y,w,h]=r;
-    if(w<=0 || h<=0) return;
-    const float d=std::min({cut,w*.5f,h*.5f});
-    auto vertex=[&](float a,float b) {
-        const float u=b/h;
-        Ink c=0;
-        for(int i=0;i<32;i+=8)
-            c|=uint32_t(float((top>>i)&255)*(1-u)+float((bottom>>i)&255)*u+.5f)<<i;
-        return OverlayVertex{{x+a,y+b},solid,c};
-    };
-    const auto a=vertex(0,0),b=vertex(w-d,0),c=vertex(w,d),e=vertex(w,h),f=vertex(d,h),g=vertex(0,h-d);
-    vertices->insert(vertices->end(),{a,b,c,a,c,e,a,e,f,a,f,g});
 }
 
 void Hud::outline(Rect r, Ink ink, float width) {
