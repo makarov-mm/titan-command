@@ -18,13 +18,13 @@ using namespace tc;
 namespace fs=std::filesystem;
 using Clock=std::chrono::steady_clock;
 using namespace std::chrono_literals;
-constexpr int allSeats=(1<<maxPlayers)-1;
 
 void require(bool ok,const char* why) {
     if(!ok) throw std::runtime_error(why);
 }
 
-void exercise(unsigned short port) {
+void exercise(unsigned short port,int peers) {
+    const int allSeats=(1<<peers)-1;
     const auto deadline=Clock::now()+65s;
     auto owner=std::make_unique<Client>();
     auto& c=*owner;
@@ -58,14 +58,14 @@ void exercise(unsigned short port) {
     };
     advance(12);
     const int ownSeat=d.seat;
-    require(ownSeat>=0 && ownSeat<maxPlayers && (ownSeat==0)==(port==0),"assigned seat");
+    require(ownSeat>=0 && ownSeat<peers && (ownSeat==0)==(port==0),"assigned seat");
     auto checkRoster=[&](int first) {
         require(c.networked && d.ready && d.seat==ownSeat && d.guest==(ownSeat!=first),"wrong host or seat");
         require(d.humans==(first?allSeats&~1:allSeats) && b.settings.players==maxPlayers &&
                 b.arena==Arena::Pier && b.settings.colors[0]==ownSeat,"wrong roster");
         for(int p=0;p<maxPlayers;++p) {
             const int local=p==ownSeat?0:p==0?ownSeat:p;
-            require(b.settings.colors[local]==p && b.autoplay[local]==(p<first),"wrong controller");
+            require(b.settings.colors[local]==p && b.autoplay[local]==(p<first || p>=peers),"wrong controller");
         }
     };
     checkRoster(0);
@@ -84,14 +84,14 @@ void exercise(unsigned short port) {
         std::array<int,maxPlayers> tanks{},infantry{};
         for(const auto& u:b.units) {
             const int seat=b.settings.colors[u.team];
-            if(seat<first) continue;
+            if(seat<first || seat>=peers) continue;
             if(u.role==Role::Tank && u.stance==stance) ++tanks[seat];
             if(u.role==Role::Rifleman) {
                 const bool ordered=(seat&(1<<infantry[seat]++))!=0;
                 require(u.stance==(ordered?stance:Stance::Defensive),"wrong infantry orders");
             }
         }
-        for(int p=first;p<maxPlayers;++p)
+        for(int p=first;p<peers;++p)
             require(tanks[p]==2 && infantry[p]==3,"missing remote army or order");
     };
     // Only align processes inside a six-tick window. No simulation data,
@@ -99,14 +99,14 @@ void exercise(unsigned short port) {
     auto barrier=[&](int first) {
         const auto marker=[&](int seat){return "phase-"+std::to_string(first)+"-"+std::to_string(seat)+".ready";};
         require(bool(std::ofstream(marker(ownSeat))),"cannot mark endpoint");
-        for(int i=first;i<maxPlayers;++i) while(!fs::exists(marker(i))) {
+        for(int i=first;i<peers;++i) while(!fs::exists(marker(i))) {
             require(Clock::now()<deadline,"not all players reached the endpoint");
             std::this_thread::sleep_for(5ms);
         }
     };
     advance(181);
     checkOrders(0,Stance::Hold);
-    std::printf("INITIAL seat=%d orders=8 tick=%d\n",ownSeat,b.ticks);
+    std::printf("INITIAL seat=%d orders=%d tick=%d\n",ownSeat,peers,b.ticks);
     std::fflush(stdout);
     barrier(0);
     if(ownSeat==0) {
@@ -126,18 +126,18 @@ void exercise(unsigned short port) {
     c.tick();
     require(!c.networked && c.panel==Panel::Result && b.winner>=0 &&
             b.settings.colors[b.winner]==7 && (b.winner==0)==(ownSeat==7),"wrong result");
-    std::printf("PASS seat=%d host=1 orders=7 tick=%d winner=7\n",ownSeat,b.ticks);
+    std::printf("PASS seat=%d host=1 orders=%d tick=%d winner=7\n",ownSeat,peers-1,b.ticks);
 }
 } // namespace
 
 int main(int argc,char** argv) try {
-    require(argc==2,"expected loopback port");
+    require(argc==2 || (argc==3 && std::string_view(argv[2])=="4"),"expected loopback port and optional 4");
     const std::string_view input(argv[1]);
     unsigned short port{};
     const auto end=input.data()+input.size();
     const auto parsed=std::from_chars(input.data(),end,port);
     require(parsed.ec==std::errc{} && parsed.ptr==end,"invalid loopback port");
-    exercise(port);
+    exercise(port,argc==3?4:maxPlayers);
     return 0;
 } catch(const std::exception& e) {
     std::fprintf(stderr,"Room probe: %s\n",e.what());

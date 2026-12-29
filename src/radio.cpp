@@ -14,7 +14,7 @@ Speaker speaker(const Unit& u) {
     if(u.role==Role::Engineer || u.role==Role::RepairTruck || u.role==Role::Harvester)
         return Speaker::Technician;
     if(robotInfantry(u.role) || u.role==Role::Strider || u.role==Role::Brawler ||
-       u.role==Role::Marksman || (u.role==Role::Custom && u.design.drive==2))
+       u.role==Role::Marksman || (u.role==Role::Custom && baseDrive(u.design.drive)==2))
         return Speaker::Machine;
     if(infantry(u.role)) return Speaker::Infantry;
     if(mobility(u)==Mobility::Air) return Speaker::Pilot;
@@ -181,7 +181,8 @@ Line Radio::construction(Structure site) {
     constexpr std::array lines{
         BuildHQ,BuildPower,BuildRefinery,BuildBarracks,BuildFactory,BuildSilo,BuildRadar,BuildPad,
         BuildPort,BuildAir,BuildTech,BuildReactor,BuildJammer,
-        BuildGun,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker
+        BuildGun,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker,
+        BuildMany,BuildMany,BuildMany,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker
     };
     static_assert(lines.size()==unsigned(Structure::Count));
     return unsigned(site)<lines.size() ? lines[unsigned(site)] : Count;

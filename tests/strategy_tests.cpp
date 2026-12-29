@@ -34,6 +34,238 @@ int add(Battle& b,Structure type) {
     return -1;
 }
 
+void factionOrders() {
+    int valid=0;
+    for(int drive=0;drive<7;++drive) for(int roof=0;roof<6;++roof)
+        for(int bits=0;bits<8;++bits) {
+            Design d{drive,bits&1,(bits>>1)&1,bits>>2,roof};
+            check(validDesign(d)==(drive<4 || roof<3 || drive-4==roof-3),"cross-faction combination");
+            if(!validDesign(d)) continue;
+            const auto bp=spec(d);
+            check(bp.design==d && bp.hp>0 && bp.cost>0 && bp.kit.drive<3,"design round trip");
+            ++valid;
+        }
+    check(valid==288 && !validDesign({5,0,0,0,0,true}),"combat chassis catalog");
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        auto b=idle();
+        b.settings.doctrine[0]=side;
+        b.credits[0]=3000;
+        const auto kit=signature(side);
+        const auto type=factionBuilding(side);
+        const auto other=Doctrine((int(side)+1)%3);
+        check(!b.techIssue(type) && b.techIssue(factionBuilding(other)) && b.partIssue(kit),
+              "only the right facility can be built");
+        const int id=add(b,type);
+        check(!b.partIssue(kit) && b.partIssue(signature(other)),"facility opens only its own plans");
+        auto chassis=kit,mount=kit;
+        chassis.roof=0;
+        mount.drive=0;
+        check(!b.partIssue(chassis) && !b.partIssue(mount),"independent parts");
+        const int before=b.credits[0];
+        check(b.produce(Role::Custom,0,kit) && b.credits[0]==before-spec(kit).cost,"paid signature unit");
+        run(b,60);
+        check(b.togglePower(id) && b.partIssue(chassis) && b.partIssue(mount),"offline site loses both parts");
+        const auto progress=b.buildProgress(0);
+        run(b,60);
+        check(progress>0 && progress==b.buildProgress(0),"order pauses on losing site");
+        check(b.togglePower(id),"enable facility");
+        run(b,int(spec(kit).buildTime*tickRate));
+        check(b.units.back().design==kit && b.units.back().role==Role::Custom &&
+              !b.pending(Role::Custom,kit),"factory finishes the restored order");
+        check(b.sell(id) && b.partIssue(kit) && b.units.back().design==kit,"fielded rig survives sale");
+    }
+}
+void factionArsenals() {
+    check(spec(Structure::WireWall).hp*2==spec(Structure::Wall).hp &&
+          spec(Structure::WireWall).cost*2==spec(Structure::Wall).cost,"half-price wire wall");
+    const auto& warden=spec(Role::Helicopter);
+    const auto& rotor=spec(Role::Rotorcraft);
+    check(warden.cost==rotor.cost && warden.hp==rotor.hp && warden.speed==rotor.speed &&
+          warden.range==rotor.range && warden.buildTime==rotor.buildTime,"identical flight performance");
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        auto b=idle();
+        b.settings.doctrine[0]=side;
+        b.credits[0]=3000;
+        check(b.techIssue(Structure::LaserTower),"laser tower needs a station");
+        add(b,Structure::Power);
+        add(b,Structure::Radar);
+        add(b,Structure::Tech);
+        add(b,factionBuilding(side));
+        add(b,Structure::Barracks);
+        add(b,Structure::Helipad);
+        b.credits[0]=3000;
+        const auto berths=b.berths();
+        check(!berths.empty() && b.build(Structure::Shipyard,berths.front()),"faction shipyard");
+        run(b,int(spec(Structure::Shipyard).buildTime*tickRate));
+        for(auto type:{Structure::Missile,Structure::Flak,Structure::RotaryBattery,Structure::LaserTower,
+                       Structure::Wall,Structure::WireWall,Structure::Bunker,Structure::SandbagBunker,Structure::SteelBunker}) {
+            const bool allowed=type==defenseFor(side) || type==wallFor(side) || type==fortFor(side) ||
+                               (type==Structure::LaserTower && side==Doctrine::Standard);
+            check(!b.techIssue(type)==allowed,"defense gates");
+        }
+        const auto tower=side==Doctrine::Standard?Structure::LaserTower:defenseFor(side);
+        const int battery=add(b,tower);
+        for(auto role:{Role::Tank,Role::Helicopter,Role::Gunboat}) {
+            auto combat=b;
+            Unit target;
+            target.id=801;target.team=1;target.role=role;target.hp=target.maxHp=4000;
+            target.pos=combat.building(battery)->pos+Vec3{-16,role==Role::Helicopter?24.f:0.f,0};
+            combat.units={target};
+            combat.updateSight();
+            combat.step();
+            const auto* gun=combat.building(battery);
+            check(gun && gun->target==target.id && gun->reload==(side==Doctrine::Union?6:side==Doctrine::Caravan?120:42),
+                  "defense locks air, water and ground with the faction firing interval");
+            if(side==Doctrine::Standard) check(combat.units.front().hp==3900,"laser damages all three targets");
+        }
+        check(footprint(fortFor(side))==1 && b.seats(add(b,fortFor(side)))==5,"one-cell garrison");
+        for(auto owner:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+            for(auto r:{specialistBot(owner),deployableFor(owner),escortFor(owner),aircraftFor(owner),heavyInfantry(owner)}) {
+                const bool allowed=r==specialistBot(side) || r==deployableFor(side) || r==escortFor(side) ||
+                                   r==aircraftFor(side) || r==heavyInfantry(side);
+                check(!b.techIssue(r)==allowed,"production faction gates");
+                if(!allowed) check(!b.produce(r),"cannot order another faction's stock unit");
+            }
+            const Design ship{0,0,navalWeapon(owner),0,0,false,1};
+            auto legs=signature(owner);
+            legs.roof=0;
+            check(!b.partIssue(legs)==(side==owner) && !b.partIssue(ship)==(side==owner),
+                  "individual parts restricted even on common platforms");
+            if(side!=owner) check(!b.produce(Role::Custom,0,legs,"Imported") &&
+                                !b.produce(Role::Gunboat,0,ship,"Imported"),"reject foreign saved plans");
+        }
+        b.credits[0]=3000;
+        for(auto r:{specialistBot(side),deployableFor(side),escortFor(side),aircraftFor(side)})
+            check(b.produce(r),"order faction roster");
+        run(b,30*tickRate);
+        auto delivered=[&](Role role,Design design) {
+            return std::any_of(b.units.begin(),b.units.end(),[&](const Unit& u) {
+                return u.team==0 && u.role==role && u.design==design;
+            });
+        };
+        check(delivered(Role::Gunboat,spec(escortFor(side)).design) &&
+              delivered(Role::Helicopter,warden.design) && delivered(deployableFor(side),spec(deployableFor(side)).design)
+              && delivered(specialistBot(side),{}),"four production lines deliver their faction models");
+    }
+}
+void factionField() {
+    auto b=idle();
+    b.units.clear();
+    b.credits[0]=2000;
+    // A clear two-lane stretch within walking distance of both test rigs.
+    Vec3 p{};
+    bool open=false;
+    for(float x=-380;x<260 && !open;x+=10) for(float z=-380;z<300;z+=10) {
+        p={x,0,z};
+        if(b.traversable(p,p+Vec3{0,0,95}) && b.traversable(p+Vec3{0,0,80},p+Vec3{24,0,80}) &&
+           b.passable(p+Vec3{15,0,0}) && b.passable(p+Vec3{0,0,26})) {open=true;break;}
+    }
+    check(open,"clear ground for field tests");
+    auto rig=[&](Doctrine side,Vec3 at,int owner=0) {
+        Unit u;
+        u.team=owner;u.role=Role::Custom;
+        u.id=500+int(b.units.size());
+        const auto bp=spec(signature(side));
+        u.design=bp.design;u.kit=bp.kit;
+        u.range=bp.range;u.speed=bp.speed;u.hp=u.maxHp=bp.hp;
+        u.pos=onGround(b.arena,at);u.stance=Stance::Hold;
+        b.units.push_back(u);
+    };
+    {
+        auto game=b;
+        game.settings.doctrine[0]=Doctrine::Caravan;
+        Unit truck;
+        truck.id=720;truck.role=Role::Surveyor;truck.pos=onGround(game.arena,p);
+        truck.hp=truck.maxHp=spec(truck.role).hp;
+        game.units.push_back(truck);
+        game.updateSight();
+        const auto far=p+Vec3{0,0,215};
+        check(!game.canSee(0,far) && game.toggleSiege({720}),"mobile radar packs its dish");
+        run(game,siegeTicks+15);
+        check(game.canSee(0,far) && game.toggleSiege({720}),"deployed radar reveals distant terrain");
+        run(game,siegeTicks+15);
+        check(game.units.front().deployment==0,"radar can travel again");
+    }
+    {
+        auto game=b;
+        game.settings.doctrine[0]=Doctrine::Union;
+        Unit launcher;
+        launcher.id=721;launcher.role=Role::AtlasLauncher;launcher.pos=onGround(game.arena,p);
+        const auto& bp=spec(launcher.role);
+        launcher.kit=bp.kit;launcher.design=bp.design;launcher.range=bp.range;
+        launcher.hp=launcher.maxHp=bp.hp;
+        launcher.stance=Stance::Hold;
+        game.units.push_back(launcher);
+        Unit victim;
+        victim.id=722;victim.team=1;victim.role=Role::RepairTruck;victim.hp=victim.maxHp=4000;
+        victim.pos=onGround(game.arena,p+Vec3{0,0,80});
+        game.units.push_back(victim);
+        game.updateSight();
+        run(game,tickRate);
+        check(game.units[0].rearmTicks==0 && game.units[1].hp==4000 && game.toggleSiege({721}),
+              "launcher cannot shoot folded");
+        run(game,siegeTicks+tickRate);
+        check(game.units[0].rearmTicks>0 && game.units[1].hp==4000,"single missile in flight");
+        run(game,3*tickRate);
+        check(game.units[1].hp<4000 && game.units[0].rearmTicks>0,"long range missile impact");
+        game.units[1].pos=onGround(game.arena,p+Vec3{0,0,26});
+        const float hp=game.units[1].hp;
+        run(game,atlasReload);
+        check(game.units[0].rearmTicks==0 && game.units[1].hp==hp,"reload and minimum launch distance");
+    }
+    rig(Doctrine::Standard,p);
+    rig(Doctrine::Caravan,p+Vec3{0,0,80},1);
+    b.updateSight();
+    check(b.attack({500},501),"designate a visible hostile vehicle");
+    run(b,100);
+    check(b.designated(0,501) && !b.designated(1,501) && b.units[1].hp==b.units[1].maxHp,
+          "distant laser marks without free weapon damage");
+    b.units[1].velocity={8,0,0};
+    BattleFixture::spotterShot(b);
+    check(b.effects.back().kind==Fx::Shell && b.effects.back().shotPower>1 &&
+          b.effects.back().to.x>b.units[1].pos.x+5,"artillery leads a moving marked hull");
+    b.units.erase(b.units.begin());
+    check(!b.designated(0,501),"losing a scout clears its designation");
+    b.units.clear();b.effects.clear();
+    b.settings.doctrine[0]=Doctrine::Union;
+    const auto forge=add(b,Structure::Forge);
+    rig(Doctrine::Union,p);
+    check(b.toggleSiege({500}),"anchor walker");
+    run(b,siegeTicks);
+    check(b.units[0].deployment==1 && b.unitRange(b.units[0])==135,"deployed gun platform");
+    const auto start=b.units[0].hp;
+    b.dealDamage(-1,1,500,100);
+    b.step();
+    check(b.units[0].hp==start-65 && b.togglePower(forge),"powered forge improves anchor armor");
+    b.dealDamage(-1,1,500,100);
+    b.step();
+    check(b.units[0].hp==start-140,"base armor still works without the forge");
+    check(b.toggleSiege({500}),"retract anchors");
+    run(b,siegeTicks);
+    check(b.unitRange(b.units[0])==103 && b.units[0].deployment==0,"walker recovers base reach");
+    b.units.clear();
+    b.settings.doctrine[0]=Doctrine::Caravan;
+    b.credits[0]=2000;
+    add(b,Structure::SalvageYard);
+    rig(Doctrine::Caravan,p);
+    rig(Doctrine::Caravan,p+Vec3{15,0,0});
+    rig(Doctrine::Standard,p+Vec3{0,0,26});
+    check(b.toggleSiege({500,501}),"deploy two mobile workshops");
+    run(b,siegeTicks);
+    b.units[2].hp-=100;
+    run(b,tickRate);
+    check(b.units[2].hp==b.units[2].maxHp,"field repair capped at maximum health");
+    const int funds=b.credits[0];
+    b.units[2].incoming=10000;
+    run(b,3);
+    check(b.credits[0]==funds+spec(signature(Doctrine::Standard)).cost/4,"only one salvage payout");
+    b.credits[0]=b.capacity[0]-1;
+    rig(Doctrine::Union,p+Vec3{0,0,26},1);
+    b.units[2].incoming=10000;
+    b.step();
+    check(b.credits[0]==b.capacity[0],"hostile salvage respects storage");
+}
+
 void production() {
     auto b=idle();
     const Design other{1,1,0,0,0};
@@ -227,6 +459,50 @@ void commanders() {
     check(assault(easy)<=2,"no immediate follow-up wave");
 }
 
+void airDefense() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.credits[1]=100;
+    auto& scout=b.units.front();
+    scout.role=Role::Helicopter;
+    scout.range=spec(Role::Helicopter).range;
+    scout.pos=b.bases[1]+Vec3{0,24,70};
+    const int contact=scout.id;
+    b.updateSight();
+    auto undefended=b;
+    auto assigned=[&] {
+        return std::count_if(b.units.begin(),b.units.end(),[&](const Unit& u) {
+            return u.team==1 && u.focus==contact && canAttackAir(u);
+        });
+    };
+    b.step();
+    check(assigned()==2 && b.queue[1].empty(),"two missile units intercept without recalling the army");
+    b.units.front().pos=b.bases[1]+Vec3{0,24,-150};
+    b.ticks=2*tickRate-1;
+    // Keep the retreating aircraft visible so only the patrol radius releases the escort.
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{3});
+    b.step();
+    check(assigned()==0,"disengage when a raider leaves the base perimeter");
+
+    std::erase_if(undefended.units,[](const Unit& u){return u.team==1 && canAttackAir(u);});
+    undefended.updateSight();
+    auto quiet=undefended;
+    // Same location, but no current sight of the contact at the decision tick.
+    std::fill(quiet.sight.begin(),quiet.sight.end(),std::uint8_t{});
+    quiet.step();
+    check(quiet.queue[1].empty(),"no response to an unscouted enemy aircraft");
+    auto barracks=undefended;
+    for(auto& site:barracks.buildings)
+        if(site.team==1 && site.type==Structure::Power) site.type=Structure::Barracks;
+    barracks.step();
+    check(barracks.queue[1].size()==1 && barracks.queue[1].front()==Role::Rocketeer &&
+          barracks.credits[1]==100-spec(Role::Rocketeer).cost,"train a paid rocket infantry defender");
+    undefended.step();
+    check(undefended.queue[1].size()==1 && undefended.queue[1].front()==Role::Flanker &&
+          undefended.credits[1]==100-spec(Role::Flanker).cost,"fall back to a rocket-equipped ground vehicle");
+}
 void beginnerOpening() {
     // A beginner can win with one batch of tanks and a single attack-move.
     // No extra credits, automatic player decisions or individual target picks.
@@ -388,11 +664,15 @@ void releaseIdleGuards() {
 }
 
 int main() {
+    factionOrders();
+    factionArsenals();
+    factionField();
     production();
     lostRefitTechnology();
     refitOrders();
     depots();
     commanders();
+    airDefense();
     beginnerOpening();
     expandProduction();
     recoverIncome(Difficulty::Normal,spec(Structure::Factory).cost);

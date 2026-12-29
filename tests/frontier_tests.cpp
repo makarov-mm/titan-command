@@ -37,7 +37,7 @@ void walls() {
     require(anchor>0 && b.buildings.size()==3 && !b.passable(first),"first wall reserves a cell");
     const auto end=first+Vec3{110,0,9};
     auto p=b.wallPlan(anchor,end);
-    require(!p.issue && p.count==7 && p.cost==245 && p.cells[6].z==first.z &&
+    require(!p.issue && p.count==7 && p.cost==7*spec(Structure::Wall).cost && p.cells[6].z==first.z &&
         p.cells[6].x==first.x+70,"cardinal projection and maximum length");
     auto balance=b.credits[0];
     b.units.push_back(soldier(Role::GunnerBot,101,p.cells[4]));

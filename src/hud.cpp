@@ -555,7 +555,7 @@ struct Stencil {
 void Stencil::roleIcon(int role) {
     if(role==int(Role::Strider))role=int(Role::Brawler);
     if(role==int(Role::Bomber))role=int(Role::Helicopter);
-    if(role==int(Role::Corvette))role=int(Role::Gunboat);
+    if(escort(Role(role)))role=int(Role::Gunboat);
     switch (role) {
     case 0: // Brawler. Recessed visor, twin cannon jackets and armored boots.
         plate({{15,10},{17,6},{25,6},{27,10}});
@@ -752,6 +752,17 @@ void Stencil::roleIcon(int role) {
         bar(18,18,20,10);bar(26,14,4,4);
         for(float x:{8.f,22.f,33.f}) dot({x,34},4);
         break;
+    case int(Role::Grenadier):
+        dot({20,25},13);bar(16,6,9,7);bar(22,4,11,4);stroke({31,5},{37,17},3);break;
+    case int(Role::AtlasLauncher):
+        bar(3,34,36,5);bar(16,13,10,19);
+        plate({{16,11},{21,2},{26,11}});stroke({10,31},{16,23},4);stroke({32,31},{26,23},4);break;
+    case int(Role::Surveyor):
+        bar(3,30,36,6);bar(18,16,6,15);
+        plate({{4,5},{34,18},{22,23},{10,19}});stroke({20,16},{25,5},3);dot({25,5},3);break;
+    case int(Role::Rotorcraft):
+        bar(4,4,34,3);bar(19,7,4,7);dot({15,22},10);
+        stroke({20,24},{37,16},5);bar(34,12,4,12);bar(6,34,24,3);break;
     case int(Role::Custom): // Editable blueprint
         bar(4,3,28,3);
         bar(4,6,3,33);
@@ -767,6 +778,33 @@ void Stencil::roleIcon(int role) {
 
 void Stencil::buildingIcon(int index) {
     switch(Structure(index)) {
+        case Structure::RelayPost:
+            bar(6,35,30,4);bar(19,15,4,20);
+            for(float x:{4.f,10.f,28.f,34.f}) bar(x,x==4 || x==34?5.f:10.f,4,14);
+            stroke({12,35},{21,20},3);stroke({30,35},{21,20},3);return;
+        case Structure::Forge:
+            bar(2,34,38,5);bar(9,8,24,6);bar(5,3,32,5);
+            bar(6,10,5,24);bar(31,10,5,24);bar(17,14,8,6);bar(14,26,14,8);return;
+        case Structure::SalvageYard:
+            bar(4,35,34,4);bar(8,10,5,25);
+            stroke({3,14},{30,4},5);bar(28,5,3,13);
+            stroke({29,17},{22,23},3);stroke({30,17},{36,23},3);bar(20,28,18,6);return;
+        case Structure::LaserTower:
+            bar(5,34,32,5);bar(15,21,12,13);dot({21,17},7);stroke({22,16},{38,3},3);return;
+        case Structure::RotaryBattery:
+            for(float x:{6.f,26.f}) {
+                bar(x,4,4,17);bar(x+6,4,4,17);bar(x-1,18,12,7);
+            }
+            bar(12,24,18,7);bar(5,32,32,6);return;
+        case Structure::Flak:
+            stroke({16,24},{32,4},6);stroke({25,5},{34,12},4);
+            dot({15,25},8);bar(4,33,34,5);return;
+        case Structure::WireWall:
+            for(float x:{4.f,20.f,36.f}) bar(x-2,6,4,32);
+            for(float x:{5.f,21.f}) {stroke({x,8},{x+15,31},3);stroke({x,31},{x+15,8},3);}
+            return;
+        case Structure::SteelBunker:
+        case Structure::SandbagBunker:
         case Structure::Bunker:
         case Structure::FieldBunker:
             plate({{3,17},{8,10},{34,10},{39,17}});

@@ -1,5 +1,6 @@
 #include "keys.hpp"
 #include "layout_ui.hpp"
+#include "map_roster.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -8,7 +9,7 @@ namespace fs=std::filesystem;
 namespace {
 enum Tool { Starts, Drills, Ore, Grade, Lots };
 constexpr const char* labels[]={"Starting positions","Drills","Minerals","Rich minerals","City blocks"};
-enum Control { NameBox, Layer2, Layer8, ToolBase, Undo=ToolBase+5, SaveMap, SaveCopy, Leave };
+enum Control { NameBox, Layer2, Layer8, ToolBase, Undo=ToolBase+5, Redo, Field, SaveMap, SaveCopy, Leave };
 constexpr float span=660.f;
 constexpr Rect chart{30,56,span,span};
 Rect control(int id) {
@@ -16,7 +17,9 @@ Rect control(int id) {
         case NameBox: return {734,93,522,48};
         case Layer2: return {734,166,253,45};
         case Layer8: return {997,166,259,45};
-        case Undo: return {734,550,522,40};
+        case Undo: return {734,550,254,40};
+        case Redo: return {998,550,258,40};
+        case Field: return {734,495,522,43};
         case SaveMap: return {734,606,254,51};
         case SaveCopy: return {998,606,258,51};
         case Leave: return {734,669,522,47};
@@ -28,13 +31,14 @@ Vec3 unproject(Vec2 p,const SectorMap& map) {
     const float width=2*sectorLimit(map.compact);
     return {((p.x-chart.x)/span-.5f)*width,0,((p.y-chart.y)/span-.5f)*width};
 }
-int plot(Arena arena,Vec3 p) {
-    const auto& lots=coverFor(arena);
+int plot(const SectorMap& map,Vec3 p) {
+    const auto& lots=coverFor(map.arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& b=lots[i];
-        if(b.kind==CoverKind::Local || std::abs(p.x-b.center.x)>b.half.x+5 ||
+        const int west=b.kind==CoverKind::EastApproach?i-1:i;
+        if(!map.editableLot(west) || std::abs(p.x-b.center.x)>b.half.x+5 ||
             std::abs(p.z-b.center.z)>b.half.z+5) continue;
-        return b.kind==CoverKind::EastApproach?i-1:i;
+        return west;
     }
     return -1;
 }
@@ -54,7 +58,7 @@ int nearest(Client::Cartography& e,Vec3 p) {
     float best=27*sectorLimit(e.draft.compact)/kLimit;
     for(int i=0;i<int(sites.size());++i) {
         if(e.mode==Starts && !e.draft.hasPad(i)) continue;
-        const float d=length(sites[i]-p);
+        const float d=length(Vec2{sites[i].x-p.x,sites[i].z-p.z});
         if(d<best) {best=d;found=i;}
     }
     return found;
@@ -102,8 +106,14 @@ void Client::Cartography::scan() {
         for(int cap:{2,4}) library.push_back({stockMap(compactArena(cap),cap),{}});
         for(int i=int(Arena::Industrial);i<arenaCount;++i) library.push_back({stockMap(Arena(i)),{}});
     }
-    const auto match=std::find_if(library.begin(),library.end(),[&](const Entry& e){
-        return e.path==chosenFile && (!chosenFile.empty() || (e.data.arena==choice.arena && e.data.compact==choice.compact));
+    // A checkpoint carries the map itself, never a path from another computer.
+    // Prefer a known file when the user has several identical copies.
+    auto match=library.end();
+    if(!chosenFile.empty()) match=std::find_if(library.begin(),library.end(),[&](const Entry& e){
+        return e.path==chosenFile;
+    });
+    if(match==library.end()) match=std::find_if(library.begin(),library.end(),[&](const Entry& e){
+        return e.data==choice;
     });
     select(match==library.end()?0:int(match-library.begin()));
 }
@@ -154,11 +164,35 @@ bool Client::Cartography::save(bool copy) {
     fs::remove(tmp,ec);
     return false;
 }
+Skirmish Client::Cartography::rules(const Skirmish& setup) const {
+    if(draft.compact || layer==setup.oreLayer()) return setup;
+    auto preview=preset(layer?std::max(3,setup.players):2);
+    preview.colors=setup.colors;
+    preview.doctrine=setup.doctrine;
+    return preview;
+}
+
+void Client::Cartography::remember() {
+    if(history.size()==64) history.pop_front();
+    history.push_back(draft);
+    redo.clear();
+}
+void Client::Cartography::restore(bool forward) {
+    auto& from=forward?redo:history;
+    if(from.empty()) return;
+    auto title=draft.name;
+    (forward?history:redo).push_back(std::move(draft));
+    draft=std::move(from.back());
+    from.pop_back();
+    draft.name=std::move(title);
+    selected=-1;
+    message=nullptr;
+}
 bool Client::Cartography::edit(Vec3 point) {
     message=nullptr;
     auto next=draft;
     if(mode==Lots) {
-        const int lot=plot(draft.arena,point);
+        const int lot=plot(draft,point);
         if(lot<0) return false;
         next.altered.flip(lot);
     } else {
@@ -170,6 +204,7 @@ bool Client::Cartography::edit(Vec3 point) {
             selected=pick;
             return pick>=0;
         } else {
+            point.y=0;
             moveMarker(next,*this,snapBuild(Structure::Silo,point));
         }
     }
@@ -178,9 +213,8 @@ bool Client::Cartography::edit(Vec3 point) {
     next.name="draft";
     if(!next.valid()) return false;
     next.name=title;
-    if(history.size()==64) history.pop_front();
-    history.push_back(draft);
-    draft=next;
+    remember();
+    draft=std::move(next);
     selected=-1;
     return true;
 }
@@ -204,7 +238,11 @@ void Client::restart(bool demo) {
 std::string_view Client::mapTitle() const {
     const auto& map=charts.active;
     if(!charts.activeFile.empty()) return map.name;
-    if(map.compact) return t(map.name);
+    if(map.compact) {
+        static const auto duelName=stockMap(compactArena(2),2).name;
+        static const auto squadName=stockMap(compactArena(4),4).name;
+        return map.name==(map.compact==2?duelName:squadName)?t(map.name):std::string_view(map.name);
+    }
     return map.name==titan::arenaCodes[int(battle.arena)]?t(maps[int(battle.arena)]):std::string_view(map.name);
 }
 void Client::openEditor() {
@@ -212,7 +250,8 @@ void Client::openEditor() {
     e.draft=e.choice;
     if(e.chosenFile.empty()) e.draft.name=std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II";
     e.layer=setup.oreLayer();
-    e.history.clear(); e.message=nullptr; e.discard=false;
+    e.history.clear(); e.redo.clear(); e.message=nullptr; e.discard=false;
+    e.owner=e.paletteMode=e.brush=0;
     e.mode=Starts; e.selected=-1;
     panel=Panel::Editor;
     typing=replaceName=false;
@@ -220,6 +259,16 @@ void Client::openEditor() {
 }
 void Client::editorKey(int k,bool ctrl) {
     auto& e=charts;
+    if(inField()) {
+        cancelDrag();
+        if(k==VK_ESCAPE && e.selected>=0) {e.selected=-1;return;}
+        if(ctrl && (k=='Z' || k=='Y')) {e.restore(k=='Y');rebuildField();}
+        else if(k=='Q' || k=='E') e.view.turn=(e.view.turn+(k=='E'?1:3))%4;
+        else if(k==VK_ESCAPE || k==VK_TAB) closeField();
+        else if(ctrl && k=='S') {closeField();editorKey(k,ctrl);}
+        else if(k>='1' && k<'1'+e.field->settings.players) e.owner=k-'1';
+        return;
+    }
     if(ctrl && k=='S') typing=false;
     if(typing) {
         if(k==VK_ESCAPE || k==VK_RETURN) typing=false;
@@ -239,6 +288,8 @@ void Client::editorKey(int k,bool ctrl) {
     if(k==VK_ESCAPE && e.selected>=0) {e.selected=-1;e.message=nullptr;return;}
     if(k==VK_ESCAPE) id=Leave;
     else if(ctrl && k=='Z') id=Undo;
+    else if(ctrl && k=='Y') id=Redo;
+    else if(k=='6' || k==VK_TAB) id=Field;
     else if(ctrl && k=='S') id=e.writable()?SaveMap:SaveCopy;
     else if(k>='1' && k<='5') id=ToolBase+(k-'1');
     else if(k=='M') audio.mute(muted=!muted);
@@ -249,6 +300,7 @@ void Client::editorKey(int k,bool ctrl) {
 }
 void Client::editorClick(Vec2 p,bool right) {
     auto& e=charts;
+    if(inField()) {fieldClick(p,right);return;}
     p=p-boardOrigin(*this);
     typing=false;
     e.message=nullptr;
@@ -272,13 +324,8 @@ void Client::editorClick(Vec2 p,bool right) {
                 std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II":e.choice.name))) e.discard=true;
             else panel=Panel::Maps;
             break;
-        case Undo:
-            if(!e.history.empty()) {
-                auto title=e.draft.name;
-                e.draft=e.history.back(); e.history.pop_back();
-                e.draft.name=title;
-            }
-            break;
+        case Undo:case Redo:e.restore(i==Redo);break;
+        case Field:openField();break;
         case SaveMap:case SaveCopy:
             if(i==SaveMap && !e.writable()) return;
             if(e.save(i==SaveCopy)) {
@@ -338,21 +385,22 @@ void Client::drawEditor() {
         hud.rect(px({chart.x,chart.y+gap,span,1}),rgb(0xbad1d1,27));
     }
     const auto& lots=coverFor(m.arena);
-    int hoverLot=e.mode==Lots && chart.contains(mouse)?plot(m.arena,point):-1;
+    int hoverLot=e.mode==Lots && chart.contains(mouse)?plot(m,point):-1;
     for(int i=0;i<citySiteCount;++i) {
         const auto& lot=lots[i];
-        if(std::abs(lot.center.x)+lot.half.x>extent || std::abs(lot.center.z)+lot.half.z>extent) continue;
+        if(!m.visibleLot(i)) continue;
         const Vec2 p=project(lot.center);
         const float w=lot.half.x*scaleMap,h=lot.half.z*scaleMap;
         const int west=lot.kind==CoverKind::EastApproach?i-1:i;
         const Rect r=px({p.x-w,p.y-h,w*2,h*2});
         const bool base=lot.kind==CoverKind::Local;
         const bool bridge=lot.kind==CoverKind::WestApproach;
-        const Ink ink=base?rgb(0x39464b):m.altered[west]?red:west==hoverLot?white:
+        const Ink ink=m.depot(i)?rgb(0x65d4a0):base?rgb(0x39464b):m.altered[west]?red:west==hoverLot?white:
             bridge || west!=i?rgb(0x70c7a6):e.mode==Lots?ice:rgb(0x768487);
         if(bridge) hud.line(xy(p),xy(project(lots[i+1].center)),s*4,ink);
         hud.rect(r,ink);
         hud.outline(r,dark,s);
+        if(m.depot(i)) fit({p.x-9,p.y-10,18,20},18,"+",dark);
     }
     for(int i=0;i<m.deposits();++i) {
         const auto p=xy(project(m.ore[e.layer][i]));
@@ -366,12 +414,18 @@ void Client::drawEditor() {
         hud.outline(px({p.x-10,p.y-10,20,20}),rgb(0x72e7c2),s*1.6f);
         fit({p.x-10,p.y-10,20,20},14,std::string(1,char('A'+i)),white);
     }
+    const auto rules=e.rules(setup);
+    for(const auto& item:m.pieces) {
+        const auto p=xy(project(item.pos));
+        Ink ink=dim;
+        for(int j=0;j<rules.players;++j) if(rules.startIndex(j)==item.pad) ink=faction(rules.colors[j]);
+        if(item.unit) hud.circle(p,s*3,ink);
+        else hud.rect({p.x-s*4,p.y-s*4,s*8,s*8},ink);
+    }
     for(int i=0;i<maxPlayers;++i) {
         if(!m.hasPad(i)) continue;
         const auto p=project(m.starts[i]);
-        const int count=m.compact || e.layer==setup.oreLayer()?setup.players:e.layer?std::max(3,setup.players):2;
-        auto rules=setup;
-        if(count!=rules.players) rules=preset(count);
+        const int count=rules.players;
         int player=-1;
         for(int j=0;j<count;++j) if(rules.startIndex(j)==i) player=j;
         const bool active=player>=0;
@@ -399,7 +453,7 @@ void Client::drawEditor() {
     }
     hud.outline(px(chart),border,2*s);
     fit({734,17,380,46},29,t("Map editor"),white,0);
-    fit({1095,17,161,46},15,m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
+    fit({1095,17,161,46},15,!m.pieces.empty()?"TCMAP  /  03":m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
     fit({734,59,510,32},16,t("Map name"),ice,0);
     hud.rect(px(control(NameBox)),dark);
     hud.outline(px(control(NameBox)),typing?chrome::hint:border,s);
@@ -426,9 +480,10 @@ void Client::drawEditor() {
     }
     const char* hint=invalid?"Invalid position":e.message?e.message:e.mode==Lots?"Toggle a house or a crossing":e.mode==Grade?
         "Click a deposit to change its grade":e.selected<0?"Select a marker on the map":"Click a new position";
-    fit({734,478,522,30},18,t(hint),invalid || e.message?red:ice,0);
-    fit({734,511,522,23},15,t("Right-click to cancel"),dim,0);
+    fit({734,466,522,25},16,t(hint),invalid || e.message?red:ice,0);
+    button(Field,"06    /    "+std::string(t("Field editor"))+"    /    Tab");
     button(Undo,std::string(t("Undo"))+"    /    Ctrl + Z");
+    button(Redo,std::string(t("Redo"))+"    /    Ctrl + Y");
     if(!e.writable()) {
         hud.rect(px(control(SaveMap)),dark);
         fit(control(SaveMap),16,t("Read only"),dim);
@@ -436,4 +491,5 @@ void Client::drawEditor() {
     button(SaveCopy,t("Save as new"),!e.writable());
     button(Leave,t(e.discard?"Discard changes?":"Back"),e.discard);
 }
+#include "field_editor.inc"
 } // namespace tc

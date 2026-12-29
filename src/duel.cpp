@@ -31,13 +31,17 @@ unsigned signature(const Battle& b) {
             add(b.settings.positions[p]);
         }
     }
+    const auto addDesign=[&](Design d) {
+        add(d.drive);add(d.hull);add(d.left);add(d.right);add(d.roof);
+    };
     for(const auto& site:b.buildings) {
         add(site.id);add(site.team);add(unsigned(site.type));
         real(site.pos.x);real(site.pos.z);real(site.hp);real(site.progress);
-        for(const auto& job:site.queue) {add(unsigned(job.role));real(job.progress);}
+        for(const auto& job:site.queue) {add(unsigned(job.role));real(job.progress);addDesign(job.design);}
     }
     const auto unit=[&](auto& self,const Unit& u)->void {
         add(u.id);add(u.team);add(unsigned(u.role));real(u.pos.x);real(u.pos.z);
+        addDesign(u.design);real(u.deployment);add(u.deploying);add(u.rearmTicks);
         real(u.hp);add(u.cargo);add(u.target);add(u.focus);add(unsigned(u.stance));
         add(unsigned(u.passengers.size()));
         for(const auto& child:u.passengers) self(self,child);
@@ -46,6 +50,9 @@ unsigned signature(const Battle& b) {
     for(const auto& [id,crew]:b.garrisons) {
         add(id);add(unsigned(crew.size()));
         for(const auto& u:crew) unit(unit,u);
+    }
+    for(const auto& e:b.effects) if(e.kind==Fx::Rocket && e.structure==Structure::Missile) {
+        add(e.shooter);real(e.age);real(e.shotPower);
     }
     for(const auto& mine:b.mines) {
         add(mine.team);add(mine.source);add(mine.armedAt);real(mine.pos.x);real(mine.pos.z);real(mine.power);
@@ -85,9 +92,14 @@ bool Duel::begin(Client& c,const std::string& ip,unsigned short port,const Skirm
     arena=setup?c.arenaChoice:c.battle.arena;
     guest=!ip.empty();
     if(!setup && c.battle.ticks!=0) return false;
-    if(!guest && !(setup?c.charts.chosenFile:c.charts.activeFile).empty()) return false;
-    if(!guest && (settings.mission || !settings.valid() || !validMask(humanMask,settings.players) ||
-       (settings.compact && arena!=compactArena(settings.compact)))) return false;
+    if(!guest) {
+        if(settings.mission || !settings.valid() || !validMask(humanMask,settings.players) ||
+           unsigned(arena)>=titan::arenaCount || (settings.compact && arena!=compactArena(settings.compact)))
+            return false;
+        // A portable save can contain a custom map with no corresponding local file.
+        if(!(setup?c.charts.chosenFile:c.charts.activeFile).empty() ||
+           (setup?c.charts.choice:c.charts.active)!=stockMap(arena,settings.compact)) return false;
+    }
     if(!(guest?wire.join(ip,port):listener.host(port))) return false;
     peer=ip;
     portNumber=guest?wire.port():listener.port();
@@ -312,7 +324,7 @@ void Duel::restore(Client& c) {
     if(!preview) return;
     auto& b=c.battle;
     // Keep references to speculative sites independent of the global ID allocator.
-    if(auto* wall=b.building(c.wallAnchor);wall && !wall->team && wall->type==Structure::Wall) {
+    if(auto* wall=b.building(c.wallAnchor);wall && !wall->team && wallType(wall->type)) {
         anchored=true;
         wallPoint=wall->pos;
     }

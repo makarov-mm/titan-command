@@ -2,6 +2,7 @@
 #include "keys.hpp"
 #include "developed.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -32,11 +33,22 @@ void roundTrip() {
         before.reset(arena,rules,&map);
         before.autoplay[0]=true;
         for(int tick=0;tick<45;++tick) before.step();
+        // The old effect sentinel for a vehicle shares the new station's
+        // in-memory ordinal. Both kinds must survive the same snapshot.
+        const auto p=before.bases[0];
+        before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Rifleman,Structure::RelayPost});
+        before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Custom,Structure::Count,signature(Doctrine::Caravan)});
+        before.effects.push_back({Fx::Service,p,p,0,0,.42f,Role::Custom});
         const auto bytes=archive::encode(before,map);
         check(!bytes.empty(),"encode a running match");
         check(archive::decode(bytes,after,read),"read a snapshot");
         check(after.night && after.settings.weatherMode==rules.weatherMode && after.settings.doctrine==rules.doctrine && read.rich==map.rich &&
               read.name==map.name,"restore authored layer and settings");
+        const auto n=after.effects.size();
+        check(n>=3 && after.effects[n-3].structure==Structure::RelayPost &&
+              after.effects[n-2].structure==Structure::Count &&
+              after.effects[n-2].design==signature(Doctrine::Caravan) &&
+              after.effects.back().kind==Fx::Service,"faction wrecks and repairs");
         check(archive::encode(after,read)==bytes,"lossless first round trip");
         for(int tick=0;tick<45;++tick){before.step();after.step();}
         check(archive::encode(before,map)==archive::encode(after,read),"deterministic continuation");
@@ -125,6 +137,26 @@ void restoreInvariants() {
         for(auto& u:crew) u.team=team;
     }
     check(archive::encode(copy,chart)==occupied,"invalid crew changed current match");
+
+    auto& squad=b.garrisons.at(fort.id);
+    for(auto& u:b.garrisons.at(shelters[1])) {u.team=0;squad.push_back(u);}
+    b.garrisons.erase(shelters[1]);
+    const auto evacuee=squad.back();
+    const auto legacy=archive::encode(b,map);
+    check(archive::decode(legacy,copy,chart) && copy.occupants(fort.id)==5 &&
+          copy.find(evacuee.id) && copy.find(evacuee.id)->hp==evacuee.hp && copy.passable(copy.find(evacuee.id)->pos),
+          "return excess legacy bunker crew to open ground without injury");
+    developed(b,Arena::Pier);
+    b.credits[0]=1700;
+    for(auto& site:b.buildings) if(!site.team && site.type==Structure::Factory) {
+        site.queue.push_back({Role::Bastion,spec(Role::Bastion).design,.6f,{},0});
+        site.queue.push_back({Role::AtlasLauncher,spec(Role::AtlasLauncher).design,.1f,{},1});
+    }
+    b.settings.doctrine[0]=Doctrine::Union;
+    const auto orders=archive::encode(b,map);
+    check(archive::decode(orders,copy,chart) && copy.credits[0]==1700+spec(Role::Bastion).cost &&
+          copy.queue[0].size()==1 && copy.queue[0].front()==Role::AtlasLauncher,
+          "refund obsolete faction orders while retaining temporarily locked production");
 }
 
 void deploymentHistory() {
@@ -199,9 +231,112 @@ struct Temp {
                     fs::remove(item.path(),ec);
             fs::remove(sub,ec);
         }
+        for(auto name:{"cut.tcmap","other.tcmap","sector.tcmap","copy.tcmap"}) fs::remove(dir/name,ec);
         fs::remove(dir,ec);
     }
 };
+void authoredObjects() {
+    Temp temp;
+    auto player=std::make_unique<Client>();
+    auto& c=*player;
+    c.audio.mute(true);
+    c.profile.file=temp.dir/"profile";
+    auto map=stockMap(compactArena(2),2);
+    auto rules=preset(2);
+    rules.compact=2;
+    rules.weatherMode=WeatherMode::Rain;
+    std::swap(rules.positions[0],rules.positions[1]);
+    const auto place=[&](MapPiece piece) {
+        for(int z=-20;z<=20;++z) for(int x=-20;x<=20;++x) {
+            piece.pos=snapBuild(piece.unit?Structure::Silo:Structure(piece.kind),{x*buildCell,0,z*buildCell});
+            if(!map.accepts(piece)) continue;
+            map.pieces.push_back(piece);
+            return;
+        }
+        throw std::runtime_error("no legal test plot for an authored object");
+    };
+    place({rules.startIndex(0),false,int(Structure::Power),{}});
+    place({rules.startIndex(1),true,int(Role::Medic),{}});
+    check(map.valid(),"valid map with authored objects");
+    const auto at=[](Vec3 pos,const MapPiece& p) {return pos.x==p.pos.x && pos.z==p.pos.z;};
+    const auto verify=[&] {
+        check(c.charts.active==map && c.battle.settings.positions==rules.positions &&
+              c.battle.settings.weatherMode==WeatherMode::Rain,"TCS4 map, forecast and pad order");
+        check(std::count_if(c.battle.buildings.begin(),c.battle.buildings.end(),[&](const Building& b){
+            return b.type==Structure::Power && b.team==0 && b.progress==1 && at(b.pos,map.pieces[0]);
+        })==1,"one authored power plant on its assigned pad");
+        check(std::count_if(c.battle.units.begin(),c.battle.units.end(),[&](const Unit& u){
+            return u.role==Role::Medic && u.team==1 && at(u.pos,map.pieces[1]);
+        })==1,"one authored medic on its assigned pad");
+    };
+    c.reset(map.arena,false,rules,&map);
+    verify();
+    c.staging=false;
+    for(auto& u:c.battle.units) if(u.role==Role::Medic) u.incoming=u.hp;
+    c.battle.autoplay.fill(false);
+    c.battle.step();
+    const auto saved=archive::encode(c.battle,map);
+    check(!saved.empty(),"encode TCS4 snapshot");
+    c.key(VK_F7,false,false);
+    c.reset(Arena::Pier,false);
+    c.key(VK_F8,false,false);
+    check(c.charts.active==map && archive::encode(c.battle,c.charts.active)==saved &&
+          std::none_of(c.battle.units.begin(),c.battle.units.end(),[](const Unit& u){return u.role==Role::Medic;}),
+          "TCS4 load keeps the authored layer separate from live casualties");
+    c.restart(false);
+    verify();
+}
+
+void customMapIdentity() {
+    Temp temp;
+    auto player=std::make_unique<Client>();
+    auto& c=*player;
+    c.audio.mute(true);
+    c.profile.file=temp.dir/"profile";
+    c.profile.language=Language::German;
+    c.charts.templates=temp.dir;
+    const auto file=temp.dir/"sector.tcmap";
+    auto map=stockMap(compactArena(2),2);
+    check(map.save(temp.dir/"cut.tcmap"),"install compact template");
+    map.name="Factory";
+    check(c.t(map.name)!=map.name,"custom title matches a translated UI key");
+    auto variant=map;
+    variant.rich[0][0]=!variant.rich[0][0];
+    check(variant.save(temp.dir/"other.tcmap") && map.save(file),"same title, different resources");
+    auto rules=preset(2);
+    rules.compact=2;
+    c.charts.chosenFile=file;
+    c.reset(map.arena,false,rules,&map);
+    c.staging=false;
+    c.key(VK_F7,false,false);
+    c.reset(Arena::Pier,false);
+    c.staging=false;
+    c.key(VK_F9,false,false);
+    c.tick();
+    c.key(VK_F9,false,false);
+    c.key(VK_F8,false,false);
+    check(c.charts.active==map && c.charts.activeFile==file && c.mapTitle()==map.name,
+          "quick load matches content rather than terrain or title");
+    c.key(VK_F2,false,false);
+    check(c.panel==Panel::Maps && c.charts.chosenFile==file && c.charts.choice==map,
+          "quick load preserves the custom setup card");
+    c.key(VK_F2,false,false);
+    check(map.save(temp.dir/"copy.tcmap"),"second identical file before replay");
+    c.key(VK_F11,false,false);
+    check(c.archive.playing && c.battle.arena==Arena::Pier && c.charts.activeFile.empty(),
+          "a different replay opens on its own map");
+    c.key(VK_ESCAPE,false,false);
+    check(c.charts.active==map && c.charts.activeFile==file && c.charts.chosenFile==file,
+          "leaving replay restores the original file among identical maps");
+    check(fs::remove(file) && fs::remove(temp.dir/"copy.tcmap"),"simulate a portable checkpoint");
+    c.key(VK_F8,false,false);
+    check(c.charts.active==map && c.charts.activeFile.empty() && c.mapTitle()==map.name,
+          "missing local map keeps its embedded custom title verbatim");
+    check(map.save(file),"reinstall user map after loading");
+    c.key(VK_F2,false,false);
+    check(c.charts.chosenFile==file && c.charts.choice==map,"F2 finds the newly reinstalled map");
+}
+
 void controls(int compact) {
     Temp temp;
     auto player=std::make_unique<Client>();
@@ -268,6 +403,8 @@ int main() try {
     restoreInvariants();
     deploymentHistory();
     yard();
+    authoredObjects();
+    customMapIdentity();
     controls(0);
     controls(2);
     std::puts("Snapshots, quick saves and replay checks passed.");

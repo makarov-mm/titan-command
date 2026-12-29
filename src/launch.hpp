@@ -65,7 +65,7 @@ struct Options {
     std::optional<Language> language;
     Tab tab=Tab::Base;
     std::optional<Vec3> focus;
-    bool shipyard=false, menu=false, options=false,editor=false;
+    bool shipyard=false, menu=false, options=false,editor=false,fieldEditor=false;
 
     void applyOverrides(Profile& profile) const {
         // Display mode is per session, including for profiles saved in a window.
@@ -212,6 +212,7 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
         else if(arg==L"--maps") options.maps=true;
         else if(arg==L"--lobby") options.lobby=options.maps=true;
         else if(arg==L"--editor") options.editor=options.maps=true;
+        else if(arg==L"--field-editor") options.fieldEditor=options.editor=options.maps=true;
         else if(arg==L"--help") options.help=true;
         else if(arg==L"--ticks") options.ticks=std::clamp(std::stoi(next()),0,36000);
         else if(arg==L"--turn") options.turn=std::stoi(next())&3;
@@ -322,6 +323,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         c.activate(NetworkSetup);
     }
     if(opts.editor) c.openEditor();
+    if(opts.fieldEditor) c.openField();
     if(opts.options) c.showSettings();
     if(offscreen) {
         c.compose();

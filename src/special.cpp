@@ -160,10 +160,57 @@ bool Battle::unload(const std::vector<int>& ids) {
     return true;
 }
 
+// A field crane works one vehicle at a time. Half-second pulses and a
+// stable ID tie-break keep repair ownership independent of the local seat.
+void Battle::fieldService(Unit& u) {
+    if((ticks+u.id)%(tickRate/2) || u.hp<=0 || u.onPad) return;
+    Unit* patient=nullptr;
+    for(auto& v:units) {
+        if(v.id==u.id || !allied(u.team,v.team) || v.hp<=0 || v.hp>=v.maxHp ||
+           infantry(v.role) || v.onPad || mobility(v)==Mobility::Air || mobility(v)==Mobility::Water ||
+           gap(u.pos,v.pos)>36.f || !v.path.empty()) continue;
+        if(!patient || v.hp*patient->maxHp<patient->hp*v.maxHp ||
+           (v.hp*patient->maxHp==patient->hp*v.maxHp && v.id<patient->id)) patient=&v;
+    }
+    if(!patient) return;
+    patient->hp=std::min(patient->maxHp,patient->hp+36.f);
+    effects.push_back({Fx::Service,centerOfUnit(u),centerOfUnit(*patient),u.team,0,.42f,Role::Custom});
+}
+
+void Battle::reclaim(const Unit& wreck) {
+    // Settle each loss once, before the wreck becomes a cosmetic effect.
+    // Nearby cranes compete for a single claim. Passengers have no separate hull.
+    if(infantry(wreck.role) || mobility(wreck)==Mobility::Air || mobility(wreck)==Mobility::Water ||
+       titan::waterDepth(arena,wreck.pos)>0) return;
+    const Unit* crane=nullptr;
+    float best=44.f;
+    for(const auto& u:units) {
+        if(!fieldWorkshop(u) || u.deployment<1 || u.onPad || u.hp<=u.incoming || u.id==wreck.id ||
+           credits[u.team]>=capacity[u.team]) continue;
+        const float distance=gap(u.pos,wreck.pos);
+        if(distance>best || (crane && distance==best && crane->id<u.id)) continue;
+        best=distance;
+        crane=&u;
+    }
+    if(!crane) return;
+    const int t=crane->team;
+    const bool yard=!lowPower(t) && std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
+        return b.team==t && b.type==Structure::SalvageYard && b.progress==1 && !b.disabled && b.hp>b.incoming;
+    });
+    const int price=orderType(wreck.role,wreck.design).cost;
+    const int value=std::min(capacity[t]-credits[t],price/(yard?4:8));
+    if(!value) return;
+    credits[t]+=value;
+    stats[t].income+=value;
+    Effect claim{Fx::Service,centerOfUnit(*crane),wreck.pos,t,0,.42f,Role::Custom};
+    claim.phase=float(value);
+    effects.push_back(claim);
+}
+
 bool Battle::toggleSiege(const std::vector<int>& ids) {
     if(winner>=0) return false;
     bool accepted=false;
-    for(auto& u:units) if(u.role==Role::Bastion && chosen(ids,u)) {
+    for(auto& u:units) if(canEntrench(u) && chosen(ids,u) && !u.onPad && u.repairPad<0 && u.refitPad<0) {
         const bool requested=!u.deploying;
         stop({u.id});
         u.deploying=requested;
@@ -174,12 +221,22 @@ bool Battle::toggleSiege(const std::vector<int>& ids) {
 }
 
 bool Battle::updateSiege(Unit& u) {
-    if(!u.path.empty() && u.deploying) u.deploying=false;
+    if(!u.path.empty() || u.repairPad>=0 || u.refitPad>=0) u.deploying=false;
+    const bool workshop=fieldWorkshop(u),walker=siegeWalker(u);
+    if(autoplay[u.team] && workshop && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
+        u.deploying=std::any_of(units.begin(),units.end(),[&](const Unit& other){
+            return other.id!=u.id && other.team==u.team && other.hp>0 && other.hp<other.maxHp &&
+                   !infantry(other.role) && mobility(other)==Mobility::Land && gap(u.pos,other.pos)<=36.f;
+        });
+        if(u.deploying) u.path.clear();
+    }
     // Computer-controlled siege crews extend their outriggers against
     // distant contacts and retract them when rushed or out of targets.
-    if(autoplay[u.team] && u.repairPad<0 && (ticks+u.id)%24==0) {
+    if(autoplay[u.team] && u.role==Role::Surveyor && u.repairPad<0 && u.refitPad<0 && u.path.empty())
+        u.deploying=true;
+    if(autoplay[u.team] && !workshop && u.role!=Role::Surveyor && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
         bool near=false,far=false;
-        const float reach=siegeRange+sensorBonus(u.team);
+        const float reach=(walker?u.range+32.f:u.role==Role::AtlasLauncher?atlasRange:siegeRange)+sensorBonus(u.team);
         const auto observe=[&](float d) {
             near|=d<siegeMinimum+4;
             far|=d>=54.f && d<=reach;
@@ -190,7 +247,7 @@ bool Battle::updateSiege(Unit& u) {
         }
         if(ticks>=firstRaid(u.team)) for(const auto& b:buildings)
             if(!allied(u.team,b.team) && b.hp>0 && canSee(u.team,b.pos)) observe(gap(u.pos,b.pos));
-        u.deploying=far && !near;
+        u.deploying=far && (walker || !near);
         if(u.deploying) u.path.clear();
     }
     const int progress=int(std::round(u.deployment*siegeTicks));

@@ -17,7 +17,7 @@ struct Session {
     int speed=1,nextFrame{},lastFrame=-1;
     std::size_t cursor{},lastOffset{};
     Bytes film,restore;
-    std::filesystem::path playback,checkpoint;
+    std::filesystem::path playback,checkpoint,returnMapFile;
     bool returnHome{},returnPause{},returnResult{},resumeMatch{},returnStaging{};
 };
 } // namespace tc::archive

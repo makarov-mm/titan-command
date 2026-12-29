@@ -233,13 +233,13 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         float elapsed=std::min(.15f,std::chrono::duration<float>(now-prev).count());
         prev=now;
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
-        if(c.panel==Panel::None && !c.chatting && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
+        if((c.panel==Panel::None || c.inField()) && !c.chatting && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
             float x=float(down('D')||down(VK_RIGHT))-float(down('A')||down(VK_LEFT));
             float y=float(down('S')||down(VK_DOWN))-float(down('W')||down(VK_UP));
             const auto edge=edgeScroll(c);
             if(!x) x=edge.x;
             if(!y) y=edge.y;
-            c.camera.scroll({x,y},elapsed*(c.profile.prefs.panSpeed*.01f),down(VK_SHIFT));
+            c.panView().scroll({x,y},elapsed*(c.profile.prefs.panSpeed*.01f),down(VK_SHIFT));
         }
         c.advanceFrame(elapsed);
         c.compose();

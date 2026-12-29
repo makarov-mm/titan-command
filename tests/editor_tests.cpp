@@ -11,6 +11,143 @@ void check(bool yes,const char* why) {
     if(!yes) throw std::runtime_error(why);
 }
 bool equal(Vec3 a,Vec3 b) { return std::abs(a.x-b.x)+std::abs(a.z-b.z)<.01f; }
+void editableLots() {
+    int hidden=0;
+    for(int cap:{0,2,4}) for(int a=0;a<arenaCount;++a) {
+        if(cap && compactArena(cap)!=Arena(a)) continue;
+        auto map=stockMap(Arena(a),cap);
+        Client::Cartography e;
+        e.draft=map;
+        e.mode=4;
+        const auto& lots=coverFor(map.arena);
+        int yards=0;
+        for(int i=0;i<citySiteCount;++i) {
+            if(map.depot(i)) {
+                ++yards;
+                check(!e.edit(lots[i].center) && e.history.empty(),"protected depot click");
+                auto invalid=map;
+                invalid.altered.set(i);
+                check(!invalid.valid(),"protected depot record");
+            }
+            if(lots[i].kind==CoverKind::WestApproach)
+                check(map.visibleLot(i)==map.visibleLot(i+1),"crossing endpoints share visibility");
+            if(map.visibleLot(i) || lots[i].kind==CoverKind::Local) continue;
+            auto invalid=map;
+            invalid.altered.set(i);
+            check(!invalid.valid(),"no out-of-bounds alterations");
+            if(cap && lots[i].kind==CoverKind::Tenement) ++hidden;
+        }
+        check(yards==2,"two reserved service depots");
+    }
+    check(hidden>0,"compact maps have excluded lots");
+}
+
+void fieldEditing(const fs::path& folder) {
+    auto owner=std::make_unique<Client>();
+    auto& c=*owner;
+    c.audio.mute(true);
+    c.camera.resize(1390,820);
+    c.reset(Arena::Pier);
+    c.setup=preset(2);
+    c.setup.doctrine[1]=Doctrine::Caravan;
+    auto& e=c.charts;
+    e.user=folder;
+    c.openEditor();
+    c.key(VK_TAB,false,false);
+    check(c.inField() && e.field->units.size()==10,"separate unstepped battlefield");
+    auto click=[&](Vec2 p,int button=0) {
+        c.pointer(p); c.press(button,false);c.release(button,false);
+    };
+    auto freePoint=[&](bool unit,int kind,int pad) {
+        for(int x=-180;x<=180;x+=10) for(int z=-180;z<=180;z+=10) {
+            const auto v=snapBuild(unit?Structure::Silo:Structure(kind),{float(x),0,float(z)});
+            if(e.draft.accepts({pad,unit,kind,v})) return v;
+        }
+        throw std::runtime_error("No clear test plot");
+    };
+    click({1110,380}); // Power plant
+    const auto at=freePoint(false,int(Structure::Power),0);
+    e.view.center(onGround(e.draft.arena,at));
+    click(e.view.origin());
+    check(e.draft.pieces.size()==1 && e.field->buildings.size()==3 &&
+          equal(at,e.draft.pieces[0].pos) && e.field->buildings.back().type==Structure::Power,
+          "place a power plant on the world grid");
+    click(e.view.origin());
+    check(e.draft.pieces.size()==1 && e.message,"overlap rejected");
+    click({1100,280}); // Commander 2
+    click({1150,330}); // Units
+    const auto troop=freePoint(true,int(Role::Rifleman),4);
+    e.view.center(onGround(e.draft.arena,troop));
+    click(e.view.origin());
+    check(e.draft.pieces.size()==2 && e.draft.pieces.back().pad==4 && e.field->units.front().team==1,
+          "field brush uses the physical starting pad");
+    click(e.view.origin(),1);
+    check(e.draft.pieces.size()==1,"erase an authored unit");
+    c.key('Z',true,false);
+    check(e.draft.pieces.size()==2,"undo field erase");
+    c.key('Y',true,false);
+    check(e.draft.pieces.size()==1,"redo field erase");
+    c.key('Z',true,false);
+    // A drag is one edit even when the preview rebuilds between clicks.
+    const auto brushStart=freePoint(true,int(Role::Rifleman),4);
+    e.view.center(onGround(e.draft.arena,brushStart));
+    c.pointer(e.view.origin());c.press(0,false);
+    const auto brushEnd=freePoint(true,int(Role::Rifleman),4);
+    c.pointer(e.view.screen(onGround(e.draft.arena,brushEnd)));c.release(0,false);
+    check(e.draft.pieces.size()==4 && !c.dragging,"paint two objects in one stroke");
+    c.key('Z',true,false);
+    check(e.draft.pieces.size()==2,"undo restores the whole brush stroke");
+    click({1110,380}); // The same infantry slot changes with the commander.
+    e.view.center(onGround(e.draft.arena,brushStart));
+    click(e.view.origin());
+    check(e.field->units[1].role==Role::Grenadier && e.field->units[1].team==1,
+          "field editor deploys the current pad owner's heavy infantry");
+    c.key('Z',true,false);
+    click({1315,330});
+    click({1060,521}); // Rich minerals
+    e.view.center(onGround(e.draft.arena,e.draft.ore[0][0]));
+    click(e.view.origin());
+    check(e.draft.rich[0][0],"change ore from the rendered scene");
+    c.key(VK_TAB,false,false);
+    check(!c.inField() && c.battle.units.size()==10 && c.battle.buildings.size()==2 &&
+          c.battle.ticks==0,"editor cannot change the active battle");
+    const auto path=folder/"field.tcmap";
+    check(e.draft.save(path) && SectorMap::read(path)==e.draft,"TCMAP 3 round trip");
+    auto swap=preset(2);
+    std::swap(swap.positions[0],swap.positions[1]);
+    Battle game;
+    game.reset(Arena::Pier,swap,&e.draft);
+    check(game.units.size()==11 && game.units.front().team==0 &&
+          game.buildings.back().team==1 && !game.passable(at),"placements follow swapped ownership");
+    auto invalid=e.draft;
+    invalid.pieces.front().kind=9999;
+    check(!invalid.valid(),"invalid object catalog entry");
+    invalid=e.draft;invalid.pieces.push_back(invalid.pieces.back());
+    check(!invalid.valid(),"overlapping objects");
+    invalid=e.draft;invalid.pieces.back().kind=int(Role::Gunboat);
+    check(!invalid.valid(),"no ship on land");
+    invalid=e.draft;invalid.pieces.resize(maxMapPieces+1);
+    check(!invalid.valid(),"bounded object count");
+    // The test power plant is centered on the same intersections as a legacy 2x2 bunker.
+    std::ifstream input(path,std::ios::binary);
+    std::string text(std::istreambuf_iterator<char>{input},{});
+    input.close();
+    const auto start=text.find("building ");
+    const auto end=text.find('\n',start);
+    check(start!=text.npos && end!=text.npos,"test map contains the power plant");
+    const auto writeBunker=[&](Vec3 p) {
+        std::ofstream out(path,std::ios::binary);
+        out<<text.substr(0,start)<<"building 1 "<<int(Structure::Bunker)<<" "<<p.x<<" "<<p.z<<text.substr(end);
+    };
+    writeBunker(at);
+    const auto old=SectorMap::read(path);
+    check(old && equal(old->pieces.front().pos,snapBuild(Structure::Bunker,at)),
+          "legacy 2x2 bunker remapped inside its original plot");
+    writeBunker(at+Vec3{2,0,0});
+    check(!SectorMap::read(path),"legacy bunker migration does not repair arbitrary coordinates");
+    fs::remove(path);
+}
+
 int main(int argc,char** argv) try {
     if(argc!=2 && argc!=3) return 2;
     const fs::path templates=argv[1];
@@ -59,6 +196,8 @@ int main(int argc,char** argv) try {
         invalid.drills[1].x=sectorLimit(cap)+10;
         check(!invalid.valid(),"compact drill outside battlefield");
     }
+    editableLots();
+    fieldEditing(folder);
     const auto bad=folder/"bad.tcmap";
     { std::ofstream out(bad);out<<"TCMAP 3 pier\nname No\n"; }
     check(!SectorMap::read(bad),"unknown version");
@@ -148,6 +287,12 @@ int main(int argc,char** argv) try {
     click(preview.startMarker(c,0));
     click(preview.startMarker(c,6));
     check(c.setup.valid() && c.setup.oreLayer()==1 && c.setup.positions[0]==6,"duel on vacant squad pad");
+    c.activate(EditorOpen);
+    click({811,210});
+    const auto layer=e.rules(c.setup);
+    check(e.layer==0 && layer.startIndex(0)==0 && layer.startIndex(1)==4 &&
+          c.setup.positions[0]==6,"duel edit layer highlights only the supplied pads");
+    c.key(VK_ESCAPE,false,false);
     c.activate(StartMatch);
     check(equal(destination,c.battle.bases[0]) && c.battle.settings.players==2,"vacant pad deployment");
     c.togglePanel(Panel::Maps);
@@ -179,7 +324,7 @@ int main(int argc,char** argv) try {
     const auto& lots=coverFor(Arena::Pier);
     int tenement=-1,bridge=-1;
     for(int i=0;i<citySiteCount;++i) {
-        if(lots[i].kind==CoverKind::Tenement) tenement=i;
+        if(lots[i].kind==CoverKind::Tenement && original.editableLot(i)) tenement=i;
         if(lots[i].kind==CoverKind::WestApproach) bridge=i;
     }
     check(tenement>=0 && bridge>=0,"missing urban lots");

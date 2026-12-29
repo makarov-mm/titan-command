@@ -39,13 +39,18 @@ struct Camera {
         width=w;
         height=h;
     }
-    Camera workshop(bool truck,bool walker,float panelWidth) const {
+    Camera workshop(bool truck,bool walker,float panelWidth,bool presets=false) const {
         // A separate orthographic projection fits the model in the design studio.
         Camera studio=*this;
         studio.turn=1;
         studio.sidebar=panelWidth;
         studio.focus={0,truck?(walker?4.f:2.6f):5.f,0};
         studio.studioWidth=std::max(32.f,(truck?24.f:22.f)*width/height);
+        if(presets) {
+            // Reserve a strip under the turntable for the three starter rigs.
+            studio.studioWidth*=1.13f;
+            studio.focus.y-=1.4f;
+        }
         return studio;
     }
     Mat4 matrix() const {

@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "outpost.hpp"
 #include "sprites.hpp"
 #include "core/random.hpp"
 
@@ -37,6 +38,11 @@ float blastReach(const Effect& e) {
 }
 bool airborne(const Effect& e) {
     return e.role==Role::Helicopter || e.role==Role::Bomber || e.role==Role::Carrier || e.role==Role::Dropship;
+}
+constexpr Vec3 weldArc{.16f,.86f,1.f};
+Vec3 servicePoint(const Effect& e,float t) {
+    // Sweep the tool across the top plate, or work close to ground level on a wreck.
+    return e.to+up*(e.phase>0?.94f:2.24f)+radial(t*2.7f+e.to.z)*1.12f;
 }
 
 // Each effect uses the simulation clock and a seed fixed at emission. A pause,
@@ -138,6 +144,21 @@ struct Particles {
             sparks(b.pos+half*face,t,3.8f,rng,11,plasma);
         }
         if(!b.disabled) switch(b.type) {
+        case Structure::Forge:
+            if(!battle.lowPower(b.team)) {
+                const Vec3 facing{sign,1,sign};
+                exhaust(b.pos+art::forgeFlues[0]*facing,time,seed,.78f,true,.22f);
+                exhaust(b.pos+art::forgeFlues[1]*facing,time,seed+.34f,.64f,false);
+                // Match the bottom of the ram's stroke in Models::draw.
+                const float travel=wrap((time+b.id*.43f)*2.15f-.5f*tau,tau);
+                if(travel<.82f) {
+                    Rng rng(hash32(b.id,37));
+                    const auto billet=b.pos+Vec3{0,3.2f,2.65f*sign};
+                    fx.glow(billet,3.1f,fire,4.f*(1-travel/.82f));
+                    sparks(billet,travel/.82f,4.1f,rng,11);
+                }
+            }
+            break;
         case Structure::Reactor:
             for(float side:{-1.f,1.f}) exhaust(b.pos+Vec3{side*7.f,15.95f,3.8f},time,seed+side*.4f,1.8f,false);
             break;
@@ -388,11 +409,18 @@ struct Particles {
 
     void missile(const Effect& e,float t,Rng& rng) const {
         const bool shell=e.kind==Fx::Shell;
-        const float flight=shell?1.f:.66f;
+        const bool guided=e.structure==Structure::Missile;
+        const bool atlas=shell && e.role==Role::AtlasLauncher;
+        const float flight=shell || guided?1.f:.66f;
         const float u=std::min(t/flight,1.f);
         const auto at=[&](float progress) {return e.trajectory(std::max(0.f,progress));};
         const Vec3 head=at(u), dir=normalize(head-at(u-.025f),up);
-        const float fade=shell?1.f:fadeOut(t,flight,1.f);
+        if(shell && e.role==Role::Grenadier) {
+            fx.ribbon(at(u-.045f),head,.43f,{.16f,.14f,.09f},1.f,.06f);
+            fx.glow(head,.55f,spark,1.3f);
+            return;
+        }
+        const float fade=shell || guided?1.f:fadeOut(t,flight,1.f);
         const float launch=1-saturate(e.age/.13f);
         if(launch>0) {
             flash(e.from,normalize(at(.05f)-e.from,up),launch,shell?2.1f:.8f);
@@ -400,18 +428,22 @@ struct Particles {
                 fx.gas(e.from+radial(i*2.4f)*(.6f+2.2f*(1-launch))+up*(.4f*i*(1-launch)),1.f+1.8f*(1-launch),dust,.5f*launch,0,rng.unit());
         }
         // Leave the vapor at the positions the round has already crossed.
-        const float trail=shell?.15f:.62f;
-        const int puffs=shell?9:16;
+        const float trail=atlas?.36f:shell?.15f:.62f;
+        const int puffs=atlas?26:shell?9:16;
         for(int i=puffs;i>0;--i) {
             const float back=i/float(puffs), s=u-back*trail;
             if(s<=0) continue;
-            fx.gas(at(s)+up*(.5f*back),(shell?.30f:.34f)+(shell?.7f:1.05f)*back,{.42f,.41f,.40f},
+            fx.gas(at(s)+up*(.5f*back),(atlas?.72f:shell?.30f:.34f)+(atlas?2.f:shell?.7f:1.05f)*back,{.42f,.41f,.40f},
                    fade*(1-back)*(shell?.34f:.55f),back<.12f && !shell?.7f:0.f,rng.unit());
         }
         if(u<1) {
             fx.ribbon(at(u-(shell?.035f:.075f)),head,shell?.52f:.40f,shell?spark:fire,shell?9.f:12.f,.1f);
             fx.glow(head-dir*.3f,shell?1.5f:1.7f,fire,shell?3.2f:5.5f);
-        } else if(!shell) {
+            if(atlas) {
+                fx.ribbon(head-dir*5.f,head,1.35f,{.73f,.78f,.81f},1.6f,.06f);
+                fx.glow(head-dir*5.f,3.8f,fire,7.f);
+            }
+        } else if(!shell && !guided) {
             const float hit=(t-flight)/(1-flight);
             flash(e.to,-dir,1-hit,1.3f);
             sparks(e.to,hit,3.2f,rng,9);
@@ -480,6 +512,22 @@ struct Particles {
         }
     }
 
+    void service(const Effect& e,float t,Rng& rng) const {
+        const auto tip=servicePoint(e,t);
+        const float pulse=(.81f+.19f*std::cos(42*t))*fadeOut(t,.53f,.95f);
+        fx.ribbon(e.from,tip,.41f,weldArc,1.35f*pulse,1.f,Sprite::Streak,{.92f,1},{1,1});
+        fx.glow(tip,2.57f,weldArc,4.4f*pulse);
+        sparks(servicePoint(e,0),t,2.77f,rng,7,weldArc);
+        if(e.phase>0) {
+            // Return a few bright metal chips to the crane as the wreck is stripped.
+            for(int i=0;i<3;i++) {
+                const float u=saturate(t*1.25f-i*.12f);
+                const auto p=lerp(e.to,e.from,u)+up*(6.f*u*(1-u));
+                fx.glow(p,.73f,spark,15.f*u*(1-u));
+            }
+        }
+    }
+
     void spawn(const Effect& e,float t,Rng& rng) const {
         fx.ring(e.to+up*.2f,6.2f*(.4f+.6f*std::sqrt(t)),owner,.8f*(1-t),2.4f*(1-t),.3f);
         for(int i=0;i<16;++i) {
@@ -496,6 +544,7 @@ bool reveal(const Battle& battle,Effect& e) {
     if(battle.allied(0,e.team)) return true;
     if(!battle.canSee(0,e.to)) return false;
     if(battle.canSee(0,e.from)) return true;
+    if(e.kind==Fx::Service) return false;
     const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon || e.kind==Fx::Rocket;
     if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
     if(!round) return true;
@@ -545,13 +594,17 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
             break;
         case Fx::Impact: add(e.to+up,15.f,{1,.58f,.26f},13.f*std::exp(-s/.06f)); break;
         case Fx::Rocket: case Fx::Shell:
-            add(e.trajectory(std::min(1.f,t/(e.kind==Fx::Shell?1.f:.66f))),15.f,{1,.55f,.22f},
+            if(e.kind==Fx::Shell && e.role==Role::Grenadier) break;
+            add(e.trajectory(std::min(1.f,t/(e.kind==Fx::Shell || e.structure==Structure::Missile?1.f:.66f))),15.f,{1,.55f,.22f},
                 e.kind==Fx::Shell?3.f+10.f*std::exp(-s/.07f):7.f*fadeOut(t,.6f,1.f));
             break;
         case Fx::Laser:
             for(const auto p:{e.from,e.to}) add(p+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-t));
             break;
         case Fx::Bullet: add(e.from+up*.6f,10.f,{1,.66f,.34f},4.5f*fadeOut(t,0.f,.6f)); break;
+        case Fx::Service:
+            add(servicePoint(e,t),9.f,weldArc,3.3f*flicker*fadeOut(t,.53f,.95f));
+            break;
         case Fx::Spawn: case Fx::Refit:
             add(e.to+up*3.f,18.f,linear(faction(battle.color(e.team))),6.f*(1-t));
             break;
@@ -715,6 +768,7 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
         case Fx::Shell: case Fx::Rocket: pen.missile(e,t,rng); break;
         case Fx::Explosion: case Fx::Wreck: pen.explosion(e,rng); break;
         case Fx::Impact: pen.impact(e,rng); break;
+        case Fx::Service: pen.service(e,t,rng); break;
         case Fx::Spawn: case Fx::Refit: pen.spawn(e,t,rng); break;
         }
     }

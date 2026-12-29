@@ -1,6 +1,8 @@
 # Titan Command 0.13.1 field guide
 
-**Eliminate all opposing commanders to win.** All commanders share the production catalog. Factions can change Line tank armor and speed. Build a Radar and a Technology center to unlock advanced designs. Army size is unlimited. Each production tab accepts 50 pending orders, including jobs in progress.
+Open the [illustrated catalog](catalog.html) in a browser to compare models, prices, health, power, build time, speed and range. The field roster includes the faction variants and neutral objectives. The catalog pairs English and Russian descriptions and shows Workshop parts individually. Choose a portrait to see the model and its details.
+
+**Eliminate all opposing commanders to win.** Your faction determines your Line tanks, infantry specialists, fortifications, deployable vehicles, naval escorts, gunships and exclusive Workshop parts. Build a Radar and a Technology center to unlock advanced designs. Army size is unlimited. Each production tab accepts 50 pending orders, including jobs in progress.
 
 ## Campaign and field controls
 
@@ -26,13 +28,17 @@ Allies share vision and appear on your minimap even without a Radar. They help d
 
 **All bases** is the default. Keep at least one of your own Base structures. Construction sites and powered-down buildings count. You can lose every Headquarters and keep fighting from a surviving outpost. Walls, bunkers, gun emplacements, garrisoned houses, captured buildings, drills and repair depots cannot keep you in the match. If an Engineer retakes a building you originally built, it counts again.
 
+**Losing construction access.** If your last completed HQ falls or changes hands, all building projects pause, including a second HQ under construction. You cannot buy a replacement HQ, place defenses or extend walls, even at a held drill. Your troops can still fight and your production buildings can still train units. In **All bases**, deploy an **HQ crawler** from a surviving Factory or use an Engineer to take a completed HQ. Work resumes on existing foundations without a second payment. An ally's HQ only serves its owner.
+
+**Enemy recovery.** On every difficulty a computer opponent can use a crawler already in the field or prioritize one in a Factory queue. A new crawler costs 1,050 credits and takes 28 seconds to produce, or 80 seconds on backup power. Look for it near a surviving Factory and intercept it before it reaches a clear 3 × 3 plot. Destroying the Factory after launch leaves the crawler operational.
+
 **Headquarters only** eliminates a commander who loses their last completed HQ. A captured HQ counts for its current owner under this rule. An unfinished HQ or a traveling crawler offers no protection.
 
 Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
 
 ### Factions, light and neutral buildings
 
-Select the faction cell in a slot to cycle through Standard, Union and Caravan. A Union Factory can feed **45** power into the grid while production is disabled. A stationary Caravan Repair truck within **18 m** can refit a compatible vehicle in **nine seconds**. The [faction guide](factions.md) describes the visual differences.
+Select the faction cell in a slot to cycle through Standard, Union and Caravan. A Union Factory can feed **45** power into the grid while production is disabled. A stationary Caravan Repair truck within **18 m** can refit a compatible vehicle in **nine seconds**. The [faction guide](factions.md#choosing-a-faction) compares the rosters. Standard specializes in sensors and precision weapons, Union in heavy armor and artillery, Caravan in mobility and inexpensive troops. Finish a Factory and your faction's specialist building to order a Kestrel, Rampart or Wayfarer from **Vehicles**.
 
 Choose **Night** for vehicle headlights and street lighting. Attack street furniture with **T** and a click. A section of cable falls when a supporting pole breaks. A neutral Factory or Helipad becomes yours after five uncontested seconds in its ring. [Capturing production sites](city.md#neutral-production-sites)
 
@@ -53,7 +59,7 @@ Difficulty changes how often a commander gives orders and how many military orde
 
 Choose **Easy** for a first game. This opponent runs one Harvester, leaves the drills to you and maintains up to six basic fighters. Rush waits four minutes before raiding, Balanced five, Economy six and Fortress seven. Each raid can send one tank and one infantry unit. Follow-up raids wait at least two minutes. Try building a Refinery, a Power plant and a Factory, then send four more Line tanks with your starting patrol.
 
-**Normal** is the default. The following tactics describe Normal through Very Hard. Very Hard commanders also repair damaged buildings, react to nearby threats and use visible forward repair posts to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
+**Normal** is the default. From Normal upwards, a visible air raid within 120 m of home can draw up to two nearby missile units. An opponent without local missile cover can order a rocket vehicle or, for Standard and Union, a Rocketeer. A scouted anti-air emplacement can prompt an artillery purchase instead of a bomber. The following tactics describe Normal through Very Hard. Very Hard commanders also repair damaged buildings, react to nearby threats and use visible forward repair posts to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
 
 | Tactics | First assault on Hard | What to expect |
 |---|---:|---|
@@ -70,8 +76,8 @@ See [tactical playtests](tactics.md) for twelve AI matchups and examples of usin
 
 1. Place a Power plant and a Refinery. Their combined cost is 620 credits. Leave the striped unloading bay clear so the included Harvester can roll out after 12 seconds.
 2. Send your Line tanks to a drill. Use **Shift + right-click** for attack-move, or right-click the ground to keep driving under fire.
-3. Build a Barracks and a Factory for 660 credits. Spend the remaining 120 on a Medic and a Rocketeer, or hold the money for a Radar.
-4. Right-click a hostile building to focus fire. Taking out a Power plant can slow defensive fire and disable the Radar range bonus. Keep moving when enemy howitzers fire.
+3. Build a Barracks and a Factory for 660 credits. With the remaining 120, buy a Medic and a Rocketeer (Grenadier for Caravan), or save toward Radar.
+4. Right-click a hostile building to focus fire. Taking out a Power plant can shut down automated defenses and disable the Radar range bonus. Keep moving when enemy howitzers fire.
 
 Every player on every map starts with **1,400 credits**, one completed Headquarters, **two Line tanks** and **three Riflemen**. Computer commanders pay the same prices and build their own production lines.
 
@@ -143,17 +149,20 @@ With a powered Radar, the minimap tracks enemies your team can currently see. Wi
 
 | Sight source | Radius |
 |---|---:|
+| Deployed Surveyor | 265 m |
 | Powered Radar | 202 m |
+| Scout legs | 184 m |
+| Powered Signal station | 180 m |
 | Headquarters | 157 m |
 | Flanker | 151 m |
-| Warden and Bomber | 143 m |
-| Gunboat and Corvette | 127 m |
+| Warden, Rotorcraft, Bomber and custom combat aircraft | 143 m |
+| Gunboat, Corvette, Gatling boat, Flak boat and custom ships | 127 m |
 | Submarine | 120 m |
 | Dropship, Carrier and Landing craft | 110 m |
 | Occupied house or bunker | 110 m |
 | Harvester | 92 m |
 | Other units | 110 m or their current weapon range plus 20 m, whichever is greater |
-| Wall | No sight of its own |
+| Wall or Wire wall | No sight of its own |
 | Other active buildings and defenses | 94 m or their base firing range plus 30 m, whichever is greater |
 | Captured drill | Its entire sector, including coastal waters |
 | Forward repair post | 76 m |
@@ -188,48 +197,55 @@ Base storage holds 3,000 credits. When full, trucks retain the surplus and drill
 
 ## Technology and purchase cards
 
-Use **Base** for structures and **Defense** for fortifications. Hover over any purchase card to see its name, statistics and any missing requirement. A gray picture with a padlock means a building or technology is missing. A red price means you need more credits.
+Use **Base** for structures and **Defense** for fortifications. Hover over any purchase card to see its name, statistics and any missing requirement. A gray picture with a padlock means a building or technology is missing. A red price means you need more credits. The tables here cover all three factions. Your production tabs offer only your faction's equipment.
 
 | Required buildings | Unlocks |
 |---|---|
-| Radar | Technology center, Missile battery, Marksman, Artillery and Corvette. Enables a second land laser, the howitzer, heavy ship deck, naval missiles and aircraft laser. |
-| Radar and Technology center | Reactor, Jammer, Bastion, Strider and Bomber. Enables mobile jammers on land and at sea, heavy airframes and bomb racks on either airframe. |
+| Factory | Signal station (Standard), Walker forge (Union) or Reclamation yard (Caravan). |
+| Signal station | Laser tower, Kestrel, Scout legs and Target designator. |
+| Walker forge | Rampart, Siege legs and Heavy mortar. |
+| Reclamation yard | Wayfarer, Half-tracks and Recovery crane. |
+| Radar | Technology center, Marksman, Artillery, second land laser, howitzer, heavy ship deck and aircraft laser. Standard gains the Missile battery, Corvette and naval missiles. Union gains the Rotary battery, Gatling boat and naval Gatling guns. Caravan gains the Surveyor. |
+| Radar and Technology center | Reactor, Jammer, Strider, Bomber, Bastion (Standard) and Atlas launcher (Union). Enables mobile jammers on land and at sea, heavy airframes and bomb racks on either airframe. |
 
 Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
 
-Losing, selling or switching off a required Radar or Technology center locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects automatic defenses, production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
+Losing, selling or switching off a required building locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects automatic defenses, production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
 
 ## Base structures
 
-Choose a card in **Base** or **Defense**, then left-click a clear site. Right-click to cancel placement. The new building's center must lie within 54 m of one of your completed structures or one of your uncontested drills. Walls and Field bunkers provide no construction radius. Other completed buildings keep theirs even if the enemy takes the drill later. A permanent Bunker requires a nearby building even when you hold a drill. A forward Refinery shortens the return trip from distant fields. Leave room around the Refinery for two-way traffic. A site blocks movement immediately and starts with 20% of its final health. Its functions and power balance come online at completion.
+Choose a card in **Base** or **Defense**, then left-click a clear site. Right-click to cancel placement. The new building's center must lie within 54 m of one of your completed structures or one of your uncontested drills. Both wall types and Field bunkers provide no construction radius. Other completed buildings keep theirs even if the enemy takes the drill later. Every bunker placed from **Defense** requires a nearby building even when you hold a drill. A forward Refinery shortens the return trip from distant fields. Leave room around the Refinery for two-way traffic. A site blocks movement immediately and starts with 20% of its final health. Its functions and power balance come online at completion.
 
 Foundations snap to 10 m cells at the cursor. One open cell between foundations fits infantry and every ground vehicle in single file. Buildings can touch. Bordering pads then form a wall. Keep clear of the refinery bay and the Shipyard launch channel.
 
 | Cells | Structures |
 |---|---|
 | 3 × 3 | Headquarters, Refinery, Factory, Reactor, Technology center |
-| 2 × 2 | Power plant, Barracks, Radar, Repair pad, Shipyard, Helipad, Jammer, Bunker |
-| 1 × 1 | Silo, Wall, Field bunker and all four gun emplacements |
+| 2 × 2 | Power plant, Barracks, Radar, Repair pad, Shipyard, Helipad, Jammer, Signal station, Walker forge, Reclamation yard |
+| 1 × 1 | Silo, both wall types, all bunkers and all gun emplacements |
 
-Power values below show output as positive and demand as negative. When demand exceeds supply, **Low power** shows the deficit. The command post announces the outage and the return of power. The warning adds **Defenses offline** when an active gun loses power. All four automatic gun types darken, drop their targets and stop reloading. Once power returns they find fresh targets and resume their remaining reload time. Bunker and building occupants can still fire.
+Power values below show output as positive and demand as negative. When demand exceeds supply, **Low power** shows the deficit. The command post announces the outage and the return of power. The warning adds **Defenses offline** when an active gun loses power. All automatic gun emplacements darken, drop their targets and stop reloading. Once power returns they find fresh targets and resume their remaining reload time. Bunker and building occupants can still fire.
 
 A shortage cuts unit production to **35%**. Radar bonuses, stationary jamming and Repair pads go offline. Construction, mineral deliveries and drill income continue.
 
 | Structure | Cost | Power | Time | HP | Function |
 |---|---:|---:|---:|---:|---|
-| Headquarters | 850 | +20 | 22 s | 13,000 | Grants power and construction range. In Headquarters only, complete a second HQ to protect against a strike on the first. |
+| Headquarters | 850 | +20 | 22 s | 13,000 | Provides power and enables construction. In Headquarters only, complete a second HQ to protect against a strike on the first. |
 | Power plant | 220 | +100 | 8 s | 3,600 | Feeds the entire base. Spread plants apart to make simultaneous attacks harder. |
 | Refinery | 400 | −25 | 12 s | 5,400 | Includes one light wheeled Harvester. Accepts mineral deliveries. Build near a distant field to shorten the return trip. |
-| Barracks | 180 | −10 | 7 s | 3,200 | Trains all seven [infantry](#infantry) types, including the three combat bots. |
+| Barracks | 180 | −10 | 7 s | 3,200 | Trains four human [infantry](#infantry) types and one combat bot per faction. |
 | Factory | 480 | −30 | 14 s | 6,200 | Builds combat vehicles, Harvesters, Repair trucks, Minelayers, HQ crawlers, Bunker trucks and saved combat blueprints. Additional factories run in parallel. |
 | Silo | 100 | 0 | 5 s | 2,500 | Adds 2,500 credits of storage. Amber gauges show the fraction of total capacity used. Hover to read the percentage, capped at 100%. Losing one leaves existing funds intact but may prevent further deposits. |
 | Radar | 210 | −15 | 8 s | 2,600 | Enables enemy tracking on the minimap and adds 8 m of engagement range to armed units and defenses. Multiple radars provide redundancy. |
 | Repair pad | 230 | −15 | 8 s | 3,500 | Provides a Carrier and services one vehicle at a time at 85 HP/s. Shares its bay with refits. |
-| Shipyard | 360 | −20 | 11 s | 4,900 | A coastal production building. The landward platform needs dry ground and the slip must point into open water. Builds Gunboats, Corvettes, Submarines, Landing craft and custom ships. |
-| Helipad | 360 | −20 | 11 s | 3,800 | Builds Wardens, Bombers, Dropships, additional Carriers and custom aircraft. Rearms bomb racks for free. |
-| Technology center | 500 | −30 | 16 s | 4,600 | Requires Radar. Unlocks the Reactor, jamming equipment, Bastion, Strider and advanced aircraft. |
+| Shipyard | 360 | −20 | 11 s | 4,900 | A coastal production building. The landward platform needs dry ground and the slip must point into open water. Builds Gunboats, faction escorts, Submarines, Landing craft and custom ships. |
+| Helipad | 360 | −20 | 11 s | 3,800 | Builds Wardens or Caravan Rotorcraft, Bombers, Dropships, additional Carriers and custom aircraft. Rearms bomb racks for free. |
+| Technology center | 500 | −30 | 16 s | 4,600 | Requires Radar. Unlocks the Reactor, jamming equipment, Bastion (Standard), Atlas launcher (Union), Strider and advanced aircraft. |
 | Reactor | 760 | +410 | 21 s | 7,100 | Supplies slightly more than four Power plants. Protect it against sabotage to avoid a sudden power deficit. |
 | Jammer | 360 | −40 | 12 s | 3,500 | Denies enemy sensors within 126 m. Keep a patrol nearby to intercept scouts. |
+| Signal station | 290 | −15 | 10 s | 2,900 | Standard, 2 × 2. Unlocks the Laser tower, Scout legs and Target designator. The powered station sees 180 m. |
+| Walker forge | 390 | −25 | 14 s | 4,700 | Union, 2 × 2. Unlocks Siege legs and Heavy mortar. Powered forging improves anchored armor. |
+| Reclamation yard | 320 | −15 | 11 s | 3,700 | Caravan, 2 × 2. Unlocks Half-tracks and Recovery crane. Doubles the salvage fraction while powered. |
 
 ## Managing buildings
 
@@ -264,29 +280,35 @@ Every line uses its own destination at launch, even for an order transferred fro
 
 ## Fixed defenses
 
-Completed weapons automatically engage the nearest eligible enemy unit within range and line of sight. If no such unit is visible, they attack enemy buildings in reach. A blocked target does not prevent fire on a different exposed target. The Missile battery is the only fixed weapon that targets aircraft. Rocketeers in a bunker can also shoot down aircraft.
+Completed weapons automatically engage the nearest eligible enemy unit within range and line of sight. If no such unit is visible, they attack enemy buildings in reach. A blocked target does not prevent fire on a different exposed target. The Missile battery, Rotary battery, Flak battery and Laser tower can hit air, land and sea targets.
 
-**Protect a column from drones.** Escort it with Rocketeers, a rocket-equipped vehicle, a missile ship or a gun or laser drone. The Brawler, Flanker and Marksman all carry rockets. Against aircraft those vehicles fire only the roof rockets. Switching to a howitzer or jammer removes their air defense. Riflemen, gunboats with deck cannons, flame weapons, Striders and bombers cannot engage aircraft.
+**Protect a column from aircraft.** Standard and Union can garrison Rocketeers or send them with the column. Caravan Grenadiers cannot hit aircraft. All factions can use rocket vehicles, naval escorts or aircraft with a gun or laser. The Brawler, Flanker and Marksman fire only their roof rockets at aircraft. Switching to a howitzer or jammer removes that protection. Infantry bots, deck cannons and bombers cannot hit aircraft.
 
 Select a gun or start placing one to see its firing radius. Your color shows normal operation, pale blue shows the potential range of an unpowered gun and red marks an invalid placement. The circle includes the powered Radar bonus. Cover can still block a shot. The table gives base ranges and full-power reload times.
 
 | Defense | Cost | Power | Time | HP | Range | Fire control |
 |---|---:|---:|---:|---:|---:|---|
 | Machine gun turret | 140 | −10 | 6 s | 1,350 | 46 m | Fires every eight ticks. Deals 30 damage to infantry and 14 to other units. Covers a narrow approach efficiently. |
-| Cannon | 230 | −15 | 9 s | 1,750 | 63 m | Hits ground targets for 180 every 1.33 s. Pair with a Missile battery against aircraft. |
-| Missile battery | 310 | −20 | 11 s | 1,500 | 92 m | Fires every 2.17 s. Deals 390 damage to aircraft or 210 to ships and ground targets. |
-| Bunker | 260 | 0 | 10 s | 4,200 | Crew | Holds 10 infantry. Build within 54 m of your base structures. |
-| Field bunker | Included with truck | 0 | Immediate | 2,600 | Crew | Holds 6 infantry. Deploy a Bunker truck on open land. |
-| Wall | 35 | 0 | 3 s | 1,800 | — | Blocks ground movement and low shots. Takes 15% damage from machine guns and full cannon damage. |
+| Cannon | 230 | −15 | 9 s | 1,750 | 63 m | Hits ground targets for 180 every 1.33 s. Pair with your faction's air defense. |
+| Missile battery | 310 | −20 | 11 s | 1,500 | 92 m | Standard, requires Radar. A guided missile follows its target and deals 390 damage to aircraft or 210 to surface targets. Fires every 2.17 s. |
+| Laser tower | 395 | −35 | 13 s | 1,700 | 84 m | Standard, requires a Signal station. Each beam hits for 100 damage every 0.7 s. |
+| Rotary battery | 340 | −20 | 11 s | 2,100 | 82 m | Union, requires Radar. Twin six-barrel guns fire every 0.1 s with 95% accuracy. A hit deals 22 to aircraft or 13 to surface targets. |
+| Flak battery | 145 | −10 | 7 s | 1,150 | 86 m | Caravan. Fires every 2 s with 70% accuracy. A hit deals 210 to aircraft or 130 to surface targets. |
+| Bunker | 260 | 0 | 10 s | 4,200 | Crew | Standard. Concrete emplacement for five infantry. |
+| Steel bunker | 390 | 0 | 15 s | 6,300 | Crew | Union. A reinforced steel frame protects five infantry. |
+| Sandbag bunker | 130 | 0 | 5 s | 2,100 | Crew | Caravan. Sandbag firing position for five infantry. |
+| Field bunker | Included with truck | 0 | Immediate | 2,600 | Crew | All factions. Holds five infantry. Deploy a Bunker truck on open land. |
+| Wall | 36 | 0 | 3 s | 1,800 | — | Standard and Union. Blocks vehicles and low shots. Takes 15% damage from machine guns and full cannon damage. |
+| Wire wall | 18 | 0 | 2 s | 900 | — | Caravan. A lighter barrier topped with braided barbed wire. Same blocking and damage rules. |
 | Flame turret | 190 | −15 | 8 s | 1,450 | 32 m | Emits a jet every 0.25 s. Each hit deals 80 to infantry and 39 to other targets. The widening stream also hits exposed enemies along its path. |
 
-**Coastal defense.** Place a Missile battery where it has a clear shot across the water. It can return fire even when a Corvette with Radar attacks from its maximum range of 86 m. Your own powered Radar extends the battery's reach to 100 m.
+**Coastal defense.** As Standard, place a Missile battery where it has a clear shot across the water. It can return fire even when a Corvette with Radar attacks from its maximum range of 86 m. Your own powered Radar extends the battery's reach to 100 m.
 
 ![Flame weapons in action in Jungle Ruins](../preview/Flames.png)
 
 ### Wall placement
 
-Choose **Defense → Wall**. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 245 credits. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns pale blue. Click to place all segments together, then continue from the new end or turn a corner. **Esc** or right-click ends placement.
+Choose **Defense → Wall** or **Wire wall** for Caravan. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 252 credits for Standard or Union and 126 for Caravan. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns pale blue. Click to place all segments together, then continue from the new end or turn a corner. **Esc** or right-click ends placement.
 
 Each cell takes damage independently. The top section drops as health falls below 66% and again below 33%. A destroyed cell becomes a vehicle-width opening. Walls cannot extend the construction radius of other buildings or scout through fog.
 
@@ -300,10 +322,10 @@ The four unit icons light up as soon as a completed, enabled building you own ca
 
 | Tab | Production building | Available units |
 |---|---|---|
-| [Infantry](#infantry) | Barracks | Four human roles and three combat bots. |
+| [Infantry](#infantry) | Barracks | Four human roles and one faction-specific combat bot. |
 | [Vehicles](#vehicles) | Factory | Tanks, walkers, Harvesters and other support vehicles. |
-| [Naval](#naval) | Shipyard | Gunboats, Corvettes, Submarines and Landing craft. |
-| [Air](#air) | Helipad | Wardens, Bombers, Dropships and Carriers. |
+| [Naval](#naval) | Shipyard | Gunboat, faction escort, Submarine and Landing craft. |
+| [Air](#air) | Helipad | Warden or Rotorcraft, Bomber, Dropship and Carrier. |
 
 Order saved blueprints from **Designs**. Each tab has room for **50 orders** across all cards and production buildings, including active and paused orders. All pages of Designs share one limit. Hover over the tab to see the total. The number on each card counts matching orders. A thin strip shows progress on the most advanced matching unit.
 
@@ -323,32 +345,38 @@ At 48 orders, Ctrl + left-click adds at most two more. If a card has three order
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
 | Rifleman | Barracks | 35 | 3 s | 410 | 10 m/s | 36 m | Deals 9 damage every 0.2 s (45 DPS). A low-cost drill guard. |
-| Rocketeer | Barracks | 60 | 4 s | 570 | 9 m/s | 58 m | Fires a 108-damage rocket every 1.5 s (72 DPS). The only infantry unit that can shoot down aircraft. |
+| Rocketeer | Barracks | 60 | 4 s | 570 | 9 m/s | 58 m | Standard and Union. Fires a 108-damage rocket every 1.5 s (72 DPS). The only infantry unit that can shoot down aircraft. |
+| Grenadier | Barracks | 40 | 3 s | 420 | 10 m/s | 42 m | Caravan. Throws an arcing grenade every 2 s. The blast hits surface targets for up to 105 damage within 9 m. |
 | Engineer | Barracks | 60 | 5 s | 510 | 10 m/s | — | Repairs bots and vehicles at 35 HP/s. Restores a building in 3 s or captures it in 5 s. |
 | Medic | Barracks | 55 | 4 s | 470 | 10 m/s | — | Heals one other human soldier at 48 HP/s within 7.8 m. |
-| Gunner bot | Barracks | 85 | 6 s | 900 | 7 m/s | 55 m | Sustained machine gun fire deals 22 damage every 0.25 s (88 DPS). Use its armor to screen other troops. |
-| Flame bot | Barracks | 90 | 6 s | 810 | 9 m/s | 24 m | Sprays a cone every 0.4 s. The primary hit deals 80 damage to infantry (200 DPS) or 39 to other targets (97.5 DPS). Other exposed units in the stream take 42 or 17 damage per hit respectively. |
-| Laser bot | Barracks | 110 | 7 s | 880 | 8 m/s | 62 m | Deals 52 damage every 0.6 s (86.7 DPS). Fire from behind Gunner bots along an open lane. |
+| Gunner bot | Barracks | 85 | 6 s | 900 | 7 m/s | 55 m | Union. Sustained machine gun fire deals 22 damage every 0.25 s (88 DPS). Use its armor to screen other troops. |
+| Flame bot | Barracks | 90 | 6 s | 810 | 9 m/s | 24 m | Caravan. Sprays a cone every 0.4 s. The primary hit deals 80 damage to infantry (200 DPS) or 39 to other targets (97.5 DPS). Other exposed units in the stream take 42 or 17 damage per hit respectively. |
+| Laser bot | Barracks | 110 | 7 s | 880 | 8 m/s | 62 m | Standard. Deals 52 damage every 0.6 s (86.7 DPS). Fire down an open lane from behind a tank. |
 
-Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall resistance. For 120 credits, two Rocketeers have 1,140 HP between them and deal 144 DPS at up to 58 m. A Brawler at the same price has 1,500 HP and deals 114.8 DPS against ground units within 40 m. Keep the Rocketeers apart to limit splash damage. Losing one halves their firepower.
+Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall resistance. For 120 credits, two Standard or Union Rocketeers have 1,140 HP between them and deal 144 DPS at up to 58 m. A Brawler at the same price has 1,500 HP and deals 114.8 DPS against ground units within 40 m. Keep the Rocketeers apart to limit splash damage. Losing one halves their firepower.
 
 ### Vehicles
 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
-| Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 every 1.25 s. Union has 1,400 HP and 12.5 m/s. Caravan has 1,125 HP and 16 m/s. |
+| Kestrel | Factory | 210 | 14 s | 870 | 22 m/s | 107 m | Standard scout. Requires a Signal station. Marks one target for allied artillery. Twin rotary guns reach 40 m. |
+| Rampart | Factory | 480 | 32 s | 3,100 | 7.02 m/s | 103 m | Union walker. Requires a Walker forge. **R** increases range to 135 m after 2.5 seconds and reduces incoming weapon damage. |
+| Wayfarer | Factory | 330 | 22 s | 1,950 | 12.48 m/s | 40 m | Caravan workshop. Requires a Reclamation yard. **R** deploys the crane for automatic repairs and salvage. |
+| Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 damage every 65 ticks (about 1.08 s). Union has 1,400 HP and 12.5 m/s. Caravan has 1,125 HP and 16 m/s. |
 | Brawler | Factory | 120 | 8 s | 1,500 | 8.5 m/s | 40 m | Heavy legs, twin rotary guns and rockets. Lead a push or hold a drill under fire. |
 | Flanker | Factory | 90 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. |
 | Marksman | Factory | 140 | 9 s | 1,150 | 11 m/s | 69 m | Light legs, twin lasers and rockets. Support a slower front line from an open lane. |
 | Flame tank | Factory | 160 | 10 s | 1,550 | 13 m/s | 30 m | Armored tracked chassis. Uses the Flame turret’s damage and firing interval. Secondary hits deal 42 to infantry and 17 to other vehicles. |
 | Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
-| Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
+| Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Standard tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
+| Atlas launcher | Factory | 520 | 26 s | 3,300 | 10 m/s | 45–185 m | Union. Requires Radar and Technology center. Fires a vertical missile from deployed supports. |
+| Surveyor | Factory | 175 | 9 s | 1,050 | 17 m/s | — | Caravan. Requires Radar. Deploy for 265 m of shared vision. Unarmed. |
 | Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
 | Harvester | Factory | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
 | Repair truck | Factory | 150 | 8 s | 950 | 17 m/s | — | Wheeled mobile crane. Repairs one bot or vehicle at 110 HP/s. |
 | APC | Factory | 145 | 9 s | 1,650 | 17 m/s | — | Armored tracked infantry transport with 6 seats. |
 | Minelayer | Factory | 195 | 11 s | 1,350 | 12 m/s | — | Tracked mine dispenser. Press **N** at the desired location. |
-| Bunker truck | Factory | 230 | 12 s | 1,750 | 10 m/s | — | Unarmed wheeled vehicle. Click the selected truck again or press **J** to deploy a permanent Field bunker. |
+| Bunker truck | Factory | 230 | 12 s | 1,750 | 10 m/s | — | Unarmed wheeled vehicle. Click the selected truck again or press **J** to deploy a permanent five-seat Field bunker. |
 | HQ crawler | Factory | 1,050 | 28 s | 4,200 | 5 m/s | — | Deploys a completed Headquarters outside normal building range. |
 
 ### Naval
@@ -356,7 +384,9 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
 | Gunboat | Shipyard | 160 | 9 s | 1,100 | 17 m/s | 58 m | Water only. Its stabilized twin gun deals 83 damage every 0.75 s. Cover a landing or shell coastal structures. Cannot capture drills. |
-| Corvette | Shipyard | 300 | 16 s | 1,850 | 13 m/s | 78 m | Heavy deck with missiles. Requires Radar. Deals 178 damage every 1.5 s against ships, aircraft or shore targets. |
+| Corvette | Shipyard | 300 | 16 s | 1,850 | 13 m/s | 78 m | Standard heavy deck with missiles. Requires Radar. Deals 178 damage every 1.5 s against ships, aircraft or shore targets. |
+| Gatling boat | Shipyard | 320 | 16 s | 1,850 | 13 m/s | 72 m | Union heavy deck. Requires Radar. Twin six-barrel guns use the Rotary battery's damage, accuracy and firing interval. |
+| Flak boat | Shipyard | 175 | 10 s | 1,100 | 17 m/s | 68 m | Caravan light deck. Uses the Flak battery's damage, accuracy and firing interval. |
 | Submarine | Shipyard | 285 | 16 s | 1,200 | 21 m/s | 72 m | Fires a missile for 176 damage every 1.5 s. Sonar reaches 120 m. |
 | Landing craft | Shipyard | 200 | 12 s | 1,950 | 16 m/s | — | Water-only infantry transport with 12 seats. |
 
@@ -364,10 +394,11 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
-| Warden | Helipad | 155 | 9 s | 670 | 23 m/s | 50 m | Light gunship. The rotary gun deals 9 damage every eight ticks. Scout behind enemy lines or escort a Bomber. |
-| Bomber | Helipad | 300 | 16 s | 1,060 | 18 m/s | 13 m | Heavy airframe with three bombs. Requires Radar and Technology center. Targets ground and water, then returns to rearm. |
-| Dropship | Helipad | 230 | 14 s | 1,040 | 29 m/s | — | Tandem-rotor transport helicopter with 8 seats. |
-| Carrier | Helipad | 260 | 15 s | 750 | 62 m/s | — | Automatic recovery aircraft. Buying one also requires a completed, enabled Repair pad. |
+| Warden | Helipad | 310 | 9 s | 670 | 23 m/s | 50 m | Standard and Union light gunship. The rotary gun deals 9 damage every eight ticks. Scout behind enemy lines or escort a Bomber. |
+| Rotorcraft | Helipad | 310 | 9 s | 670 | 23 m/s | 50 m | Caravan helicopter with a main rotor and tail rotor. Same rotary gun and performance as the Warden. |
+| Bomber | Helipad | 600 | 16 s | 1,060 | 18 m/s | 13 m | Heavy airframe with three bombs. Requires Radar and Technology center. Targets ground and water, then returns to rearm. |
+| Dropship | Helipad | 460 | 14 s | 1,040 | 29 m/s | — | Tandem-rotor transport helicopter with 8 seats. |
+| Carrier | Helipad | 520 | 15 s | 750 | 62 m/s | — | Automatic recovery aircraft. Buying one also requires a completed, enabled Repair pad. |
 
 ## Combat experience
 
@@ -400,13 +431,13 @@ The first completed **Repair pad** brings one free Carrier. Each additional pad 
 
 A powered pad can dispatch an aircraft when a ground or hover vehicle falls to **30% health or less**. The most badly damaged eligible vehicle gets priority. The Carrier flies in from the boundary, picks up the vehicle and carries it under the lift frame. It prefers a pad with no other reservations, including refits. With all pads occupied, loaded aircraft wait overhead and can divert when another bay becomes available. A Harvester keeps its cargo and resumes its previous mining order once clear of the pad or after an emergency drop. A stopped Harvester stays idle. An APC keeps its passengers.
 
-Protect the flight from rockets and armed drones. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra Carriers from **Air** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
+Avoid anti-air batteries, Laser towers, naval escorts, rockets and armed aircraft. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra Carriers from **Air** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
 
 Select one or several damaged vehicles and **right-click your completed Repair pad**. Vehicles approach the apron, enter one at a time, heal and leave the bay. A repaired vehicle parks nearby. Click another destination or press **B** to leave the queue. Hover vehicles approach as ground traffic. Ships need water near the pad and aircraft stay alongside it. Loss of power suspends service. Capturable district depots still provide local field repair.
 
 ## Troop transports
 
-All seven infantry types can ride in an APC, Dropship or Landing craft. Each soldier or bot takes one seat. Select the troops and right-click one of your transports. The nearest troops take the available seats. Troops walk to the vehicle before boarding. If a Dropship crosses inaccessible terrain, troops keep their seat reservations for up to five seconds while looking for a new approach. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
+All infantry types can ride in an APC, Dropship or Landing craft. Each soldier or bot takes one seat. Select the troops and right-click one of your transports. The nearest troops take the available seats. Troops walk to the vehicle before boarding. If a Dropship crosses inaccessible terrain, troops keep their seat reservations for up to five seconds while looking for a new approach. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
 
 Select a loaded vehicle and press **U** or click **Unload**. An APC needs a clear path beside it, a Dropship needs open land underneath or nearby, and a Landing craft needs an accessible beach within 22 m. Troops without a legal landing spot stay aboard. Move the transport and try again. A transport destroyed with passengers aboard loses the entire load.
 
@@ -416,7 +447,15 @@ A submerged Submarine can see an enemy submarine within its 120 m sonar range. A
 
 ## Bastion siege mode
 
-Select one or more Bastions and press **R** or click **Siege mode**. Deploying the supports takes 2.5 seconds. The mobile cannon deals 162 damage every 1.3 seconds. The stationary howitzer fires a 490-damage shell every 3 seconds. Deployed Bastions cannot fire inside 34 m. A working Radar adds 8 m to the outer reach in either mode. Neither mode attacks aircraft. Press **R** again to pack up or send a move order. Packing takes 2.5 seconds and the tank cannot fire while changing modes.
+As Standard, select one or more Bastions and press **R** or click **Siege mode**. Deploying the supports takes 2.5 seconds. The mobile cannon deals 162 damage every 1.3 seconds. The stationary howitzer fires a 490-damage shell every 3 seconds. Deployed Bastions cannot fire inside 34 m. A working Radar adds 8 m to the outer reach in either mode. Neither mode attacks aircraft. Press **R** again to pack up or send a move order. Packing takes 2.5 seconds and the tank cannot fire while changing modes.
+
+## Atlas launcher and Surveyor
+
+**Foundry Union.** Select an Atlas launcher and press **R** or click **Deploy launcher** to extend the stabilizers and raise the missile. A direct attack order also deploys it once the target is in range. The launcher takes 2.5 seconds to set up and cannot fire while moving. Targets must be 45–185 m away, or up to 193 m with powered Radar. Each missile deals up to 800 damage in a 22 m radius. A new missile is ready eight seconds after launch. Cover the launcher against aircraft and units inside its minimum range.
+
+**Caravan.** Press **R** or click **Deploy radar** to unfold the Surveyor's dish. It takes 2.5 seconds and increases shared sight from 110 to 265 m. This reveals terrain for your allies while the Surveyor remains deployed. Enemy jamming still masks distant contacts. The Surveyor provides no weapon range bonus of its own.
+
+Press **R** again or give a move order to pack either vehicle. Allow 2.5 seconds to pack up from full deployment.
 
 ## Engineers and field service
 
@@ -428,13 +467,13 @@ An Engineer can also enter a completed building. Right-click one of your damaged
 
 ### Garrison a house or bunker
 
-Select infantry and **right-click** in the main view to enter a vacant house, an occupied house you control or your completed bunker. All seven infantry types can enter. The nearest troops take the available seats. A roof flag shows the owner and the seat count. The houses on the six current maps hold 4–8 troops each, depending on their original size. The garrison has 110 m sight, shares it with allies and keeps its usual weapon ranges and target restrictions. Enemies must destroy the occupied structure to force the defenders out.
+Select infantry and **right-click** in the main view to enter a vacant house, an occupied house you control or your completed bunker. Both human troops and infantry bots can enter. The nearest troops take the available seats. A roof flag shows the owner and the seat count. Houses hold 4–10 troops depending on their floor count and footprint. The garrison has 110 m sight, shares it with allies and keeps its usual weapon ranges and target restrictions. Enemies must destroy the occupied structure to force the defenders out.
 
 To move a mixed group past a vacant or friendly shelter, right-click its location on the minimap. A normal right-click with vehicles alone never orders demolition of a vacant house. A visible facade lets your forces identify and fire on a hostile garrison even if the center is jammed.
 
 Select the shelter and press **U** or use **Evacuate**. A right-click on open ground orders the squad to leave and move there. A house becomes neutral when vacated. A bunker stays yours. Clear its exits before evacuating and empty it before selling. Use the repair wrench on a friendly bunker, or select only Engineers and right-click the damaged bunker to spend one Engineer on repairs. A mixed infantry squad enters if there are seats. At full capacity, its Engineer can still repair the bunker. Engineers cannot take over an occupied enemy bunker.
 
-The **Bunker truck** leaves the Factory as a vehicle. Move it to a clear 1 × 1 land cell. Select just the truck, point at it and click again with either mouse button when the bunker cursor appears. Red indicates a blocked site. You can also press **J**. It keeps its remaining health percentage and permanently deploys a six-seat Field bunker. The 2 × 2 **Bunker** on the Defense tab holds ten. Both depend on their occupants for firepower. See [city combat](city.md#hold-a-building).
+The **Bunker truck** leaves the Factory as a vehicle. Move it to a clear 1 × 1 land cell. Select just the truck, point at it and click again with either mouse button when the bunker cursor appears. Red indicates a blocked site. You can also press **J**. It keeps its remaining health percentage and permanently deploys a Field bunker. The Bunker, Steel bunker and Sandbag bunker on **Defense** also take one cell. Each of the four variants holds five troops and relies on its occupants for firepower. See [city combat](city.md#hold-a-building).
 
 ### Forward repair posts
 
@@ -518,7 +557,7 @@ Heavy Harvesters cost 40 more, gain 400 HP and run at 82% of their light version
 
 ### Combat plans
 
-Four drives, two hulls, two choices per side weapon and three roof modules yield **96 combat combinations**. Standard vehicle cards have their own production prices and stats. The following rules apply to custom designs.
+Four shared drives, two hulls, two choices per side weapon and three roof modules yield **96 common designs**. Each faction offers a fifth drive and fourth roof, for 160 options per commander and 288 distinct designs across all three. The two special parts can be used separately. A plan with parts from different factions is invalid. Only Standard can use Kestrel's Scout legs, only Union can use Rampart's Siege legs and only Caravan can use Wayfarer's Half-tracks. These rules also apply when refitting a vehicle. Stock vehicle cards have their own production prices and stats. The following rules apply to custom designs.
 
 | Drive | Base cost | Light HP | Light speed | Best use |
 |---|---:|---:|---:|---|
@@ -526,29 +565,41 @@ Four drives, two hulls, two choices per side weapon and three roof modules yield
 | Tracks | 95 | 1,000 | 15 m/s | Durable line vehicles |
 | Legs | 100 | 1,150 | 11 m/s | Holding positions and absorbing fire |
 | Hover | 125 | 940 | 18 m/s | Cross water, land behind a defensive line and capture a coastal drill |
+| Scout legs | 145 | 870 | 22 m/s | Standard. Fast two-legged scout with 184 m sight. |
+| Siege legs | 295 | 2,700 | 9 m/s | Union. Press **R** to anchor or pack up. |
+| Half-tracks | 175 | 1,550 | 16 m/s | Caravan. Tracked traction with a faster, tougher chassis. |
 
 - A **heavy hull** adds 40 credits and 400 HP, and multiplies speed by 0.78. A light hull keeps the drive's base values.
 - Each **rotary gun** deals six damage every eight ticks. Each **laser** costs 20 extra and deals 20 damage every 25 ticks. Fitting zero, one or two lasers gives both side weapons a range of 40, 48 or 69 m respectively. A powered Radar adds 8 m. Range against buildings is measured to the nearest wall.
 - **Rockets** fire four rounds of 31 damage every five seconds. A **howitzer** costs 65 extra and fires every six seconds at up to 94 m. Its longer reach leaves the side weapon ranges unchanged. A shell that hits terrain or a roof bursts there immediately. Its blast deals up to 180 damage within an 18 m radius. Height and cover matter, so an airburst can miss ground units directly underneath.
 - A roof **Jammer** adds 100 credits. It projects a 94 m blackout and leaves both side weapons available. A light tracked jammer with two rotary guns costs 195 credits and takes 13 seconds to build.
+- Standard's **Target designator** adds 65 credits. Marking extends to 107 m. Allied artillery leads a moving target and gains 15% shell damage. The beam itself deals no damage.
+- Union's **Heavy mortar** adds 145 credits. It fires every four seconds, reaches 103 m and delivers up to 324 damage in an 18 m blast before modifiers.
+- Caravan's **Recovery crane** adds 115 credits. Deploy to restore 36 HP every half second to one stationary allied vehicle within 36 m. Recover 12.5% of a ground vehicle's price when it is destroyed within 44 m, or 25% with a powered yard. Credits round down and respect storage.
 - Custom land combat build time is total cost divided by 15, rounded up to whole seconds. A heavy tracked vehicle with one laser and a howitzer costs 220 credits, takes 15 seconds, has 1,400 HP and travels at 11.7 m/s.
 
 ![A ground combat design in the Workshop](../preview/Workshop.png)
 
 ### Naval plans
 
-Choose one deck and one module. The Shipyard builds every combination. A light deck has **1,100 HP** and sails at **17 m/s**. A heavy deck has **1,850 HP** and sails at **13 m/s**. It always needs Radar. Both decks stay in water. Use a hovercraft for a landing and a ship to cover it.
+Choose a deck and one of three modules for your faction. A cannon or jammer fits any faction. The third option is Missiles for Standard, Gatling guns for Union or a Flak gun for Caravan. A light deck has **1,100 HP** and sails at **17 m/s**. A heavy deck has **1,850 HP** and sails at **13 m/s**. It always needs Radar. Both decks stay in water. Use a hovercraft for a landing and a ship to cover it.
 
 | Deck | Module | Cost | Time | Range | Required in addition to Shipyard |
 |---|---|---:|---:|---:|---|
 | Light | Cannon (Gunboat) | 160 | 9 s | 58 m | — |
-| Light | Missiles | 215 | 12 s | 78 m | Radar |
+| Light | Missiles | 215 | 12 s | 78 m | Standard, Radar |
+| Light | Gatling guns | 235 | 12 s | 72 m | Union, Radar |
+| Light | Flak gun (Flak boat) | 175 | 10 s | 68 m | Caravan |
 | Light | Jammer | 260 | 12 s | — | Radar and Technology center |
 | Heavy | Cannon | 245 | 13 s | 58 m | Radar |
-| Heavy | Missiles (Corvette) | 300 | 16 s | 78 m | Radar |
+| Heavy | Missiles (Corvette) | 300 | 16 s | 78 m | Standard, Radar |
+| Heavy | Gatling guns (Gatling boat) | 320 | 16 s | 72 m | Union, Radar |
+| Heavy | Flak gun | 260 | 14 s | 68 m | Caravan, Radar |
 | Heavy | Jammer | 345 | 16 s | — | Radar and Technology center |
 
-The deck changes speed and endurance. The module sets the weapon. A cannon delivers 83 damage every 0.75 s and missiles deliver 178 every 1.5 s. A jammer ship is unarmed. Keep it behind a gun line and within 94 m of ships you want to screen. The **Naval** tab offers the Gunboat and Corvette without requiring a saved design.
+The deck sets speed and endurance. A cannon delivers 83 damage every 0.75 s to surface targets. All three faction weapons also hit aircraft. Missiles deliver 178 damage every 1.5 s. Gatling guns fire every 0.1 s with 95% accuracy for 22 damage to aircraft or 13 to surface targets. Flak fires every 2 s with 70% accuracy for 210 or 130 damage respectively.
+
+A jammer ship is unarmed. Keep it behind a gun line and within 94 m of ships you want to screen. The **Naval** tab offers the Gunboat and your faction's escort without requiring a saved design.
 
 | Missile loadout | Jammer loadout |
 |---|---|
@@ -556,16 +607,16 @@ The deck changes speed and endurance. The module sets the weapon. A cannon deliv
 
 ### Air plans
 
-Build all aircraft at a Helipad. A light four-rotor airframe has **670 HP** and flies at **23 m/s**. The heavy six-rotor model has **1,060 HP** and flies at **18 m/s**. Aircraft fly at 24 m above map datum and cannot hold a drill.
+Build all aircraft at a Helipad. A light airframe has **670 HP** and flies at **23 m/s**. A heavy airframe has **1,060 HP** and flies at **18 m/s**. Standard and Union use four or six rotors. Caravan uses a helicopter design for these loadouts, including the Bomber. Prices and performance are identical across factions. Aircraft fly at 24 m above map datum and cannot hold a drill.
 
 | Airframe | Weapon | Cost | Time | Range | Required in addition to Helipad |
 |---|---|---:|---:|---:|---|
-| Light | Rotary gun (Warden) | 155 | 9 s | 50 m | — |
-| Light | Laser | 200 | 12 s | 66 m | Radar |
-| Light | Bombs | 235 | 12 s | 13 m | Radar and Technology center |
-| Heavy | Rotary gun | 220 | 13 s | 50 m | Radar and Technology center |
-| Heavy | Laser | 265 | 16 s | 66 m | Radar and Technology center |
-| Heavy | Bombs (Bomber) | 300 | 16 s | 13 m | Radar and Technology center |
+| Light | Rotary gun (Warden or Rotorcraft) | 310 | 9 s | 50 m | — |
+| Light | Laser | 400 | 12 s | 66 m | Radar |
+| Light | Bombs | 470 | 12 s | 13 m | Radar and Technology center |
+| Heavy | Rotary gun | 440 | 13 s | 50 m | Radar and Technology center |
+| Heavy | Laser | 530 | 16 s | 66 m | Radar and Technology center |
+| Heavy | Bombs (Bomber) | 600 | 16 s | 13 m | Radar and Technology center |
 
 The rotary gun deals 9 damage every eight ticks. The laser deals 32 damage every 0.4 s. Both can attack aircraft. Bombs hit ground and water targets only. Each aircraft carries three and can drop one every 19 ticks. A bomb falls for 0.52 s and deals up to 245 damage within 14 m. Aim at structures or a stalled column. Fast targets can drive clear.
 
@@ -583,8 +634,8 @@ Try these combinations in the Workshop. The unlock column assumes the production
 | Skipper | Light hover, one laser, one rotary gun, howitzer | 210 | Radar | Attack from across an inlet. Move after each shot. |
 | Signal | Heavy legs, two rotary guns, jammer | 240 | Technology center | Walk beside a Strider to screen it from distant scouts. |
 | Quartz | Light hover Harvester | 225 | — | Cut across the water to a rich field. |
-| Mistral | Heavy deck, missiles | 300 | Radar | Escort a hover column and cover its landing. |
+| Mistral | Heavy deck, missiles | 300 | Standard, Radar | Escort a hover column and cover its landing. |
 | Galleon | Heavy deck, jammer | 345 | Technology center | Hide a shipyard or an exposed coastal drill. |
-| Kestrel | Heavy airframe, bombs | 300 | Technology center | Fly past walls to hit a Reactor. Keep a second Helipad ready. |
+| Osprey | Heavy airframe, bombs | 600 | Technology center | Fly past walls to hit a Reactor. Keep a second Helipad ready. |
 
 The simulation runs at 60 ticks per second. See [Simulation](simulation.md), the [balance tables](../src/battle.cpp), [sight rules](../src/vision.cpp), [mineral placement](../src/deployment.cpp) and [delivery rules](../src/logistics.cpp) for the implementation.

@@ -6,6 +6,21 @@
 
 namespace tc {
 
+namespace art {
+// All panels use paint-role materials, so both fleets can share the same
+// joint meshes. Draw and debris keep only ranges into the immutable atlas.
+struct ArsenalParts {
+    Assembly atlas,surveyor,gear,rotary,flak,heli;
+    titan::MeshRange ram,panniers,grenade;
+};
+struct SpecialistParts {
+    struct Walker { titan::MeshRange spine,thigh,shin,foot; } kestrel, rampart;
+    titan::MeshRange halfTrack,anchor;
+    Assembly optic,mortar,hoist;
+    titan::MeshRange hook,line,canopy,stand;
+};
+}
+
 // Build once after the map and before GPU upload. Draw calls reference only
 // persistent index ranges, so the client can release the CPU vertex buffer.
 class Models {
@@ -20,6 +35,8 @@ public:
 
 private:
     art::Outpost outpost;
+    art::SpecialistParts specialist;
+    art::ArsenalParts arsenal;
     // The paint roles are resolved at draw time, so every player shares
     // these meshes, including the new owner of a captured building.
     struct Fittings {

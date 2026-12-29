@@ -244,7 +244,8 @@ void radio() {
 void dispatch() {
     for(int i=0;i<int(Structure::Count);++i) {
         const auto line=Radio::construction(Structure(i));
-        check(line>=Line::BuildHQ && line<Line::BuildMany,"all structures map to a specific report");
+        check(factionSite(Structure(i))?line==Line::BuildMany:line>=Line::BuildHQ && line<Line::BuildMany,
+              "all structures report completion");
     }
     Radio crew;
     Unit tank;

@@ -59,7 +59,7 @@ struct Skirmish {
 Skirmish preset(int players,int teamSize=1);
 Vec3 startPoint(Arena arena,int players,int slot);
 inline constexpr float buildCell = 10.f;
-inline constexpr float jammerRadius = 126.f, mobileJammerRadius = 94.f;
+inline constexpr float jammerRadius = 126.f, mobileJammerRadius = 94.f, relayPostRadius = 180.f;
 inline constexpr Vec3 relayLabel{0,15,0};
 inline constexpr float relayRadius = 18.f, unitRadius = 4.35f, buildRadius = 54.f;
 enum class Surface { Road, Soil, Mud, Water };
@@ -74,12 +74,43 @@ Weather weatherAt(Arena arena,int ticks,WeatherMode mode=WeatherMode::Dynamic);
 enum class Mobility { Land, Water, Hover, Air };
 enum class Structure { HQ, Power, Refinery, Barracks, Factory, Silo, Radar, Repair,
                        Shipyard, Helipad, Tech, Reactor, Jammer,
-                       Turret, Cannon, Missile, FlameTurret, Wall, Bunker, FieldBunker, Count };
+                       Turret, Cannon, Missile, FlameTurret, Wall, Bunker, FieldBunker,
+                       RelayPost, Forge, SalvageYard,
+                       RotaryBattery, Flak, LaserTower, WireWall, SteelBunker, SandbagBunker, Count };
+constexpr bool factionSite(Structure type) {
+    return type>=Structure::RelayPost && type<=Structure::SalvageYard;
+}
+constexpr Structure factionBuilding(Doctrine d) {
+    return Structure(int(Structure::RelayPost)+int(d));
+}
+constexpr bool baseBuilding(Structure type) {
+    return type<Structure::Turret || factionSite(type);
+}
+constexpr bool wallType(Structure type) {return type==Structure::Wall || type==Structure::WireWall;}
 constexpr bool bunker(Structure type) {
-    return type==Structure::Bunker || type==Structure::FieldBunker;
+    return type==Structure::Bunker || type==Structure::FieldBunker ||
+           type==Structure::SteelBunker || type==Structure::SandbagBunker;
+}
+constexpr bool antiAir(Structure type) {
+    return type==Structure::Missile || type==Structure::RotaryBattery ||
+           type==Structure::Flak || type==Structure::LaserTower;
+}
+constexpr Structure defenseFor(Doctrine d) {
+    return d==Doctrine::Union?Structure::RotaryBattery:d==Doctrine::Caravan?Structure::Flak:Structure::Missile;
+}
+constexpr Structure wallFor(Doctrine d) {return d==Doctrine::Caravan?Structure::WireWall:Structure::Wall;}
+constexpr Structure fortFor(Doctrine d) {
+    return d==Doctrine::Union?Structure::SteelBunker:d==Doctrine::Caravan?Structure::SandbagBunker:Structure::Bunker;
+}
+constexpr bool availableTo(Doctrine d,Structure type) {
+    if(factionSite(type)) return type==factionBuilding(d);
+    if(wallType(type)) return type==wallFor(d);
+    if(bunker(type) && type!=Structure::FieldBunker) return type==fortFor(d);
+    if(type==Structure::LaserTower) return d==Doctrine::Standard;
+    return !antiAir(type) || type==defenseFor(d);
 }
 constexpr int footprint(Structure type) {
-    if(type==Structure::Bunker) return 2;
+    if(factionSite(type)) return 2;
     if (type==Structure::HQ || type==Structure::Refinery || type==Structure::Factory ||
         type==Structure::Reactor || type==Structure::Tech) return 3;
     return type==Structure::Silo || type>=Structure::Turret ? 1 : 2;
@@ -92,21 +123,46 @@ inline Vec3 snapBuild(Structure type, Vec3 p) {
 enum class Role { Brawler, Flanker, Marksman, Artillery, Rifleman, Rocketeer, Engineer,
                   Harvester, Gunboat, Helicopter, RepairTruck, FlameTank,
                   Corvette, Bomber, Strider, Carrier, APC, Dropship, LandingCraft,
-                  Submarine, Bastion, Tank, Medic, GunnerBot, Minelayer, Crawler, FlameBot, LaserBot, BunkerTruck, Custom };
+                  Submarine, Bastion, Tank, Medic, GunnerBot, Minelayer, Crawler, FlameBot, LaserBot, BunkerTruck,
+                  Grenadier, AtlasLauncher, Surveyor, GatlingBoat, FlakBoat, Rotorcraft, Custom };
+constexpr Role specialistBot(Doctrine d) {
+    return d==Doctrine::Union?Role::GunnerBot:d==Doctrine::Caravan?Role::FlameBot:Role::LaserBot;
+}
+constexpr Role heavyInfantry(Doctrine d) {return d==Doctrine::Caravan?Role::Grenadier:Role::Rocketeer;}
+constexpr Role deployableFor(Doctrine d) {
+    return d==Doctrine::Union?Role::AtlasLauncher:d==Doctrine::Caravan?Role::Surveyor:Role::Bastion;
+}
+constexpr Role escortFor(Doctrine d) {
+    return d==Doctrine::Union?Role::GatlingBoat:d==Doctrine::Caravan?Role::FlakBoat:Role::Corvette;
+}
+constexpr Role aircraftFor(Doctrine d) {return d==Doctrine::Caravan?Role::Rotorcraft:Role::Helicopter;}
+constexpr int navalWeapon(Doctrine d) {return d==Doctrine::Standard?1:d==Doctrine::Union?3:4;}
+constexpr bool escort(Role r) {return r==Role::Corvette || r==Role::GatlingBoat || r==Role::FlakBoat;}
+constexpr bool siegeVehicle(Role r) {return r==Role::Bastion || r==Role::AtlasLauncher;}
+inline constexpr float atlasMinimum=45, atlasRange=185, surveyRadius=265;
+inline constexpr int atlasReload=8*tickRate;
 constexpr Structure deploymentType(Role role) {
     return role==Role::Crawler?Structure::HQ:role==Role::BunkerTruck?Structure::FieldBunker:Structure::Count;
 }
 inline constexpr std::array infantryRoles{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,
-                                          Role::GunnerBot,Role::FlameBot,Role::LaserBot};
+                                          Role::GunnerBot,Role::FlameBot,Role::LaserBot,Role::Grenadier};
 inline constexpr int infantryCount=int(infantryRoles.size());
 constexpr bool robotInfantry(Role role) {
     return role==Role::GunnerBot || role==Role::FlameBot || role==Role::LaserBot;
 }
 constexpr bool humanInfantry(Role role) {
-    return (role>=Role::Rifleman && role<=Role::Engineer) || role==Role::Medic;
+    return (role>=Role::Rifleman && role<=Role::Engineer) || role==Role::Medic || role==Role::Grenadier;
 }
 constexpr bool infantry(Role role) {
     return humanInfantry(role) || robotInfantry(role);
+}
+constexpr bool availableTo(Doctrine d,Role r) {
+    if(robotInfantry(r)) return r==specialistBot(d);
+    if(r==Role::Rocketeer || r==Role::Grenadier) return r==heavyInfantry(d);
+    if(siegeVehicle(r) || r==Role::Surveyor) return r==deployableFor(d);
+    if(escort(r)) return r==escortFor(d);
+    if(r==Role::Helicopter || r==Role::Rotorcraft) return r==aircraftFor(d);
+    return true;
 }
 constexpr int soldierIndex(Role role) {
     for(int i=0;i<infantryCount;++i) if(infantryRoles[i]==role) return i;
@@ -120,6 +176,22 @@ struct Design {
     int platform{};
     bool operator==(const Design&) const = default;
 };
+// Drives 4..6 and roof mounts 3..5 are independent, faction-specific parts.
+constexpr Design signature(Doctrine d) {
+    if(d==Doctrine::Union) return {5,1,0,0,4};
+    if(d==Doctrine::Caravan) return {6,1,0,0,5};
+    return {4,0,0,0,3};
+}
+constexpr int baseDrive(int drive) {
+    return drive==6?1:drive>=4?2:drive;
+}
+constexpr int partFaction(Design d) {
+    if(d.platform==1) return d.left==1?0:d.left==3?1:d.left==4?2:-1;
+    return d.drive>=4?d.drive-4:d.roof>=3?d.roof-3:-1;
+}
+constexpr bool factionPreset(Design d) {
+    return partFaction(d)>=0 && partFaction(d)<=2 && d==signature(Doctrine(partFaction(d)));
+}
 bool validDesign(Design design);
 struct Blueprint {
     const char* name;
@@ -138,6 +210,11 @@ struct StructureSpec {
 const StructureSpec& spec(Structure type);
 const Blueprint& spec(Role role);
 Blueprint spec(Design design);
+inline float lineTankHealth(Doctrine doctrine) {
+    if(doctrine==Doctrine::Union) return 1400.f;
+    if(doctrine==Doctrine::Caravan) return 1125.f;
+    return spec(Role::Tank).hp;
+}
 Structure producer(Role role);
 constexpr bool canRally(Structure type) {
     return type==Structure::Barracks || type==Structure::Factory || type==Structure::Helipad ||
@@ -177,7 +254,7 @@ inline bool canRally(const Building& site) {
 inline bool victoryTarget(const Building& b,VictoryRule rule) {
     if(b.hp<=0) return false;
     if(rule==VictoryRule::Headquarters) return b.type==Structure::HQ && b.progress==1;
-    return b.type<Structure::Turret && b.builder==b.team;
+    return baseBuilding(b.type) && b.builder==b.team;
 }
 inline constexpr Vec3 gemColors[]={{.24f,.075f,.52f},{.045f,.23f,.64f},{.03f,.42f,.36f}};
 struct Mine {
@@ -286,6 +363,9 @@ struct Unit {
                repairPad>=0 || refitPad>=0 || recall || returnTarget>=0;
     }
 };
+inline bool siegeWalker(const Unit& u) {return u.role==Role::Custom && u.design.drive==5;}
+inline bool fieldWorkshop(const Unit& u) {return u.role==Role::Custom && u.design.roof==5;}
+inline bool canEntrench(const Unit& u) {return siegeVehicle(u.role) || u.role==Role::Surveyor || siegeWalker(u) || fieldWorkshop(u);}
 inline constexpr std::array<float,3> rankThresholds{2000.f,6000.f,12000.f};
 inline float firepower(const Unit& u) {return 1.f+.1f*u.stars;}
 constexpr int transportCapacity(Role role) {
@@ -304,9 +384,9 @@ inline bool bomber(const Unit& u) {
 }
 inline bool canAttackAir(const Unit& u) {
     if(u.range<=0) return false;
-    if(u.role==Role::Helicopter) return !bomber(u);
-    if(u.role==Role::Rocketeer || u.role==Role::Corvette) return true;
-    if(u.role==Role::Gunboat) return u.design.left==1;
+    if(u.role==Role::Helicopter || u.role==Role::Rotorcraft) return !bomber(u);
+    if(u.role==Role::Rocketeer || escort(u.role)) return true;
+    if(u.role==Role::Gunboat) return u.design.left==1 || u.design.left>=3;
     return isVehicle(u.role) && u.design.roof==0 && !u.kit.secondary;
 }
 int refitCost(const Unit& u, Design target);
@@ -324,7 +404,7 @@ struct Relay {
     int capturing{-1};
     bool contested{};
 };
-enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact };
+enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact, Service };
 struct Effect {
     Fx kind{};
     Vec3 from{}, to{};
@@ -336,7 +416,8 @@ struct Effect {
     float yaw{}, baseYaw{}, phase{};
     Vec3 extent{}; // Half the footprint of a block that loses its floors.
     float arc=100.f;
-    // Delayed weapons retain the original shooter and its launch-time bonus.
+    // Shells retain the shooter and launch bonus. Guided battery rockets use
+    // this ID for their moving target and shotPower for the committed damage.
     int shooter{-1};
     float shotPower{1.f};
     bool fallenSoldier() const {
@@ -345,7 +426,10 @@ struct Effect {
     float restLifetime() const { return fallenSoldier()?6.2f:5.4f; }
     Vec3 trajectory(float t) const {
         Vec3 p=lerp(from,to,t);
-        if (kind==Fx::Shell) p.y+=arc*t*(1-t);
+        if (kind==Fx::Shell) {
+            if(role==Role::AtlasLauncher) p=lerp(from,to,t*t*(3-2*t));
+            p.y+=arc*t*(1-t);
+        }
         return p;
     }
 };
@@ -525,6 +609,7 @@ public:
     bool lowPower(int team=0) const { return demand[team]>power[team]; }
     float defenseRange(Structure type,int team=0) const;
     float unitRange(const Unit& u) const;
+    bool designated(int team,int target) const;
     int count(int team) const;
     const Unit* find(int id) const;
     const Building* building(int id) const;
@@ -551,7 +636,9 @@ private:
     mutable std::array<std::vector<unsigned short>,3> regions;
     mutable std::vector<int> flood;
     const std::vector<unsigned short>& components(int mode) const;
-    std::vector<unsigned char> sightBuffer,closeBuffer;
+    std::vector<unsigned char> sightBuffer,closeBuffer,drillCoverage;
+    std::array<unsigned char,drillCount> drillViewers{};
+    void seedDrillSight(std::vector<unsigned char>& bits,const std::array<unsigned char,maxPlayers>& friends);
     mutable std::vector<titan::Vec4> packedFog;
     mutable int packedAt{-1};
     std::vector<std::array<unsigned char,3>> links;
@@ -562,7 +649,7 @@ private:
     std::vector<std::vector<int>> cells;
     std::vector<int> activeCells;
     int nextId{1}, nextOrder{1};
-    void initDepots();
+    void initDepots(const SectorMap& map);
     void updateDepots();
     void cancelRefit(Unit& u);
     void updateRefit(Unit& u);
@@ -612,19 +699,24 @@ private:
     bool attackFor(int owner,const std::vector<int>& ids,int target,bool append);
     void pursue(Unit& u,float reach);
     void think(int team);
+    bool recoverHQ(int team);
+    const char* deployIssueFor(int team,int id) const;
+    const char* deployVehicleFor(int team,int id);
     bool erect(Structure type,int team,Vec3 wanted);
     void advance(Unit& u);
     void unjam(Unit& u);
     void updateBoarding();
     std::vector<Vec3> boardingRoute(const Unit& infantry,const Unit& transport) const;
     bool updateSiege(Unit& u);
+    void fieldService(Unit& u);
+    void reclaim(const Unit& wreck);
     void returnToPad(Unit& u);
     void separate();
     struct Hit {int source,team,target;float damage;};
     std::vector<Hit> damageClaims;
     void creditDamage();
     void fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter=-1,Vec3 port={});
-    void lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId);
+    void lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter=-1);
     void updateEffects();
     void recordImpacts();
     size_t nextScar{};
@@ -646,5 +738,6 @@ private:
     void updateVictory();
     void ignite(int team,int source,int target,Vec3 from,Vec3 to,const Unit* shooter=nullptr);
     void guard(Building& b);
+    void fireBattery(bool rotary,int id,int team,int target,Vec3 tip,Vec3 hit,float power,bool naval);
 };
 } // namespace tc

@@ -288,6 +288,14 @@ int main() {
         std::printf("Testing %s\n",titan::arenaCodes[i].data());
         Battle b;
         cliffRoutes(Arena(i));
+        if(Arena(i)==Arena::Wind) {
+            b.reset(Arena::Wind);
+            // A lateral nudge on Wind Cape put a stationary Bastion exactly
+            // on the inflated edge, where it could no longer find a route.
+            const Vec3 from{-217.8790131f,0,1.649600029f},edge{-217.9190063f,0,1.65f};
+            check(b.passable(from) && !b.passable(edge) && !b.traversable(from,edge) &&
+                  !b.traversable(edge,from),"sweep agrees with point clearance at a grazing hull");
+        }
         developed(b,Arena(i));
         b.autoplay={false,false};
         const auto ports=commission(b);

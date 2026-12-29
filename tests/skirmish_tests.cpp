@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 namespace {
 using namespace tc;
@@ -190,24 +191,34 @@ void allBases() {
     check(!b.defeated[0] && b.winner<0 && b.bases[0]==b.building(factory)->pos,
           "disabled factory remains a base after HQ destruction");
     check(!b.sell(factory),"cannot sell final qualifying site");
-    check(b.build(Structure::HQ,home),"rebuild the headquarters from a surviving base");
-    auto construction=b;
-    site(construction,0,Structure::Factory).incoming=spec(Structure::Factory).hp;
-    construction.step();
-    check(!construction.defeated[0] && construction.winner<0,"a paid foundation counts in all-bases mode");
-    run(b,23*tickRate);
+    const auto credits=b.credits[0];
+    for(int i=0;i<int(Structure::Count);++i) {
+        const auto type=Structure(i);
+        if(type==Structure::FieldBunker) continue;
+        const auto* issue=b.canBuild(type,home);
+        check(issue && std::string_view(issue)=="Requires headquarters","construction needs a live HQ");
+    }
+    check(!b.build(Structure::HQ,home) && b.credits[0]==credits,"cannot buy back the last HQ");
+
+    check(b.togglePower(factory) && b.produce(Role::Crawler),"a surviving factory can still make a crawler");
+    run(b,82*tickRate);
+    check(b.units.size()==1 && b.units.front().role==Role::Crawler,"crawler completed on backup power");
+    const int crawler=b.units.front().id;
+    b.units.front().pos=home;
+    b.updateSight();
+    check(!b.deployHQ(crawler) && !b.techIssue(Structure::Power),"crawler restores construction");
     check(b.bases[0]==home && b.sell(factory),"new HQ takes over and unlocks sale of the old anchor");
 
     for(int i=0;i<int(Structure::Count);++i) {
         Building x;
         x.type=Structure(i);
         x.hp=x.progress=1;
-        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer),
+        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer || factionSite(x.type)),
               "only base-tab buildings qualify");
         x.team=1;
         check(!victoryTarget(x,VictoryRule::AllBases),"captured sites do not qualify");
         x.team=0;
-        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer),
+        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer || factionSite(x.type)),
               "the original builder can reclaim a site");
     }
     // Doors, posts and defensive structures are not fallback command centers.
@@ -224,6 +235,155 @@ void allBases() {
     destroyBases(b,3);
     b.step();
     check(b.winner==0,"all-bases free-for-all finishes on the last hostile slot");
+}
+void strandedShipyard() {
+    auto b=idle(preset(2));
+    b.units.clear();
+    const auto shore=b.berths(1);
+    check(!shore.empty() && b.build(Structure::Shipyard,shore.front(),1),"construct a coastal yard");
+    run(b,13*tickRate);
+    check(b.produce(Role::Gunboat,1),"commission a patrol boat before losing the HQ");
+    run(b,20*tickRate);
+    check(b.queue[1].empty() && std::any_of(b.units.begin(),b.units.end(),[](const Unit& u) {
+        return u.team==1 && u.role==Role::Gunboat;
+    }),"patrol boat at sea");
+    for(auto& site:b.buildings) if(site.team==1 && site.type!=Structure::Shipyard &&
+                                  site.type!=Structure::Power) site.incoming=site.hp;
+    b.step();
+    std::erase_if(b.units,[](const Unit& u){return u.role==Role::Harvester;});
+    for(const auto level:{Difficulty::Hard,Difficulty::VeryHard}) {
+        auto match=b;
+        match.ticks=120*tickRate-1;
+        match.credits[1]=700;
+        match.settings.difficulty[1]=level;
+        match.autoplay[1]=true;
+        match.step();
+        check(match.queue[1].size()==1 && match.queue[1].front()==Role::Submarine &&
+              match.credits[1]==700-spec(Role::Submarine).cost,"stranded shipyard pays for a submarine");
+    }
+}
+void constructionControl() {
+    for(const auto level:{Difficulty::Easy,Difficulty::Normal,Difficulty::Hard,Difficulty::VeryHard}) {
+        auto b=idle(preset(2));
+        b.units.clear();
+        b.settings.difficulty[1]=level;
+        for(auto& x:b.buildings) if(x.team==1 && x.type!=Structure::Factory) x.incoming=x.hp;
+        b.step();
+        const int restart=spec(Structure::Refinery).cost;
+        b.credits[1]=spec(Role::Crawler).cost+restart;
+        b.autoplay[1]=true;
+        run(b,10*tickRate);
+        check(!b.defeated[1] && std::count_if(b.buildings.begin(),b.buildings.end(),
+              [](const Building& x){return x.team==1;})==1,"AI cannot rebuild directly from a surviving factory");
+        check(b.queue[1].size()==1 && b.queue[1].front()==Role::Crawler && b.credits[1]==restart,
+              "AI pays for exactly one recovery crawler");
+        int crawler=-1;
+        Vec3 start{};
+        for(int i=0;i<120*tickRate && b.techIssue(Structure::Power,1);++i) {
+            b.step();
+            for(auto& u:b.units) if(u.team==1 && u.role==Role::Crawler) {
+                if(crawler<0) {
+                    crawler=u.id;
+                    start=u.pos;
+                    check(b.deployHQ(crawler),"local player cannot deploy another commander's crawler");
+                    u.hp*=.75f;
+                }
+                check(u.id==crawler,"no duplicate recovery vehicles");
+            }
+        }
+        check(crawler>=0 && !b.find(crawler) && !b.techIssue(Structure::Power,1),"AI deploys its own HQ");
+        const auto& hq=site(b,1,Structure::HQ);
+        check(hq.deployedFrom==crawler && hq.builder==1 && hq.progress==1 && hq.hp==.75f*hq.maxHp &&
+              length(hq.pos-start)>buildCell,"crawler moves clear of the factory and carries its damage into the HQ");
+        check(std::any_of(b.buildings.begin(),b.buildings.end(),[](const Building& x){
+            return x.team==1 && x.type==Structure::Refinery;
+        }),"AI can pay for a new refinery after restoring the HQ");
+    }
+
+    auto b=idle(preset(4,2));
+    b.units.resize(1);
+    const int engineer=b.units.front().id;
+    b.units.front().role=Role::Engineer;
+    b.units.front().range=0;
+    b.units.front().pos=b.bases[2]+Vec3{0,0,20};
+    b.updateSight();
+    const auto lot=site(b,0,Structure::Refinery);
+    check(b.sell(lot.id) && b.build(Structure::HQ,lot.pos),"start a second HQ before the first falls");
+    const int pending=b.buildings.back().id;
+    const auto first=site(b,0,Structure::Factory).pos;
+    check(b.sell(site(b,0,Structure::Factory).id),"clear a plot for the wall");
+    const auto end=first+Vec3{0,0,10};
+    const int wall=b.extendWall(-1,first);
+    check(wall>=0 && !b.wallPlan(wall,end).issue,"valid wall extension while the first HQ stands");
+    run(b,tickRate);
+    site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
+    b.step();
+    const float stopped=b.building(pending)->progress;
+    const auto funds=b.credits[0];
+    check(stopped>0 && b.techIssue(Structure::Power) && b.extendWall(wall,end)<0 && b.credits[0]==funds,
+          "neither an allied nor an unfinished HQ authorizes construction or wall extensions");
+    auto isolated=b;
+    for(auto& x:isolated.buildings) if(!x.team && x.id!=pending) x.incoming=x.hp;
+    run(isolated,tickRate);
+    check(!isolated.defeated[0] && isolated.winner<0 && isolated.building(pending)->progress==stopped,
+          "a paid foundation counts in all-bases mode but cannot complete itself");
+
+    check(b.repair({engineer},site(b,2,Structure::HQ).id),"send an engineer to take a replacement HQ");
+    run(b,5*tickRate-1);
+    check(b.building(pending)->progress==stopped,"building waits until the takeover is complete");
+    run(b,2);
+    check(b.building(pending)->progress>stopped && !b.techIssue(Structure::Power) &&
+          b.techIssue(Structure::Power,2),"captured HQ transfers construction rights and resumes work");
+}
+void recoveryOrders() {
+    auto b=idle(preset(2));
+    b.units.clear();
+    b.settings.difficulty[1]=Difficulty::VeryHard;
+    b.settings.tactic[1]=Tactic::Rush;
+    for(auto& x:b.buildings) if(x.team==1 && x.type!=Structure::Factory) x.incoming=x.hp;
+    b.step();
+    b.credits[1]=spec(Role::Crawler).cost-25;
+    b.relays.front().owner=1;
+    b.autoplay[1]=true;
+    run(b,2*tickRate);
+    check(b.queue[1].empty(),"save drill income rather than buying a cheaper combat vehicle");
+    run(b,5*tickRate);
+    check(b.queue[1].size()==1 && b.queue[1].front()==Role::Crawler,"drill income funds recovery");
+
+    b=idle(preset(2));
+    b.units.clear();
+    b.settings.difficulty[1]=Difficulty::VeryHard;
+    b.credits[1]=3000;
+    check(b.produce(Role::Tank,1),"start an earlier vehicle order");
+    run(b,tickRate);
+    check(b.produce(Role::Crawler,1),"queue a crawler before the attack");
+    const auto balance=b.credits[1];
+    site(b,1,Structure::HQ).incoming=spec(Structure::HQ).hp;
+    b.step();
+    b.autoplay[1]=true;
+    run(b,tickRate);
+    const auto& jobs=site(b,1,Structure::Factory).queue;
+    check(jobs.size()>=2 && jobs[0].role==Role::Crawler && jobs[1].role==Role::Tank &&
+          jobs[1].progress>0 && b.credits[1]>balance-spec(Role::Crawler).cost,
+          "reuse a prepaid crawler without discarding the previous job's progress");
+    b.autoplay[1]=false;
+    run(b,29*tickRate);
+    const int id=member(b,1,Role::Crawler).id;
+    auto ambushed=b;
+    ambushed.credits[1]=spec(Role::Crawler).cost;
+    for(auto& u:ambushed.units) if(u.id==id) u.incoming=u.hp;
+    ambushed.step();
+    ambushed.autoplay[1]=true;
+    run(ambushed,tickRate);
+    check(!ambushed.find(id) && ambushed.credits[1]==0 &&
+          std::count(ambushed.queue[1].begin(),ambushed.queue[1].end(),Role::Crawler)==1,
+          "loss in transit requires another paid order");
+    site(b,1,Structure::Factory).incoming=spec(Structure::Factory).hp;
+    b.step();
+    b.autoplay[1]=true;
+    run(b,25*tickRate);
+    check(!b.find(id) && !b.techIssue(Structure::Power,1) && site(b,1,Structure::HQ).deployedFrom==id,
+          "a crawler in the field can recover even after its factory falls");
 }
 void knockout() {
     for(auto s:{preset(4,2),preset(4),preset(8,4)}) {
@@ -409,6 +569,9 @@ int main() {
     automaticDeployment();
     alliances();
     allBases();
+    strandedShipyard();
+    constructionControl();
+    recoveryOrders();
     knockout();
     shelteredSurvivors();
     handoff();

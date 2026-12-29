@@ -1,6 +1,6 @@
 # Factions for Titan Command
 
-Original design notes. See [playable factions](factions.md) for the current Union and Caravan rules. The third faction remains a proposal.
+Original design notes. See [playable factions](factions.md) for the current rules. Standard carries the reconnaissance equipment. The Signal Corps below was an earlier proposal.
 
 Imagine fighting over a rail junction. A factory faces the tracks, the district workshop stands across the road and a broken bridge cuts off the eastern approach. Three commanders arrive with the same blueprints. What would each of them do first?
 

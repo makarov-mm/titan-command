@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 
 namespace tc {
 namespace {
@@ -20,6 +21,43 @@ void disk(std::vector<unsigned char>& bits,Vec3 p,float radius,unsigned char vie
         for(int col=lo;col<=hi;++col) bits[row*N+col]|=viewers;
     }
 }
+}
+// The nearest drill is fixed for the duration of a match. Its visibility
+// changes only when the owner or the observing alliance changes.
+void Battle::seedDrillSight(std::vector<unsigned char>& bits,
+                            const std::array<unsigned char,maxPlayers>& friends) {
+    std::array<unsigned char,drillCount> viewers{};
+    bool uplink=false;
+    for(int j=0;j<drillCount;++j) if(relays[j].owner>=0) {
+        viewers[j]=friends[relays[j].owner];
+        uplink=true;
+    }
+    if(!uplink) {
+        bits.assign(sightCells,0);
+        return;
+    }
+    if(drillSector.empty()) {
+        drillSector.resize(sightCells);
+        drillCoverage.clear();
+        for(int z=0;z<N;++z) for(int x=0;x<N;++x) {
+            const float px=(x+.5f)*pitch-titan::kLimit,pz=(z+.5f)*pitch-titan::kLimit;
+            float best=10*titan::kLimit*titan::kLimit;
+            for(int j=0;j<drillCount;++j) {
+                const float dx=relays[j].pos.x-px,dz=relays[j].pos.z-pz;
+                const float d=dx*dx+dz*dz;
+                if(d<best) {
+                    best=d;
+                    drillSector[z*N+x]=static_cast<unsigned char>(j);
+                }
+            }
+        }
+    }
+    if(drillCoverage.empty() || viewers!=drillViewers) {
+        drillViewers=viewers;
+        drillCoverage.resize(sightCells);
+        for(int i=0;i<sightCells;++i) drillCoverage[i]=viewers[drillSector[i]];
+    }
+    bits=drillCoverage;
 }
 void Battle::updateSight() {
     // Stamp previously visible cells when they disappear. No timers run in
@@ -53,13 +91,14 @@ void Battle::updateSight() {
     }
     auto& current=sightBuffer;
     auto& close=closeBuffer;
-    current.assign(sightCells,0);
+    seedDrillSight(current,friends);
     if(active) close.assign(sightCells,0);
     packedAt=-1;
-    for(const auto& site:buildings) if(site.hp>0 && site.type!=Structure::Wall){
+    for(const auto& site:buildings) if(site.hp>0 && !wallType(site.type)){
         const bool online=site.progress>=1 && !site.disabled;
         const bool antenna=online && site.type==Structure::Radar && radar[site.team];
         const float radius=antenna?202.f:!online?42.f:site.type==Structure::HQ?157.f:
+            site.type==Structure::RelayPost && !lowPower(site.team)?relayPostRadius:
             std::max(94.f,spec(site.type).range+30.f);
         disk(current,site.pos,radius,friends[site.team]);
         if(active)disk(close,site.pos,38,friends[site.team]);
@@ -76,7 +115,8 @@ void Battle::updateSight() {
             u.sonarContacts=0;
             submarines.push_back(&u);
         }
-        const float visual=u.role==Role::Submarine?sonarRange:
+        const float visual=u.role==Role::Surveyor && u.deployment>=1?surveyRadius:
+            u.role==Role::Custom && u.design.drive==4?184.f:u.role==Role::Submarine?sonarRange:
             u.role==Role::Helicopter?143.f:u.role==Role::Gunboat?127.f:
             u.role==Role::Flanker?151.f:u.role==Role::Harvester?92.f:110.f;
         disk(current,u.pos,std::max(visual,unitRange(u)+20.f),friends[u.team]);
@@ -90,33 +130,6 @@ void Battle::updateSight() {
         if(allied(a.team,b.team) || lengthSq(a.pos-b.pos)>sonarRange*sonarRange) continue;
         a.sonarContacts|=friends[b.team];
         b.sonarContacts|=friends[a.team];
-    }
-    // The five sectors partition the square, coast included. Build the map
-    // once, then change only the alliance masks as drills change hands.
-    std::array<unsigned char,drillCount> viewers{};
-    bool uplink=false;
-    for(int j=0;j<drillCount;++j) if(relays[j].owner>=0) {
-        viewers[j]=friends[relays[j].owner];
-        uplink=true;
-    }
-    if(uplink) {
-        if(drillSector.empty()) {
-            drillSector.resize(sightCells);
-            for(int z=0;z<N;++z) for(int x=0;x<N;++x) {
-                const float px=(x+.5f)*pitch-titan::kLimit,pz=(z+.5f)*pitch-titan::kLimit;
-                float best=10*titan::kLimit*titan::kLimit;
-                for(int j=0;j<drillCount;++j) {
-                    const float dx=relays[j].pos.x-px,dz=relays[j].pos.z-pz;
-                    const float d=dx*dx+dz*dz;
-                    if(d<best) {
-                        best=d;
-                        drillSector[z*N+x]=static_cast<unsigned char>(j);
-                    }
-                }
-            }
-        }
-        // Jammer masks below apply equally to radar and direct sensors.
-        for(int i=0;i<sightCells;++i) current[i]|=viewers[drillSector[i]];
     }
     for(int i=0;i<citySiteCount;++i) if(city[i].depot && city[i].hp>0 && city[i].owner>=0)
         disk(current,titan::coverFor(arena)[i].center,76,friends[city[i].owner]);
@@ -137,11 +150,17 @@ void Battle::updateSight() {
             }
         }
     }
-    if(!sight.empty()) for(int i=0;i<sightCells;++i) {
-        unsigned lost=sight[i]&~current[i];
-        while(lost) {
-            lastSeen[std::countr_zero(lost)*sightCells+i]=ticks;
-            lost&=lost-1;
+    // Most of the map is unchanged between ticks. Skip identical blocks
+    // without examining each of the eight commanders' visibility bits.
+    if(!sight.empty()) for(int start=0;start<sightCells;start+=32) {
+        const int n=std::min(32,sightCells-start);
+        if(std::memcmp(sight.data()+start,current.data()+start,n)==0) continue;
+        for(int i=start;i<start+n;++i) {
+            unsigned lost=sight[i]&~current[i];
+            while(lost) {
+                lastSeen[std::countr_zero(lost)*sightCells+i]=ticks;
+                lost&=lost-1;
+            }
         }
     }
     sight.swap(current);

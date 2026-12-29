@@ -8,6 +8,13 @@ namespace tc {
 struct BattleFixture {
     static void rebuildObstacles(Battle& b) { b.buildGraph(); }
     static void settleCityDamage(Battle& b) { b.updateCity(); }
+    static void spotterShot(Battle& b) {
+        const auto& v=b.units[1];
+        Unit howitzer;
+        howitzer.pos=b.units[0].pos;
+        howitzer.role=Role::Artillery;
+        b.lob(howitzer,centerOfUnit(b.units[0]),centerOfUnit(v),v.id);
+    }
     static void blockedShot(Battle& b) {
         b.fire(b.units[0],b.units[1].pos+Vec3{0,2,0},b.units[1].id,50);
     }

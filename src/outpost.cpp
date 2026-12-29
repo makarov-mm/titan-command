@@ -702,7 +702,7 @@ void bunkerSite(Kit& base,Kit& cabin,bool field) {
     casemate(cabin,hull,deck+.1f,deck+.26f,w*.808f,w*.762f);
     if(!field) {
         // A recessed ventilation gallery and an offset observation cupola
-        // give the two-cell fort a distinct silhouette from overhead.
+        // distinguish the concrete pillbox from the truck-mounted cabin.
         cabin.at(T(up*(deck+.26f)),[&]{
             const Vec3 hatch{-1.57f,0,.46f};
             cabin.stack(navy,hatch,.29f,3.54f,3.37f,10);
@@ -745,14 +745,23 @@ void bunkerSite(Kit& base,Kit& cabin,bool field) {
     });
 }
 
+#include "faction_sites.inc"
+#include "defense_sites.inc"
+
 Assembly structure(WorldData& world, int team, Structure type) {
     Kit b(team),moving(team);
     if(type==Structure::HQ) return {headquarters(world,team),{}};
-    if(type!=Structure::Shipyard) hardstand(b,type);
+    if(type!=Structure::Shipyard && type!=Structure::WireWall && type!=Structure::SandbagBunker) hardstand(b,type);
     if (type<Structure::Turret && type!=Structure::Shipyard) footing(b,spec(type).half);
     switch (type) {
-        case Structure::Bunker: bunkerSite(b,b,false); break;
+        case Structure::Bunker: case Structure::SteelBunker:
+            fixedBunker(b,type==Structure::SteelBunker); break;
+        case Structure::SandbagBunker: sandbagBunker(b); break;
+        case Structure::WireWall: wireBarricade(b,moving); break;
         case Structure::FieldBunker: bunkerSite(b,moving,true); break;
+        case Structure::RelayPost: signalStation(b,moving); break;
+        case Structure::Forge: walkerForge(b,moving); break;
+        case Structure::SalvageYard: reclamationYard(b,moving); break;
         case Structure::Wall: {
             const auto concrete=tinted(Material::Concrete,{.34f,.36f,.38f});
             b.plate(concrete,{0,1.07f,0},{4.97f,1.04f,4.97f},.36f);
@@ -782,9 +791,13 @@ Assembly structure(WorldData& world, int team, Structure type) {
         case Structure::Repair: pad(b,true); break;
         case Structure::Shipyard: shipyard(b,moving); break;
         case Structure::Helipad: pad(b,false); break;
-        case Structure::Turret: case Structure::Cannon: case Structure::Missile: case Structure::FlameTurret: {
+        case Structure::Turret: case Structure::Cannon: case Structure::Missile: case Structure::FlameTurret:
+        case Structure::RotaryBattery: case Structure::Flak: case Structure::LaserTower: {
             Kit gun(team);
-            battery(b,moving,gun,type);
+            if(type==Structure::RotaryBattery) unionGuns(b,moving,gun);
+            else if(type==Structure::Flak) caravanFlak(b,moving,gun);
+            else if(type==Structure::LaserTower) laserEmplacement(b,moving,gun);
+            else battery(b,moving,gun,type);
             return {b.appendTo(world),moving.appendTo(world),gun.appendTo(world)};
         }
         default: break;
@@ -909,6 +922,7 @@ Outpost buildOutpost(WorldData& world) {
     for (int team=0;team<2;++team)
         for (int i=0;i<int(Structure::Count);++i)
             out.structures[team][i]=structure(world,team,Structure(i));
+    out.rotaryDrum=rotaryCluster(world);
     for (int i=0;i<3;i++) out.drills[i]=drill(world,i);
     vein(world,out.mineral,false);
     vein(world,out.prismatic,true);

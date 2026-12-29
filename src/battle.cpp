@@ -84,7 +84,7 @@ const char* needTech(const Battle& b,int team) {
 void cancelSortie(Unit& u) {
     u.returnTarget=-1;
     u.recall=false;
-    u.rearmTicks=0;
+    if(u.role!=Role::AtlasLauncher) u.rearmTicks=0;
 }
 constexpr int magazine=3;
 float sideReach(int lasers) {
@@ -123,11 +123,12 @@ void abandonService(Unit& u) {
 bool validDesign(Design d) {
     if(d.platform) {
         return (d.platform==1 || d.platform==2) && !d.harvester && d.drive>=0 && d.drive<=1 &&
-               d.left>=0 && d.left<=2 && !d.hull && !d.right && !d.roof;
+               d.left>=0 && d.left<=(d.platform==1?4:2) && !d.hull && !d.right && !d.roof;
     }
-    return (!d.harvester || !(d.left || d.right || d.roof)) && d.drive>=0 && d.drive<=3 &&
+    if(d.drive>=4 && d.roof>=3 && d.drive-4!=d.roof-3) return false;
+    return (!d.harvester || (d.drive<=3 && !(d.left || d.right || d.roof))) && d.drive>=0 && d.drive<=6 &&
            d.hull>=0 && d.hull<=1 && d.left>=0 && d.left<=1 && d.right>=0 && d.right<=1 &&
-           d.roof>=0 && d.roof<=2;
+           d.roof>=0 && d.roof<=5;
 }
 
 Blueprint orderType(Role r,Design d) {
@@ -159,9 +160,18 @@ const StructureSpec& spec(Structure type) {
         // The battery shoots from its center, another 5.66 m inland.
         {"Missile battery",    310, -20,11,1500,{ 4,4,4},92},
         {"Flame turret",       190, -15, 8,1450,{ 4,3,4},32},
-        {"Wall",                35,   0, 3,1800,{ 4,2,4}, 0},
-        {"Bunker",             260,   0,10,4200,{ 9,3.8f,9}, 0},
-        {"Field bunker",       230,   0, 0,2600,{ 4.5f,2.7f,4.5f}, 0}
+        {"Wall",                36,   0, 3,1800,{ 4,2,4}, 0},
+        {"Bunker",             260,   0,10,4200,{4.5f,2.7f,4.5f}, 0},
+        {"Field bunker",       230,   0, 0,2600,{ 4.5f,2.7f,4.5f}, 0},
+        {"Signal station",     290, -15,10,2900,{ 9,9,9}, 0},
+        {"Walker forge",       390, -25,14,4700,{ 9,8,9}, 0},
+        {"Reclamation yard",   320, -15,11,3700,{ 9,7,9}, 0},
+        {"Rotary battery",     340, -20,11,2100,{4,3.7f,4},82},
+        {"Flak battery",       145, -10, 7,1150,{4,3,4},86},
+        {"Laser tower",        395, -35,13,1700,{4,5,4},84},
+        {"Wire wall",           18,   0, 2, 900,{4,2,4},0},
+        {"Steel bunker",       390,   0,15,6300,{4.5f,2.9f,4.5f},0},
+        {"Sandbag bunker",     130,   0, 5,2100,{4.5f,2.3f,4.5f},0}
     };
     static_assert(std::size(catalog)==int(Structure::Count));
     return catalog[int(type)];
@@ -177,15 +187,15 @@ const Blueprint& spec(Role role) {
         {"Engineer",   60,  5, 10.f,   510,  0, {}},
         {"Harvester", 180,  9, 12.f,  1400,  0, {2,0,0,0}, {0,0,0,0,0,true}},
         {"Gunboat",   160,  9, 17.f,  1100, 58, {2,0,0,0}, {0,0,0,0,0,false,1}},
-        {"Warden",    155,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
+        {"Warden",    310,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
         {"Repair truck",150, 8, 17.f,  950,  0, {2,0,0,0}},
         {"Flame tank",160, 10, 13.f,  1550, 30, {2,0,0,0}, {1,1,0,0,0}},
         {"Corvette",  300, 16, 13.f,  1850, 78, {2,0,0,0}, {1,0,1,0,0,false,1}},
-        {"Bomber",    300, 16, 18.f,  1060, 13, {}, {1,0,2,0,0,false,2}},
+        {"Bomber",    600, 16, 18.f,  1060, 13, {}, {1,0,2,0,0,false,2}},
         {"Strider",   430, 24,  7.f,  3100, 94, {1,1,1,1}, {2,1,1,1,1}},
-        {"Carrier",   260, 15, 62.f,   750,  0, {}},
+        {"Carrier",   520, 15, 62.f,   750,  0, {}},
         {"APC",       145,  9, 17.f,  1650,  0, {2,0,0,0}, {1,1,0,0,0}},
-        {"Dropship",  230, 14, 29.f,  1040,  0, {}},
+        {"Dropship",  460, 14, 29.f,  1040,  0, {}},
         {"Landing craft",200,12,16.f, 1950,  0, {}},
         {"Submarine", 285, 16, 21.f,  1200, 72, {}},
         {"Bastion",   480, 23, 13.f,  3450, 64, {2,0,0,1}, {1,1,0,0,1}},
@@ -197,6 +207,12 @@ const Blueprint& spec(Role role) {
         {"Flame bot",  90,  6,  9.f,   810, 24, {}},
         {"Laser bot", 110,  7,  8.f,   880, 62, {}},
         {"Bunker truck",230,12,10.f,  1750,  0, {2,0,0,0}},
+        {"Grenadier",   40,  3, 10.f,   420, 42, {}},
+        {"Atlas launcher",520,26,10.f, 3300,atlasRange,{2,0,0,1},{1,1,0,0,1}},
+        {"Surveyor",   175,  9, 17.f,  1050,  0, {2,0,0,0}},
+        {"Gatling boat",320,16,13.f,  1850, 72, {2,0,0,0}, {1,0,3,0,0,false,1}},
+        {"Flak boat",  175, 10, 17.f,  1100, 68, {2,0,0,0}, {0,0,4,0,0,false,1}},
+        {"Rotorcraft", 310,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
         {"Custom",     80,  6, 19.f,   820, 40, {2,0,0,0}}
     };
     static_assert(std::size(catalog)==int(Role::Custom)+1);
@@ -212,23 +228,30 @@ Blueprint spec(Design d) {
         if(d.drive) {
             bp.hp+=ship?750.f:390.f;
             bp.speed-=ship?4.f:5.f;
-            bp.cost+=ship?85:65;
+            bp.cost+=ship?85:130;
             bp.buildTime+=4;
         }
         if(d.left==1) {
             bp.range=ship?78.f:66.f;
-            bp.cost+=ship?55:45;
+            bp.cost+=ship?55:90;
             bp.buildTime+=3;
         } else if(d.left==2) {
             bp.range=ship?0.f:13.f;
-            bp.cost+=ship?100:80;
+            bp.cost+=ship?100:160;
             bp.buildTime+=3;
+        }
+        else if(ship && d.left>=3) {
+            const bool rotary=d.left==3;
+            bp.range=rotary?72.f:68.f;
+            bp.cost+=rotary?75:15;
+            bp.buildTime+=rotary?3:1;
+            if(d.drive==int(rotary)) bp.name=spec(rotary?Role::GatlingBoat:Role::FlakBoat).name;
         }
         if(d.drive && d.left==(ship?1:2)) bp.name=ship?"Corvette":"Bomber";
         return bp;
     }
-    constexpr int chassisCost[]{0,15,20,45};
-    constexpr float speed[]{19,15,11,18}, armor[]{820,1000,1150,940};
+    constexpr int chassisCost[]{0,15,20,45,65,215,95};
+    constexpr float speed[]{19,15,11,18,22,9,16}, armor[]{820,1000,1150,940,870,2700,1550};
     if(d.harvester) {
         auto type=spec(Role::Harvester);
         type.design=d;
@@ -240,15 +263,19 @@ Blueprint spec(Design d) {
         return type;
     }
     const int lasers=d.left+d.right;
-    const int cost=80+chassisCost[d.drive]+40*d.hull+20*lasers+(d.roof==2?100:65*d.roof);
-    titan::Loadout kit{d.drive==2 ? d.hull : 2,d.left,d.right,d.roof==1 ? 1 : 0};
-    return {"Custom",cost,float((cost+14)/15),speed[d.drive]*(d.hull?.78f:1.f),
-            armor[d.drive]+400*d.hull,d.roof==1?94.f:sideReach(lasers),kit,d};
+    constexpr int mountCost[]{0,65,100,65,145,115};
+    const int cost=80+chassisCost[d.drive]+40*d.hull+20*lasers+mountCost[d.roof];
+    const bool mortar=d.roof==1 || d.roof==4;
+    titan::Loadout kit{baseDrive(d.drive)==2 ? d.hull : 2,d.left,d.right,mortar?1:0};
+    const auto name=!factionPreset(d)?"Custom":d.drive==4?"Kestrel":d.drive==5?"Rampart":"Wayfarer";
+    const float reach=d.roof==4?103.f:d.roof==3?107.f:mortar?94.f:sideReach(lasers);
+    return {name,cost,float((cost+14)/15),speed[d.drive]*(d.hull?.78f:1.f),
+            armor[d.drive]+400*d.hull,reach,kit,d};
 }
 Structure producer(Role role) {
     if (infantry(role)) return Structure::Barracks;
-    if (role==Role::Helicopter || role==Role::Bomber || role==Role::Carrier || role==Role::Dropship) return Structure::Helipad;
-    if (role==Role::Gunboat || role==Role::Corvette || role==Role::Submarine || role==Role::LandingCraft) return Structure::Shipyard;
+    if (role==Role::Helicopter || role==Role::Rotorcraft || role==Role::Bomber || role==Role::Carrier || role==Role::Dropship) return Structure::Helipad;
+    if (role==Role::Gunboat || escort(role) || role==Role::Submarine || role==Role::LandingCraft) return Structure::Shipyard;
     return Structure::Factory;
 }
 float unitSize(const Unit& u) {
@@ -275,7 +302,7 @@ void Battle::deploy(Role role,int team,Vec3 position,Design d,std::string planNa
     auto type=orderType(role,d);
     u.id=nextId++;
     u.team=team;
-    u.role=role==Role::Corvette?Role::Gunboat:role==Role::Bomber?Role::Helicopter:role;
+    u.role=escort(role)?Role::Gunboat:(role==Role::Bomber || role==Role::Rotorcraft)?Role::Helicopter:role;
     u.pos=surface(arena,u,position);
     u.kit=type.kit;
     u.design=type.design;
@@ -287,7 +314,7 @@ void Battle::deploy(Role role,int team,Vec3 position,Design d,std::string planNa
     // The two line tank variants trade road speed for armor at the same price.
     if(role==Role::Tank && settings.doctrine[team]!=Doctrine::Standard) {
         const bool heavy=settings.doctrine[team]==Doctrine::Union;
-        u.hp=u.maxHp=heavy?1400.f:1125.f;
+        u.hp=u.maxHp=lineTankHealth(settings.doctrine[team]);
         u.speed=heavy?12.5f:16.f;
     }
     u.baseYaw=u.yaw=bases[team].z<0 ? tau*.5f : 0;
@@ -464,9 +491,10 @@ bool Battle::attackFor(int owner,const std::vector<int>& ids,int target,bool app
     if(foe ? !canSeeUnit(owner,*foe) : base ? !canSee(owner,seen) : !cityContact(owner,target)) return false;
     bool ordered=false;
     for(Unit& u:units) if(selected(ids,u,owner) && u.range>0 && (!foe || !air(*foe) || canAttackAir(u))) {
-        if(u.role==Role::Bastion && u.deploying) {
+        if(siegeVehicle(u.role) && (u.deploying || u.role==Role::AtlasLauncher)) {
             const float distance=base?distanceTo(u.pos,*base):range(u.pos,foe?seen:cityAim(target-cityTargetBase,u.pos));
-            if(distance<siegeMinimum || distance>siegeRange+sensorBonus(u.team)) continue;
+            if(distance<(u.role==Role::AtlasLauncher?atlasMinimum:siegeMinimum) ||
+               (u.deploying && distance>(u.role==Role::AtlasLauncher?atlasRange:siegeRange)+sensorBonus(u.team))) continue;
         }
         if(append && !u.pursuing && (u.busy() || !u.orders.empty())) {
             if(u.orders.size()>=fieldOrderLimit) continue;
@@ -531,7 +559,11 @@ const char* Battle::canPlace(Structure type,Vec3 p,int team,bool remote,int craw
     if (int(type)<0 || type>=Structure::Count || team<0 || team>=settings.players || defeated[team] ||
         !std::isfinite(p.x) || !std::isfinite(p.z)) return "Invalid order";
     if(type==Structure::FieldBunker && crawler<0) return "Invalid order";
-    if(const auto* issue=techIssue(type,team)) return issue;
+    // A deployed vehicle already paid for its structure at the factory.
+    // Remote wall extensions are still construction orders.
+    if(crawler<0) {
+        if(const auto* issue=techIssue(type,team)) return issue;
+    }
     p=snapBuild(type,p);
     const auto& bp=spec(type);
     const float extent=.5f*buildCell*footprint(type);
@@ -571,7 +603,7 @@ const char* Battle::canPlace(Structure type,Vec3 p,int team,bool remote,int craw
     };
     bool nearby=remote;
     for (const auto& b:buildings) {
-        if (b.team==team && b.type!=Structure::Wall && b.type!=Structure::FieldBunker &&
+        if (b.team==team && !wallType(b.type) && b.type!=Structure::FieldBunker &&
             b.progress==1 && range(b.pos,p)<=buildRadius) nearby=true;
         const float other=.5f*buildCell*footprint(b.type);
         if (overlap(b.pos,{},other)) return "Site blocked";
@@ -583,9 +615,9 @@ const char* Battle::canPlace(Structure type,Vec3 p,int team,bool remote,int craw
     }
     // A held drill gives a foothold for forward production on a long front.
     // Once built, a completed outpost can anchor the base on its own.
-    if(!nearby && type!=Structure::Bunker) for(const auto& r:relays)
+    if(!nearby && !bunker(type)) for(const auto& r:relays)
         if(r.owner==team && !r.contested && range(r.pos,p)<=buildRadius) nearby=true;
-    if (!nearby) return type==Structure::Bunker?"Build near your base":"Build near your base or a held drill";
+    if (!nearby) return bunker(type)?"Build near your base":"Build near your base or a held drill";
     for(int i=0;i<2;++i) if(works[i].active) {
         const auto lot=worksLot(works[i],i);
         if(overlap(lot.center,lot.half,1.f)) return "Site blocked";
@@ -628,16 +660,33 @@ bool Battle::build(Structure type,Vec3 p,int team) {
 const char* Battle::techIssue(Structure type,int team) const {
     if(type<Structure::HQ || type>=Structure::Count || team<0 || team>=settings.players ||
        defeated[team]) return "Invalid order";
-    if(type==Structure::Tech || type==Structure::Missile) return needRadar(*this,team);
+    if(!online(*this,team,Structure::HQ)) return "Requires headquarters";
+    if(!availableTo(settings.doctrine[team],type)) return "Other faction";
+    if(factionSite(type)) {
+        if(type!=factionBuilding(settings.doctrine[team])) return "Other faction";
+        if(!online(*this,team,Structure::Factory)) return "Requires factory";
+    }
+    if(type==Structure::LaserTower && !online(*this,team,Structure::RelayPost)) return "Requires signal station";
+    if(type==Structure::Tech || type==Structure::Missile || type==Structure::RotaryBattery) return needRadar(*this,team);
     if(type==Structure::Reactor || type==Structure::Jammer) return needTech(*this,team);
     return nullptr;
 }
 
 const char* Battle::partIssue(Design d,int team) const {
     if(!validDesign(d) || team<0 || team>=settings.players || defeated[team]) return "Invalid order";
+    if(d.platform==1 && d.left!=0 && d.left!=2 && d.left!=navalWeapon(settings.doctrine[team])) return "Other faction";
+    if(!d.platform && partFaction(d)>=0) {
+        const auto side=settings.doctrine[team];
+        if(partFaction(d)!=int(side)) return "Other faction";
+        if(!online(*this,team,factionBuilding(side))) {
+            if(side==Doctrine::Standard) return "Requires signal station";
+            if(side==Doctrine::Union) return "Requires walker forge";
+            return "Requires reclamation yard";
+        }
+    }
     if(d.platform) {
         if(d.left==2 || (d.platform==2 && d.drive)) return needTech(*this,team);
-        if(d.left==1 || d.drive) return needRadar(*this,team);
+        if(d.left==1 || d.left==3 || d.drive) return needRadar(*this,team);
     } else {
         if(d.roof==2) return needTech(*this,team);
         if(d.roof==1 || (d.left && d.right)) return needRadar(*this,team);
@@ -649,13 +698,15 @@ const char* Battle::techIssue(Role role,int team,Design design) const {
     if(role<Role::Brawler || role>Role::Custom || team<0 || team>=settings.players ||
        defeated[team]) return "Invalid order";
     if(role==Role::Harvester) design.harvester=true;
+    if(!availableTo(settings.doctrine[team],role) && !(role==Role::Helicopter && design.platform==2)) return "Other faction";
     if(role==Role::Custom && (design.harvester || design.platform)) return "Invalid order";
     if(design.platform && (design.harvester ||
-       (design.platform==1 && role!=Role::Gunboat && role!=Role::Corvette) ||
-       (design.platform==2 && role!=Role::Helicopter && role!=Role::Bomber))) return "Invalid order";
+       (design.platform==1 && role!=Role::Gunboat && !escort(role)) ||
+       (design.platform==2 && role!=Role::Helicopter && role!=Role::Rotorcraft && role!=Role::Bomber))) return "Invalid order";
     if(!validDesign(design)) return "Invalid order";
     if(role==Role::Carrier && !online(*this,team,Structure::Repair)) return "Requires repair pad";
-    if(role==Role::Strider || role==Role::Bastion) {
+    if(role==Role::Surveyor && !online(*this,team,Structure::Radar)) return "Requires radar";
+    if(role==Role::Strider || siegeVehicle(role)) {
         if(const auto* issue=needTech(*this,team)) return issue;
     }
     if(const auto* issue=partIssue(orderType(role,design).design,team)) return issue;
@@ -924,23 +975,76 @@ bool clearDoors(const std::vector<Building>& sites,Structure type,Vec3 p) {
         return std::abs(yard.x-p.x)<half+4 && std::abs(yard.z-p.z)<half+8;
     });
 }
+// Nearest cell first, with a stable tie break for lockstep matches.
+const std::vector<Vec3>& plotOffsets() {
+    static const auto offsets=[] {
+        constexpr int reach=11;
+        std::vector<Vec3> cells;
+        for(int z=-reach;z<=reach;++z) for(int x=-reach;x<=reach;++x)
+            if(x*x+z*z<=reach*reach) cells.push_back({x*buildCell,0,z*buildCell});
+        std::stable_sort(cells.begin(),cells.end(),[](Vec3 a,Vec3 b){return lengthSq(a)<lengthSq(b);});
+        return cells;
+    }();
+    return offsets;
+}
 } // namespace
 
 // Work outwards over the same lattice as the player's placement cursor.
 bool Battle::erect(Structure type,int team,Vec3 wanted) {
-    constexpr int reach=11;
+    if(techIssue(type,team)) return false;
     const Vec3 origin=snapBuild(type,wanted);
-    std::vector<std::pair<int,int>> candidates;
-    for(int z=-reach;z<=reach;++z) for(int x=-reach;x<=reach;++x)
-        if(x*x+z*z<=reach*reach) candidates.emplace_back(x*x+z*z,(z+reach)*(2*reach+1)+x+reach);
-    std::sort(candidates.begin(),candidates.end());
-    for(const bool roomy:{true,false}) for(const auto& entry:candidates) {
-        const int x=entry.second%(2*reach+1)-reach,z=entry.second/(2*reach+1)-reach;
-        const Vec3 p=origin+Vec3{x*buildCell,0,z*buildCell};
+    for(const bool roomy:{true,false}) for(const auto offset:plotOffsets()) {
+        const Vec3 p=origin+offset;
         if(!(roomy?clearLane(buildings,type,p):clearDoors(buildings,type,p))) continue;
         if(build(type,p,team)) return true;
     }
     return false;
+}
+
+// A committed crawler may be in production, on the road or slung under a Carrier.
+// Derive this from the live roster so losing a vehicle or a factory permits a retry.
+bool Battle::recoverHQ(int team) {
+    bool inService=false;
+    for(auto& u:units) {
+        if(u.team!=team || u.hp<=0) continue;
+        if(u.role==Role::Carrier && !u.passengers.empty() && u.passengers.front().role==Role::Crawler)
+            inService=true;
+        if(u.role!=Role::Crawler) continue;
+        if(u.onPad || u.leavingPad || u.repairPad>=0 || u.refitPad>=0) {
+            inService=true;
+            continue;
+        }
+        // Never teleport to the plot or block the exit of the surviving factory.
+        const auto origin=snapBuild(Structure::HQ,u.pos);
+        for(bool roomy:{true,false}) for(const auto offset:plotOffsets()) {
+            const auto p=origin+offset;
+            if(!clearDoors(buildings,Structure::HQ,p) ||
+               (roomy && !clearLane(buildings,Structure::HQ,p)) ||
+               canPlace(Structure::HQ,p,team,true,u.id)) continue;
+            if(offset.x==0 && offset.z==0) {
+                deployVehicleFor(team,u.id);
+                return true; // Deployment removes the unit.
+            }
+            if((!u.path.empty() && range(u.path.back(),p)<1.f) || formation({&u},p,false)) return true;
+        }
+        return true; // The site may clear before the next decision.
+    }
+    if(inService) return true;
+    const auto& jobs=queue[team];
+    if(std::find(jobs.begin(),jobs.end(),Role::Crawler)==jobs.end() && !produce(Role::Crawler,team))
+        return false;
+    // A previous order may be waiting indefinitely for a lost technology.
+    // Keep its payment and progress intact while the crawler goes first.
+    for(auto& b:buildings) if(b.team==team && b.type==Structure::Factory) {
+        auto it=std::find_if(b.queue.begin(),b.queue.end(),[](const Job& j){return j.role==Role::Crawler;});
+        if(it==b.queue.end()) continue;
+        if(it!=b.queue.begin()) {
+            std::rotate(b.queue.begin(),it,it+1);
+            refresh();
+        }
+        break;
+    }
+    return true;
 }
 
 void Battle::think(int team) {
@@ -973,6 +1077,20 @@ void Battle::think(int team) {
             return b.team==team && b.type==target;
         });
     };
+    bool canConstruct=!techIssue(Structure::HQ,team);
+    bool savingForHQ=false;
+    if(!canConstruct) {
+        const bool committed=recoverHQ(team);
+        canConstruct=!techIssue(Structure::HQ,team);
+        if(!canConstruct && committed) {
+            // Keep enough to restart mining once the crawler unfolds.
+            savingForHQ=!has(Structure::Refinery);
+        } else if(!committed && online(*this,team,Structure::Factory)) {
+            // With no remaining income, spend stranded funds on the defense.
+            savingForHQ=online(*this,team,Structure::Refinery) ||
+                std::any_of(relays.begin(),relays.end(),[&](const Relay& r){return r.owner==team;});
+        }
+    }
     // Reserve the paved flanks before the starting patrol marches across
     // them. All three are normal, paid construction sites. The foundry on
     // the seaward side extends a coastal commander's reach to a shipyard.
@@ -981,7 +1099,7 @@ void Battle::think(int team) {
     const bool easy=level==Difficulty::Easy;
     // Higher levels also search alternate plots in the development pass below.
     const auto atHome=[&](Structure type,Vec3 offset) {
-        if(credits[team]<spec(type).cost) return false;
+        if(!canConstruct || credits[team]<spec(type).cost) return false;
         return build(type,home+offset,team) || (easy && erect(type,team,home));
     };
     const Vec3 factoryPlot{40*shore,0,0};
@@ -1023,11 +1141,11 @@ void Battle::think(int team) {
             erect(Structure::Turret,team,home+Vec3{0,0,home.z<0?40.f:-40.f});
         // One reinforcement opportunity every six decisions, including
         // staggered decision ticks in larger matches.
-        if(trucks && orders.empty() && time>=96 && (ticks/decisionTicks(level))%6==0) {
+        if(!savingForHQ && trucks && orders.empty() && time>=96 && (ticks/decisionTicks(level))%6==0) {
             const auto fighters=std::count_if(units.begin(),units.end(),[&](const Unit& u){
                 return u.team==team && u.range>0;
             });
-            constexpr Role recruits[]{Role::Rifleman,Role::Rocketeer,Role::Tank};
+            const Role recruits[]{Role::Rifleman,heavyInfantry(settings.doctrine[team]),Role::Tank};
             if(fighters<6 && produce(recruits[productionCycle[team]%std::size(recruits)],team))
                 ++productionCycle[team];
         }
@@ -1046,15 +1164,49 @@ void Battle::think(int team) {
     // on reinforcements. A queued or included truck already counts above.
     const int targetTrucks=economyFirst ? 3 : buildup>=(rush?48:turtle?32:12) ? 2 : 1;
     const bool rebuild=!has(Structure::Refinery) || !has(Structure::Factory);
-    if(!rebuild && trucks<targetTrucks && produce(Role::Harvester,team)) ++trucks;
-    bool saving=!rebuild && trucks<targetTrucks && online(*this,team,Structure::Factory);
+    if(!rebuild && (!savingForHQ || !trucks) && trucks<targetTrucks && produce(Role::Harvester,team)) ++trucks;
+    bool saving=savingForHQ || (!rebuild && trucks<targetTrucks && online(*this,team,Structure::Factory));
     // Keep the first truck affordable while a replacement Factory goes up.
     // An unfinished line must not freeze unrelated projects with money to spare.
     const int truckReserve=!trucks && !rebuild ? spec(Role::Harvester).cost : 0;
+    // Surviving producers can still reinforce the army when rebuilding is impossible.
+    const bool canReinforce=!canConstruct || (!rebuild && trucks);
+    const std::size_t queueDepth=normal?1:veryHard?3:2;
+    // Answer a visible gunship or bomber over the base with the two nearest
+    // local missile teams. Do not recall the entire assault column.
+    constexpr float airPerimeter=120.f;
+    const Unit* raider=nullptr;
+    float nearest=airPerimeter;
+    for(const auto& u:units) {
+        if(!air(u) || u.range<=0 || allied(team,u.team) || !canSeeUnit(team,u)) continue;
+        const float gap=range(home,u.pos);
+        if(gap<nearest) {nearest=gap;raider=&u;}
+    }
+    const Unit* lead=nullptr;
+    const Unit* wing=nullptr;
+    if(raider) {
+        for(const auto& u:units) {
+            if(u.team!=team || !canAttackAir(u) || (u.role!=Role::Rocketeer && !isVehicle(u.role)) ||
+               u.boarding>=0 || u.repairPad>=0 || u.refitPad>=0 || range(u.pos,home)>airPerimeter) continue;
+            const float distance=range(u.pos,raider->pos);
+            if(!lead || distance<range(lead->pos,raider->pos)) {
+                wing=lead;
+                lead=&u;
+            } else if(!wing || distance<range(wing->pos,raider->pos)) wing=&u;
+        }
+        // A base without a screen can train a Rocketeer or a rocket-equipped
+        // combat vehicle. Keep existing paid orders and the mining reserve.
+        if(!lead && !saving && canReinforce && orders.size()<queueDepth &&
+           std::none_of(orders.begin(),orders.end(),[](Role r){
+               return r==Role::Rocketeer || r==Role::Flanker || r==Role::Marksman || r==Role::Brawler;
+           })) {
+            if(!produce(Role::Rocketeer,team) && !produce(Role::Marksman,team)) produce(Role::Flanker,team);
+        }
+    }
     // Let a coastal commander save for a real berth instead of spending
     // every partial ore delivery on another cheap infantry order.
-    const bool waterfront=std::any_of(buildings.begin(),buildings.end(),[&](const Building& site){
-        return site.team==team && site.progress==1 && site.type!=Structure::Wall &&
+    const bool waterfront=canConstruct && std::any_of(buildings.begin(),buildings.end(),[&](const Building& site){
+        return site.team==team && site.progress==1 && !wallType(site.type) &&
                waterDepth(arena,site.pos)>=-buildRadius-6.f;
     });
     if(!saving && !rebuild && trucks && waterfront && !has(Structure::Shipyard) &&
@@ -1068,24 +1220,25 @@ void Battle::think(int team) {
             if(!sites.empty()) build(Structure::Shipyard,open==sites.end()?sites.front():*open,team);
         }
     }
-    if(!saving && !rebuild && trucks && online(*this,team,Structure::Shipyard) &&
+    if(!saving && canReinforce && online(*this,team,Structure::Shipyard) &&
        std::none_of(orders.begin(),orders.end(),[](Role r){return producer(r)==Structure::Shipyard;}) &&
        std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && u.role==Role::Gunboat;})) {
-        if(!produce(Role::Corvette,team) && !produce(Role::Gunboat,team)) saving=true;
+        if(!produce(escortFor(settings.doctrine[team]),team) && !produce(Role::Gunboat,team)) saving=true;
     }
-    if(veryHard && trucks && credits[team]>=350) {
+    if(!savingForHQ && veryHard && trucks && credits[team]>=350) {
         for(auto& site:buildings) {
             if(site.team!=team || site.progress<1 || site.hp>=site.maxHp*.72f) continue;
             site.repairing=true;
             break;
         }
     }
-    if (!saving && credits[team]>=100) {
+    if (canConstruct && !saving && credits[team]>=100) {
         // Plan against the net supply after current construction finishes.
         // Gameplay still uses actual power until the generators come online.
         int reserve=power[team]-demand[team];
         for (const auto& b:buildings)
             if (b.team==team && b.progress<1) reserve+=spec(b.type).power;
+        const auto battery=defenseFor(settings.doctrine[team]);
         Structure order=Structure::Count;
         // After a raid a blocked factory plot must not strand the AI
         // waiting for an order it cannot place. A second refinery also
@@ -1097,8 +1250,8 @@ void Battle::think(int team) {
         else if (turtle && !has(Structure::Turret)) order=Structure::Turret;
         else if (turtle && buildup>=6 && !has(Structure::Cannon)) order=Structure::Cannon;
         else if (turtle && buildup>=16 && !has(Structure::Repair)) order=Structure::Repair;
-        else if (turtle && buildup>=36 && !has(Structure::Missile) && !techIssue(Structure::Missile,team))
-            order=Structure::Missile;
+        else if (turtle && buildup>=36 && !has(battery) && !techIssue(battery,team))
+            order=battery;
         else if (economyFirst && !has(Structure::Silo)) order=Structure::Silo;
         else if (economyFirst && buildup>=6 && !has(Structure::Radar)) order=Structure::Radar;
         else if (economyFirst && buildup>=30 && !has(Structure::Tech) && !techIssue(Structure::Tech,team))
@@ -1110,6 +1263,12 @@ void Battle::think(int team) {
         else if (time>=30 && !has(Structure::Radar)) order=Structure::Radar;
         else if (buildup>=(rush?90:44) && !has(Structure::Cannon)) order=Structure::Cannon;
         else if (time>=65 && !has(Structure::Repair)) order=Structure::Repair;
+        else if (time>=125 && !has(Structure::LaserTower) && !techIssue(Structure::LaserTower,team) &&
+                 credits[team]>=spec(Structure::LaserTower).cost+400) order=Structure::LaserTower;
+        else if (time>=80 && !has(factionBuilding(settings.doctrine[team])) &&
+                 !techIssue(factionBuilding(settings.doctrine[team]),team) &&
+                 credits[team]>=spec(factionBuilding(settings.doctrine[team])).cost+200)
+            order=factionBuilding(settings.doctrine[team]);
         else if (time>=88 && !has(Structure::FlameTurret)) order=Structure::FlameTurret;
         else if (time>=98 && !has(Structure::Tech) && !techIssue(Structure::Tech,team)) order=Structure::Tech;
         else if (time>=110 && !has(Structure::Helipad)) order=Structure::Helipad;
@@ -1129,12 +1288,11 @@ void Battle::think(int team) {
             erect(order,team,bases[team]+Vec3{0,0,bases[team].z<0 ? distance : -distance});
         }
     }
-    if(!saving && !rebuild && !normal && time>=120 && credits[team]>=700 && has(Structure::Shipyard) &&
+    if(!saving && canReinforce && !normal && time>=120 && credits[team]>=700 && has(Structure::Shipyard) &&
        std::none_of(orders.begin(),orders.end(),[](Role r){return producer(r)==Structure::Shipyard;}) &&
        std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && u.role==Role::Submarine;}))
         produce(Role::Submarine,team);
-    const std::size_t queueDepth=normal?1:veryHard?3:2;
-    if (!saving && !rebuild && trucks && (rush || buildup>=(turtle?14:economyFirst?12:8)) && orders.size()<queueDepth) {
+    if (!saving && canReinforce && (rush || buildup>=(turtle?14:economyFirst?12:8)) && orders.size()<queueDepth) {
         constexpr Role order[]={Role::Flanker, Role::Rocketeer, Role::Brawler, Role::Marksman,
                                 Role::Rifleman, Role::Artillery, Role::Marksman, Role::FlameTank};
         const auto cycle=productionCycle[team]%std::size(order);
@@ -1145,12 +1303,36 @@ void Battle::think(int team) {
         Role r=rush?attack[cycle]:turtle?guard[cycle]:order[cycle];
         if(economyFirst && cycle==6) r=Role::GunnerBot;
         if(time>=115 && cycle==2 && !techIssue(Role::Strider,team)) r=Role::Strider;
-        if(time>=135 && cycle==5 && !techIssue(Role::Bastion,team)) r=Role::Bastion;
-        if(time>=115 && cycle==7 && !techIssue(Role::Bomber,team)) r=Role::Bomber;
-        const bool skim=cycle==4;
-        if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
-            produce(r,team) || (techIssue(r,team) && (produce(Role::Flanker,team) ||
-            (producer(r)==Structure::Factory && produce(Role::Rocketeer,team))))) ++productionCycle[team];
+        const auto doctrine=settings.doctrine[team];
+        const auto siege=deployableFor(doctrine);
+        if(time>=135 && cycle==5 && !techIssue(siege,team) &&
+           (siege!=Role::Surveyor || std::none_of(units.begin(),units.end(),[&](const Unit& u){
+               return u.team==team && u.role==Role::Surveyor;
+           }))) r=siege;
+        if(robotInfantry(r)) r=specialistBot(doctrine);
+        if(r==Role::Rocketeer) r=heavyInfantry(doctrine);
+        if(time>=115 && cycle==7 && !techIssue(Role::Bomber,team)) {
+            // Do not stall the combat line saving for one sortie. Use a
+            // tracked howitzer against scouted anti-air emplacements.
+            const bool missiles=std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
+                return antiAir(b.type) && !allied(b.team,team) && b.progress==1 &&
+                       b.hp>0 && !b.disabled && canSee(team,b.pos);
+            });
+            if(missiles && !canProduce(Role::Artillery,team)) r=Role::Artillery;
+            else if(!missiles && !canProduce(Role::Bomber,team)) r=Role::Bomber;
+        }
+        const auto rig=signature(settings.doctrine[team]);
+        if(cycle==6 && !canProduce(Role::Custom,team,rig) &&
+           std::count_if(units.begin(),units.end(),[&](const Unit& unit) {
+               return unit.team==team && unit.role==Role::Custom && unit.design==rig;
+           })<2 && produce(Role::Custom,team,rig)) {
+            ++productionCycle[team];
+        } else {
+            const bool skim=cycle==4;
+            if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
+                produce(r,team) || (techIssue(r,team) && (produce(Role::Flanker,team) ||
+                (producer(r)==Structure::Factory && produce(heavyInfantry(doctrine),team))))) ++productionCycle[team];
+        }
     }
     const Building* targetBase=nullptr;
     for(const auto& b:buildings) if(!allied(b.team,team) && victoryTarget(b,settings.victory) &&
@@ -1182,7 +1364,7 @@ void Battle::think(int team) {
     const Unit* threat=nullptr;
     float perimeter=turtle?155.f:108.f;
     if(turtle || veryHard || economyFirst) for(const auto& v:units) {
-        if(allied(v.team,team) || v.range<=0 || !canSeeUnit(team,v)) continue;
+        if(air(v) || allied(v.team,team) || v.range<=0 || !canSeeUnit(team,v)) continue;
         const float gap=range(bases[team],v.pos);
         if(gap<perimeter) {threat=&v; perimeter=gap;}
     }
@@ -1191,7 +1373,7 @@ void Battle::think(int team) {
         if (u.team!=team || u.range==0 || u.recall || u.returnTarget>=0 || u.refitPad>=0 || u.repairPad>=0) continue;
         // Patrol the coastal drill. A vessel can support its capture, but
         // cannot claim it or join a land formation racing for a distant HQ.
-        if(u.role==Role::Bastion && u.deploying) continue;
+        if(canEntrench(u) && u.deploying) continue;
         if(u.boarding>=0) continue;
         // Infantry already exchanging fire can take nearby cover. Do not
         // abandon a march to occupy a building on a quiet street.
@@ -1242,7 +1424,24 @@ void Battle::think(int team) {
         const bool sentry=(turtle && (ticks<firstRaid(team) || column%2==0)) ||
                           (economyFirst && ticks<firstRaid(team) && column%2==0) ||
                           (rush && ticks<firstRaid(team) && column>1);
-        if(threat && (sentry || (veryHard && column%4==0)) && (!air(*threat) || canAttackAir(u))) {
+        if(&u==lead || &u==wing) {
+            if(u.focus!=raider->id) {
+                u.lane=-1;
+                u.focus=u.target=raider->id;
+                u.nextPath=ticks;
+                u.path.clear();
+            }
+            continue;
+        }
+        // A departing aircraft must not drag its pursuers into the enemy base.
+        if(u.focus>=0 && canAttackAir(u)) {
+            const auto* previous=find(u.focus);
+            if(previous && air(*previous)) {
+                u.focus=u.target=-1;
+                u.path.clear();
+            }
+        }
+        if(threat && (sentry || (veryHard && column%4==0))) {
             if(u.focus!=threat->id) {
                 u.lane=-1;
                 u.focus=u.target=threat->id;
@@ -1345,7 +1544,24 @@ void Battle::think(int team) {
 
 float Battle::unitRange(const Unit& u) const {
     const float reach=u.role==Role::Bastion && u.deployment>=1 ? siegeRange : u.range;
-    return reach>0 ? reach+sensorBonus(u.team) : 0.f;
+    return reach>0 ? reach+sensorBonus(u.team)+(siegeWalker(u) && u.deployment>=1?32.f:0.f) : 0.f;
+}
+
+bool Battle::designated(int team,int target) const {
+    if(target<0 || team<0 || team>=settings.players) return false;
+    const auto* v=find(target);
+    const auto* site=v?nullptr:building(target);
+    if(v) {
+        if(allied(team,v->team) || air(*v) || !canSeeUnit(team,*v)) return false;
+    } else if(!site || site->hp<=0 || allied(team,site->team) || !canSee(team,site->pos)) return false;
+    const auto at=v?centerOfUnit(*v):center(*site);
+    for(const auto& u:units) {
+        if(u.role!=Role::Custom || u.design.roof!=3 || !allied(team,u.team) || u.target!=target ||
+           u.hp<=0 || u.onPad || u.refitPad>=0 || u.ready[2]<=ticks) continue;
+        if((v?range(u.pos,at):distanceTo(u.pos,*site))<=unitRange(u) &&
+           clearFire(centerOfUnit(u),at,u.id,target)) return true;
+    }
+    return false;
 }
 
 void Battle::returnToPad(Unit& u) {
@@ -1384,11 +1600,15 @@ void Battle::returnToPad(Unit& u) {
 }
 
 void Battle::advance(Unit& u) {
+    if(u.role==Role::AtlasLauncher && u.rearmTicks>0) --u.rearmTicks;
     u.hurt=std::max(0.f,u.hurt-3.f*dt);
     u.recoil=std::max(0.f,u.recoil-7.f*dt);
     u.recoilRight=std::max(0.f,u.recoilRight-7.f*dt);
     u.heavyRecoil=std::max(0.f,u.heavyRecoil-2.f*dt);
-    if(u.role==Role::Bastion && updateSiege(u)) return;
+    if(canEntrench(u)) {
+        if(updateSiege(u)) return;
+        if(fieldWorkshop(u) && u.deployment>=1) fieldService(u);
+    }
     if(u.role==Role::Carrier || u.onPad) return;
     if(u.refitPad>=0) {
         updateRefit(u);
@@ -1402,8 +1622,8 @@ void Battle::advance(Unit& u) {
     if (u.role==Role::Engineer || u.role==Role::RepairTruck || u.role==Role::Medic) assist(u);
     const auto mode=mobility(u);
     const float reach=unitRange(u);
-    const bool emplaced=u.role==Role::Bastion && u.deployment>=1;
-    const float minimum=emplaced?siegeMinimum:0.f;
+    const bool emplaced=canEntrench(u) && u.deployment>=1;
+    const float minimum=u.role==Role::AtlasLauncher?atlasMinimum:emplaced && u.role==Role::Bastion?siegeMinimum:0.f;
     auto inSight=[&](Vec3 p,int id,float distance) {
         return canSee(u.team,p) && fireLines(u,p,id,distance,true).any();
     };
@@ -1480,6 +1700,12 @@ void Battle::advance(Unit& u) {
     const float distance=base?distanceTo(u.pos,*base):range(u.pos,hit);
     const bool engaging=(enemy||base||block>=0) && distance>=minimum && distance<=reach &&
         (block>=0?fireLines(u,hit,u.target,distance,true).any():inSight(hit,u.target,distance));
+    if(u.role==Role::AtlasLauncher && !emplaced && engaging && u.focus>=0) {
+        u.path.clear();
+        u.velocity={};
+        u.deploying=true;
+        return;
+    }
     if((emplaced || u.stance==Stance::Hold) && u.target>=0 && !engaging) {
         // A gun on its outriggers cannot chase an escaping target or hit
         // an attacker that crossed inside the minimum firing distance.
@@ -1724,7 +1950,7 @@ DamagePool damagePool(Battle& b,int id) {
     if(auto* unit=b.find(id))
         return {&b.units[unit-b.units.data()].incoming,unit->hp,unit->team};
     if(auto* site=b.building(id))
-        return {&b.buildings[site-b.buildings.data()].incoming,site->hp,site->team,site->type==Structure::Wall};
+        return {&b.buildings[site-b.buildings.data()].incoming,site->hp,site->team,wallType(site->type)};
     return {};
 }
 // A launched shell or planted mine can hit after its owner boards a
@@ -1756,6 +1982,8 @@ void Battle::dealDamage(int source,int team,int target,float amount,bool machine
     const auto pool=damagePool(*this,target);
     if(!pool.incoming || pool.hp<=0 || allied(team,pool.owner)) return;
     if(machineGun && pool.wall) amount*=.15f;
+    if(const auto* v=find(target);v && siegeWalker(*v) && v->deployment>=1)
+        amount*=!lowPower(v->team) && online(*this,v->team,Structure::Forge)?.65f:.75f;
     const bool fatal=*pool.incoming<pool.hp && *pool.incoming+amount>=pool.hp;
     if(fatal && team>=0 && team<settings.players && pool.owner>=0 && find(target))
         ++stats[team].kills;
@@ -1785,6 +2013,23 @@ void Battle::creditDamage() {
     damageClaims.clear();
 }
 
+// The same guns are mounted on coastal defenses and escorts. A stable roll
+// gives the same burst and miss direction to every peer after migration.
+void Battle::fireBattery(bool rotary,int id,int team,int target,Vec3 tip,Vec3 hit,float multiplier,bool naval) {
+    const auto roll=titan::hash32(id,ticks);
+    const auto* v=find(target);
+    const bool aerial=v && air(*v);
+    const bool miss=roll%100u>=(rotary?95u:70u);
+    const auto lateral=normalize(cross(up,hit-tip),{1,0,0});
+    if(miss) hit+=lateral*((roll&256?1.f:-1.f)*(rotary?4.f:9.f))+up*2.f;
+    else dealDamage(naval?id:-1,team,target,multiplier*(rotary?(aerial?22.f:13.f):(aerial?210.f:130.f)),rotary);
+    if(rotary) {
+        const auto axis=lateral*(naval?gunSpacing:1.66f);
+        for(float sign:{-1.f,1.f})
+            effects.push_back({Fx::Bullet,tip+axis*sign,hit+axis*(.12f*sign),team,0,.10f});
+    } else effects.push_back({Fx::Cannon,tip,hit,team,0,.27f});
+}
+
 void Battle::guard(Building& b) {
     // Only production runs on backup power. Freeze the battery's reload
     // and force a fresh target scan as soon as the grid recovers.
@@ -1805,7 +2050,7 @@ void Battle::guard(Building& b) {
     // every firing tick, even when the previous scan is still fresh.
     if(ticks<b.nextScan && (b.reload>0 || b.target<0)) {
         if(b.target<0) return;
-        if(auto u=find(b.target); u && (!air(*u) || b.type==Structure::Missile) && canSeeUnit(b.team,*u)) {aim(centerOfUnit(*u));return;}
+        if(auto u=find(b.target); u && (!air(*u) || antiAir(b.type)) && canSeeUnit(b.team,*u)) {aim(centerOfUnit(*u));return;}
         if(auto s=building(b.target); s && canSee(b.team,s->pos)) {aim(center(*s));return;}
     }
     b.nextScan=ticks+6;
@@ -1819,7 +2064,7 @@ void Battle::guard(Building& b) {
     // Mobile threats take precedence over a siege. A blocked candidate
     // must not suppress a clear shot at the next visible enemy.
     for (auto& u:units) {
-        if (allied(u.team,b.team) || (!missile && air(u))) continue;
+        if (allied(u.team,b.team) || (!antiAir(b.type) && air(u))) continue;
         const float distance=range(u.pos,b.pos);
         if(distance>nearest || !canSeeUnit(b.team,u) || !clearFire(origin,centerOfUnit(u),b.id,u.id)) continue;
         nearest=distance;
@@ -1854,10 +2099,30 @@ void Battle::guard(Building& b) {
         ignite(b.team,b.id,b.target,muzzle,hit);
         return;
     }
+    if(b.type==Structure::RotaryBattery || b.type==Structure::Flak) {
+        const bool rotary=b.type==Structure::RotaryBattery;
+        b.reload=rotary?6.f:120.f;
+        const Vec3 tip=rotary?muzzle-normalize(cross(up,hit-muzzle),{1,0,0})*
+            (titan::hash32(b.id,ticks)&1?-1.66f:1.66f):muzzle;
+        fireBattery(rotary,b.id,b.team,b.target,tip,hit,1.f,false);
+        return;
+    }
+    if(b.type==Structure::LaserTower) {
+        b.reload=42;
+        dealDamage(-1,b.team,b.target,100.f);
+        effects.push_back({Fx::Laser,muzzle,hit,b.team,0,.21f,Role::LaserBot,b.type});
+        return;
+    }
     b.reload=missile?130.f:cannon?80.f:8.f;
+    if(missile) {
+        Effect guided{Fx::Rocket,muzzle,hit,b.team,0,.20f+range(muzzle,hit)/200.f,Role::Rocketeer,b.type};
+        guided.shooter=b.target;
+        guided.shotPower=float(damage);
+        effects.push_back(guided);
+        return;
+    }
     dealDamage(-1,b.team,b.target,float(damage),b.type==Structure::Turret);
-    effects.push_back({missile?Fx::Rocket:cannon?Fx::Cannon:Fx::Bullet,
-                       muzzle,hit,b.team,0,missile?.42f:cannon?.24f:.15f});
+    effects.push_back({cannon?Fx::Cannon:Fx::Bullet,muzzle,hit,b.team,0,cannon?.24f:.15f});
 }
 
 void Battle::ignite(int team,int source,int target,Vec3 from,Vec3 to,const Unit* shooter) {
@@ -1887,7 +2152,7 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
     const auto origin=centerOfUnit(u);
     // Keep the hull's sight line as well as barrel clearance. A side
     // weapon reaching around a corner cannot spot a target on its own.
-    const bool arcing=u.role==Role::Bastion ? u.deployment>=1 : u.kit.secondary!=0;
+    const bool arcing=u.role==Role::Bastion ? u.deployment>=1 : u.kit.secondary!=0 || u.role==Role::Grenadier;
     if(!arcing && !clearFire(origin,hit,u.id,target)) return lines;
     auto test=[&](int i,Vec3 tip,bool indirect=false) {
         lines.muzzle[i]=tip;
@@ -1914,6 +2179,11 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         case Role::LaserBot: test(0,u.pos+up*2.8f+axis*2.4f); break;
         case Role::Submarine: test(0,origin+axis*4.8f); break;
         case Role::FlameTank: test(0,origin+axis*6.8f); break;
+        case Role::Grenadier: test(0,origin+up*.9f,true);break;
+        case Role::AtlasLauncher:
+            if(predict || (u.deployment>=1 && u.rearmTicks==0))
+                test(0,u.pos+up*14.7f-forward(u.baseYaw)*4.7f,true);
+            break;
         case Role::Bastion:
             if(u.deployment==1) test(0,u.pos+up*6.6f+forward(yaw)*7.7f,true);
             else test(0,origin+axis*6.9f);
@@ -1938,8 +2208,9 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
     // must close to side-gun range before those guns can join in.
     const auto* contact=find(target);
     const bool sides=(!contact || !air(*contact)) &&
-        (!u.kit.secondary || distance<=sideReach(u.kit.left+u.kit.right)+sensorBonus(u.team));
-    const bool rack=u.design.roof!=2 && (predict || u.ready[2]<=ticks);
+        ((!u.kit.secondary && u.design.roof!=3) || distance<=sideReach(u.kit.left+u.kit.right)+sensorBonus(u.team));
+    const bool rack=(u.design.roof<=1 || u.design.roof==3 || u.design.roof==4) &&
+                    (predict || u.ready[2]<=ticks);
     if(!rack && (!sides || (!predict && u.ready[0]>ticks && u.ready[1]>ticks))) return lines;
     const auto pose=titan::animateRig(u.team==0?0:1,{u.pos,u.velocity,yaw,pitch,u.phase,
         u.recoil,u.hurt,0,time,u.kit,u.heavyRecoil,u.baseYaw,elevation,u.recoilRight,arena});
@@ -1948,7 +2219,7 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         test(i,i?pose.gun:pose.gunLeft);
         if(predict && lines.clear[i]) return lines;
     }
-    if(rack) test(2,pose.missile,u.kit.secondary!=0);
+    if(rack) test(2,u.design.roof==3?origin:pose.missile,u.kit.secondary!=0);
     return lines;
 }
 
@@ -1964,6 +2235,22 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
         dealDamage(u.id,u.team,targetId,damage*firepower(u),machineGun);
     };
     const auto tip=lines.muzzle[0];
+    if(u.role==Role::Grenadier || u.role==Role::AtlasLauncher) {
+        const bool atlas=u.role==Role::AtlasLauncher;
+        if(atlas) u.rearmTicks=atlasReload;
+        u.ready[0]=ticks+(atlas?atlasReload:2*tickRate);
+        u.recoil=1;
+        lob(u,tip,hit,targetId,shelter);
+        return;
+    }
+    if(u.role==Role::Gunboat && u.design.left>=3) {
+        const bool rotary=u.design.left==3;
+        u.ready[0]=ticks+(rotary?6:120);
+        const auto muzzle=transformPoint(gunboatPose(u,time).barrels,{0,0,-gunLength});
+        fireBattery(rotary,u.id,u.team,targetId,muzzle,hit,firepower(u),true);
+        u.recoil=1;
+        return;
+    }
     if(u.role==Role::LaserBot) {
         u.ready[0]=ticks+36;
         u.recoil=1;
@@ -1973,7 +2260,7 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     }
     if(u.role==Role::Tank || u.role==Role::GunnerBot) {
         const bool tank=u.role==Role::Tank;
-        u.ready[0]=ticks+(tank?75:15);
+        u.ready[0]=ticks+(tank?65:15);
         u.recoil=1;
         if(tank) u.heavyRecoil=1;
         strike(tank?100.f:22.f,!tank);
@@ -2053,9 +2340,14 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
         (i ? u.recoilRight : u.recoil)=1;
     }
     if(!lines.clear[2]) return;
+    if(u.design.roof==3) {
+        u.ready[2]=ticks+tickRate;
+        effects.push_back({Fx::Laser,lines.muzzle[2],hit,u.team,0,.24f,Role::Custom,Structure::Count,u.design});
+        return;
+    }
     if (u.kit.secondary) {
         lob(u,lines.muzzle[2],hit,targetId);
-        u.ready[2]=ticks+6*tickRate;
+        u.ready[2]=ticks+(u.design.roof==4?4:6)*tickRate;
     } else {
         u.ready[2]=ticks+5*tickRate;
         for (float x : {-1.5f,-.5f,.5f,1.5f}) {
@@ -2067,23 +2359,39 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     u.heavyRecoil=1;
 }
 
-void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId) {
-    const float duration=.8f+range(u.pos,hit)/105.f;
+void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
+    const int source=shelter>=0?shelter:u.id;
+    const bool grenade=u.role==Role::Grenadier,atlas=u.role==Role::AtlasLauncher;
+    const float duration=grenade?.45f+range(u.pos,hit)/95.f:atlas?1.6f+range(u.pos,hit)/140.f:.8f+range(u.pos,hit)/105.f;
     Effect shell{Fx::Shell,muzzle,hit,u.team,0,duration,u.role};
     shell.shooter=u.id;
-    shell.shotPower=firepower(u);
-    if(auto* v=find(targetId); v && !air(*v)) shell.to=v->pos+up*.4f;
+    if(grenade) shell.arc=23.f;
+    if(atlas) shell.arc=198.f;
+    const bool marked=!grenade && designated(u.team,targetId);
+    shell.shotPower=firepower(u)*(u.design.roof==4?1.8f:1.f)*(marked?1.15f:1.f);
+    if(auto* v=find(targetId); v && !air(*v)) {
+        shell.to=v->pos+up*.4f;
+        // Extrapolate the last observed velocity only at launch, never
+        // steer a projectile after a turn, a jam or the spotter's death.
+        if(marked) {
+            Vec3 lead=flat(v->velocity)*duration;
+            if(!v->path.empty() && length(lead)>range(v->pos,v->path.front()))
+                lead=flat(v->path.front()-v->pos);
+            const auto aim=v->pos+lead;
+            if(passable(aim,mobility(*v))) shell.to=surface(arena,*v,aim)+up*.4f;
+        }
+    }
     Vec3 prev=shell.from;
     for(int i=1;i<=24;++i) {
         const float t=float(i)/24.f;
         const Vec3 p=shell.trajectory(t);
-        if(!clearFire(prev,p,u.id,targetId)) {
+        if(!clearFire(prev,p,source,targetId)) {
             // Find the last clear point. Restricting the parabola to
             // [0, fraction] scales its quadratic term by fraction².
             float fraction=float(i-1)/24.f,blocked=t;
             for(int j=0;j<8;++j) {
                 const float probe=(fraction+blocked)*.5f;
-                if(clearFire(prev,shell.trajectory(probe),u.id,targetId)) fraction=probe;
+                if(clearFire(prev,shell.trajectory(probe),source,targetId)) fraction=probe;
                 else blocked=probe;
             }
             shell.to=shell.trajectory(fraction);
@@ -2099,6 +2407,19 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId) {
 void Battle::updateEffects() {
     for (auto& e:effects) {
         e.age+=dt;
+        if(e.kind==Fx::Rocket && e.structure==Structure::Missile) {
+            // Only steer while the contact remains observable. Hidden subs
+            // and abandoned targets cannot be hit by following a stale ID.
+            if(auto* v=find(e.shooter)) {
+                if(!canSeeUnit(e.team,*v)) e.shooter=-1;
+                else e.to=centerOfUnit(*v);
+            }
+            if(e.age>=e.duration) {
+                if(e.shooter>=0) dealDamage(-1,e.team,e.shooter,e.shotPower);
+                e={Fx::Impact,e.to,e.to,e.team,0,.35f};
+            }
+            continue;
+        }
         if (e.kind!=Fx::Shell || e.age<e.duration) continue;
         // Only the volume containing the detonation may be crossed by the
         // blast. The original target may have disappeared during flight.
@@ -2108,10 +2429,11 @@ void Battle::updateEffects() {
         if(origin<0) for(int i=0;i<citySiteCount;++i)
             if(city[i].hp>0 && intersects(e.to,e.to,obstacles[i],0)) {origin=cityTargetBase+i;break;}
         const bool bomb=e.role==Role::Helicopter;
-        const float radius=bomb?14.f:18.f;
-        const float damage=e.shotPower*(bomb?245.f:e.role==Role::Bastion?490.f:180.f);
+        const bool grenade=e.role==Role::Grenadier,atlas=e.role==Role::AtlasLauncher;
+        const float radius=grenade?9.f:atlas?22.f:bomb?14.f:18.f;
+        const float damage=e.shotPower*(grenade?105.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
         for (Unit& v:units) if (!allied(v.team,e.team)) {
-            if(v.role==Role::Submarine && !canSeeUnit(e.team,v)) continue;
+            if(((grenade || atlas) && air(v)) || (v.role==Role::Submarine && !canSeeUnit(e.team,v))) continue;
             const float dist=length(v.pos-e.to);
             if (dist<radius && clearFire(e.to,centerOfUnit(v),origin,v.id))
                 dealDamage(e.shooter,e.team,v.id,damage*(1-dist/radius));
@@ -2168,13 +2490,14 @@ void Battle::objectives() {
 }
 
 void Battle::wreck(const Unit& u) {
+    reclaim(u);
     visitUnitAndPassengers(u,[&](const Unit& victim) {
         ++stats[victim.team].lost;
         // Embarked units retain their boarding coordinates until they unload.
         const auto pos=&victim==&u?u.pos:onGround(arena,u.pos);
         effects.push_back({Fx::Wreck,pos,pos+(centerOfUnit(victim)-victim.pos),victim.team,0,
             unitSize(victim)<2?.66f:1.85f,victim.role,Structure::Count,victim.design,
-            victim.yaw,victim.baseYaw,victim.phase});
+            victim.yaw,victim.baseYaw,victim.phase,{victim.deployment,victim.rearmTicks>0?1.f:0.f,0}});
     });
 }
 
@@ -2211,7 +2534,7 @@ void Battle::step() {
     }
     std::vector<std::pair<int,titan::Cover>> collapsed;
     for (auto& b:buildings) {
-        if(b.incoming>0 && b.type<Structure::Turret) baseHitAt[b.team]=ticks;
+        if(b.incoming>0 && baseBuilding(b.type)) baseHitAt[b.team]=ticks;
         b.hp-=b.incoming;
         b.incoming=0.f;
         if (b.hp<=0) wreck(b);

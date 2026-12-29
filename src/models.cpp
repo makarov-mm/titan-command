@@ -148,6 +148,8 @@ Assembly infantry(WorldData& world, int team, Role role) {
     Kit b(team), thigh(team);
     const auto [hull,stripe,lamp]=b.paint;
     const bool engineer=role==Role::Engineer, heavy=role==Role::Rocketeer;
+    const bool grenadier=role==Role::Grenadier;
+    Kit throwingArm(team);
     b.plate(black,{0,1.87f,0},{.44f,.24f,.32f},.14f);
     shell(b,hull,{{1.92f,0,.4f,.31f},{2.63f,-.06f,.62f,.44f},{2.94f,-.03f,.59f,.38f},
                   {3.05f,-.02f,.44f,.32f}});
@@ -159,14 +161,35 @@ Assembly infantry(WorldData& world, int team, Role role) {
     b.plate(engineer?hazard:hull,{0,3.51f,-.26f},{.47f,.08f,.44f},.058f);
     for (float s:sides) {
         const Vec3 shoulder{s*.61f,2.86f,0}, elbow{s*.71f,2.27f,-.26f};
-        const Vec3 fist=engineer?Vec3{s*.59f,2.12f,-.79f}:
+        if(grenadier && s>0) continue;
+        const Vec3 fist=grenadier?Vec3{-.42f,2.5f,-.76f}:
+                        engineer?Vec3{s*.59f,2.12f,-.79f}:
                         heavy?Vec3{s*.51f,2.72f,-.83f}:Vec3{.26f,2.55f,-.93f+s*.27f};
         b.plate(hull,shoulder,{.25f,.26f,.34f},.13f);
         b.pipe(steel,shoulder,elbow,.156f);
         b.pipe(navy,elbow,fist,.17f);
         b.plate(black,fist,{.18f,.18f,.18f},.09f);
     }
-    if(role==Role::Medic) {
+    if(grenadier) {
+        const auto webbing=metal({.32f,.3f,.145f});
+        b.plate(webbing,{0,2.41f,.72f},{.55f,.52f,.32f},.14f);
+        b.plate(hazard,{0,3.88f,-.03f},{.39f,.062f,.34f},.057f);
+        b.at(T({0,2.43f,-.51f})*rz(.47f),[&]{
+            b.plate(black,{},{.56f,.17f,.057f},.04f);
+            for(int i=-1;i<=1;++i) {
+                const Vec3 base{.31f*i,-.2f,-.085f};
+                b.stack(webbing,base,.31f,.127f,.117f,6);
+                b.stack(hazard,base+up*.31f,.105f,.122f,.086f,6);
+                b.stack(steel,base+up*.417f,.053f,.066f,.066f,6);
+            }
+        });
+        // Shoulder is the local pivot. The hand sweeps over the helmet on release.
+        const Vec3 elbow{.37f,-.31f,.32f}, hand{.56f,.33f,.16f};
+        throwingArm.plate(hull,{},{.27f,.26f,.32f},.12f);
+        throwingArm.pipe(steel,{},elbow,.18f);
+        throwingArm.pipe(navy,elbow,hand,.184f);
+        throwingArm.plate(black,hand,{.19f,.17f,.21f},.108f);
+    } else if(role==Role::Medic) {
         const auto green=tinted(Material::Neon,{.14f,.94f,.43f});
         b.plate(silver,{0,2.52f,.73f},{.67f,.66f,.31f},.12f);
         b.plate(green,{0,2.58f,1.05f},{.47f,.12f,.03f});
@@ -197,7 +220,8 @@ Assembly infantry(WorldData& world, int team, Role role) {
     // Both legs reuse these meshes. Their pivots are at hip and knee height.
     thigh.plate(navy,{0,-.41f,0},{.219f,.49f,.23f},.12f);
     thigh.plate(hull,{0,-.49f,-.17f},{.228f,.3f,.12f},.07f);
-    return {b.appendTo(world),thigh.appendTo(world)};
+    return {b.appendTo(world),thigh.appendTo(world),
+            grenadier?throwingArm.appendTo(world):MeshRange{}};
 }
 
 MeshRange boot(WorldData& world,int team) {
@@ -301,10 +325,10 @@ Assembly infantryRobot(WorldData& world,int team,Role role,MeshRange thigh) {
     } else {
         gun.pipe(steel,{0,0,-1.1f},{0,0,-1.54f},.47f);
         gun.pipe(navy,{0,0,-2.f},{0,0,-2.22f},.42f);
-        for(int i=0;i<5;++i) {
-            const float a=2*pi*i/5;
+        for(int i=0;i<6;++i) {
+            const float a=2*pi*i/6;
             const Vec3 p{.27f*std::sin(a),.27f*std::cos(a),0};
-            gun.pipe(steel,p-back*1.48f,p-back*2.4f,.124f,7);
+            gun.pipe(steel,p-back*1.48f,p-back*2.4f,.117f,7);
             gun.pipe(black,p-back*2.4f,p-back*2.41f,.081f,7);
         }
         b.cable(copper,{{.6f,2.45f,.86f},{1.32f,2.04f,.48f},{1.4f,1.99f,-.54f},{1.11f,2.28f,-.72f}},.153f);
@@ -924,6 +948,8 @@ Mat4 groundFrame(Vec3 p, float yaw, Arena arena) {
 
 #include "expedition.inc"
 #include "frontier.inc"
+#include "specialist_models.inc"
+#include "arsenal_models.inc"
 
 void axleSet(Frame& frame, MeshRange tireMesh, const Mat4& basis, float phase, Vec4 tint) {
     for (float x:sides) for(float z:{-2.74f,0.f,2.74f})
@@ -933,7 +959,8 @@ void axleSet(Frame& frame, MeshRange tireMesh, const Mat4& basis, float phase, V
 Mat4 siteTransform(Vec3 p, Structure type,float yaw) {
     // Refineries have a fixed +Z unloading lane. Defense yaw belongs to the
     // swiveling mount. Other structures keep their facing even after capture.
-    return type==Structure::Refinery || type>=Structure::Turret ? T(p) : T(p)*ry(-yaw);
+    return type==Structure::Refinery || !baseBuilding(type)
+           ? T(p) : T(p)*ry(-yaw);
 }
 
 // Sort the existing triangles in place once before upload. A completed
@@ -986,6 +1013,20 @@ void Models::build(WorldData& world) {
         for(uint32_t i=range.firstIndex;i<range.firstIndex+range.indexCount;i++)
             box.add(world.mesh.vertices[world.mesh.indices[i]].position);
     };
+    arsenalArt::outfit(world,arsenal);
+    for(const auto& craft:{arsenal.atlas,arsenal.surveyor,arsenal.gear,arsenal.rotary,arsenal.flak,arsenal.heli}) {
+        measure(craft.body);measure(craft.moving);measure(craft.barrel);
+    }
+    measure(arsenal.ram); measure(arsenal.panniers); measure(arsenal.grenade);
+    specialistArt::outfit(world,specialist);
+    for(const auto& rig:{specialist.kestrel,specialist.rampart}) {
+        measure(rig.spine); measure(rig.thigh); measure(rig.shin); measure(rig.foot);
+    }
+    for(const auto& mount:{specialist.optic,specialist.mortar,specialist.hoist}) {
+        measure(mount.body); measure(mount.moving); measure(mount.barrel);
+    }
+    for(auto part:{specialist.halfTrack,specialist.anchor,specialist.line,specialist.hook,
+                   specialist.canopy,specialist.stand}) measure(part);
     for (int team=0;team<2;++team) {
         auto& f=fleet[team];
         const auto thigh=robotThigh(world,team);
@@ -1064,6 +1105,7 @@ void Models::build(WorldData& world) {
             measure(site.barrel);
         }
     }
+    measure(outpost.rotaryDrum);
     buildFittings(world);
     for(auto part:{foundry.tracks,convoy.tracks,fieldKit}) measure(part);
 }
@@ -1071,8 +1113,8 @@ void Models::build(WorldData& world) {
 void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
                       Arena arena, float time, bool fine, Doctrine doctrine) const {
     const auto& f=fleet[variant(u.team)];
-    const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber;
-    const bool ship=u.role==Role::Gunboat || u.role==Role::Corvette;
+    const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber || u.role==Role::Rotorcraft;
+    const bool ship=u.role==Role::Gunboat || escort(u.role);
     // Keep a single mud line across all the articulated parts. The integer
     // field in params.w carries the paint lot and the axle datum in quarter
     // metres (254 = marine, 255 = aircraft). See vehicleFinish in surface.glsl.
@@ -1087,7 +1129,14 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const bool transport=u.role==Role::Harvester;
     const bool burner=u.role==Role::FlameTank;
     const auto* fittings=doctrine==Doctrine::Union?&foundry:doctrine==Doctrine::Caravan?&convoy:nullptr;
-    if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
+    if(u.role==Role::AtlasLauncher || u.role==Role::Surveyor) {
+        if(u.role==Role::Surveyor) {
+            const auto body=groundFrame(u.pos,u.baseYaw,arena);
+            emit(frame,f.wheels,body,tint);
+            axleSet(frame,f.tire,body,u.phase/1.25f,tint);
+        }
+        arsenalArt::platforms(frame,u,arena,arsenal,clock,tint);
+    } else if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
         const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
         drawFieldTank(frame,u,craft,arena,clock,tint);
         if(fittings && u.role!=Role::Crawler)
@@ -1109,7 +1158,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
                                   u.elevation,u.recoilRight,arena});
         const auto& model=world.mechs[variant(u.team)];
         const bool wheels=d.drive==0, hover=d.drive==3;
-        const int last=(transport || burner)?mech::Chest:d.roof==2?mech::Rack:mech::Count;
+        const int last=(transport || burner)?mech::Chest:d.roof>=2?mech::Rack:mech::Count;
         const bool strider=u.role==Role::Strider;
         const auto bogie=transformVector(ry(-u.baseYaw),back*2.02f);
         // Strider's front and rear leg pairs alternate on opposite steps.
@@ -1119,7 +1168,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             for(int j=mech::ThighL;j<mech::Crawler;++j) if(rear.visible&(1ull<<j))
                 emit(frame,fine?model.parts[j]:model.farParts[j],rear.parts[j],{1,u.hurt,float(u.team),finish});
         }
-        for (int j=0;j<last;++j) {
+        for (int j=d.drive>=4?int(mech::Chest):0;j<last;++j) {
             if (!(pose.visible&(1ull<<j))) continue;
             if ((wheels || hover) && j>=mech::Crawler && j<mech::Chest) continue;
             if ((transport || burner) && j==mech::Pelvis && d.drive!=2) continue;
@@ -1132,7 +1181,14 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         const auto& basis=pose.parts[mech::Crawler];
         if(fittings && d.drive==1)
             emit(frame,fittings->tracks,basis*T(up*.46f)*Mat4::scale({.96f,1,.91f}),tint);
-        if (wheels) {
+        if(d.drive==4 || d.drive==5) {
+            const auto& rig=d.drive==4?specialist.kestrel:specialist.rampart;
+            specialistArt::walk(frame,u,arena,pose,rig,specialist.anchor,tint);
+        } else if(d.drive==6) {
+            emit(frame,specialist.halfTrack,basis,tint);
+            for(float side:sides)
+                emit(frame,f.tire,basis*T({side*3.12f,1.25f,-3.39f})*rx(-phase*1.05f/1.25f),tint);
+        } else if (wheels) {
             emit(frame,f.wheels,basis,tint);
             axleSet(frame,f.tire,basis,phase*1.05f/1.25f,tint);
         } else if (hover) {
@@ -1168,6 +1224,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         } else if (d.hull) emit(frame,f.armor,pose.parts[mech::Chest],tint);
         if(!transport && d.roof==2)
             emit(frame,f.array,pose.parts[mech::Chest]*T(mech::RackPivot)*ry(clock),tint);
+        if(!transport && d.roof>=3)
+            specialistArt::roof(frame,u,arena,pose,specialist,clock,tint);
     } else if (u.role==Role::RepairTruck || u.role==Role::BunkerTruck) {
         const auto body=groundFrame(u.pos,u.baseYaw,arena);
         emit(frame,f.wheels,body,tint);
@@ -1190,12 +1248,19 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     } else if (drone) {
         const Mat4 craft=T(u.pos+up*(.29f*std::sin(clock*2.9f)))*ry(-u.yaw)*
                          rx(-gait*.117f)*rz(.041f*std::sin(clock*2.37f));
-        emit(frame,f.gunship.body,craft,tint);
+        const bool conventional=u.role==Role::Rotorcraft || doctrine==Doctrine::Caravan;
+        emit(frame,conventional?arsenal.heli.body:f.gunship.body,craft,tint);
         const bool heavy=u.design.drive==1;
         const int kind=std::clamp(u.design.left,0,2);
         emit(frame,f.pods[kind],craft,tint);
         if(kind==2) for(int j=0;j<u.bombs && j<3;++j)
             emit(frame,f.bomb,craft*T({0,-.86f,1.32f*j-1.43f}),tint);
+        if(conventional) {
+            if(heavy) emit(frame,arsenal.panniers,craft,tint);
+            emit(frame,arsenal.heli.moving,craft*T(up*4.18f)*ry(clock*14.75f),tint,false);
+            emit(frame,arsenal.heli.barrel,craft*T(arsenalArt::tailAxle)*rx(clock*39.4f),tint,false);
+            return;
+        }
         if(heavy){
             emit(frame,f.wing,craft,tint);
             for(float s:sides) {
@@ -1213,7 +1278,9 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         const auto pose=gunboatPose(u,time);
         emit(frame,f.boat.body,pose.hull,tint);
         if(u.design.drive==1) emit(frame,f.pontoons,pose.hull,tint);
-        if(u.design.left==2) emit(frame,f.array,pose.mount*ry(clock*1.42f),tint);
+        if(u.design.left==3 || u.design.left==4 || u.role==Role::GatlingBoat || u.role==Role::FlakBoat)
+            arsenalArt::shipGun(frame,pose,u,arsenal,u.design.left==3 || u.role==Role::GatlingBoat,time,tint);
+        else if(u.design.left==2) emit(frame,f.array,pose.mount*ry(clock*1.42f),tint);
         else if(u.design.left==1) emit(frame,f.launcher,pose.barrels,tint);
         else {
             emit(frame,f.boat.moving,pose.mount,tint);
@@ -1235,6 +1302,11 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         const auto body=T(origin)*ry(-u.yaw)*rz(sway)*T(back*(.13f*u.recoil));
         emit(frame,soldier.body,body,tint);
         if(robot) emit(frame,soldier.barrel,body*T(up*2.8f)*rx(u.pitch),tint);
+        if(u.role==Role::Grenadier) {
+            const auto arm=body*T({.61f,2.86f,0})*rx(-1.85f*smoothstep(.04f,1.f,u.recoil));
+            emit(frame,soldier.barrel,arm,tint);
+            if(u.recoil<.1f) emit(frame,arsenal.grenade,arm*T({.56f,.41f,.05f}),tint);
+        }
         for (float side:sides) {
             const float bend=.07f+gait*std::max(0.f,side*std::cos(angle))*.81f;
             const auto hip=T(origin)*ry(-u.baseYaw)*T({side*stance,1.81f,0})*rx(side*extension+.39f*bend);
@@ -1259,6 +1331,15 @@ void Models::setColors(Frame& frame, const Battle& battle) const {
     };
     for(int id=0;id<maxPlayers;++id)
         frame.scene.paint[id]=palette[std::clamp(battle.color(id),0,maxPlayers-1)];
+}
+
+// Keep the two rotors aligned to the same pitching and recoiling breech
+// during play, placement previews and the initial pose of a falling wreck.
+static void emitBattery(Frame& frame,const Outpost& parts,const Assembly& model,Structure type,
+                        Mat4 pose,Vec4 tint,float spin=0,bool shadow=true) {
+    emit(frame,model.barrel,pose,tint,shadow);
+    if(type==Structure::RotaryBattery) for(float s:sides)
+        emit(frame,parts.rotaryDrum,pose*T(right*barrelTip(type,s).x)*rz(s*spin),tint,shadow);
 }
 
 void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, const Camera& camera) const {
@@ -1325,7 +1406,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         const Vec3 p=building.pos;
         const bool complete=building.progress>=1.f;
         const bool powered=complete && !building.disabled && !battle.lowPower(team);
-        const bool dark=building.disabled || (complete && type.range>0 && !powered);
+        const bool dark=building.disabled || (complete && (type.range>0 || factionSite(building.type)) && !powered);
         const Vec4 tint{3,0,float(team),dark?-1.f:1.f};
         const Mat4 origin=siteTransform(p,building.type,building.yaw);
         // As each floor clears the site, the lattice gantry rises with it.
@@ -1360,13 +1441,18 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
                 motion=T(up*1.78f)*Mat4::scale({1,fill,1})*T(-up*1.78f);
                 break;
             }
-            case Structure::Wall:
+            case Structure::Wall: case Structure::WireWall:
                 if(complete && building.hp<building.maxHp*.66f)
                     motion=T(-up*(building.hp<building.maxHp*.33f?2.45f:1.24f))*rz(.078f);
                 break;
             case Structure::Power: motion=ry(complete && !building.disabled?phase*4.7f:0); break;
             case Structure::Jammer: case Structure::Reactor: case Structure::Tech:
             case Structure::Radar: motion=ry(powered?phase*1.34f:0); break;
+            case Structure::RelayPost: motion=ry(powered?phase*.76f:0); break;
+            case Structure::Forge:
+                if(powered) motion=T(-up*(.96f*(1.f-std::cos(phase*2.15f))));
+                break;
+            case Structure::SalvageYard: motion=ry(powered?1.15f*std::sin(phase*.55f):0.f); break;
             case Structure::Factory:
                 if (powered && !building.queue.empty()) motion=T(up*(1.72f*std::sin(phase*3.3f)));
                 break;
@@ -1374,7 +1460,8 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
                 if (powered) motion=T(right*(3.52f*std::sin(phase*.82f)));
                 break;
             case Structure::Turret: case Structure::Cannon: case Structure::Missile:
-            case Structure::FlameTurret:
+            case Structure::FlameTurret: case Structure::RotaryBattery:
+            case Structure::Flak: case Structure::LaserTower:
                 motion=ry(-building.yaw);
                 break;
             default: break;
@@ -1382,7 +1469,8 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         emit(frame,model.moving,base*motion,tint);
         if (model.barrel.indexCount) {
             const auto gun=barrelPose(building.type,building.pitch,building.recoil);
-            emit(frame,model.barrel,base*motion*gun,tint);
+            const float spin=powered && (building.target>=0 || building.recoil>0)?time*14.f:0.f;
+            emitBattery(frame,outpost,model,building.type,base*motion*gun,tint,spin);
         }
     }
     for(int i=0;i<2;++i) {
@@ -1460,7 +1548,10 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const auto ground=groundFrame(onGround(battle.arena,e.from),e.yaw+(.53f*bias)*k,battle.arena);
         const auto hip=ground*T({0,1.81f-1.42f*k,.32f*k})*rx((pi*.5f-.038f)*swing);
         const Vec4 tint{3,-fade,float(e.team),.18f};
-        emit(frame,soldier.body,hip*rz(.23f*k*bias)*T(-up*1.81f),tint,fade<.5f);
+        const auto body=hip*rz(.23f*k*bias)*T(-up*1.81f);
+        emit(frame,soldier.body,body,tint,fade<.5f);
+        if(e.role==Role::Grenadier)
+            emit(frame,soldier.barrel,body*T({.61f,2.86f,0})*rx(-.91f*k),tint,fade<.5f);
         for(float side:sides) {
             const float bend=k*(.36f+side*.17f*bias);
             const auto leg=hip*T({side*.251f,0,0})*rz(side*(.21f+.12f*bias)*k)*rx(.49f*bend);
@@ -1490,7 +1581,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const auto mount=model.barrel.indexCount ? T(position)*ry(-e.yaw) : base;
         emit(frame,model.moving,mount,tint);
         if (model.barrel.indexCount)
-            emit(frame,model.barrel,mount*barrelPose(e.structure,batteryRestPitch(e.structure),0),tint);
+            emitBattery(frame,outpost,model,e.structure,mount*barrelPose(e.structure,batteryRestPitch(e.structure),0),tint);
     } else {
         Unit u{};
         u.role=e.role;
@@ -1501,6 +1592,10 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         u.yaw=e.yaw;
         u.baseYaw=e.baseYaw;
         u.phase=e.phase;
+        if(u.role==Role::AtlasLauncher || u.role==Role::Surveyor) {
+            u.deployment=e.extent.x;
+            u.rearmTicks=e.extent.y>0?1:0;
+        }
         // Recreate the destroyed machine from its saved loadout. Lock its
         // animation at the instant of impact, then separate the rigid links.
         const auto doctrine=e.team>=0 && e.team<maxPlayers?battle.settings.doctrine[e.team]:Doctrine::Standard;
@@ -1561,7 +1656,7 @@ void Models::preview(Frame& frame, Structure type, Vec3 pos, bool valid, float y
     emit(frame,model.body,transform,tint,false);
     emit(frame,model.moving,transform,tint,false);
     if (model.barrel.indexCount)
-        emit(frame,model.barrel,transform*barrelPose(type,batteryRestPitch(type),0),tint,false);
+        emitBattery(frame,outpost,model,type,transform*barrelPose(type,batteryRestPitch(type),0),tint,0,false);
 }
 } // namespace tc
 

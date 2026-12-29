@@ -197,7 +197,10 @@ if(BUILD_TESTING)
         add_test(NAME eight_process COMMAND powershell.exe -NoProfile -NonInteractive
             -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/room_process.ps1"
             -Game "$<TARGET_FILE:room_process>" -Output "${CMAKE_BINARY_DIR}/room-runs")
-        set_tests_properties(eight_process PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+        add_test(NAME mixed_process COMMAND powershell.exe -NoProfile -NonInteractive
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/room_process.ps1"
+            -Game "$<TARGET_FILE:room_process>" -Output "${CMAKE_BINARY_DIR}/mixed-runs" -Peers 4)
+        set_tests_properties(eight_process mixed_process PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
         add_test(NAME duel_process COMMAND powershell.exe -NoProfile -NonInteractive
             -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/duel_process.ps1"
             -Game "$<TARGET_FILE:TitanCommand>" -Output "${CMAKE_BINARY_DIR}/duel-runs")
@@ -215,6 +218,8 @@ if(BUILD_TESTING)
         add_test(NAME title COMMAND TitanCommand --menu --width 1920 --height 1080 --capture "${CMAKE_BINARY_DIR}/title.png")
         add_test(NAME options COMMAND TitanCommand --options --lang ru --width 960 --height 540 --capture "${CMAKE_BINARY_DIR}/options.png")
         add_test(NAME editor_view COMMAND TitanCommand --editor --lang ru --width 960 --height 540 --capture "${CMAKE_BINARY_DIR}/editor.png")
+        add_test(NAME field_editor_view COMMAND TitanCommand --field-editor --arena pier --players 4
+            --width 1920 --height 1080 --capture "${CMAKE_BINARY_DIR}/field.png")
         add_test(NAME workshop COMMAND TitanCommand --workshop --lang uk --capture "${CMAKE_BINARY_DIR}/workshop.png")
         add_test(NAME production_sidebar COMMAND TitanCommand --infantry --lang ru --capture "${CMAKE_BINARY_DIR}/infantry.png")
         add_test(NAME shipyard COMMAND TitanCommand --shipyard --lang fr --capture "${CMAKE_BINARY_DIR}/shipyard.png")
@@ -232,11 +237,28 @@ if(BUILD_TESTING)
         endforeach()
         if(APPLE)
             # An automatic fallback should not mask a failed Metal pass.
-            set_tests_properties(title options editor_view workshop production_sidebar shipyard fleet jungle_relief
+            set_tests_properties(title options editor_view field_editor_view workshop production_sidebar shipyard fleet jungle_relief
                 setup lobby_view allies outnumbered free_for_all capture_pier capture_canyon capture_polar
                 capture_jungle capture_wind capture_desert capture_industrial capture_autumn capture_flooded
                 capture_concrete capture_breadbasket capture_archipelago PROPERTIES
                 FAIL_REGULAR_EXPRESSION "retrying with OpenGL;falling back to raster lighting")
         endif()
     endif()
+endif()
+
+# Generate the portable field manual from the game catalog and actual models.
+if(APPLE)
+    set_source_files_properties(tools/catalog.cpp PROPERTIES LANGUAGE OBJCXX)
+endif()
+add_executable(catalog_tool tools/catalog.cpp)
+target_link_libraries(catalog_tool PRIVATE desktop)
+set(catalog_command "${CMAKE_COMMAND}" "-DTOOL=$<TARGET_FILE:catalog_tool>"
+    "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DVERSION=${PROJECT_VERSION}")
+add_custom_target(update_catalog
+    COMMAND ${catalog_command} -DMODE=--write -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/catalog.cmake"
+    DEPENDS catalog_tool VERBATIM)
+if(BUILD_TESTING)
+    add_test(NAME catalog COMMAND ${catalog_command} -DMODE=--check -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/catalog.cmake")
+else()
+    set_target_properties(catalog_tool PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()

@@ -30,7 +30,7 @@ const Building* busyBuilding(const Client& c) {
     return nullptr;
 }
 Vec2 unitButton(Client& c,Role role) {
-    const auto roles=tabRoles(c.tab);
+    const auto roles=tabRoles(c.tab,c.battle.settings.doctrine[0]);
     const auto it=std::find(roles.begin(),roles.end(),role);
     require(it!=roles.end(),"unit is listed in the active tab");
     return buttonCenter(c,Card+int(it-roles.begin()));
@@ -1028,8 +1028,85 @@ void blueprintTest(Client& c) {
     c.draft.name="Hero";
     c.savePlan(false);
     require(c.profile.plans[0].name=="Hero" && c.profile.plans[1].name=="Hero #5","rename avoids collisions");
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        const auto kit=signature(side);
+        c.profile.plans.push_back({spec(kit).name,kit});
+    }
+    require(c.profile.write(),"save faction blueprints");
+    restored.read(path);
+    require(restored.plans==c.profile.plans,"all three faction plans survive a profile round trip");
     fs::remove(path);
 }
+
+void factionCards(Client& c) {
+    yard(c);
+    c.goHome(false);
+    click(c,buttonCenter(c,FrontWorkshop));
+    require(c.panel==Panel::Workshop,"open menu workshop");
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        const auto kit=signature(side);
+        click(c,buttonCenter(c,WorkshopPreset+int(side)));
+        require(c.draft.design==kit && c.workshopDoctrine==side,"load a faction template");
+        click(c,buttonCenter(c,Part)); // Wheels and signature roof
+        require(c.draft.design.drive==0 && c.draft.design.roof==kit.roof && validDesign(c.draft.design),
+                "roof works on a regular chassis");
+        click(c,buttonCenter(c,Part+10));
+        click(c,buttonCenter(c,Part+13));
+        require(c.draft.design.drive==kit.drive && !c.draft.design.roof && validDesign(c.draft.design),
+                "chassis works with a regular roof");
+        click(c,buttonCenter(c,Part+14));
+        require(c.draft.design==kit,"restore the special roof");
+        click(c,buttonCenter(c,HarvesterPlan));
+        require(c.draft.design.harvester && validDesign(c.draft.design) && c.draft.design.drive<4,
+                "switching to a harvester clears combat-only parts");
+        click(c,buttonCenter(c,CombatPlan));
+    }
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        yard(c);
+        auto& b=c.battle;
+        b.settings.doctrine[0]=side;
+        b.autoplay.fill(false);
+        b.credits[0]=3000;
+        const auto kit=signature(side);
+        const auto site=factionBuilding(side);
+        click(c,buttonCenter(c,Category+int(Tab::Base)));
+        const auto card=buttonCenter(c,Card+cardCount(Tab::Base)-1);
+        click(c,card);
+        require(c.placing==site,"last base card selects the faction building");
+        click(c,card);
+        click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+        const auto order=unitButton(c,Role::Custom);
+        click(c,order);
+        require(!busyBuilding(c) && b.credits[0]==3000,"missing faction building blocks stock preset");
+        Building facility{};
+        facility.id=300;facility.type=site;facility.progress=1;facility.hp=facility.maxHp=spec(site).hp;
+        facility.pos=b.bases[0]+Vec3{0,0,44};
+        b.buildings.push_back(facility);
+        click(c,order,0,false,true);
+        require(b.pending(Role::Custom,kit)==5 && b.credits[0]==3000-5*spec(kit).cost,
+                "buy five faction presets with one click");
+        click(c,order,1,false,true);
+        require(!busyBuilding(c) && b.credits[0]==3000,"cancel all five stock orders");
+        click(c,buttonCenter(c,Workshop));
+        click(c,buttonCenter(c,WorkshopPreset));
+        require(c.draft.design==kit && c.workshopDoctrine==side,"workshop follows the match doctrine");
+        click(c,buttonCenter(c,Back));
+        auto& u=b.units.front();
+        u.role=Role::Custom;
+        u.design=kit;
+        u.kit=spec(kit).kit;
+        c.selected={u.id};
+        const bool mobile=side==Doctrine::Standard;
+        require(bool(LayoutUI(c).context(c,SiegeMode))!=mobile,"only deployable presets have the action button");
+        if(!mobile) {
+            click(c,buttonCenter(c,SiegeMode));
+            require(u.deploying,"deploy a signature rig from the context button");
+            c.key('R',false,false);
+            require(!u.deploying,"pack the signature rig from the keyboard");
+        }
+    }
+}
+
 void tabAvailability(Client& c) {
     c.reset(Arena::Pier);
     c.battle.credits[0]=0;
@@ -1314,20 +1391,20 @@ void buildingTest(Client& c) {
     require(busyBuilding(c) && busyBuilding(c)->queue.front().role==Role::Rifleman,"order infantry");
     click(c,unitButton(c,Role::Rifleman),1);
     require(c.battle.credits[0]==credits && !busyBuilding(c),"cancel order refund");
-    for(Role role:infantryRoles) {
+    for(Role role:tabRoles(Tab::Infantry,c.battle.settings.doctrine[0])) {
         click(c,unitButton(c,role));
         require(c.battle.pending(role)==1,"each infantry card orders its own role");
     }
-    click(c,unitButton(c,Role::FlameBot),0,false,true);
+    click(c,unitButton(c,specialistBot(c.battle.settings.doctrine[0])),0,false,true);
     click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
-    require(c.battle.pending(Role::FlameBot)==6,"robot batch survives tab switch");
+    require(c.battle.pending(specialistBot(c.battle.settings.doctrine[0]))==6,"robot batch survives tab switch");
     click(c,buttonCenter(c,Category+int(Tab::Infantry)));
-    click(c,unitButton(c,Role::FlameBot),1,false,true);
-    for(Role role:infantryRoles) {
+    click(c,unitButton(c,specialistBot(c.battle.settings.doctrine[0])),1,false,true);
+    for(Role role:tabRoles(Tab::Infantry,c.battle.settings.doctrine[0])) {
         require(c.battle.pending(role)==1,"batch cancellation leaves the mixed order intact");
         click(c,unitButton(c,role),1);
     }
-    require(c.battle.credits[0]==credits && !busyBuilding(c),"all seven infantry orders refunded");
+    require(c.battle.credits[0]==credits && !busyBuilding(c),"all faction infantry orders refunded");
 }
 }
 int main() {
@@ -1338,6 +1415,7 @@ int main() {
         c.camera.height=size.y;
         matchSetup(c);
         buildingTools(c);
+        factionCards(c);
         shopping(c);
         garageOrders(c);
         urbanOrders(c);

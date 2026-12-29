@@ -33,7 +33,13 @@ struct Client {
         std::vector<Entry> library;
         SectorMap active, choice, draft;
         std::filesystem::path activeFile, chosenFile;
-        std::deque<SectorMap> history;
+        std::deque<SectorMap> history,redo;
+        std::unique_ptr<Battle> field;
+        Camera view;
+        int owner{},brush{},paletteMode{};
+        void remember();
+        void restore(bool forward);
+        Skirmish rules(const Skirmish& setup) const;
         int layer{}, selected=-1, mode{};
         const char* message=nullptr;
         bool discard{};
@@ -49,7 +55,15 @@ struct Client {
         bool edit(Vec3 point);
     } charts;
     void applyMapChoice();
+    void loadWorld(Arena arena);
     void openEditor();
+    void openField();
+    void closeField();
+    void rebuildField();
+    void fieldClick(Vec2 p,bool right);
+    void drawField();
+    bool inField() const { return panel==Panel::Editor && charts.field!=nullptr; }
+    Camera& panView() {return inField()?charts.view:camera;}
     void drawEditor();
     void editorKey(int key,bool ctrl);
     void editorClick(Vec2 p,bool right);
@@ -72,6 +86,7 @@ struct Client {
     Renderer* renderer{};
     Profile profile;
     Plan draft;
+    Doctrine workshopDoctrine=Doctrine::Standard;
     int editing=-1, page=0, selectedBuilding=-1;
     bool typing{}, replaceName{}, confirmDelete{}, spinning{};
     float spin{}, clock{};
@@ -174,7 +189,7 @@ struct Client {
     int frontAction(Vec2 pos) const;
     bool frontActivate(int a);
     void soundscape(float seconds);
-    float ambienceDelay{},mechanicalDelay{},impactGuard{};
+    float ambienceDelay{},mechanicalDelay{},impactGuard{},nextServiceSound{};
     void drawWorkshop();
     void pointer(Vec2 p);
     void press(int button,bool shift,bool ctrl=false);

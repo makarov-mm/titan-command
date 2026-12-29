@@ -1,6 +1,7 @@
 #include "archive.hpp"
 #include "client.hpp"
 #include "keys.hpp"
+#include "map_roster.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -20,6 +21,7 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t objectsTag=0x34534354; // TCS4, authored units and structures
 constexpr std::uint32_t weatherTag=0x33534354; // TCS3, explicit weather plus sector and pads
 constexpr std::uint32_t placementTag=0x32534354; // TCS2, compact sector or explicit pad order
 constexpr std::uint32_t filmTag=0x31524354; // TCR1, followed by snapshot records
@@ -67,7 +69,13 @@ struct Codec {
             require(v.find('\0')==std::string::npos);
         } else if constexpr(std::is_same_v<U,bool> || std::is_enum_v<U> || std::is_same_v<U,unsigned char>) {
             auto byte=std::uint8_t(v);
+            // Preserve the on-disk ID of Workshop units in existing saves.
+            const auto stableRole=[](std::uint8_t code) {
+                return code==29?std::uint8_t(Role::Custom):code==std::uint8_t(Role::Custom)?std::uint8_t(29):code;
+            };
+            if constexpr(!read && std::is_same_v<U,Role>) byte=stableRole(byte);
             raw(&byte,1);
+            if constexpr(read && std::is_same_v<U,Role>) byte=stableRole(byte);
             if constexpr(std::is_same_v<U,bool>) require(byte<=1);
             if constexpr(read) v=static_cast<U>(byte);
         } else if constexpr(std::is_arithmetic_v<U>) {
@@ -115,10 +123,10 @@ struct Codec {
         }
     }
 
-    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0) {
+    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0) {
         unsigned id=tag;
         field(id);
-        require(id==tag || (legacy && id==legacy) || (original && id==original));
+        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback));
         if constexpr(read) {
             std::uint32_t sum{};
             field(sum);
@@ -190,7 +198,7 @@ View unpack(View data,Bytes& buffer) {
     Reader reader(data);
     unsigned tag{},size{};
     reader(tag,size);
-    if(tag==snapshotTag) return data;
+    if(tag==snapshotTag || tag==placementTag || tag==weatherTag || tag==objectsTag) return data;
     require(tag==packedTag && size<=archive::maxBytes && size<=data.size()*44);
     unsigned sum{};
     reader(sum);
@@ -278,10 +286,11 @@ struct Snapshot {
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
         // Continue writing the smallest compatible snapshot for older maps.
-        const auto tag=IO::reading || s.weatherMode!=WeatherMode::Dynamic?weatherTag:
+        const auto tag=IO::reading || !map.pieces.empty()?objectsTag:
+                       s.weatherMode!=WeatherMode::Dynamic?weatherTag:
                        s.compact || s.positions!=Skirmish{}.positions?placementTag:snapshotTag;
-        const auto version=io.seal(tag,placementTag,snapshotTag);
-        if(version==weatherTag) io(s.weatherMode);
+        const auto version=io.seal(tag,weatherTag,placementTag,snapshotTag);
+        if(version==objectsTag || version==weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
             if constexpr(IO::reading) map.compact=s.compact;
@@ -293,6 +302,9 @@ struct Snapshot {
             io(altered);
             if constexpr(IO::reading) map.altered[i]=altered;
         }
+        if(version==objectsTag)
+            io.list(map.pieces,maxMapPieces,[&](auto& p){io(p.pad,p.unit,p.kind,p.pos);});
+        if constexpr(IO::reading) for(auto& p:map.pieces) upgradeBunker(p);
         require(map.valid());
         io(b.arena,b.ticks,s.players,s.alliance,s.colors,s.difficulty,s.tactic,s.victory,s.doctrine,s.night);
         io(s.mission);
@@ -350,9 +362,16 @@ struct Snapshot {
             }
         } else for(auto& [id,members]:b.garrisons) {io(id);crew(members);}
         auto fx=[&](auto& e){
-            io(e.kind,e.from,e.to,e.team,e.age,e.duration,e.role,e.structure,e.design,
+            // In TCS1..4 effect records, 20 means no structure. New sites
+            // use subsequent byte values. Keep the old wreck sentinel stable.
+            constexpr int noSite=20;
+            auto site=static_cast<unsigned char>(e.structure==Structure::Count?noSite:
+                int(e.structure)+(int(e.structure)>=noSite));
+            io(e.kind,e.from,e.to,e.team,e.age,e.duration,e.role,site,e.design,
                e.yaw,e.baseYaw,e.phase,e.extent,e.arc,e.shooter,e.shotPower);
-            require(e.kind<=Fx::Impact && e.role<=Role::Custom && e.structure<=Structure::Count &&
+            if constexpr(IO::reading)
+                e.structure=site==noSite?Structure::Count:Structure(site-(site>noSite));
+            require(e.kind<=Fx::Service && e.role<=Role::Custom && e.structure<=Structure::Count &&
                     e.duration>0 && e.duration<600 && e.age>=0);
             owner(e.team);
             checkPoint(e.from);checkPoint(e.to);
@@ -420,7 +439,10 @@ struct Snapshot {
         }
         for(auto& [id,crew]:b.garrisons) {
             const int owner=b.shelterOwner(id);
-            require(owner>=0 && !crew.empty() && int(crew.size())<=b.seats(id));
+            const auto* site=b.building(id);
+            const int limit=site && site->type==Structure::Bunker?10:
+                            site && site->type==Structure::FieldBunker?6:b.seats(id);
+            require(owner>=0 && !crew.empty() && int(crew.size())<=limit && b.seats(id)>0);
             for(auto& u:crew) {
                 require(infantry(u.role) && u.team==owner);
                 checkUnit(u,checkUnit);
@@ -443,8 +465,37 @@ struct Snapshot {
         for(auto mask:b.sight) require((mask>>players)==0);
         for(auto tick:b.lastSeen) require(tick>=-1 && tick<=b.ticks);
         b.cells.resize(Battle::bins*Battle::bins);
+        // Paid jobs from earlier rosters must not block a line forever.
+        for(auto& site:b.buildings) {
+            const auto side=b.settings.doctrine[site.team];
+            std::erase_if(site.queue,[&](const Job& job) {
+                const auto part=partFaction(job.design);
+                const bool blueprint=job.role==Role::Helicopter && job.design.platform==2 && !job.planName.empty();
+                if((availableTo(side,job.role) || blueprint) && (part<0 || part==int(side))) return false;
+                auto& funds=b.credits[site.team];
+                funds=std::min(1000000000,funds+orderType(job.role,job.design).cost);
+                return true;
+            });
+        }
         b.refresh();
         b.buildGraph();
+        // Pre-five-seat saves can contain larger squads. Return the last
+        // arrivals to passable ground without applying collapse damage.
+        std::vector<Vec3> taken;
+        for(auto& site:b.buildings) {
+            if(!bunker(site.type) || b.occupants(site.id)<=5) continue;
+            if(taken.empty()) for(const auto& u:b.units) if(mobility(u)!=Mobility::Air) taken.push_back(u.pos);
+            auto& squad=b.garrisons.at(site.id);
+            while(squad.size()>5) {
+                auto& u=b.units.emplace_back(std::move(squad.back()));
+                squad.pop_back();
+                u.pos=u.waypoint=b.slot(site.pos,taken);
+                taken.push_back(u.pos);
+                u.target=u.focus=-1;
+                u.nextScan=u.stalledAt=b.ticks;
+            }
+        }
+        if(!taken.empty()) std::sort(b.units.begin(),b.units.end(),[](const auto& a,const auto& z){return a.id<z.id;});
     }
 };
 
@@ -549,7 +600,7 @@ Bytes checkpoint(const Client& c) {
 }
 
 // Decode everything first. A failed open cannot mutate the live match or graphics state.
-void apply(Client& c,View bytes,bool refreshWorld) {
+void apply(Client& c,View bytes,bool refreshWorld,const fs::path* returnMapFile=nullptr) {
     Reader reader(bytes);
     reader.seal(checkpointTag);
     ViewState state;
@@ -558,7 +609,15 @@ void apply(Client& c,View bytes,bool refreshWorld) {
     SectorMap chart;
     require(archive::decode(reader.input,game,chart));
     if(refreshWorld) {
-        c.charts.chosenFile.clear();
+        auto& charts=c.charts;
+        charts.chosenFile.clear();
+        if(returnMapFile) charts.chosenFile=*returnMapFile;
+        else if(chart!=stockMap(chart.arena,chart.compact)) {
+            // Recover only an exact local match. The embedded map stays authoritative.
+            charts.choice=chart;
+            charts.scan();
+            if(charts.choice!=chart) charts.chosenFile.clear();
+        }
         c.reset(game.arena,false,game.settings,&chart);
         c.staging=false;
         c.camera.turn=state.turn;
@@ -635,7 +694,8 @@ void Client::endPlayback(bool failed) {
     if(!archive.playing) return;
     archive.playing=archive.paused=archive.stepping=archive.ended=false;
     Bytes{}.swap(archive.film);
-    if(!archive.restore.empty()) apply(*this,archive.restore,true);
+    if(!archive.restore.empty()) apply(*this,archive.restore,true,&archive.returnMapFile);
+    archive.returnMapFile.clear();
     Bytes{}.swap(archive.restore);
     if(archive.returnHome) goHome(archive.resumeMatch);
     else if(archive.returnPause) panel=Panel::Pause;
@@ -701,6 +761,7 @@ bool Client::archiveKey(int k,bool shift) {
             a.resumeMatch=canContinue;
             a.returnPause=panel==Panel::Pause;
             a.returnStaging=staging;
+            a.returnMapFile=charts.activeFile;
             a.returnResult=panel==Panel::Result;
             a.restore=(!mainBackground || canContinue)?checkpoint(*this):Bytes{};
             a.cursor=0;

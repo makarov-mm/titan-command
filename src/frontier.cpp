@@ -13,32 +13,40 @@ bool inService(const Unit& u) {
 }
 
 const char* Battle::deployIssue(int id) const {
+    return deployIssueFor(0,id);
+}
+
+const char* Battle::deployIssueFor(int team,int id) const {
     const auto* u=find(id);
-    if(!u || u->hp<=0 || u->team || deploymentType(u->role)==Structure::Count || inService(*u))
+    if(!u || u->hp<=0 || u->team!=team || deploymentType(u->role)==Structure::Count || inService(*u))
         return "Invalid order";
     // Factory cost covers the site, but it still needs a clear footprint.
     return canPlace(deploymentType(u->role),u->pos,u->team,true,id);
 }
 
 const char* Battle::deployVehicle(int id) {
-    if(const auto* issue=deployIssue(id)) return issue;
+    return deployVehicleFor(0,id);
+}
+
+const char* Battle::deployVehicleFor(int team,int id) {
+    if(const auto* issue=deployIssueFor(team,id)) return issue;
     const auto* crawler=find(id);
     const Vec3 p=crawler->pos;
     const auto type=deploymentType(crawler->role);
     const float health=crawler->hp/crawler->maxHp;
     std::erase_if(units,[id](const Unit& u){return u.id==id;});
-    place(type,0,p,true);
+    place(type,team,p,true);
     buildings.back().deployedFrom=id;
     buildings.back().hp*=health; // Deployment does not repair battle damage.
     buildGraph();
     refresh();
     updateSight();
-    effects.push_back({Fx::Spawn,p,p,0,0,1.3f});
+    effects.push_back({Fx::Spawn,p,p,team,0,1.3f});
     return nullptr;
 }
 
 int Battle::wallAt(Vec3 p) const {
-    for(const auto& b:buildings) if(!b.team && b.type==Structure::Wall &&
+    for(const auto& b:buildings) if(!b.team && b.type==wallFor(settings.doctrine[0]) &&
         b.pos.x==p.x && b.pos.z==p.z && b.hp>0) return b.id;
     return -1;
 }
@@ -55,7 +63,7 @@ WallPlan Battle::wallPlan(int anchor,Vec3 until) const {
         plan.issue="Invalid order";
         return plan;
     }
-    const auto type=Structure::Wall;
+    const auto type=wallFor(settings.doctrine[0]);
     const auto* b=building(anchor);
     const auto end=snapBuild(type,until);
     if(!b || b->team || b->type!=type || b->hp<=0) {
@@ -88,7 +96,7 @@ int Battle::extendWall(int anchor,Vec3 until) {
     auto plan=wallPlan(anchor,until);
     if(plan.issue) return -1;
     credits[0]-=plan.cost;
-    for(int i=0;i<plan.count;++i) place(Structure::Wall,0,plan.cells[i],false);
+    for(int i=0;i<plan.count;++i) place(wallFor(settings.doctrine[0]),0,plan.cells[i],false);
     buildGraph();
     return buildings.back().id;
 }

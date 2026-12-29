@@ -5,8 +5,18 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace tc {
+// Ownership follows a physical starting pad, even when F2 swaps two players.
+struct MapPiece {
+    int pad{};
+    bool unit{};
+    int kind{};
+    titan::Vec3 pos{};
+    bool operator==(const MapPiece&) const = default;
+};
+inline constexpr int maxMapPieces=256;
 // Metres in world X/Z. Named terrain templates pin coastlines, roads and lot IDs.
 // Store the whole authored layer, independent of an installation's user maps.
 struct SectorMap {
@@ -21,6 +31,11 @@ struct SectorMap {
     std::array<std::array<titan::Vec3,24>,2> ore{};
     std::array<std::array<bool,24>,2> rich{};
     std::bitset<std::tuple_size_v<titan::Layout>> altered;
+    std::vector<MapPiece> pieces;
+    bool visibleLot(int index) const;
+    bool depot(int index) const;
+    bool editableLot(int index) const;
+    bool accepts(const MapPiece& piece) const;
     bool operator==(const SectorMap&) const = default;
     bool valid() const;
     bool save(const std::filesystem::path&) const;

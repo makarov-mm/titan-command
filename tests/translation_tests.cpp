@@ -26,6 +26,22 @@ void checkDictionary() {
             const auto text = tr(key, Language(i));
             check(text.find_first_not_of(" \t\r\n") != text.npos, "Empty translation", key);
             check(Hud::supports(text), "Unsupported character", text);
+            check(text.find_first_of("\t\r\n")==text.npos && text.front()!=' ' && text.back()!=' ',
+                  "Unexpected whitespace", key);
+            // Gameplay quantities and key numbers must survive translation.
+            constexpr std::string_view digits="0123456789";
+            for(auto at=key.find_first_of(digits);at!=key.npos;) {
+                const auto end=key.find_first_not_of(digits,at);
+                const auto number=key.substr(at,end-at);
+                bool present=false;
+                for(auto start=text.find_first_of(digits);start!=text.npos;) {
+                    const auto stop=text.find_first_not_of(digits,start);
+                    if(text.substr(start,stop-start)==number) { present=true; break; }
+                    start=text.find_first_of(digits,stop);
+                }
+                check(present, "Quantity or key number changed in translation", text);
+                at=key.find_first_of(digits,end);
+            }
         }
     }
     for (int i = 0; i < int(Language::Count); ++i) {
@@ -41,6 +57,18 @@ void checkDictionary() {
     for (int i = 0; i < int(Structure::Count); ++i) requireKey(spec(Structure(i)).name);
     for (int i = 0; i <= int(Role::Custom); ++i) requireKey(spec(Role(i)).name);
     requireKey(spec(Design{}).name);
+    for(const auto* key:{"Field editor","Overview","Buildings","Units","Erase","Owner",
+            "Select a starting pad","Place on the battlefield","Click to remove an object",
+            "Map object limit reached","WASD to pan","Objects","Redo","Invalid position","Repair depot",
+            "T + LMB","Ctrl+Shift+RMB","Queued","Power balance","s","m"}) requireKey(key);
+    for(int i=1;i<int(Language::Count);++i) {
+        const auto lang=Language(i);
+        check(tr("T + LMB",lang).find("LMB")==std::string_view::npos &&
+              tr("Ctrl+Shift+RMB",lang).find("RMB")==std::string_view::npos,
+              "Help uses untranslated mouse buttons",languageName(lang));
+        check(tr("Repair pad",lang)!=tr("Repair depot",lang),
+              "Repair buildings must have distinct names",languageName(lang));
+    }
     for(const auto* key:{"Network","Network game","LAN games","Find LAN games","Host on LAN",
             "Host by IP","Ally connected","Ally left","Continue with AI","Leave match",
             "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket",
@@ -59,8 +87,8 @@ void checkDictionary() {
                      "Destroy all enemy headquarters.", "Defenses and captured buildings do not count.",
                      "Difficulty", "Easy", "Normal", "Hard", "Very Hard", "Unit voices (DE)",
                      "Deploy bunker", "Evacuate", "Garrison", "Civilian building", "Garrison full",
-                     "Right-click to garrison", "Holds 10 infantry", "Unload first", "Build near your base",
-                     "J  /  Permanent field bunker (6)",
+                     "Right-click to garrison", "Holds 5 infantry", "Unload first", "Build near your base",
+                     "J  /  Permanent field bunker (5)",
                      "Choose at least two teams.", "Use the same letter for allies.", "Choose your building",
                      "Sell", "Toggle building power", "Orders transfer or get refunded", "Half the value at current health",
                      "Ctrl + click to add or remove five", "Right-click to cancel", "Order limit reached",
@@ -71,7 +99,7 @@ void checkDictionary() {
                      "Under construction", "Full health", "No power demand",
                      "Game over", "Invalid order", "Insufficient credits", "Outside map", "Site blocked",
                      "Build near your base or a held drill", "Mineral field", "Drill site", "Requires barracks",
-                     "Requires factory", "Requires shipyard", "Requires helipad",
+                     "Requires factory", "Requires shipyard", "Requires helipad", "Requires headquarters",
                      "Build on land", "Place on the shoreline", "Keep the launch channel clear",
                      "Waiting for clear water", "Water route only", "Land route only", "No route",
                      "Land and water", "Build shipyards on the coast. Green markers show available sites.",
@@ -265,12 +293,12 @@ void checkText() {
         check(a.position.x==0 && a.position.y==0 && b.position.x==72 && b.position.y==72,
               "Portrait does not fill the purchase tile");
         const int x=int(a.uv.x*Atlas::width), y=int(a.uv.y*Atlas::height);
-        check(x>=0 && y>=1024 && x+142<=Atlas::width && y+142<=Atlas::height,
+        check(x>=0 && y>=1024 && x+130<=Atlas::width && y+130<=Atlas::height,
               "Purchase portrait outside atlas");
         const int tile=y*Atlas::width+x;
         check(std::find(tiles.begin(),tiles.end(),tile)==tiles.end(), "Duplicate purchase tile");
         tiles.push_back(tile);
-        check((atlas.pixels[tile+71*Atlas::width+71]>>24)==255, "Missing portrait");
+        check((atlas.pixels[tile+65*Atlas::width+65]>>24)==255, "Missing portrait");
         vertices.clear();
     };
     for(int i=0;i<int(Structure::Count);++i) {

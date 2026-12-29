@@ -39,6 +39,12 @@ void Battle::initWorks() {
             for(const auto& l:titan::coverFor(arena)) if(overlap(l.center,l.half.x+13,l.half.z+14)) free=false;
             for(const auto& r:relays) if(overlap(r.pos,34,34)) free=false;
             if(!free) continue;
+            for(const auto& b:buildings) if(b.type!=Structure::HQ || b.pos!=bases[b.team]) {
+                const auto radius=.5f*buildCell*footprint(b.type)+12;
+                if(overlap(b.pos,radius,radius)) {free=false;break;}
+            }
+            for(const auto& u:units) if(mobility(u)!=Mobility::Air && overlap(u.pos,9,9)) {free=false;break;}
+            if(!free) continue;
             for(const auto& ore:fields) if(overlap(ore.pos,13,13)) {free=false;break;}
             if(!free) continue;
             if(!passable(p+Vec3{22,0,0}) || !passable(p-Vec3{22,0,0}) ||

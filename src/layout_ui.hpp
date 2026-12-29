@@ -41,17 +41,38 @@ struct DesignCards {
 };
 
 inline constexpr int baseCards=int(Structure::Turret);
-inline constexpr std::array vehicleRoles{Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,
-    Role::FlameTank,Role::Artillery,Role::Bastion,Role::Strider,Role::Harvester,Role::RepairTruck,
-    Role::APC,Role::Minelayer,Role::Crawler,Role::BunkerTruck};
-inline constexpr std::array navalRoles{Role::Gunboat,Role::Corvette,Role::Submarine,Role::LandingCraft};
-inline constexpr std::array airRoles{Role::Helicopter,Role::Bomber,Role::Dropship,Role::Carrier};
-constexpr std::span<const Role> tabRoles(Tab tab) {
+constexpr Structure cardStructure(Tab tab,int i,Doctrine doctrine) {
+    if(tab==Tab::Base && i==baseCards) return factionBuilding(doctrine);
+    if(tab==Tab::Defense) {
+        const Structure types[]{Structure::Turret,Structure::Cannon,defenseFor(doctrine),Structure::FlameTurret,
+                                wallFor(doctrine),fortFor(doctrine),Structure::LaserTower};
+        return types[i];
+    }
+    return Structure(i);
+}
+constexpr Design cardDesign(Role role,Doctrine doctrine) {
+    return role==Role::Custom?signature(doctrine):Design{};
+}
+struct Roster {
+    std::array<Role,5> infantry;
+    std::array<Role,15> vehicles;
+    std::array<Role,4> naval,air;
+    constexpr explicit Roster(Doctrine side):
+        infantry{Role::Rifleman,heavyInfantry(side),Role::Engineer,Role::Medic,specialistBot(side)},
+        vehicles{Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,Role::FlameTank,Role::Artillery,
+                 deployableFor(side),Role::Strider,Role::Harvester,Role::RepairTruck,Role::APC,Role::Minelayer,
+                 Role::Crawler,Role::BunkerTruck,Role::Custom},
+        naval{Role::Gunboat,escortFor(side),Role::Submarine,Role::LandingCraft},
+        air{aircraftFor(side),Role::Bomber,Role::Dropship,Role::Carrier} {}
+};
+inline constexpr Roster rosters[]{Roster(Doctrine::Standard),Roster(Doctrine::Union),Roster(Doctrine::Caravan)};
+constexpr std::span<const Role> tabRoles(Tab tab,Doctrine d=Doctrine::Standard) {
+    const auto& roster=rosters[int(d)];
     switch(tab) {
-        case Tab::Infantry: return infantryRoles;
-        case Tab::Vehicles: return vehicleRoles;
-        case Tab::Naval: return navalRoles;
-        case Tab::Air: return airRoles;
+        case Tab::Infantry: return roster.infantry;
+        case Tab::Vehicles: return roster.vehicles;
+        case Tab::Naval: return roster.naval;
+        case Tab::Air: return roster.air;
         default: return {};
     }
 }
@@ -64,20 +85,22 @@ constexpr Tab productionTab(Structure type) {
         default: return Tab::Base;
     }
 }
-constexpr int cardCount(Tab tab) {
+constexpr int cardCount(Tab tab,Doctrine d=Doctrine::Standard) {
     switch(tab) {
-        case Tab::Base: return baseCards;
-        case Tab::Defense: return int(Structure::FieldBunker)-baseCards;
+        case Tab::Base: return baseCards+1;
+        case Tab::Defense: return d==Doctrine::Standard?7:6;
         case Tab::Designs: return plansPerPage;
         default: return int(tabRoles(tab).size());
     }
 }
 // Each preset must be available exactly once, independent of Role numbering.
 static_assert([] {
-    std::array<int,int(Role::Custom)> seen{};
-    for(int i=0;i<tabCount;++i)
-        for(Role r:tabRoles(Tab(i))) ++seen[int(r)];
-    for(int count:seen) if(count!=1) return false;
+    for(auto d:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        std::array<int,int(Role::Custom)+1> seen{};
+        for(int i=0;i<tabCount;++i)
+            for(Role r:tabRoles(Tab(i),d)) ++seen[int(r)];
+        for(int i=0;i<=int(Role::Custom);++i) if(seen[i]!=int(availableTo(d,Role(i)))) return false;
+    }
     return true;
 }());
 inline constexpr const char* difficulties[]={"Easy","Normal","Hard","Very Hard"};
@@ -101,7 +124,7 @@ enum Action { None, Block, Mini, ChooseMap, Help, Pause, Begin, AttackMove, Stop
               Change=30, DrillGo=40, Category=50, Card=60, Edit=86, Part=94, LanguageChoice=110,
               RepairTool=120, SellTool, PowerTool, SetupGame, StartMatch, CancelMatch, Fewer, More,
               Refit=129, Preset=130, VictoryBases=135, VictoryHQ, EditorOpen, MapLeft, MapRight, TeamChoice=140, Swatch=160,
-              NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
+              NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, WorkshopPreset=410, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
               NetworkSetup, LobbyBack, HostLan, BrowseLan, HostDirect, ConnectDirect, LobbyAddress, LobbyPort,
               LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, OpenChat=497, WeatherChoice, PageBack=448, PageForward, SwapStart=440 };
 // Pause actions keep the same slots in local and shared games. Use the
@@ -130,16 +153,18 @@ inline Skirmish formation(int index) {
     }
 }
 static_assert(maxPlayers==int(std::size(palette)));
-static_assert(FastForward<Change && Category+tabCount<=Card && Edit+plansPerPage<=Part && Part+13<=LanguageChoice && Swatch+maxPlayers*maxPlayers<=Group);
+static_assert(FastForward<Change && Category+tabCount<=Card && Edit+plansPerPage<=Part && Part+15<=LanguageChoice && Swatch+maxPlayers*maxPlayers<=Group);
 static_assert([] {
     for(int i=0;i<tabCount;++i) if(Card+cardCount(Tab(i))>Edit) return false;
     return true;
 }());
-inline int partsAvailable(Design d) {return d.platform?5:d.harvester?6:13;}
-inline Design changePart(Design d,int k) {
-    if(d.platform) {
+inline int partsAvailable(Design d) {return d.platform?5:d.harvester?6:15;}
+inline Design changePart(Design d,int k,Doctrine doctrine) {
+    if(k==13) d.drive=signature(doctrine).drive;
+    else if(k==14) d.roof=signature(doctrine).roof;
+    else if(d.platform) {
         if(k<2) d.drive=k;
-        else d.left=k-2;
+        else d.left=d.platform==1 && k==3?navalWeapon(doctrine):k-2;
     } else {
         if(k<4) d.drive=k;
         else if(k<6) d.hull=k-4;
@@ -153,13 +178,14 @@ inline constexpr float driveY=259.f, partPitch=78.f;
 struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
-    bool showSetup,platform,paused,showSpeed;
+    bool showSetup,platform,combat,paused,showSpeed;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
     explicit LayoutUI(const Client& c):w(c.camera.width/c.scale()),h(c.camera.height/c.scale()),s(c.scale()),
         side(w-330),mid(side/2),ws(w-493),tab(c.tab),
-        showSetup(c.staging && !c.tool && !c.buildingMode() && !c.attackMode),platform(c.draft.design.platform!=0) {
+        showSetup(c.staging && !c.tool && !c.buildingMode() && !c.attackMode),platform(c.draft.design.platform!=0),
+        combat(!platform && !c.draft.design.harvester) {
         paused=c.panel==Panel::Pause;
         showSpeed=c.speedAvailable();
         int row=0;
@@ -185,7 +211,7 @@ struct LayoutUI {
         for(int id:c.selected) if(const auto* u=c.battle.find(id);u && !u->team) {
             if(a==MineDrop && u->role==Role::Minelayer) return u;
             if(a==DeployHQ && deploymentType(u->role)!=Structure::Count) return u;
-            if(a==SiegeMode && u->role==Role::Bastion) return u;
+            if(a==SiegeMode && canEntrench(*u)) return u;
             if(a==Disembark && transportCapacity(u->role) && passengerCount(*u)) return u;
         }
         return nullptr;
@@ -310,11 +336,14 @@ struct LayoutUI {
             return {w/2+422+(a-Swatch)%maxPlayers*24.f,h/2-151+(a-Swatch)/maxPlayers*49.f,24,38};
         if(a>=DrillGo && a<DrillGo+drillCount)
             return {mid-22+46.f*((a-DrillGo)-(drillCount-1)*.5f),18,44,44};
-        if(a>=Part && a<Part+13) {
+        if(a>=WorkshopPreset && a<WorkshopPreset+3)
+            return {ws*.5f-365.f+(a-WorkshopPreset)*245.f,h-177,240,54};
+        if(a>=Part && a<Part+15) {
             const int k=a-Part;
-            const int row=platform?(k<2?0:1):k<4?0:k<10?k/2-1:4;
-            const int col=platform?(k<2?k:k-2):k<4?k:k<10?k%2:k-10;
-            const float cell=platform?(k<2?216.f:144.f):k<4?108.f:k<10?216.f:144.f;
+            const int row=platform?(k<2?0:1):k==13 || k<4?0:k<10?k/2-1:4;
+            const int col=platform?(k<2?k:k-2):k==13?4:k==14?3:k<4?k:k<10?k%2:k-10;
+            if(k==13 || k==14) return {ws+320,driveY+row*partPitch,138,43};
+            const float cell=platform?(k<2?216.f:144.f):row==0?(combat?72.f:108.f):row==4?96.f:216.f;
             return {ws+32+col*cell,driveY+row*partPitch,cell-6,43};
         }
         if(a>=LanguageChoice && a<LanguageChoice+int(Language::Count))

@@ -120,7 +120,7 @@ void ranks() {
 
 void weapons() {
     constexpr struct {Role role; Fx effect; int cooldown; float damage,wallDamage;} shots[]={
-        {Role::Tank,Fx::Cannon,75,100.f,100.f},
+        {Role::Tank,Fx::Cannon,65,100.f,100.f},
         {Role::Rifleman,Fx::Bullet,12,9.f,1.35f},
         {Role::Rocketeer,Fx::Rocket,90,108.f,108.f},
         {Role::GunnerBot,Fx::Bullet,15,22.f,3.3f},

@@ -142,6 +142,9 @@ void coastalMissiles() {
         check(b.togglePower(site.id),"switch off radar to power the battery");
     check(b.power[0]==b.demand[0],"coastal battery at exact power capacity");
     b.step();
+    check(battery.target==ship.id && battery.reload>0 && b.units[0].hp==ship.hp,
+          "battery launches immediately and damage waits for impact");
+    run(b,tickRate);
     check(battery.target==ship.id && b.units[0].hp==ship.hp-210,
           "coastal battery returns fire at maximum corvette standoff");
 }
@@ -223,7 +226,7 @@ void capacity() {
     check(b.embark({301,302,303,304,305,306},300) && !b.embark({307},300),"seat reservations");
     b.step();
     check(passengerCount(*b.find(300))==6 && b.find(307),"capacity enforcement");
-    check(b.unload({300}) && b.units.size()==8,"all seats empty after unload");
+    check(b.unload({300}) && b.units.size()==1+infantryCount && passengerCount(*b.find(300))==0,"all seats empty after unload");
     for(int i=1;i<=infantryCount;++i)
         check(b.find(300+i) && b.find(300+i)->role==infantryRoles[infantryCount-i],"retain passenger roles");
 }

@@ -32,8 +32,7 @@ int Battle::seats(int id) const {
                           int(lot.half.x*lot.half.z/85),4,10);
     }
     const auto* site=building(id);
-    return !site || site->progress<1 ? 0 : site->type==Structure::Bunker ? 10 :
-           site->type==Structure::FieldBunker ? 6 : 0;
+    return site && site->progress>=1 && bunker(site->type) ? 5 : 0;
 }
 
 int Battle::shelterOwner(int id) const {
@@ -225,7 +224,7 @@ void Battle::defendShelters() {
                 auto p=face(box,aim);
                 const auto d=distance(p,face({aim,half},p));
                 if(d>=best) return;
-                p.y=fort ? fort->pos.y+(fort->type==Structure::Bunker?4.65f:3.25f)
+                p.y=fort ? fort->pos.y+(spec(fort->type).half.y*2.f-.35f)
                          : levels.podium+levels.rise*(.58f+u.id%std::min(3,levels.floors));
                 if(!clearFire(p,aim,id,other)) return;
                 best=d;

@@ -148,6 +148,35 @@ void harvesterSource() {
           b.produce(Role::Harvester,0,truck,"Skimmer") &&
           b.building(factory)->queue.size()==2,"both stock and saved trucks use the Factory");
 }
+void aircraftPrices() {
+    auto b=yard();
+    const int pad=add(b,Structure::Helipad);
+    add(b,Structure::Power);
+    add(b,Structure::Repair);
+    add(b,Structure::Radar);
+    run(b,11*tickRate);
+    add(b,Structure::Tech);
+    run(b,16*tickRate);
+    check(b.carrierReady(0)==1,"one free carrier from the repair pad");
+    auto purchase=[&](Role role,int cost,int seconds,Design design={}) {
+        const auto card=design.platform?spec(design):spec(role);
+        const auto name=design.platform?"Flight":"";
+        check(card.cost==cost && card.buildTime==seconds,"aircraft price and production time");
+        b.credits[0]=cost-1;
+        check(!b.produce(role,0,design,name) && b.credits[0]==cost-1,"reject underfunded aircraft");
+        b.credits[0]=cost;
+        check(b.produce(role,0,design,name) && !b.credits[0],"pay exact aircraft price");
+        check(b.saleValue(pad)==spec(Structure::Helipad).cost/2+cost,"helipad sale includes paid aircraft");
+        check(b.cancelOrder(role,design,name) && b.credits[0]==cost,"refund exact aircraft price");
+    };
+    purchase(Role::Helicopter,310,9);
+    purchase(Role::Bomber,600,16);
+    purchase(Role::Dropship,460,14);
+    purchase(Role::Carrier,520,15);
+    constexpr int prices[2][3]={{310,400,470},{440,530,600}};
+    for(int frame:{0,1}) for(int module:{0,1,2})
+        purchase(Role::Helicopter,prices[frame][module],9+4*frame+(module?3:0),{frame,0,module,0,0,false,2});
+}
 void upgrades() {
     auto b=yard();
     check(footprint(Structure::Tech)==3 && !b.produce(Role::Bastion),"advanced tank locked");
@@ -182,6 +211,7 @@ int main() {
     plantChanges();
     capture();
     harvesterSource();
+    aircraftPrices();
     upgrades();
     std::puts("Parallel production, transfers, lab gating and storage passed.");
 }

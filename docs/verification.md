@@ -2,6 +2,53 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Faction arsenals and bilingual catalog
+
+The Windows x64 Release build passed all 39 CPU suites via `tests.bat` in 172.49 seconds. The final change to the deployed radar and missile labels only touched the HUD and translations. The automated coverage includes the following scenarios.
+
+* [Combat](../tests/battle_tests.cpp) and [coastal defense](../tests/special_tests.cpp) check that homing missiles track contacts, deal damage after flight and return fire at maximum range. The AI battle test plays through all twelve full-size sectors. A [Wind Cape regression](../tests/navigation_tests.cpp) checks hull clearance at an obstacle boundary during sideways movement.
+* [Strategy](../tests/strategy_tests.cpp) exercises direct orders, separate leg and naval module restrictions, saved designs, production from four factories, faction bunkers, laser fire, weapon intervals, Atlas rearming and Surveyor sight.
+* [Saves](../tests/archive_tests.cpp) return surplus infantry from older bunkers to open ground and refund incompatible production jobs. [Map loading](../tests/map_tests.cpp) and the [editor](../tests/editor_tests.cpp) check older building coordinates and faction equipment on reassigned starting pads.
+* [Network orders](../tests/net_orders_tests.cpp) cover fortifications and Grenadier production. Three process tests passed using protocol 15 on Windows loopback. They ran a duel, four clients with four computer players and eight clients. Physical LAN and mixed-platform sessions were outside the run.
+* All 14 shader modules passed `spirv-val --target-env vulkan1.3`. Vulkan presentation, Workshop, production, field editor, fleet and lobby checks passed on a GeForce RTX 4060 Laptop GPU with the Khronos validation layer and synchronization checks enabled.
+* The [catalog](catalog.html) contains 75 field entries and 33 individual Workshop parts across 13 tables. Chrome decoded 108 images offline. Checks included Russian search, faction filters, price sorting, expanded images and widths from 320 to 3440 pixels. All entries remain available without JavaScript.
+
+The [arsenal comparison](../preview/Arsenals.png) uses in-engine models from the illustrated catalog. The position and time of the three base defense scenes are staged for comparison. The Windows build was verified locally. macOS was not built in this run.
+
+## Earlier illustrated catalog checks
+
+The Windows x64 Release build passed all 39 CPU suites in 134.61 seconds. Four targeted Vulkan checks (presentation, Workshop, production sidebar and lobby) passed with validation enabled in 22.91 seconds. The 1920 × 1080 Workshop capture matched the reference image byte for byte after sharing the portrait rasterizer with the [catalog](catalog.html).
+
+Chrome decoded all 371 embedded images in 11 tables. Offline checks covered the 63 field entries, 308 Workshop designs, faction filtering, search, price sorting, image inspection and layouts from 320 to 3440 pixels wide. All rows remained available with JavaScript disabled. The catalog check rejected separate copies with a changed HQ price, an obsolete artwork revision or an invalid JPEG prefix. macOS generation was not tested in this run.
+
+## Faction equipment
+
+On Windows x64, all 38 Release suites passed via `tests.bat` with six CTest workers in 150.78 seconds. All 39 extended checks passed in 334.10 seconds. After the final coverage circle and end-of-battle changes, Vulkan presentation, Workshop, production sidebar and lobby captures passed again in 17.51 seconds on the GeForce RTX 4060 Laptop GPU with Khronos validation and synchronization checks enabled. No validation errors or synchronization hazards were reported. All 14 shader modules passed `spirv-val --target-env vulkan1.3`.
+
+* [Strategy](../tests/strategy_tests.cpp) exercises separate drive and roof unlocks, production after power is restored, allied fire correction, armor with and without a forge, repairs and a single payment for two cranes near one wreck. [Model tests](../tests/model_tests.cpp) check 288 distinct assemblies at both detail levels for all eight player colors, including intermediate and deployed poses where applicable. The [gallery](factions.md) shows the buildings and vehicles.
+* [Network orders](../tests/net_orders_tests.cpp) compare buildings, charges and mixed queues for all three factions on the two simulations. The first run used an obstructed test plot. The test now locates a legal plot before issuing an order. The extended process tests exercised protocol 14 in a duel, co-op, a four-client room with four bots and an eight-client room on Windows loopback. Physical LAN, cross-platform matches and a macOS build were outside this run.
+* The translation suite checked 588 keys across seven languages, including UTF-8 and font coverage. The archive suite restored faction wrecks, service effects and the reserved empty structure code.
+* A separate simulation rotated three Hard, Balanced commanders through the starting positions on Pier 07. Each of the three runs lasted ten minutes of game time. All nine commanders completed their faction facility. Across the three runs the AI produced seven Kestrels, two Ramparts and eight Wayfarers. Each special ability was observed at least once. These short runs establish that the AI can use the equipment. They do not measure win rates.
+
+## Audit R6
+
+The Windows x64 Release build passed **77/77 checks** across two runs. `tests.bat` ran 38 CPU suites in 195.77 seconds with six workers. A second configuration ran 39 presentation, graphics and network checks in 292.62 seconds. The skirmish suite passed again with a new scenario where only the Shipyard and Power plant survive. Both Hard and Very Hard paid for a Submarine. The [R6 report](audit-r6.md) includes the four resolutions, controlled tank duels and a separate visibility benchmark.
+
+* [Network play](operations.md#protocol-and-tests) used match protocol 13 and discovery format 3. Two game processes tested a duel with pause, chat and reconnection, then a 2v2 match with two AI slots. Three clients tested a host leaving. The headless tests ran four clients with four bots and eight clients with no bots. The host dropped its socket at tick 181. The surviving peers confirmed seat 1 as successor, verified control and orders after migration and agreed on a scripted result at tick 302. These tests used loopback on a single Windows computer. They do not measure physical LAN, VPN or cross-platform behavior.
+* The [map editor](map-editor.md) has both an [overview](../preview/Editor.png) and a [field view](../preview/FieldEditor.png). The editor and archive suites exercise brush input, default and custom starts, invalid placements, saved objects, restored map titles and replay exit.
+* All 14 SPIR-V modules passed `spirv-val --target-env vulkan1.3`. With Khronos validation and synchronization checks enabled on the NVIDIA GeForce RTX 4060 Laptop GPU, the Vulkan resize test and three captures (field editor, production sidebar and network lobby) passed in 19.85 seconds. The logs showed no Vulkan validation errors or synchronization hazards.
+* The translation suite checked 568 keys in seven languages, including whitespace, numeric values and font coverage. Mouse shortcuts and the terms for repair depots and repair pads have additional checks. This is automated coverage and spot inspection of rendered screens. A native-speaker review of every string remains open.
+
+## HQ recovery and aircraft prices
+
+The Windows x64 Release build passed all 38 suites in 358.10 seconds with six CTest workers. Both computer commanders played to a result on each of the twelve full-size landscapes. The skirmish suite also passed a separate rerun with the additional check for a second payment after the first crawler is destroyed.
+
+The [skirmish suite](../tests/skirmish_tests.cpp) leaves the computer with a Factory and 1,450 credits on each difficulty. It checks that construction is locked until a paid crawler leaves the Factory, drives to an open site and deploys. The damaged vehicle carries its health into the new HQ and the remaining 400 credits pay for a Refinery. Other cases cover saving drill income, reusing a prepaid crawler without discarding earlier work, losing the Factory after launch, an interrupted wall extension, an unfinished second HQ, allied ownership and Engineer capture.
+
+A separate simulation let a Hard opponent build a Factory on each of the 14 stock maps, destroyed its HQ and set its balance to 3,000 credits. Recovery took 36–40 seconds of game time with no duplicate crawlers. On Pier 07, destroying the first crawler at launch forced a second order. The new HQ deployed after 68 seconds in total.
+
+The [production suite](../tests/production_tests.cpp) checks prices, construction times, insufficient funds, exact payments, cancellation and Helipad sale refunds for four stock aircraft and six Workshop configurations. It also checks the free Carrier. Match protocol 12 introduced those rules. See the [current protocol](operations.md#protocol-and-tests).
+
 ## Terrain and deployment
 
 The Windows x64 Release build passed **75/75 checks**. `tests.bat` ran all 38 CPU suites in 242.52 seconds. The 37 additional graphics, presentation and multiplayer tests passed in 223.71 seconds, including the eight-process network game. All 14 shader modules passed `spirv-val --target-env vulkan1.3`. With Khronos validation and synchronization checks enabled, `vk_present`, `lobby_view`, `setup`, `capture_flooded` and `capture_breadbasket` passed again on a GeForce RTX 4060 Laptop GPU with ray tracing. The logs contained no validation diagnostics. The 223 entries in the portable Windows ZIP matched the staged files, including all [fourteen maps](../assets/maps). A fresh extraction ran the Autumn Frontier setup screen with snow selected and an Archipelago match with dynamic weather.
@@ -12,7 +59,7 @@ The [weather suite](../tests/weather_tests.cpp) samples ten simulated minutes pe
 
 The [skirmish suite](../tests/skirmish_tests.cpp) exercises all 56 ordered pairs of duel starts on an eight-pad layout and every pair on both small layouts. The [editor suite](../tests/editor_tests.cpp) selects numbered markers, swaps occupied starts, moves a player to a vacant pad, changes color independently and checks the actual HQ positions. It also checks the camera and mobility boundaries on [Knife Pass](../preview/KnifePass.png) and [Fern Basin](../preview/FernBasin.png).
 
-The [pause controls](operations.md#shared-pause-and-chat) have six slots on both clients. An automated two-window check exercised a guest pause, chat, the host's blocked resume and the guest's successful resume. Network checks use protocol **10** and discovery format **3** over loopback on a single Windows PC. Physical LANs, VPN routing, macOS and mixed-platform sessions were outside this run.
+The [pause controls](operations.md#shared-pause-and-chat) have six slots on both clients. An automated two-window check exercised a guest pause, chat, the host's blocked resume and the guest's successful resume. That earlier run used match protocol **10** and discovery format **3** over loopback on a single Windows PC. Physical LANs, VPN routing, macOS and mixed-platform sessions were outside this run.
 
 ## Network play and map selection
 
@@ -54,7 +101,7 @@ The Windows x64 Release build passed **69/69 tests** with three CTest workers in
 * [In-process tests](../tests/network8_tests.cpp) covered five consecutive host changes, an interleaved roster, reconnection to a promoted host, active AI construction by the former host's army and automatic local continuation for the final guest. When the old host broadcast a purchase to only part of the room, both the lagging-successor and lagging-guest cases charged the purchase once and preserved the next queued order.
 * [Three hidden DX11 clients](../tests/duel_process.ps1) ran a match on Pier 07. The host exited through the pause menu. Both survivors checked colors, controllers and new tank orders. The same test passed from the extracted portable ZIP. All 216 archive entries matched the staged files. [New host](../preview/NewHost.png) · [Other player](../preview/HostChange.png)
 
-These probes used loopback on a single Windows computer. Physical LANs, private VPNs, macOS and mixed-platform play remain unverified. That run used match protocol 6. The current build uses protocol 9. Host migration still requires direct TCP connectivity between the remaining players. See [host migration](operations.md#automatic-host-migration).
+These probes used loopback on a single Windows computer. Physical LANs, private VPNs, macOS and mixed-platform play remain unverified. That run used match protocol 6. See the [current match protocol](operations.md#protocol-and-tests). Host migration still requires direct TCP connectivity between the remaining players. See [host migration](operations.md#automatic-host-migration).
 
 ## Eight-player network matches
 
@@ -172,29 +219,29 @@ The initial tests of these changes ran on Linux without a GPU. The Windows execu
 
 | Test group | Tests | Coverage |
 |---|---:|---|
-| Battle | 1 | Construction health for 13 base buildings and four defenses, production of 96 combat designs, modular ships and aircraft, bomber returns, loss and restoration of technology, 60 infantry orders across two batches, construction near controlled and contested drills, power, repairs, mining, long-distance attacks and headquarters victories. Both AI players deployed boats on every map. All four defenses fired at normal and reduced power. Tests cover damage, tracking, blocked shots, range limits, target priorities, fitted anti-air weapons, rejection of airborne targets by ineligible weapons and mixed-group attack orders. |
+| Battle | 1 | Construction health for 16 base buildings and four defenses, production of 96 shared combat designs, modular ships and aircraft, bomber returns, loss and restoration of technology, 60 infantry orders across two batches, construction near controlled and contested drills, power, repairs, mining, long-distance attacks and headquarters victories. Both AI players deployed boats on every map. All four defenses fired at normal and reduced power. Tests cover damage, tracking, blocked shots, range limits, target priorities, fitted anti-air weapons, rejection of airborne targets by ineligible weapons and mixed-group attack orders. |
 | Traffic | 1 | Five Harvesters at one Refinery, factory exits, shared destinations, opposing columns, uphill Bastion shots, hidden submarines in a launch lane, HP on HQ deployment and depot capture after elimination. |
 | Frontier | 1 | Atomic seven-segment walls, site rejection, breached lanes, replacing the main Headquarters, Medic pursuit and mine timing. |
 | Rally points | 1 | Independent launches, late changes, interrupted travel, different chassis, land and sea validation, air travel, included and paid Harvesters, map and world input, manual flag removal and automatic retirement of a Refinery flag. |
 | New orders | 1 | Production cards, wall anchoring, order cancellation, mines, remote deployment and control groups at 960 × 540, 1920 × 1080 and 3440 × 1440. |
 | Veterancy | 1 | Actual hostile damage, proportional credit, weapons, wall armor, refits and delayed hits after boarding. |
 | Weather | 1 | Ten simulated minutes per sector, wind, wet ground, tracks, fog and pause. |
-| Deployment | 1 | Six arenas at each count from two through eight. Dry yards, routes, working berths, resource cells and opening deliveries with all eight commanders present. |
-| Skirmish | 1 | Separate queues and economies, allied targeting and shell immunity, shared capture, both victory rules, simultaneous losses with garrisons and nested passengers, ally survival, takeover by autopilot, disabled producers, paid repair and refunds. |
-| Strategy | 1 | Individual AI settings, distinct build and attack patterns, lost mining capacity, Factory construction, occupied and reserved houses, garrison evacuation, mixed queues, refunds, refits and control of field depots. |
-| City | 1 | Destructible cover, projectile clearance, visible facades under jamming, crowded emergency exits, rubble, interrupted Engineer work and routes before and after repair on all six maps. |
+| Deployment | 1 | Twelve full-size landscapes at each player count from two through eight. Dry yards, routes, working berths, resource cells and opening deliveries with all eight commanders present. |
+| Skirmish | 1 | Separate queues and economies, allied targeting and shell immunity, shared capture, both victory rules, simultaneous losses with garrisons and nested passengers, ally survival, takeover by autopilot, disabled producers, paid repair, refunds and computer HQ recovery. |
+| Strategy | 1 | Faction technologies, artillery designation, anchoring, recovery and salvage, individual AI settings, distinct build and attack patterns, lost mining capacity, Factory construction, occupied and reserved houses, garrison evacuation, mixed queues, refunds, refits and control of field depots. |
+| City | 1 | Destructible cover, projectile clearance, visible facades under jamming, crowded emergency exits, rubble, interrupted Engineer work and routes before and after repair on all twelve full-size landscapes. |
 | Vision | 1 | Allied sight, immediate drill coverage, hostile jamming across a captured sector, terrain fade, interference from buildings, vehicles and ships, brownouts, reacquisition, hidden orders, remembered ore, sparse margins, rich cargo and partial payments. |
-| Logistics | 1 | New Refinery deliveries for both sides on six maps, blocked bays, AI recovery, passable mineral cells, the full delivery cycle, a three-truck queue over four minutes on each map, a one-cell traffic lane, all eight Harvester designs, field repair rates, interrupted and successful capture, service consumption, flame damage and wreck identity. |
-| Production | 1 | Simultaneous launches on six order types, idle-line transfers, single refunds, Technology center footprint and power gating, Silo fill levels. |
+| Logistics | 1 | New Refinery deliveries for both sides on twelve full-size landscapes, blocked bays, AI recovery, passable mineral cells, the full delivery cycle, a three-truck queue over four minutes on each map, a one-cell traffic lane, all eight Harvester designs, field repair rates, interrupted and successful capture, service consumption, flame damage and wreck identity. |
+| Production | 1 | Simultaneous launches on six order types, idle-line transfers, aircraft prices and refunds, Technology center footprint and power gating, Silo fill levels. |
 | Rescue | 1 | Six-vehicle queues on each map, one bay at a time, interrupted service, replacement allowance, additional purchases, multiple pads, holding, destroyed pads and emergency landing. |
 | Special | 1 | Hidden targets, sonar sharing, coastal defenses, three troop transports, blocked landings, passengers lost with their transport, siege timing, minimum range and computer control. |
 | Effects | 1 | Dust vertex and history bounds, retirement of wrecks and casualties, tread transfer, impacts and reset. |
 | Navigation | 1 | Both starting ports on every map, off-map orders, valid and invalid yards, ship orientation, blocked exits, fleet routing, island detours, shore attacks and hovercraft crossings. |
-| Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
+| Camera | 1 | 261,360 camera rays across twelve full-size landscapes, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
 | Input | 1 | Single and multiple Harvesters across four chassis, reversed and mixed boxes, support units, Shift, control groups, Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work, bunker repairs, minimap movement past garrisons and explicit demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
-| Map editor | 1 | Stock sectors, serialized user layouts, validation, undo, save, reload, discard, deployment and restart. |
-| Translations | 1 | 524 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
-| Models | 1 | Structure and bunker previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
+| Map editor | 1 | All 14 layouts, fixed depots and crossings, default ore layer, field brushes, owners, undo and redo, map versions 1–3, validation, save, reload, deployment and restart. |
+| Translations | 1 | 613 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Models | 1 | Structure and bunker previews, eight player colors, oriented docks, defense muzzle alignment and recoil, 288 ground combat designs and deployment poses, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
 | Menu | 1 | Main menu, Workshop, controls, 13 Windows settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
 | Audio | 1 | All 29 effect cues, machinery recordings, facade returns, both playlists, 173 German voice clips, role mapping, command and status timing, bank validation, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
 | Weapon recordings | 1 | Edited field recordings, cue selection and WAV overrides. |
@@ -203,14 +250,15 @@ The initial tests of these changes ran on Linux without a GPU. The Windows execu
 | Archives | 1 | Checkpoint round trips, interrupted recording, replay controls, damaged data and the return to live play. |
 | Direct play | 4 | TCP transport, command encoding, malformed messages, ownership, synchronization through repeated outages, AI takeover, a complete two-client battle and divergence detection. |
 | Network setup and co-op | 4 | LAN discovery and expiry, seat configuration, both early-start options, concurrent orders, recovery, player colors, shared sensors, AI activity, observer vision, elimination and alliance victory. |
-| Eight separate clients | 1 | Eight headless processes verify unique seats, an abrupt host loss, the new host, AI ownership and post-migration orders before scripted HQ destruction. |
+| Headless rooms | 2 | Eight clients or four clients with four bots verify unique seats, an abrupt host loss, the new host, AI ownership and post-migration orders before scripted HQ destruction. |
 | Host migration in three windows | 1 | A menu exit, automatic election in two surviving DX11 processes, preserved seat colors and new orders for both players. |
 | Two-process presentation | 2 | Direct duel and 2v2 co-op via loopback discovery. Hidden DX11 windows, minimized guest, forced connection loss, order and credit reconciliation, guest departure and AI handover. |
-| Compatibility | 1 | Adapter classification, all seven preset mappings, ray tracing and fullscreen defaults, fallback order, renderer isolation, edge scrolling and software pointer geometry at 960 × 540, 1920 × 1080 and 3440 × 1369. Six 90-second exhibition battles. |
+| Catalog | 1 | [Standalone HTML](catalog.html) with the full roster, map objectives and individual Workshop components in English and Russian. Checks statistics, requirements, image slots and the artwork source revision. |
+| Compatibility | 1 | Adapter classification, all seven preset mappings, ray tracing and fullscreen defaults, fallback order, renderer isolation, edge scrolling and software pointer geometry at 960 × 540, 1920 × 1080 and 3440 × 1369. Twelve 90-second exhibition battles. |
 | Presentation | 8 | Hidden windows with audio muted and resize requested halfway through. Automatic selection (60 frames), DX11, OpenGL, DX12 and Vulkan (30 each), DX11 Lite (24), WARP (12) and Safe mode with simulated hardware failure (8). |
-| Interface and fleet | 8 | English title, Russian settings and map editor, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
+| Interface and fleet | 9 | English title and field editor, Russian settings and map overview, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
 | Match setup | 5 | Network panel, eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
-| Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
+| Arenas | 12 | One offscreen capture per full-size landscape after 610 simulated ticks, using automatic renderer selection. |
 
 ## Original Windows release 0.13.1
 

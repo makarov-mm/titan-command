@@ -20,7 +20,21 @@ Use the double arrows below the preview or **Ctrl+Left / Right** to turn the pag
 | 2 | Drills | Move the five lettered income objectives. The game recalculates sensor sectors from the new positions. |
 | 3 | Minerals | Move one of the deposit centers for the chosen layer. The simulation grows each patch into available ground cells at deployment. |
 | 4 | Rich minerals | Click a deposit to switch between ordinary ore and high-value ore. Purple rings mark rich fields. |
-| 5 | City blocks | Click a light building to switch between an intact structure and rubble. Click either end of a bridge to switch between a broken crossing and an open one. Red marks changed sites. |
+| 5 | City blocks | Switch a residential building between an intact structure and rubble. Click either end of a bridge to change the whole crossing. Green crosses identify fixed repair depots. |
+| 6 or Tab | Field editor | Switch to the actual battlefield and place forces for the selected layout. |
+
+## Field view
+
+![Pier 07 with the building palette open](../preview/FieldEditor.png)
+
+The editor renders a separate, frozen deployment with full sight. The current battle stays untouched. **WASD** or the arrow keys pan, **Shift** speeds up panning, **Q / E** rotate the view and a click on the minimap moves the camera. The line around a compact sector marks its playable edge.
+
+1. Click a colored commander number to choose an owner and center on that commander's base. The number keys change owner without moving the camera.
+2. Select **Buildings** or **Units**. The palette contains 18 building slots and 26 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Keep clear of the starting force and reserve room for production exits.
+3. Right-click a placed object or drag with **Erase**. This only removes additions. The standard opening force stays in place. **Map editor** in the sidebar switches to the five layout tools above. Right-click cancels a marker move.
+4. **Ctrl+Z** undoes a stroke and **Ctrl+Y** restores it. Both views share the same 64-edit history. **Tab** or **Overview** returns to the layout. Use **Ctrl+S** or the save button to return to setup with your map selected.
+
+A map can hold up to 256 additions. Each belongs to a physical starting pad. If two players trade starts, they also trade the forces assigned to those pads. The bot, heavy infantry, deployable vehicle, escort, light gunship, anti-air battery, bunker and wall slots follow the faction occupying that pad. For example, a Corvette slot becomes a Gatling boat for Union or a Flak boat for Caravan. Bunkers from older maps occupy one of their former four cells. A vacant pad keeps its entries in the file. The field view shows a dash at each inactive placement and the match skips them. Pick the roster and starts in setup before editing. The **1 vs 1** layer previews the default pair even when a custom pairing is active in setup.
 
 The editor keeps each landscape's elevation, coast, roads, fixed lot footprints and decorative geometry. These tools change the playable layout inside a template. Freehand terrain sculpting, arbitrary mesh placement and mission triggers are outside the scope of this editor. The checks reject water starts, overlapping pads and many blocked placements. Playtest income, path lengths and room to expand for every intended team size.
 
@@ -57,6 +71,17 @@ X and Z are in metres, within ±600. Z increases southward.
 ### Compact landscapes
 
 [Knife Pass](../assets/maps/cut.tcmap) begins with `TCMAP 2 canyon` and uses `capacity 2` after the name. [Fern Basin](../assets/maps/basin.tcmap) uses `TCMAP 2 jungle` and `capacity 4`. Coordinates are limited to ±300 and ±400 metres respectively. Each file has one `start X Z` record per pad, followed by five `drill X Z` records and either eight or twelve `ore X Z R` records. The first two starts form the default duel pair. In a four-person game the first and third starts face the second and fourth starts. The optional `alter` records and final `end` use the same syntax as the larger maps.
+
+### Maps with authored forces
+
+The editor writes version 3 when at least one unit or building has been placed. Use `TCMAP 3 pier`, then the name and a required `capacity 0` for full size, `capacity 2` for Knife Pass or `capacity 4` for Fern Basin. Keep the corresponding layout records above. Insert the following optional records after the last `alter` and before `end`.
+
+| Record | Meaning |
+|---|---|
+| `building PAD KIND X Z` | Place a completed structure. For example, kind 1 is a Power plant. |
+| `unit PAD KIND X Z` | Deploy a stock unit. Kind 4 is a Rifleman and kind 21 is a Line tank. |
+
+PAD is a one-based physical pad ID. The compact layouts use IDs 1 and 5, followed by 2 and 6 for four starts. KIND is the zero-based value of [Structure or Role](../src/battle.hpp). Preserve the numeric order of these catalogs. Shipyards, deployed Field bunkers, automatic Carriers and custom Workshop designs are excluded. Positions use the construction grid. Units and odd-width footprints center on multiples of 10 m. Even-width footprints shift both coordinates by 5 m. Validation checks the whole layout including inactive placements. The 16 KiB file limit still applies. Removing the last authored object returns the map to version 1 or 2.
 
 ### Compatibility
 

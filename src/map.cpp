@@ -1,10 +1,11 @@
-#include "battle.hpp"
+#include "map_roster.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <span>
 
 namespace tc {
 namespace fs=std::filesystem;
@@ -17,6 +18,85 @@ bool goodName(std::string_view s) {
     if(s.size()>88 || s.find_first_not_of(' ')==s.npos) return false;
     return std::none_of(s.begin(),s.end(),[](unsigned char c){ return c<32 || c==127; });
 }
+}
+
+bool SectorMap::visibleLot(int index) const {
+    const auto& lots=titan::coverFor(arena);
+    const auto limit=sectorLimit(compact);
+    const auto insideLot=[&](int i) {
+        if(i<0 || i>=int(lots.size())) return false;
+        const auto& b=lots[i];
+        return std::abs(b.center.x)+b.half.x<=limit && std::abs(b.center.z)+b.half.z<=limit;
+    };
+    if(!insideLot(index)) return false;
+    using enum titan::CoverKind;
+    if(lots[index].kind==WestApproach) return insideLot(index+1) && lots[index+1].kind==EastApproach;
+    if(lots[index].kind==EastApproach) return insideLot(index-1) && lots[index-1].kind==WestApproach;
+    return true;
+}
+bool SectorMap::editableLot(int index) const {
+    if(!visibleLot(index) || depot(index)) return false;
+    const auto kind=titan::coverFor(arena)[index].kind;
+    return kind==titan::CoverKind::Tenement || kind==titan::CoverKind::WestApproach;
+}
+
+namespace {
+float halfSize(const MapPiece& v) {
+    if(!v.unit) return .5f*buildCell*footprint(Structure(v.kind));
+    return producer(Role(v.kind))==Structure::Shipyard?5.8f:unitRadius;
+}
+bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece> earlier) {
+    if(v.pad<0 || v.pad>=maxPlayers || !m.hasPad(v.pad) || !inside(v.pos) || v.kind<0) return false;
+    if(v.unit) {
+        if(v.kind>=int(Role::Custom) || v.kind==int(Role::Carrier)) return false;
+    } else if(v.kind>=int(Structure::FieldBunker) || v.kind==int(Structure::Shipyard)) return false;
+    const auto p=v.pos;
+    const float h=halfSize(v);
+    if(!same(p,snapBuild(v.unit?Structure::Silo:Structure(v.kind),p)) ||
+       std::max(std::abs(p.x),std::abs(p.z))+h>sectorLimit(m.compact)) return false;
+    const bool air=v.unit && producer(Role(v.kind))==Structure::Helipad;
+    const bool ship=v.unit && producer(Role(v.kind))==Structure::Shipyard;
+    const auto overlaps=[&](Vec3 q,float x,float z) {
+        return std::abs(p.x-q.x)<x+h && std::abs(p.z-q.z)<z+h;
+    };
+    for(const auto& item:earlier) {
+        const auto w=halfSize(item);
+        if(overlaps(item.pos,w,w)) return false;
+        if(!item.unit && item.kind==int(Structure::Refinery) &&
+           overlaps(item.pos+Vec3{0,0,13},unitRadius,unitRadius)) return false;
+        if(!v.unit && v.kind==int(Structure::Refinery) &&
+           std::abs(p.x-item.pos.x)<w+unitRadius && std::abs(p.z+13-item.pos.z)<w+unitRadius) return false;
+    }
+    for(int i=0;i<maxPlayers;++i) if(m.hasPad(i)) {
+        const auto home=m.starts[i];
+        if(overlaps(home,15,15) || overlaps(home+Vec3{0,0,home.z<0?30.f:-30.f},17,13)) return false;
+    }
+    if(air) return true;
+    const auto depth=waterDepth(m.arena,p);
+    if(ship?depth<h:depth>-(v.unit?h:1.42f*h)) return false;
+    if(titan::touchesCliff(m.arena,p,{h,0,h})) return false;
+    if(!v.unit) {
+        const float y=titan::groundHeight(m.arena,p);
+        for(float dx:{-h,h}) for(float dz:{-h,h})
+            if(std::abs(titan::groundHeight(m.arena,p+Vec3{dx,0,dz})-y)>3.f) return false;
+        if(v.kind==int(Structure::Refinery)) {
+            const auto dock=p+Vec3{0,0,13};
+            if(dock.z+unitRadius>sectorLimit(m.compact) || waterDepth(m.arena,dock)>-unitRadius ||
+               titan::touchesCliff(m.arena,dock,{unitRadius,0,unitRadius})) return false;
+            for(const auto& b:titan::coverFor(m.arena))
+                if(std::abs(b.center.x-dock.x)<b.half.x+unitRadius &&
+                   std::abs(b.center.z-dock.z)<b.half.z+unitRadius) return false;
+        }
+    }
+    for(const auto& b:titan::coverFor(m.arena)) if(overlaps(b.center,b.half.x,b.half.z)) return false;
+    for(const auto drill:m.drills) if(overlaps(drill,6,6)) return false;
+    if(!v.unit) for(int layer=0;layer<(m.compact?1:2);++layer)
+        for(int i=0;i<m.deposits();++i) if(overlaps(m.ore[layer][i],5,5)) return false;
+    return true;
+}
+}
+bool SectorMap::accepts(const MapPiece& piece) const {
+    return pieces.size()<maxMapPieces && acceptsPiece(*this,piece,pieces);
 }
 
 bool SectorMap::valid() const {
@@ -58,11 +138,10 @@ bool SectorMap::valid() const {
         for(int j=0;j<deposits();++j) if(i!=j && length(p-ore[l][j])<40) return false;
         for(int j=0;j<maxPlayers;++j) if(hasPad(j) && length(starts[j]-p)<36) return false;
     }
-    for(size_t i=0;i<lots.size();++i) if(altered[i]) {
-        if(lots[i].kind==titan::CoverKind::Tenement) continue;
-        if(lots[i].kind!=titan::CoverKind::WestApproach || i+1==lots.size() ||
-           lots[i+1].kind!=titan::CoverKind::EastApproach) return false;
-    }
+    for(int i=0;i<int(lots.size());++i) if(altered[i] && !editableLot(i)) return false;
+    if(pieces.size()>maxMapPieces) return false;
+    for(size_t i=0;i<pieces.size();++i)
+        if(!acceptsPiece(*this,pieces[i],std::span{pieces}.first(i))) return false;
     return true;
 }
 
@@ -70,8 +149,8 @@ bool SectorMap::save(const fs::path& path) const {
     if(!valid()) return false;
     std::ofstream out(path,std::ios::binary);
     out.imbue(std::locale::classic());
-    out<<std::setprecision(9)<<(compact?"TCMAP 2 ":"TCMAP 1 ")<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
-    if(compact) out<<"capacity "<<compact<<"\n";
+    out<<std::setprecision(9)<<(!pieces.empty()?"TCMAP 3 ":compact?"TCMAP 2 ":"TCMAP 1 ")<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
+    if(compact || !pieces.empty()) out<<"capacity "<<compact<<"\n";
     for(int i=0;i<capacity();++i) {
         const auto p=starts[compact?compactPads[i]:i];
         out<<"start "<<p.x<<" "<<p.z<<"\n";
@@ -80,6 +159,8 @@ bool SectorMap::save(const fs::path& path) const {
     for(int l=0;l<(compact?1:2);++l) for(int i=0;i<deposits();i++)
         out<<(compact?"ore ":l?"squad ":"duel ")<<ore[l][i].x<<" "<<ore[l][i].z<<" "<<rich[l][i]<<"\n";
     for(size_t i=0;i<altered.size();++i) if(altered[i]) out<<"alter "<<i<<"\n";
+    for(const auto& v:pieces)
+        out<<(v.unit?"unit ":"building ")<<v.pad+1<<' '<<v.kind<<' '<<v.pos.x<<' '<<v.pos.z<<"\n";
     out<<"end\n";
     out.close();
     return bool(out);
@@ -97,7 +178,7 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
     SectorMap result;
     std::string kind,sector;
     int version;
-    if(!(in>>kind>>version>>sector) || kind!="TCMAP" || (version!=1 && version!=2)) return {};
+    if(!(in>>kind>>version>>sector) || kind!="TCMAP" || (version<1 || version>3)) return {};
     const auto& codes=titan::arenaCodes;
     const auto it=std::find(codes.begin(),codes.end(),sector);
     if(it==codes.end()) return {};
@@ -105,8 +186,8 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
     if(!(in>>kind) || kind!="name" || in.get()!=' ' || !std::getline(in,result.name)) return {};
     if(!result.name.empty() && result.name.back()=='\r') result.name.pop_back();
     auto point=[&](Vec3& p,const char* key) {return (in>>kind>>p.x>>p.z) && kind==key && inside(p);};
-    if(version==2 && (!(in>>kind>>result.compact) || kind!="capacity" ||
-                      (result.compact!=2 && result.compact!=4))) return {};
+    if(version>=2 && (!(in>>kind>>result.compact) || kind!="capacity" ||
+                      (result.compact!=2 && result.compact!=4 && !(version==3 && result.compact==0)))) return {};
     for(int i=0;i<result.capacity();++i)
         if(!point(result.starts[result.compact?compactPads[i]:i],"start")) return {};
     for(auto& p:result.drills) if(!point(p,"drill")) return {};
@@ -117,6 +198,16 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
         if(kind=="end") {
             if(in>>kind || !result.valid()) return {};
             return result;
+        }
+        if(version==3 && (kind=="building" || kind=="unit")) {
+            MapPiece v;
+            v.unit=kind=="unit";
+            if(result.pieces.size()>=maxMapPieces || !(in>>v.pad>>v.kind>>v.pos.x>>v.pos.z) ||
+               v.pad<1 || v.pad>maxPlayers) return {};
+            --v.pad;
+            upgradeBunker(v);
+            result.pieces.push_back(v);
+            continue;
         }
         unsigned id{};
         if(kind!="alter" || !(in>>id) || id>=result.altered.size() || result.altered[id]) return {};

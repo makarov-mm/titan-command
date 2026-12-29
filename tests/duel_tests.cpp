@@ -30,6 +30,14 @@ void rejectCustomMaps() {
     c->charts.activeFile="active.tcmap";
     require(!c->duel->begin(*c,"",0) && !c->networked && !c->duel->port(),
             "host advertised an active custom map");
+    c->charts.activeFile.clear();
+    auto authored=stockMap(Arena::Pier);
+    authored.rich[0][0]=!authored.rich[0][0];
+    c->reset(Arena::Pier,false,preset(2),&authored);
+    require(!c->duel->begin(*c,"",0) && !c->networked && !c->duel->port(),
+            "host advertised a fileless custom map from a checkpoint");
+    require(!c->duel->begin(*c,"",0,&c->setup) && !c->networked && !c->duel->port(),
+            "setup advertised a custom map with a stock title and no local file");
 }
 void checkFingerprint() {
     auto world=std::make_unique<Battle>();
@@ -90,7 +98,8 @@ void cancelWaiting() {
     for(int i=0;i<32;++i) c.tick();
     const auto oldTicks=c.battle.ticks;
     c.togglePanel(Panel::Maps);
-    c.arenaChoice=Arena::Pier;
+    c.charts.choose(Arena::Pier);
+    c.applyMapChoice();
     c.duel=std::make_unique<Duel>();
     require(c.duel->begin(c,"",0,&c.setup),"start listening from setup");
     c.tick();
@@ -114,7 +123,8 @@ void interruptedStart() {
         c->duel=std::make_unique<Duel>();
     }
     host->activate(NetworkSetup);
-    host->arenaChoice=Arena::Pier;
+    host->charts.choose(Arena::Pier);
+    host->applyMapChoice();
     host->setup=preset(3);
     host->resetNetworkSlots(7);
     require(host->duel->begin(*host,"",0,&host->setup,7),"three-player host");

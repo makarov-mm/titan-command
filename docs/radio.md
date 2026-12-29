@@ -2,6 +2,8 @@
 
 Titan Command has 173 original German lines, including 141 unit responses, 27 command post reports and five faction calls. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
 
+The Signal station, Walker forge and Reclamation yard use the shared German construction report when completed.
+
 ## Who answers
 
 | Character | Assignments | Example |

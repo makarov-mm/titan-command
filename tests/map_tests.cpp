@@ -8,6 +8,47 @@
 namespace {
 using namespace tc;
 
+void verifyFactionSlots() {
+    auto map=stockMap(Arena::Pier);
+    auto add=[&](bool unit,int kind) {
+        for(int x=-500;x<=500;x+=10) for(int z=-500;z<=500;z+=10) {
+            const MapPiece p{0,unit,kind,{float(x),0,float(z)}};
+            if(!map.accepts(p)) continue;
+            map.pieces.push_back(p);
+            return;
+        }
+        std::fputs("No compatible placement on test map.\n",stderr);
+        std::exit(EXIT_FAILURE);
+    };
+    for(auto r:{Role::Rocketeer,Role::GunnerBot,Role::Bastion,Role::Corvette,Role::Helicopter})
+        add(true,int(r));
+    for(auto t:{Structure::Bunker,Structure::Wall,Structure::Missile}) add(false,int(t));
+    auto rules=preset(2);
+    std::swap(rules.positions[0],rules.positions[1]);
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        rules.doctrine[1]=side;
+        Battle game;
+        game.reset(map.arena,rules,&map);
+        const auto hasUnit=[&](Role role) {
+            return std::any_of(game.units.begin(),game.units.end(),[&](const Unit& u) {
+                return u.team==1 && u.role==role &&
+                       (role!=Role::Gunboat || u.design.left==navalWeapon(side));
+            });
+        };
+        const auto hasSite=[&](Structure type) {
+            return std::any_of(game.buildings.begin(),game.buildings.end(),[&](const Building& site) {
+                return site.team==1 && site.type==type;
+            });
+        };
+        if(!hasUnit(specialistBot(side)) || !hasUnit(heavyInfantry(side)) || !hasUnit(deployableFor(side)) ||
+           !hasUnit(Role::Gunboat) || !hasUnit(Role::Helicopter) ||
+           !hasSite(fortFor(side)) || !hasSite(wallFor(side)) || !hasSite(defenseFor(side))) {
+            std::fputs("Authored equipment did not follow its pad owner's faction.\n",stderr);
+            std::exit(EXIT_FAILURE);
+        }
+    }
+}
+
 void verifyMap(Arena arena,int players) {
     Battle b;
     b.reset(arena,preset(players));
@@ -150,6 +191,7 @@ void verifyMap(Arena arena,int players) {
 } // namespace
 
 int main() {
+    verifyFactionSlots();
     // --teams 1122 --colors 3471 followed by expanding the roster in F2.
     auto options=tc::preset(4,2);
     options.colors={2,3,6,0,4,5,6,7};

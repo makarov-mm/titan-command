@@ -99,18 +99,27 @@ Design combination(int n) { return {n&3,n>>2&1,n>>3&1,n>>4&1,n>>5}; }
 void units(const Fixture& f) {
     for (int team=0;team<maxPlayers;++team) for (bool fine:{false,true}) {
         std::set<Parts> variants;
-        for (int n=0;n<96;++n) {
-            Frame frame;
-            const auto u=sample(Role::Custom,team,combination(n));
-            f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
-            for(const auto& part:frame.draws)
-                check(part.params.z==team,"Workshop parts lost their owner");
-            variants.insert(f.validate(frame));
+        for(int drive=0;drive<=6;++drive) for(int roof=0;roof<=5;++roof)
+        for(int hull:{0,1}) for(int left:{0,1}) for(int right:{0,1}) {
+            const Design design{drive,hull,left,right,roof};
+            if(!validDesign(design)) continue;
+            auto u=sample(Role::Custom,team,design);
+            for(float deployed:{0.f,.85f,1.f}) {
+                if(deployed && !canEntrench(u)) break;
+                u.deployment=deployed;
+                if(deployed) u.velocity={};
+                Frame frame;
+                f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
+                for(const auto& part:frame.draws)
+                    check(part.params.z==team,"Workshop parts lost their owner");
+                auto parts=f.validate(frame);
+                if(!deployed) variants.insert(parts);
+            }
         }
-        check(variants.size()==96,"Two workshop loadouts resolved to the same parts");
+        check(variants.size()==288,"Two workshop loadouts resolved to the same parts");
         for(int platform:{1,2}) {
             std::set<Parts> fleet;
-            for(int drive:{0,1}) for(int payload:{0,1,2}) {
+            for(int drive:{0,1}) for(int payload=0;payload<(platform==1?5:3);++payload) {
                 Unit u=sample(platform==1?Role::Gunboat:Role::Helicopter,team);
                 u.design={drive,0,payload,0,0,false,platform};
                 u.bombs=3;
@@ -118,7 +127,7 @@ void units(const Fixture& f) {
                 f.models.drawUnit(frame,f.world,u,Arena::Jungle,1.3f,fine);
                 fleet.insert(f.validate(frame));
             }
-            check(fleet.size()==6,"Missing platform or payload geometry");
+            check(fleet.size()==(platform==1?10u:6u),"Missing platform or payload geometry");
         }
         std::set<Parts> loads;
         for(int rich:{0,60,cargoCapacity}) {
@@ -372,7 +381,7 @@ void structures(const Fixture& f) {
     const float relief=std::max(terrainFor(Arena::Desert).peak,terrainFor(Arena::Jungle).peak);
     for (int i=0;i<int(Structure::Count);++i) {
         const auto type=Structure(i);
-        const Vec3 p=onGround(b.arena,{float(i-6)*14,0,-9});
+        const Vec3 p=onGround(b.arena,{float(i%10-5)*14,0,float(i/10-1)*25});
         for (bool valid:{true,false}) {
             Frame ghost;
             f.models.preview(ghost,type,p,valid);
@@ -427,7 +436,7 @@ void bunkers(const Fixture& f) {
         }
         return bounds;
     };
-    for(auto type:{Structure::Bunker,Structure::FieldBunker}) {
+    for(auto type:{Structure::Bunker,Structure::FieldBunker,Structure::SteelBunker,Structure::SandbagBunker}) {
         Frame site;
         f.models.preview(site,type,{},true);
         f.validate(site);
@@ -489,7 +498,8 @@ void defenses(const Fixture& f) {
     b.demand[0]=b.demand[1]=20;
     b.power[0]=20;
     b.power[1]=19;
-    for (Structure type:{Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret})
+    for (Structure type:{Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret,
+                        Structure::RotaryBattery,Structure::Flak,Structure::LaserTower})
     for (int team:{0,1}) for (float pitch:{-.31f,.42f,1.14f}) {
         site.type=type;
         site.team=team;
@@ -598,7 +608,7 @@ int main() try {
     visibility(f);
     shipyardFacing(f);
     largeArmy(f);
-    std::cout << "Structures, debris, vehicles and 96 combat designs passed for all eight player slots.\n";
+    std::cout << "Structures, debris, vehicles and 288 combat designs passed for all eight player slots.\n";
 } catch (const std::exception& e) {
     std::cerr << "Model check failed: " << e.what() << '\n';
     return 1;

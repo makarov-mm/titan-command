@@ -15,13 +15,21 @@ std::string sizeLabel(Structure type) {
 constexpr const char* surfaces[]={"Road","Soil","Mud","Water"};
 constexpr const char* traction[]={"Fast on roads, slow in mud","Traction on soil and mud",
                                     "Steady on all land surfaces","Land and water"};
+constexpr const char* factionHints[]={"Marks targets for friendly artillery.", "R to anchor for siege fire.",
+                                      "R to repair units and recover scrap."};
+Role portraitRole(Role r,Doctrine side) {
+    return (r==Role::Helicopter || r==Role::Bomber) && side==Doctrine::Caravan?Role::Rotorcraft:r;
+}
 bool waitingToLaunch(const Building& b) {
     return b.type==Structure::Shipyard && !b.queue.empty() && b.queue.front().progress>=1.f;
 }
 template<class T>
 std::string title(const Client& c,const T& item) {
     if(!item.planName.empty()) return item.planName;
-    if(item.role==Role::Gunboat && item.design.left==1) return std::string(c.t("Corvette"));
+    if(item.role==Role::Custom) return std::string(c.t(spec(item.design).name));
+    if(item.role==Role::Gunboat && item.design.left!=0) return std::string(c.t(spec(item.design).name));
+    if(item.role==Role::Helicopter && item.design.left==0 && c.battle.settings.doctrine[0]==Doctrine::Caravan)
+        return std::string(c.t("Rotorcraft"));
     if(item.role==Role::Helicopter && item.design.left==2) return std::string(c.t("Bomber"));
     return std::string(c.t(spec(item.role).name));
 }
@@ -159,7 +167,7 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
     const auto& lots=coverFor(map.arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& lot=lots[i];
-        if(std::abs(lot.center.x)+lot.half.x>view.mapLimit || std::abs(lot.center.z)+lot.half.z>view.mapLimit) continue;
+        if(!map.visibleLot(i)) continue;
         const Vec2 p=radar.project(lot.center);
         if(lot.kind==CoverKind::WestApproach) {
             const Vec2 q=radar.project(lots[i+1].center);
@@ -168,7 +176,7 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
         }
         if(lot.kind==CoverKind::EastApproach || map.altered[i]) continue;
         const Vec2 a=radar.east*lot.half.x,b=radar.south*lot.half.z;
-        const auto ink=lot.kind==CoverKind::Local?rgb(0x253137):rgb(0x202426);
+        const auto ink=map.depot(i)?rgb(0x65d4a0):lot.kind==CoverKind::Local?rgb(0x253137):rgb(0x202426);
         h.tri(p-a-b,p+a-b,p+a+b,ink);
         h.tri(p-a-b,p+a+b,p-a+b,ink);
     }
@@ -186,6 +194,11 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
         ui.diamond(p,2.f*k,bg);
     }
     if(rules.players<2 || rules.players>map.capacity()) return;
+    for(const auto& item:map.pieces) for(int j=0;j<rules.players;++j) if(rules.startIndex(j)==item.pad) {
+        const auto p=radar.project(item.pos);
+        const auto size=(item.unit?2.f:3.f)*s*k;
+        h.rect({p.x-size,p.y-size,size*2,size*2},faction(rules.colors[j]));
+    }
     const int markers=box.h>200?map.capacity():rules.players;
     for(int i=0;i<markers;++i) {
         const auto pad=rules.startIndex(i);
@@ -395,7 +408,7 @@ void shipyardGuide(Client& c,HudPaint& ui,bool overUI) {
 // snapped center as the 3D preview, including on the waterline.
 void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
     const auto point=crawler?snapBuild(deploymentType(crawler->role),crawler->pos):c.buildPoint();
-    if(!crawler && c.placing==Structure::Wall) {
+    if(!crawler && wallType(c.placing)) {
         const auto plan=c.battle.wallPlan(c.wallAnchor,point);
         const int existing=c.wallAt(point);
         // Project translucent wall volumes without writing depth. Even the
@@ -610,6 +623,28 @@ void selection(Client& c,HudPaint& ui) {
     auto& hud=c.hud;
     const float s=ui.s, mid=ui.mid;
     const int hover=c.action(c.cursor);
+    // Restrict the sight and fire checks to actual designator targets.
+    std::vector<int> locks;
+    for(const auto& u:c.battle.units) if(u.role==Role::Custom && u.design.roof==3 &&
+            u.target>=0 && c.battle.allied(0,u.team)) locks.push_back(u.target);
+    std::sort(locks.begin(),locks.end());
+    const auto marked=[&](int id,int team,Vec3 center) {
+        if(locks.empty() || !std::binary_search(locks.begin(),locks.end(),id) || c.battle.allied(0,team)) return;
+        const auto p=c.camera.screen(center)/s;
+        if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h || !c.battle.designated(0,id)) return;
+        // A ring with four ticks distinguishes artillery locks from selection.
+        hud.ring(p*s,8*s,3.8f*s,shade);
+        hud.ring(p*s,8*s,1.8f*s,mineral);
+        for(auto dir:{Vec2{-1,0},Vec2{1,0},Vec2{0,-1},Vec2{0,1}}) {
+            ui.stroke(p+dir*5,p+dir*12,3.5f,shade);
+            ui.stroke(p+dir*5,p+dir*12,1.6f,white);
+        }
+    };
+    for(const auto& e:c.battle.effects) if(e.kind==Fx::Service && e.phase>0 && e.age<.42f &&
+            c.battle.allied(0,e.team) && c.battle.canSee(0,e.from)) {
+        const auto p=c.camera.screen(e.from)/s;
+        ui.label({p.x-42,p.y-48-36*e.age,84,24},18,"+"+value(e.phase),mineral);
+    }
     const auto* producer=c.rallyProducer();
     if(producer && producer->rallySet && !c.tool && !c.buildingMode()) rallyFlag(c,ui,*producer);
     for(const auto& mine:c.battle.mines) if(c.battle.allied(0,mine.team)) {
@@ -630,7 +665,9 @@ void selection(Client& c,HudPaint& ui) {
             }
             if(c.battle.explored(0,previous)) hud.ring(c.camera.screen(previous),4*s,1.5f*s,ice);
         }
-        auto p=c.camera.screen(centerOfUnit(u)+Vec3{0,unitSize(u),0})/s;
+        // Keep the health bar and deployment state above the raised rail or dish.
+        const float extension=u.role==Role::AtlasLauncher?10.f:u.role==Role::Surveyor?8.f:0.f;
+        auto p=c.camera.screen(centerOfUnit(u)+Vec3{0,unitSize(u)+u.deployment*extension,0})/s;
         if(p.x<-50 || p.x>ui.w+50 || p.y<-50 || p.y>ui.h+50) continue;
         float ratio=saturate(u.hp/u.maxHp);
         // Keep the command target visible through high cover and steep slopes.
@@ -674,13 +711,18 @@ void selection(Client& c,HudPaint& ui) {
             if(u.stars) rank+="   +"+std::to_string(10*u.stars)+"%";
             ui.label({p.x-107,p.y-68,214,23},15,rank,chrome::hint);
         }
+        marked(u.id,u.team,chest);
         const bool hot=chosen || c.hoverId==u.id;
-        if(!u.team && u.role==Role::Bastion && (hot || u.deployment>0) && !u.onPad) {
+        if(!u.team && canEntrench(u) && (hot || u.deployment>0) && !u.onPad) {
             const bool changing=u.deployment>0 && u.deployment<1;
             const auto ink=changing?chrome::hint:ice;
-            std::string mode(c.t(u.deployment==1?"Siege mode":u.deploying?"Deploy":"Pack up"));
+            const char* state=fieldWorkshop(u)?"Field workshop":u.role==Role::Surveyor?"Radar online":
+                              u.role==Role::AtlasLauncher?"Missile ready":"Siege mode";
+            std::string mode(c.t(u.deployment==1?state:u.deploying?"Deploy":"Pack up"));
             if(changing) mode+="  "+value(100*(u.deploying?u.deployment:1-u.deployment))+"%";
-            else if(u.deployment==0) mode=c.t("Bastion");
+            else if(u.role==Role::AtlasLauncher && u.rearmTicks>0)
+                mode=std::string(c.t("Reloading"))+"  "+std::to_string((u.rearmTicks+tickRate-1)/tickRate);
+            else if(u.deployment==0) mode=title(c,u);
             ui.label({p.x-67,p.y-40,134,23},15,mode,ink);
             if(changing)ui.rect({p.x-71,p.y-18,142*(u.deploying?u.deployment:1-u.deployment),2},ink);
         } else if(!u.team && transportCapacity(u.role) && hot) {
@@ -725,6 +767,7 @@ void selection(Client& c,HudPaint& ui) {
     }
     for(auto& b:c.battle.buildings) {
         if(!c.battle.allied(0,b.team) && !c.battle.canSee(0,b.pos)) continue;
+        if(!locks.empty()) marked(b.id,b.team,b.pos+Vec3{0,spec(b.type).half.y,0});
         bool focus=b.id==c.selectedBuilding || b.id==buildingHover;
         bool creating=b.progress<1;
         const auto* missing=creating && !b.team?c.battle.techIssue(b.type):nullptr;
@@ -871,7 +914,7 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
         const auto r=ui.box(Group+key);
         const bool current=c.selected==group;
         const bool hot=hover==Group+key;
-        ui.g.portrait(ui.px(r),u->role,u->design);
+        ui.g.portrait(ui.px(r),portraitRole(u->role,c.battle.settings.doctrine[u->team]),u->design);
         number(r,int(group.size()));
         Rect badge{r.x,r.y,17,17};
         ui.rect(badge,current?ice:bg);
@@ -887,7 +930,7 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
         const auto& u=*entry.exemplar;
         const auto r=ui.selectionBox(i,int(entries.size()));
         const bool hot=hover==SelectedType+entry.kind;
-        ui.g.portrait(ui.px(r),u.role,u.design);
+        ui.g.portrait(ui.px(r),portraitRole(u.role,c.battle.settings.doctrine[u.team]),u.design);
         number(r,entry.count);
         ui.boxLine(r,hot?white:line);
         const float fraction=entry.maxHp>0?saturate(entry.hp/entry.maxHp):0;
@@ -927,7 +970,9 @@ void controls(Client& c,HudPaint& ui,int hover) {
         auto text=std::string(c.t(a==MineDrop?"Lay mine":a==DeployHQ?
                                  (actionUnit->role==Role::BunkerTruck?"Deploy bunker":"Deploy HQ"):a==Disembark?
                                  (c.selected.empty()?"Evacuate":"Unload"):
-                                 actionUnit->deploying?"Pack up":"Siege mode"));
+                                 actionUnit->deploying?"Pack up":fieldWorkshop(*actionUnit)?"Field workshop":
+                                 actionUnit->role==Role::Surveyor?"Deploy radar":
+                                 actionUnit->role==Role::AtlasLauncher?"Deploy launcher":"Siege mode"));
         if(loading) text+="   "+value(std::ceil((actionUnit->ready[0]-c.battle.ticks)/float(tickRate)));
         const auto* blocked=a==DeployHQ?c.battle.deployIssue(actionUnit->id):nullptr;
         ui.fit({r.x+41,r.y,r.w-47,r.h},16,text,loading || blocked?chrome::hint:ice);
@@ -1001,11 +1046,11 @@ void controls(Client& c,HudPaint& ui,int hover) {
             label=std::string(c.t(spec(c.placing).name))+"   "+sizeLabel(c.placing)+"    /    "+
                 std::string(c.t(hover?choose:why?why:"Left click to place"));
             col=hover?chrome::hint:why?red:mineral;
-            if(c.placing==Structure::Wall && !hover) {
+            if(wallType(c.placing) && !hover) {
                 const auto plan=b.wallPlan(c.wallAnchor,c.buildPoint());
                 const bool existing=c.wallAt(c.buildPoint())>=0;
                 label=existing?std::string(c.t("Extend wall")):
-                    std::to_string(plan.count)+" x "+std::string(c.t("Wall"))+"   /   "+std::to_string(plan.cost)+
+                    std::to_string(plan.count)+" x "+std::string(c.t(spec(c.placing).name))+"   /   "+std::to_string(plan.cost)+
                     "   "+std::string(c.t(plan.issue?plan.issue:"Left click to place"));
                 col=existing?ice:plan.issue?red:mineral;
             }
@@ -1019,6 +1064,12 @@ void controls(Client& c,HudPaint& ui,int hover) {
 void productionTabs(const Client& c,HudPaint& ui,int hover) {
     constexpr const char* headings[]={"Base","Defense","Designs","Infantry","Vehicles","Naval","Air"};
     static_assert(std::size(headings)==tabCount);
+    // One pass over the queues, including orders for renamed or deleted designs.
+    std::array<int,tabCount> totals{};
+    for(const auto& site:c.battle.buildings) if(!site.team && !site.queue.empty()) {
+        const auto stock=productionTab(site.type);
+        for(const auto& job:site.queue) ++totals[int(job.planName.empty()?stock:Tab::Designs)];
+    }
     for(int i=0;i<tabCount;++i) {
         const Tab tab=Tab(i);
         const auto r=ui.box(Category+i);
@@ -1027,8 +1078,9 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
                   selected?faint:chrome::disabled);
         const Ink ink=!ready?chrome::muted:selected?bg:over?white:ice;
         const Vec2 p{r.x+r.w*.5f,r.y+r.h*.5f};
-        const auto center=p*ui.s;
-        const float size=29*ui.s;
+        const int count=totals[i];
+        const auto center=(count?p-Vec2{3,4}:p)*ui.s;
+        const float size=(count?25.f:29.f)*ui.s;
         switch(tab) {
             case Tab::Base: ui.g.buildingIcon(int(Structure::HQ),center,size,ink); break;
             case Tab::Defense:
@@ -1047,14 +1099,18 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
             case Tab::Air: ui.g.roleIcon(int(Role::Helicopter),center,size,ink); break;
             case Tab::Count: break;
         }
+        if(count) {
+            const float width=count>=10?20.f:14.f;
+            const Rect badge{r.x+r.w-width,r.y+r.h-15,width,15};
+            ui.rect(badge,count>=orderLimit?red:selected && ready?bg:ice);
+            ui.fit(badge,13,std::to_string(count),selected && ready && count<orderLimit?ice:bg);
+        }
         if(!over) continue;
-        const auto roles=tabRoles(tab);
+        const auto roles=tabRoles(tab,c.battle.settings.doctrine[0]);
         const auto name=c.t(headings[i]);
         std::string source;
         if(!roles.empty()) source=c.t(spec(producer(roles.front())).name);
         if(!roles.empty() || tab==Tab::Designs) {
-            const int count=tab==Tab::Designs?c.battle.orderCount(Role::Custom,0,true):
-                                              c.battle.orderCount(roles.front());
             if(!source.empty()) source+="   ";
             source+=std::to_string(count)+" / "+std::to_string(orderLimit);
         }
@@ -1063,7 +1119,7 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
         const float x=ui.side-width-10,y=p.y-height*.5f;
         ui.panel({x,y,width,height});
         ui.fit({x+14,y+7,width-28,24},18,name,white,0);
-        if(!source.empty()) ui.fit({x+14,y+31,width-28,21},16,source,ready?ice:chrome::hint,0);
+        if(!source.empty()) ui.fit({x+14,y+31,width-28,21},16,source,count>=orderLimit?red:ready?ice:chrome::hint,0);
     }
 }
 void powerWarning(Client& c,HudPaint& ui) {
@@ -1084,6 +1140,27 @@ void powerWarning(Client& c,HudPaint& ui) {
         ui.rect({x+50+warning,71,1,19},red);
         ui.fit({x+61+warning,64,detail,33},17,offline,white);
     }
+}
+// Use both lines for long compound names instead of shrinking an entire
+// translated caption to fit one line. Only split at ASCII word boundaries.
+void unitLabel(HudPaint& ui,Rect r,std::string_view text,Ink color) {
+    const float width=r.w-5;
+    float widest=ui.g.measure(11,text);
+    std::size_t best=text.npos;
+    if(widest>width) {
+        for(auto i=text.find_first_of(" -");i!=text.npos;i=text.find_first_of(" -",i+1)) {
+            const float length=std::max(ui.g.measure(11,text.substr(0,i+int(text[i]=='-'))),
+                                        ui.g.measure(11,text.substr(i+1)));
+            if(length<widest) { widest=length; best=i; }
+        }
+    }
+    if(best==text.npos) {
+        ui.fit({r.x+2.5f,r.y,width,r.h},14,text,color);
+        return;
+    }
+    const float size=std::min(10.f,11.f*width/widest);
+    ui.fit({r.x+2.5f,r.y-1,width,10},size,text.substr(0,best+int(text[best]=='-')),color);
+    ui.fit({r.x+2.5f,r.y+8,width,10},size,text.substr(best+1),color);
 }
 void sidebar(Client& c,HudPaint& ui,int hover) {
     auto& b=c.battle;
@@ -1125,20 +1202,52 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     }
     ui.socket({x+9,342,312,50});
     productionTabs(c,ui,hover);
-    auto tooltip=[&](Rect r,std::string name,std::string line1,std::string line2,Ink color,
-                     const char* note=nullptr,bool orders=false,bool bot=false) {
-        float y=std::clamp(r.y-12,120.f,h-215);
-        const float height=(note?120.f:96.f)+(orders?52.f:0.f)+(bot?24.f:0.f);
-        ui.panel({x-319,y,306,height},rgb(0x0f1215,251));
-        ui.fit({x-303,y+10,277,25},20,name,white,0);
-        ui.fit({x-303,y+41,277,20},16,line1,dim,0,false);
-        ui.fit({x-303,y+65,277,20},16,line2,color,0,false);
-        if(note) ui.fit({x-303,y+89,277,20},16,c.t(note),mineral,0);
-        if(bot) ui.fit({x-303,y+113,277,20},15,c.t("Repaired by Engineers and repair trucks"),dim,0);
+    const auto seconds=[&](float v){return value(v)+" "+std::string(c.t("s"));};
+    const auto meters=[&](float v){return value(v)+" "+std::string(c.t("m"));};
+    auto tooltip=[&](Rect r,std::string_view name,std::string_view line1,std::string_view line2,Ink color,
+                     const char* note=nullptr,bool orders=false,bool bot=false,const char* issue=nullptr,
+                     int count=0,float progress=0,int price=0,int power=0) {
+        // Keep statistics visible even when the order is locked. Widen long
+        // translations before reducing the type size, and fit above the bottom edge.
+        const auto detail=note?c.t(note):std::string_view{};
+        const auto repair=bot?c.t("Repaired by Engineers and repair trucks"):std::string_view{};
+        const auto cancel=orders?c.t("Right-click to cancel"):std::string_view{};
+        const auto batch=orders?c.t("Ctrl + click to add or remove five"):std::string_view{};
+        std::string warning=issue?std::string(c.t(issue)):std::string{};
+        if(issue && std::string_view(issue)=="Insufficient credits" && price>b.credits[0])
+            warning+="   -"+std::to_string(price-b.credits[0]);
+        float width=std::max(282.f,g.measure(20,name));
+        for(auto row:{line1,line2,detail,repair,cancel,batch,std::string_view(warning)})
+            width=std::max(width,g.measure(16,row));
+        width=std::min(width,402.f);
+        const float height=96.f+24.f*(int(note!=nullptr)+int(bot)+int(issue!=nullptr)+
+            int(count>0)+int(power!=0))+(orders?52.f:0.f);
+        const float left=x-width-28, y=std::clamp(r.y-12,96.f,h-height-14);
+        ui.panel({left-15,y,width+30,height},rgb(0x0f171c,250));
+        ui.fit({left,y+10,width,25},20,name,white,0);
+        ui.fit({left,y+40,width,21},16,line1,dim,0,false);
+        ui.fit({left,y+64,width,21},16,line2,color,0,false);
+        float row=y+88;
+        auto info=[&](std::string_view text,Ink ink) {
+            ui.fit({left,row,width,21},16,text,ink,0);
+            row+=24;
+        };
+        if(power) {
+            const int balance=b.power[0]-b.demand[0]+power;
+            info(std::string(c.t("Power balance"))+"   "+(balance>0?"+":"")+std::to_string(balance),balance<0?red:dim);
+        }
+        if(note) info(detail,mineral);
+        if(bot) info(repair,dim);
+        if(count>0) {
+            ui.fit({left,row,width-76,21},16,std::string(c.t("Queued"))+"   "+std::to_string(count),white,0);
+            if(progress>0) ui.fit({left+width-72,row,72,21},16,value(100*progress)+"%",ice,1);
+            row+=24;
+        }
+        if(issue) info(warning,red);
         if(orders) {
-            ui.rect({x-303,y+height-56,277,1},line);
-            ui.fit({x-303,y+height-50,277,20},15,c.t("Right-click to cancel"),ice,0);
-            ui.fit({x-303,y+height-29,277,20},15,c.t("Ctrl + click to add or remove five"),ice,0);
+            ui.rect({left,row+3,width,1},line);
+            ui.fit({left,row+9,width,20},15,cancel,ice,0);
+            ui.fit({left,row+30,width,20},15,batch,ice,0);
         }
     };
     constexpr const char* hints[]={"2 HP per credit","Half the value at current health","Toggle building power"};
@@ -1214,7 +1323,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             if(index>=int(plans.saved.size())) {
                 float progress=0;
                 const int count=b.pending(p.role(),p.design,p.name,&progress);
-                g.portrait(ui.px(r),p.role(),p.design,true);
+                g.portrait(ui.px(r),portraitRole(p.role(),b.settings.doctrine[0]),p.design,true);
                 finishTile(r,bp.cost,hover==Card+i,true,count,progress);
                 const auto label=ui.box(Edit+i);
                 ui.rect(label,steel);
@@ -1228,7 +1337,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 b.techIssue(p.role(),0,p.design)!=nullptr;
             const int price=vehicle?(issue && std::string_view(issue)=="Same drive and hull required"?
                 0:refitCost(*vehicle,p.design)):bp.cost;
-            g.portrait(ui.px(r),p.role(),p.design,locked);
+            g.portrait(ui.px(r),portraitRole(p.role(),b.settings.doctrine[0]),p.design,locked);
             float progress=0;
             const int count=b.pending(p.role(),p.design,p.name,&progress);
             finishTile(r,price,hover==Card+i,locked,count,progress);
@@ -1238,25 +1347,28 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             if(hover==Card+i || hover==Edit+i) {
                 const auto* note=p.design.platform==1?"Water route only":
                     p.design.platform==2?(p.design.left==2?"Bombers return to a helipad to reload.":"Helipad"):
-                    traction[p.design.drive];
+                    traction[baseDrive(p.design.drive)];
                 tooltip(r,p.name,std::string(c.t("Health"))+"  "+value(bp.hp)+"   /   "+
                     std::string(c.t(p.design.harvester?"Cargo":"Range"))+"  "+
-                    value(p.design.harvester?float(cargoCapacity):bp.range>0?bp.range+b.sensorBonus(0):0.f),
-                    issue?std::string(c.t(issue)):vehicle?std::string(c.t("Refit"))+"   "+std::to_string(price):
-                        std::string(c.t("Build time"))+"  "+value(bp.buildTime),
-                    issue?red:ice,note,!vehicle);
+                    (p.design.harvester?value(float(cargoCapacity)):meters(bp.range>0?bp.range+b.sensorBonus(0):0.f)),
+                    vehicle?std::string(c.t("Refit"))+"   "+std::to_string(price):
+                        std::string(c.t("Build time"))+"  "+seconds(bp.buildTime),
+                    ice,note,!vehicle,false,issue,vehicle?0:count,progress,price);
             }
         }
     } else {
-        const auto roles=tabRoles(c.tab);
+        const auto roles=tabRoles(c.tab,b.settings.doctrine[0]);
         const bool unit=!roles.empty();
-        const int n=cardCount(c.tab);
+        const int n=cardCount(c.tab,b.settings.doctrine[0]);
         for(int i=0;i<n;++i) {
             auto r=ui.box(Card+i);
             const Role role=unit?roles[i]:Role::Custom;
-            const auto type=Structure(i+(c.tab==Tab::Defense?baseCards:0));
-            const int price=unit?spec(role).cost:spec(type).cost;
-            const auto tech=unit?b.techIssue(role):b.techIssue(type);
+            const auto doctrine=b.settings.doctrine[0];
+            const auto type=cardStructure(c.tab,i,doctrine);
+            const auto design=unit?cardDesign(role,doctrine):Design{};
+            const auto bp=unit?orderType(role,design):Blueprint{};
+            const int price=unit?bp.cost:spec(type).cost;
+            const auto tech=unit?b.techIssue(role,0,design):b.techIssue(type);
             const bool locked=tech!=nullptr;
 
             const bool hot=hover==Card+i || (!unit && c.placing==type);
@@ -1264,38 +1376,48 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 r.h-=unitCaption;
                 Rect caption{r.x,r.y+r.h,r.w,unitCaption};
                 ui.rect(caption,hot?active:steel);
-                ui.fit({caption.x+3,caption.y,caption.w-6,caption.h},14,c.t(spec(role).name),locked?dim:hot?ice:white);
+                unitLabel(ui,caption,c.t(bp.name),locked?dim:hot?ice:white);
             }
-            if(unit) g.portrait(ui.px(r),role,spec(role).design,locked);
+            if(unit) g.portrait(ui.px(r),portraitRole(role,doctrine),bp.design,locked);
             else g.portrait(ui.px(r),type,locked);
             float progress=0;
-            const int count=unit?b.pending(role,{}, {},&progress):0;
+            const int count=unit?b.pending(role,design,{},&progress):0;
             finishTile(r,price,hot,locked,count,progress);
             if(hover==Card+i) {
-                const auto msg=unit?b.canProduce(role):tech?tech:price>b.credits[0]?"Insufficient credits":nullptr;
-                const auto name=c.t(unit?spec(role).name:spec(type).name);
-                const float hp=unit?spec(role).hp:spec(type).hp;
-                const float secs=unit?spec(role).buildTime:spec(type).buildTime;
-                std::string stats=std::string(c.t("Health"))+" "+value(hp)+"     "+std::string(c.t("Build time"))+" "+value(secs);
+                const auto msg=unit?b.canProduce(role,0,design):tech?tech:price>b.credits[0]?"Insufficient credits":nullptr;
+                const auto name=c.t(unit?bp.name:spec(type).name);
+                const float hp=!unit?spec(type).hp:role==Role::Tank?
+                    lineTankHealth(doctrine):bp.hp;
+                const float secs=unit?bp.buildTime:spec(type).buildTime;
+                std::string stats=std::string(c.t("Health"))+" "+value(hp)+"     "+std::string(c.t("Build time"))+" "+seconds(secs);
                 const int power=unit?0:spec(type).power;
                 std::string more=unit?std::string(c.t(spec(producer(role)).name)):
                     sizeLabel(type)+"     "+std::string(c.t("Power"))+"  "+(power>0?"+":"")+std::to_string(power);
-                if(unit && spec(role).range>0) more+="     "+std::string(c.t("Range"))+" "+value(spec(role).range+b.sensorBonus(0));
+                if(unit && bp.range>0) more+="     "+std::string(c.t("Range"))+" "+meters(bp.range+b.sensorBonus(0));
+                if(!unit && factionSite(type)) more+="     /     "+std::string(c.t(spec(signature(doctrine)).name));
                 if(unit && transportCapacity(role)) more+="     "+std::string(c.t("Seats"))+" "+std::to_string(transportCapacity(role));
                 if(unit && role==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
                     std::to_string(b.carrierReady(0))+"/"+std::to_string(b.carrierCount(0));
-                if(!unit && type==Structure::Jammer) more+="     "+std::string(c.t("Range"))+" "+value(jammerRadius);
-                if(!unit && spec(type).range>0) more+="     "+std::string(c.t("Range"))+" "+value(b.defenseRange(type));
-                const char* note=unit && (role==Role::Gunboat || role==Role::Corvette)?"Water route only":
+                if(!unit && type==Structure::Jammer) more+="     "+std::string(c.t("Range"))+" "+meters(jammerRadius);
+                if(!unit && spec(type).range>0) more+="     "+std::string(c.t("Range"))+" "+meters(b.defenseRange(type));
+                const char* note=unit && role==Role::Custom?factionHints[int(doctrine)]:
+                    unit && role==Role::Grenadier?"Throws grenades at surface targets":
+                    unit && role==Role::Surveyor?"R  /  Deploy radar":
+                    unit && role==Role::AtlasLauncher?"R  /  Deploy launcher":
+                    (unit?role==Role::GatlingBoat:type==Structure::RotaryBattery)?"Rapid fire against air and surface targets":
+                    (unit?role==Role::FlakBoat:type==Structure::Flak)?"Slow fire with a chance to miss":
+                    !unit && type==Structure::Missile?"Guided missiles":
+                    !unit && type==Structure::LaserTower?"Laser against air and surface targets":
+                    unit && (role==Role::Gunboat || role==Role::Corvette)?"Water route only":
                     unit && role==Role::Minelayer?"N  /  Lay a mine here":
                     unit && role==Role::Crawler?"J  /  Deploy on a clear 3x3 site":
-                    unit && role==Role::BunkerTruck?"J  /  Permanent field bunker (6)":
-                    !unit && type==Structure::Bunker?"Holds 10 infantry":
+                    unit && role==Role::BunkerTruck?"J  /  Permanent field bunker (5)":
+                    !unit && bunker(type)?"Holds 5 infantry":
                     unit && role==Role::Medic?"Heals human infantry":
                     unit && role==Role::GunnerBot?"Machine gun vs. ground targets":
                     unit && role==Role::FlameBot?"Flame cone at close range":
                     unit && role==Role::LaserBot?"Long-range laser":
-                    !unit && type==Structure::Wall?"Click again to extend up to 7 cells":
+                    !unit && wallType(type)?"Click again to extend up to 7 cells":
                     unit && role==Role::Bastion?"R to deploy or pack up":
                     unit && role==Role::Submarine?"Sonar detects submarines":
                     unit && role==Role::Carrier?"Automatic recovery at 30% health":
@@ -1307,7 +1429,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                     unit && role==Role::RepairTruck?"Right-click a damaged vehicle":
                     unit && role==Role::Harvester?"Change drive and hull in Workshop":
                     !unit && type==Structure::Shipyard?"Place on the shoreline":nullptr;
-                tooltip(r,std::string(name),stats,msg?std::string(c.t(msg)):more,msg?red:ice,note,unit,robotInfantry(role));
+                tooltip(r,name,stats,more,ice,note,unit,robotInfantry(role),msg,count,progress,price,power);
             }
         }
     }
@@ -1531,7 +1653,29 @@ void Client::drawWorkshop() {
     const float labelWidth=std::min(345.f,mid-96.f);
     ui.fit({29,100,labelWidth,23},14,"TITAN COMMAND    /    "+std::string(t("Workshop")),ice,0);
     ui.fit({28,127,labelWidth,44},35,draft.name,white,0);
-    ui.label({mid-164,h-163,328,30},17,t("Drag to rotate"),dim);
+    if(ui.combat || (d.platform && mainBackground)) ui.fit({29,170,labelWidth,22},15,t("Drag to rotate"),dim,0);
+    else ui.label({mid-164,h-163,328,30},17,t("Drag to rotate"),dim);
+    const char* presetHint=nullptr;
+    if(ui.combat || (d.platform && mainBackground)) {
+        constexpr const char* names[]={"Standard","Union","Caravan"};
+        for(int i=0;i<(mainBackground?3:1);++i) {
+            const auto faction=mainBackground?Doctrine(i):battle.settings.doctrine[0];
+            const auto presetRole=d.platform==1?escortFor(faction):d.platform==2?aircraftFor(faction):Role::Custom;
+            const auto kit=d.platform?spec(presetRole).design:signature(faction);
+            const auto r=ui.box(WorkshopPreset+i);
+            const bool hot=hover==WorkshopPreset+i;
+            const bool current=workshopDoctrine==faction;
+            const auto issue=mainBackground?nullptr:battle.partIssue(kit);
+            ui.rect(r,(d.platform?current:d==kit)?chrome::selected:chrome::button(hot));
+            hud.portrait(ui.px({r.x+3,r.y+3,48,48}),presetRole,kit,issue!=nullptr);
+            ui.fit({r.x+61,r.y+5,r.w-74,18},14,t(names[int(faction)]),current?ice:dim,0);
+            ui.fit({r.x+61,r.y+23,r.w-74,25},19,t(orderType(presetRole,kit).name),white,0);
+            if(issue) ui.padlock({r.x+r.w-16,r.y+14},dim);
+            if(!mainBackground)
+                ui.fit({r.x+r.w+16,r.y,466,r.h},17,t(factionHints[int(faction)]),chrome::hint,0);
+            if(hot && !d.platform) presetHint=factionHints[int(faction)];
+        }
+    }
     if(noticeTime>0) ui.fit({29,193,labelWidth,34},17,t(notice),red,0);
     ui.panel({mid-365,h-115,730,89});
     const char* names[]={"Cost","Health","Speed",d.harvester?"Cargo":"Range","Build time"};
@@ -1567,10 +1711,16 @@ void Client::drawWorkshop() {
         ui.rect(r,current?chrome::selected:chrome::button(hover==a));
         ui.fit({r.x+4,r.y,r.w-8,r.h},17,t(tabs[a-CombatPlan]),current?white:dim);
     }
-    const int drive=hover>=Part && hover<Part+(d.platform?2:4)?hover-Part:d.drive;
+    const auto selectedKit=signature(workshopDoctrine);
+    const int drive=hover==Part+13?selectedKit.drive:
+        hover>=Part && hover<Part+(d.platform?2:4)?hover-Part:d.drive;
+    constexpr const char* factionDrives[]={"Scout legs","Siege legs","Half-tracks"};
+    constexpr const char* factionRoofs[]={"Target designator","Heavy mortar","Recovery crane"};
     const char* landParts[]={"Wheels","Tracks","Legs","Hover","Light","Heavy","Rotary gun",
-        "Laser","Rotary gun","Laser","Rockets","Howitzer","Jammer"};
-    const char* shipParts[]={"Light","Heavy","Cannon","Missiles","Jammer"};
+        "Laser","Rotary gun","Laser","Rockets","Howitzer","Jammer",
+        factionDrives[int(workshopDoctrine)],factionRoofs[int(workshopDoctrine)]};
+    const char* weapon=workshopDoctrine==Doctrine::Union?"Gatling guns":workshopDoctrine==Doctrine::Caravan?"Flak gun":"Missiles";
+    const char* shipParts[]={"Light","Heavy","Cannon",weapon,"Jammer"};
     const char* airParts[]={"Light","Heavy","Rotary gun","Laser","Bombs"};
     const auto* labels=d.platform==1?shipParts:d.platform==2?airParts:landParts;
     for(int i=0;i<(d.platform || d.harvester?2:5);i++) {
@@ -1586,13 +1736,13 @@ void Client::drawWorkshop() {
     const char* hoveredIssue=nullptr;
     for(int i=0;i<partsAvailable(d);++i) {
         const auto r=ui.box(Part+i);
-        const bool chosen=changePart(d,i)==d;
+        const bool chosen=changePart(d,i,workshopDoctrine)==d;
         Design single{};
         single.harvester=d.harvester;
         single.platform=d.platform;
         if(!d.platform && (i==6 || i==7)) single.right=d.right;
         if(!d.platform && (i==8 || i==9)) single.left=d.left;
-        const auto issue=mainBackground?nullptr:battle.partIssue(changePart(single,i));
+        const auto issue=mainBackground?nullptr:battle.partIssue(changePart(single,i,workshopDoctrine));
         const bool hot=hover==Part+i;
         if(hot) hoveredIssue=issue;
         const auto color=chosen || hot?white:issue?chrome::muted:dim;
@@ -1618,8 +1768,11 @@ void Client::drawWorkshop() {
     }
     const auto productionIssue=mainBackground?nullptr:battle.techIssue(draft.role(),0,d);
     const auto requirement=hoveredIssue?hoveredIssue:productionIssue;
-    if(requirement) ui.fit({x+32,624,427,30},17,t(requirement),chrome::hint,0);
-    else if(!d.platform) ui.fit({x+32,624,427,30},17,t(traction[drive]),ice,0);
+    if(presetHint) ui.fit({x+32,624,427,30},17,t(presetHint),ice,0);
+    else if(requirement) ui.fit({x+32,624,427,30},17,t(requirement),chrome::hint,0);
+    else if(ui.combat && (hover==Part+14 || hover==Part+13))
+        ui.fit({x+32,624,427,30},17,t(spec(factionBuilding(workshopDoctrine)).name),ice,0);
+    else if(!d.platform) ui.fit({x+32,624,427,30},17,t(traction[baseDrive(drive)]),ice,0);
     auto save=ui.box(Save);
     ui.accent(save,hover==Save);
     ui.fit({save.x+9,save.y,save.w-18,save.h},20,t(editing>=0?"Save changes":"Save blueprint"),bg);

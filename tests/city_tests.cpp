@@ -233,7 +233,7 @@ void bunkers() {
     check(!b.deployVehicle(301) && !b.find(301) && b.deployIssue(301) && b.credits[0]==wallet,
           "one-way conversion without additional cost");
     const auto field=b.buildings.back();
-    check(field.type==Structure::FieldBunker && b.seats(field.id)==6 && field.hp==field.maxHp*.5f &&
+    check(field.type==Structure::FieldBunker && b.seats(field.id)==5 && field.hp==field.maxHp*.5f &&
           b.canBuild(Structure::Bunker,p+Vec3{30,0,0}),"field bunker is not a base expansion");
     bool placed=false;
     for(int i=-4;i<=4 && !placed;++i) for(int j=-4;j<=4 && !placed;++j)
@@ -241,7 +241,7 @@ void bunkers() {
     check(placed && !b.seats(b.buildings.back().id),"base bunker requires construction");
     advance(b,11*tickRate);
     const auto fort=b.buildings.back();
-    check(b.seats(fort.id)==10 && fort.maxHp>field.maxHp,"permanent bunker stronger");
+    check(b.seats(fort.id)==5 && fort.maxHp>field.maxHp,"permanent bunker stronger");
     auto door=p;
     for(Vec3 dir:{Vec3{1,0,0},Vec3{-1,0,0},Vec3{0,0,1},Vec3{0,0,-1}})
         if(b.passable(p+dir*10)) door=p+dir*10;

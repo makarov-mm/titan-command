@@ -18,9 +18,11 @@ bool includes(const std::vector<int>& ids, int id) { return std::find(ids.begin(
 // A second laser and a different roof mount change a custom tank's role.
 int unitClass(const Unit& u) {
     if(u.role==Role::Gunboat || u.role==Role::Helicopter)
-        return int(u.role)+32*u.design.left;
+        return (u.role==Role::Gunboat?40:48)+u.design.left;
     if(u.role==Role::Custom)
-        return int(u.role)+32*(3*u.design.roof+u.design.left+u.design.right);
+        // Keep selection IDs below the setup actions, including new roof types.
+        // Walkers that can deploy are a separate group from regular gun rigs.
+        return 80+18*int(siegeWalker(u))+3*u.design.roof+u.design.left+u.design.right;
     return int(u.role);
 }
 int tile(float coordinate) {
@@ -45,7 +47,7 @@ Reflection facadeReturn(const Battle& world,const Camera& view,Vec3 source) {
     for(int i=0;i<citySiteCount;++i)
         if(world.city[i].hp>0 && !world.city[i].bridge) test(lots[i].center,lots[i].half);
     for(const auto& site:world.buildings) {
-        if(site.hp<=0 || site.progress<1 || site.type==Structure::Wall) continue;
+        if(site.hp<=0 || site.progress<1 || wallType(site.type)) continue;
         const auto box=foundation(site);
         test(box.center,box.half);
     }
@@ -81,6 +83,19 @@ void daylight(Uniforms& scene,const Camera& cam,bool studio) {
     scene.grid={kLimit,groundTileSize,float(groundTiles),studio?1.f:radius/185.f};
 }
 }
+void Client::loadWorld(Arena arena) {
+    if(!renderer) return;
+    world={};
+    buildArena(world,arena);
+    MeshBuilder plane;
+    plane.quad({-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1});
+    studio={world.mesh.indexCount(),plane.mesh.indexCount()};
+    world.mesh.append(plane.mesh);
+    water=studio;
+    models.build(world);
+    renderer->upload(world.mesh);
+    world.mesh={};
+}
 void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chosen) {
     if(archive.recording) recordFrame(true);
     mainBackground=canContinue=false;
@@ -94,7 +109,8 @@ void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chose
     menuTrails.clear();
     menuOrigins.clear();
     ambienceDelay=mechanicalDelay=impactGuard=0;
-    const bool load=world.chunks.empty() || arena!=battle.arena;
+    const bool load=world.chunks.empty() || arena!=battle.arena || charts.field;
+    charts.field.reset();
     if(!chosen || chosen->arena!=arena || chosen->compact!=options.compact || !chosen->valid()) charts.choose(arena,options.compact);
     else charts.choice=*chosen;
     charts.active=charts.choice;
@@ -104,18 +120,7 @@ void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chose
     prepareSetup();
     tool=None;
     battle.autoplay[0]=demo;
-    if(load && renderer) {
-        world={};
-        buildArena(world,arena);
-        MeshBuilder plane;
-        plane.quad({-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1});
-        studio={world.mesh.indexCount(),plane.mesh.indexCount()};
-        world.mesh.append(plane.mesh);
-        water=studio;
-        models.build(world);
-        renderer->upload(world.mesh);
-        world.mesh={};
-    }
+    if(load) loadWorld(arena);
     cancelDrag();
     trails.clear();
     trailOrigins.clear();
@@ -171,7 +176,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
         start.lastSeen=battle.ticks;
         auto delta=u.pos-start.pos;
         delta.y=0;
-        if(onFoot || u.design.drive==2) {
+        if(onFoot || baseDrive(u.design.drive)==2) {
             if(contact==start.step) continue;
             start={u.pos,contact,0,battle.ticks};
             if(lengthSq(u.velocity)<.01f || lengthSq(delta)>100.f) continue;
@@ -183,7 +188,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
             }
             // Ask the animation solver for the planted shoe. The Strider's
             // second pair lands on the opposite side in the same half-cycle.
-            const bool four=u.role==Role::Strider;
+            const bool four=u.role==Role::Strider || siegeWalker(u);
             const Vec3 rear=transformVector(mech::ry(-u.baseYaw),mech::Z*2.02f);
             for(int j=0;j<1+int(four);++j) {
                 RigInput v{u.pos,u.velocity,u.role==Role::Harvester?u.baseYaw:u.yaw,u.pitch,
@@ -199,7 +204,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
             if(lengthSq(delta)<4.f) continue;
             if(lengthSq(delta)<49.f) {
                 const Vec3 mid=(start.pos+u.pos)*.5f;
-                if(u.design.drive==1) {
+                if(baseDrive(u.design.drive)==1) {
                     // Sign selects the tread on the side of the impact.
                     // Carry a diminishing stain for about ten metres.
                     const auto fwd=normalize(delta);
@@ -215,7 +220,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
                     for(const auto& e:battle.remains) crossBody(e);
                     for(const auto& e:battle.effects) crossBody(e);
                 }
-                stamp(mid,delta,u.design.drive,start.blood);
+                stamp(mid,delta,baseDrive(u.design.drive),start.blood);
                 start.blood=std::copysign(std::max(0.f,std::abs(start.blood)-length(delta)*.102f),start.blood);
             } else start.blood=0;
             start.pos=u.pos;
@@ -363,9 +368,15 @@ void Client::tick() {
                         speak(recruit,Call::Ready);
                     }
                     if(e.kind==Fx::Refit)
-                        report(e.design.drive==2?Line::BotReady:Line::CrewRefit,Report::Production);
+                        report(baseDrive(e.design.drive)==2?Line::BotReady:Line::CrewRefit,Report::Production);
                     audio.play(Cue::Ready);
                     commandMessage(e.kind==Fx::Refit?"Refit complete":"Reinforcement deployed");
+                }
+                break;
+            case Fx::Service:
+                if(clock>=nextServiceSound && volume>.18f) {
+                    audio.play(e.phase>0?Cue::Ore:Cue::Weld,pan,.6f*volume);
+                    nextServiceSound=clock+.86f;
                 }
                 break;
             case Fx::Impact:break;
@@ -430,7 +441,7 @@ bool Client::showingFinalBlast() const {
         std::any_of(battle.effects.begin(),battle.effects.end(),[this](const Effect& fx) {
             if(fx.kind!=Fx::Wreck || fx.age>=1.65f) return false;
             return battle.settings.victory==VictoryRule::Headquarters ?
-                fx.structure==Structure::HQ : fx.structure<Structure::Turret;
+                fx.structure==Structure::HQ : baseBuilding(fx.structure);
         });
 }
 void Client::soundscape(float seconds) {
@@ -477,11 +488,11 @@ void Client::soundscape(float seconds) {
         else if(lengthSq(u.velocity)>4 && !infantry(u.role)) {
             const auto travel=mobility(u);
             const float throttle=std::clamp(length(u.velocity)/std::max(u.speed,1.f),.3f,1.f);
-            if(travel==Mobility::Land && u.design.drive==2) emit(Cue::Hydraulic,throttle);
+            if(travel==Mobility::Land && baseDrive(u.design.drive)==2) emit(Cue::Hydraulic,throttle);
             else {
                 emit(Cue::Engine,.48f+.52f*throttle);
                 if(travel==Mobility::Land) {
-                    if(u.design.drive==1) emit(Cue::Treads,.85f*throttle);
+                    if(baseDrive(u.design.drive)==1) emit(Cue::Treads,.85f*throttle);
                     const float bumps=battle.currentSurface(u.pos)==Surface::Road?.23f:.71f;
                     emit(Cue::Suspension,bumps*throttle);
                 }
@@ -503,7 +514,7 @@ void Client::update(float seconds) {
             lanPage=std::min(lanPage,std::max(0,int(lan.games().size())-1)/lanRows);
         }
     }
-    if(mainBackground && panel!=Panel::Workshop && exhibition) {
+    if(mainBackground && !inField() && panel!=Panel::Workshop && exhibition) {
         auto& menu=exhibition->battle;
         const int stamp=menu.ticks/6;
         exhibition->advance(seconds);
@@ -533,7 +544,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
             for(int i=tile(v.x-x);i<=tile(v.x+x);++i) tiles[j*groundTiles+i].push_back(v);
     };
     const auto visible=Frustum::fromMatrix(cam.matrix());
-    for(const auto& trail:(title?menuTrails:trails)) {
+    if(!inField()) for(const auto& trail:(title?menuTrails:trails)) {
         if(!visible.intersects(trail.mid,8.f) || !active.canSee(0,trail.mid)) continue;
         // Segments are shorter than 7 m. Pack each horizontal component
         // inside a 16 m bin carrying either drive type or remaining opacity.
@@ -621,14 +632,16 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
             insert({dock.x,dock.z,0.f,20.f+b.team},6,6);
         }
     }
-    // Positive radius with a negative tag is a defense envelope. Store it
+    // Positive radius with a negative tag marks a coverage area. Store it
     // in the ground grid so hills, shorelines and the perspective share it.
     if(!title && !hideUI && panel==Panel::None) {
         const auto* site=active.building(selectedBuilding);
         const auto type=buildingMode()?placing:site?site->type:Structure::Count;
-        if(type!=Structure::Count && (spec(type).range>0 || type==Structure::Jammer) && (!buildingMode() || action(cursor)==None)) {
+        if(type!=Structure::Count && (spec(type).range>0 || type==Structure::Jammer ||
+           type==Structure::RelayPost) && (!buildingMode() || action(cursor)==None)) {
             const Vec3 point=buildingMode()?buildPoint():site->pos;
-            const float radius=type==Structure::Jammer?jammerRadius:active.defenseRange(type);
+            const float radius=type==Structure::Jammer?jammerRadius:
+                               type==Structure::RelayPost?relayPostRadius:active.defenseRange(type);
             const bool blocked=buildingMode() && active.canBuild(type,point);
             const bool low=active.demand[0]>active.power[0] || (!buildingMode() && site && site->disabled);
             insert({point.x,point.z,radius,blocked?-2.f:low?-3.f:-1.f},radius+12,radius+12);
@@ -663,16 +676,22 @@ void Client::compose() {
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};
-    const bool title=mainBackground && panel!=Panel::Workshop && exhibition;
-    const auto& active=title?exhibition->battle:battle;
+    const bool fieldView=inField();
+    const bool title=!fieldView && mainBackground && panel!=Panel::Workshop && exhibition;
+    const auto& active=fieldView?*charts.field:title?exhibition->battle:battle;
     const bool shop=panel==Panel::Workshop;
     Camera cam=camera;
     cam.sidebar=hideUI?0.f:330*scale();
+    if(fieldView) {
+        charts.view.resize(camera.width,camera.height);
+        charts.view.sidebar=360*scale();
+        cam=charts.view;
+    }
     if(title) {cam.turn=0;cam.sidebar=0;cam.focus=exhibition->focus;}
     if(shop) {
         const auto& d=draft.design;
-        cam=camera.workshop(d.harvester,d.drive==2,493*scale());
-        if(!d.harvester && d.drive==2 && d.roof==2) cam.focus.y+=.92f;
+        cam=camera.workshop(d.harvester,baseDrive(d.drive)==2,493*scale(),!d.platform && !d.harvester);
+        if(!d.harvester && baseDrive(d.drive)==2 && (d.roof==2 || d.roof==3)) cam.focus.y+=.92f;
     }
     scene.view=cam.matrix();
     scene.lens={cam.focus,cam.inverseDistance()};
@@ -684,7 +703,7 @@ void Client::compose() {
         scene.weather={weather.clouds,active.night?-1.f:weather.sun,weather.snow,weather.water};
         scene.front={weather.drift.x,weather.drift.z,weather.rain,weather.snowfall};
     }
-    scene.viewport={cam.width,cam.height,1/cam.ppm(),!shop && buildingMode()?buildCell:0.f};
+    scene.viewport={cam.width,cam.height,1/cam.ppm(),fieldView || (!shop && buildingMode())?buildCell:0.f};
     if(shop) {
         frame.ground.clear();
         frame.draws.push_back({studio,Mat4::scale({560,1,560}), {6,0,0,0},false});
@@ -699,11 +718,11 @@ void Client::compose() {
         u.yaw=u.baseYaw=spin;
         u.elevation=.45f;
         models.setColors(frame,battle);
-        models.drawUnit(frame,world,u,Arena::Pier,clock);
+        models.drawUnit(frame,world,u,Arena::Pier,clock,true,workshopDoctrine);
         drawWorkshop();
         return;
     }
-    groundMarks(active,cam,title);
+    groundMarks(active,cam,title || fieldView);
     const Frustum frustum=Frustum::fromMatrix(scene.view);
     for(auto& chunk:world.chunks) {
         const Vec3 pad=chunk.castsShadow?Vec3{48,48,48}:Vec3{};
@@ -723,7 +742,8 @@ void Client::compose() {
         scene.relays[i]={r.pos.x,r.pos.z,float(seen?r.owner:-1),title || hideUI || !seen?0:relayRadius};
     }
     models.draw(frame,world,active,cam);
-    if(buildingMode() && placing!=Structure::Wall && panel==Panel::None && action(cursor)==None) {
+    if(fieldView) {drawField();return;}
+    if(buildingMode() && !wallType(placing) && panel==Panel::None && action(cursor)==None) {
         auto p=buildPoint();
         models.preview(frame,placing,p,active.canBuild(placing,p)==nullptr,
                        placing==Structure::Shipyard?active.shipyardYaw(p):0.f);
@@ -884,6 +904,8 @@ int Client::action(Vec2 p) const {
         return Block;
     }
     if(panel==Panel::Workshop) {
+        if(l.combat || (mainBackground && l.platform)) for(int i=0;i<(mainBackground?3:1);++i)
+            if(l.box(WorkshopPreset+i).contains(p)) return WorkshopPreset+i;
         for(int i=0;i<partsAvailable(draft.design);i++) if(l.box(Part+i).contains(p)) return Part+i;
         for(int a:{Name,Save,Back,CopyPlan,DeletePlan,CombatPlan,HarvesterPlan,ShipPlan,AirPlan})
             if((editing>=0 || (a!=CopyPlan && a!=DeletePlan)) && l.box(a).contains(p)) return a;
@@ -927,7 +949,7 @@ int Client::action(Vec2 p) const {
                 if(l.box(Edit+i).contains(p)) return networked?Block:plans.page*plansPerPage+i<int(plans.saved.size())?Edit+i:Card+i;
             }
         }
-    } else for(int i=0;i<cardCount(tab);i++) if(l.box(Card+i).contains(p)) return Card+i;
+    } else for(int i=0;i<cardCount(tab,battle.settings.doctrine[0]);i++) if(l.box(Card+i).contains(p)) return Card+i;
     if(p.x>=l.side) return Block;
     return None;
 }
@@ -987,14 +1009,14 @@ bool Client::tabAvailable(Tab category) const {
     // Construction and the blueprint library are always browsable. For units
     // use the same prerequisites as the padlocks, independent of credits.
     if(category==Tab::Base || category==Tab::Defense || category==Tab::Designs) return true;
-    const auto roles=tabRoles(category);
-    return std::any_of(roles.begin(),roles.end(),[&](Role role){return !battle.techIssue(role);});
+    const auto roles=tabRoles(category,battle.settings.doctrine[0]);
+    return std::any_of(roles.begin(),roles.end(),[&](Role role){return !battle.techIssue(role,0,cardDesign(role,battle.settings.doctrine[0]));});
 }
 void Client::orderCard(int i,bool batch,bool cancel) {
     if(battle.autoplay[0]) {commandMessage("Press Tab to take command");return;}
     if(tab!=Tab::Designs) {
-        const auto roles=tabRoles(tab);
-        if(i>=0 && i<int(roles.size())) produce(roles[i],{}, {},batch?5:1,cancel);
+        const auto roles=tabRoles(tab,battle.settings.doctrine[0]);
+        if(i>=0 && i<int(roles.size())) produce(roles[i],cardDesign(roles[i],battle.settings.doctrine[0]),{},batch?5:1,cancel);
         return;
     }
     const DesignCards plans(*this);
@@ -1146,7 +1168,7 @@ bool Client::activate(int a) {
         return true;
     }
     const bool buildingTool=a>=RepairTool && a<=PowerTool;
-    if((buildingTool || a==AttackMove || a==Stop || (a>=Card && a<Card+cardCount(tab))) && battle.autoplay[0]) {
+    if((buildingTool || a==AttackMove || a==Stop || (a>=Card && a<Card+cardCount(tab,battle.settings.doctrine[0]))) && battle.autoplay[0]) {
         commandMessage("Press Tab to take command");
         return true;
     }
@@ -1231,13 +1253,20 @@ bool Client::activate(int a) {
     if(a==AttackMove || a==Stop || a==All || (a>=Category && a<Edit+plansPerPage)) tool=None;
     if(a>=LanguageChoice && a<LanguageChoice+int(Language::Count)) chooseLanguage(Language(a-LanguageChoice));
     else if(a>=Group && a<Group+10) key('0'+a-Group,false,false);
-    else if(a>=SelectedType) {
+    else if(panel==Panel::Workshop && a>=WorkshopPreset && a<WorkshopPreset+3) {
+        workshopDoctrine=mainBackground?Doctrine(a-WorkshopPreset):battle.settings.doctrine[0];
+        if(!draft.design.platform) draft.design=signature(workshopDoctrine);
+        else if(draft.design.platform==1) draft.design=spec(escortFor(workshopDoctrine)).design;
+        confirmDelete=typing=false;
+        audio.play(Cue::Select);
+    }
+    else if(a>=SelectedType && a<WorkshopPreset) {
         selectType(a-SelectedType,false);
         if(!selected.empty()) speak(selected,Call::Select);
         audio.play(Cue::Select);
     }
     else if(a>=Part && a<Part+partsAvailable(draft.design)) {
-        draft.design=changePart(draft.design,a-Part);
+        draft.design=changePart(draft.design,a-Part,workshopDoctrine);
         confirmDelete=typing=false;
         audio.play(Cue::Select);
     }
@@ -1251,11 +1280,11 @@ bool Client::activate(int a) {
         const int index=DesignCards(*this).page*plansPerPage+a-Edit;
         if(index<int(profile.plans.size())) openWorkshop(index);
     }
-    else if(a>=Card && a<Card+cardCount(tab)) {
+    else if(a>=Card && a<Card+cardCount(tab,battle.settings.doctrine[0])) {
         int i=a-Card;
-        if(!tabRoles(tab).empty() || tab==Tab::Designs) orderCard(i);
+        if(!tabRoles(tab,battle.settings.doctrine[0]).empty() || tab==Tab::Designs) orderCard(i);
         else {
-            auto type=Structure(i+(tab==Tab::Defense?baseCards:0));
+            auto type=cardStructure(tab,i,battle.settings.doctrine[0]);
             if(auto msg=battle.techIssue(type)) {commandMessage(msg,true);return true;}
             if(spec(type).cost>battle.credits[0]) {commandMessage("Insufficient credits",true);return true;}
             wallAnchor=-1;
@@ -1321,7 +1350,11 @@ bool Client::activate(int a) {
                 draft.design.platform=a==ShipPlan?1:a==AirPlan?2:0;
             }
             draft.design.harvester=a==HarvesterPlan;
-            if(draft.design.harvester) draft.design.left=draft.design.right=draft.design.roof=0;
+            if(draft.design.harvester) {
+                draft.design.drive=baseDrive(draft.design.drive);
+                draft.design.left=draft.design.right=draft.design.roof=0;
+            }
+            if(!mainBackground && partFaction(draft.design)<0) workshopDoctrine=battle.settings.doctrine[0];
             confirmDelete=typing=false;
             audio.play(Cue::Select);
             break;
@@ -1687,6 +1720,8 @@ void Client::order(Vec2 p,bool engage,bool ctrl,bool append) {
     audio.play(Cue::Order);
 }
 void Client::pointer(Vec2 p) {
+    if(inField() && dragging && p.x<camera.width-charts.view.sidebar && p.x>=0 && p.y>=0 && p.y<camera.height)
+        fieldClick(p/scale(),false);
     if(mapping) camera.center(mapPosition(p));
     if(panning) camera.drag(last,p,dragHeight);
     if(spinning) spin+=(p.x-last.x)*.009f;
@@ -1759,8 +1794,8 @@ void Client::press(int button,bool shift,bool ctrl) {
         noticeTime=0;
         return;
     }
-    if(panel==Panel::None && (button==1 || (button==0 && ctrl)) && a>=Card && a<Card+cardCount(tab) &&
-       (!tabRoles(tab).empty() || tab==Tab::Designs)) {
+    if(panel==Panel::None && (button==1 || (button==0 && ctrl)) && a>=Card && a<Card+cardCount(tab,battle.settings.doctrine[0]) &&
+       (!tabRoles(tab,battle.settings.doctrine[0]).empty() || tab==Tab::Designs)) {
         tool=None;
         orderCard(a-Card,ctrl,button==1);
         return;
@@ -1809,7 +1844,7 @@ void Client::press(int button,bool shift,bool ctrl) {
     }
     if(button==0 && buildingMode()) {
         auto p=buildPoint();
-        if(placing==Structure::Wall) {
+        if(wallType(placing)) {
             const int existing=wallAt(p);
             if(existing>=0) wallAnchor=existing;
             else {
@@ -2177,6 +2212,18 @@ void Client::openWorkshop(int index) {
             if(auto u=battle.find(selected.front());u && ((isVehicle(u->role) && u->role!=Role::Strider) ||
                 u->role==Role::Harvester || u->role==Role::Gunboat || u->role==Role::Helicopter))
                 draft.design=u->design;
+    }
+    const int faction=partFaction(draft.design);
+    workshopDoctrine=mainBackground && faction>=0?Doctrine(faction):battle.settings.doctrine[0];
+    // Foreign plans remain saved but must not expose another side's exclusive parts.
+    if(!mainBackground && faction>=0 && faction!=int(workshopDoctrine)) {
+        if(draft.design.platform==1) draft.design.left=navalWeapon(workshopDoctrine);
+        else {
+            if(draft.design.drive>=4) draft.design.drive=signature(workshopDoctrine).drive;
+            if(draft.design.roof>=3) draft.design.roof=signature(workshopDoctrine).roof;
+        }
+        editing=-1;
+        draft.name="TC-"+std::to_string(profile.plans.size()+1);
     }
     panel=Panel::Workshop;
 }

@@ -105,8 +105,8 @@ struct Search {
 }
 
 Mobility mobility(const Unit& u) {
-    if(u.role==Role::Helicopter || u.role==Role::Bomber || u.role==Role::Carrier || u.role==Role::Dropship) return Mobility::Air;
-    if(u.role==Role::Gunboat || u.role==Role::Corvette || u.role==Role::LandingCraft || u.role==Role::Submarine) return Mobility::Water;
+    if(u.role==Role::Helicopter || u.role==Role::Rotorcraft || u.role==Role::Bomber || u.role==Role::Carrier || u.role==Role::Dropship) return Mobility::Air;
+    if(u.role==Role::Gunboat || escort(u.role) || u.role==Role::LandingCraft || u.role==Role::Submarine) return Mobility::Water;
     if((u.role==Role::Custom || u.role==Role::Harvester) && u.design.drive==3) return Mobility::Hover;
     return Mobility::Land;
 }
@@ -146,8 +146,12 @@ bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
             const auto& box=obstacles[id];
             const float dx=a.x-box.center.x,dz=a.z-box.center.z;
             const float w=box.half.x+r,h=box.half.z+r;
-            // Separating axes of the segment and the expanded box.
-            if(std::abs(2*dx+delta.x)>2*w+ax || std::abs(2*dz+delta.z)>2*h+az) continue;
+            // Use the original endpoints for the two box axes. Reconstructing
+            // the end from the midpoint can round a grazing hull inside a
+            // wall even though passable() rejects that exact destination.
+            const float bx=b.x-box.center.x,bz=b.z-box.center.z;
+            if((dx>w && bx>w) || (dx<-w && bx<-w) || (dz>h && bz>h) || (dz<-h && bz<-h)) continue;
+            if((std::abs(bx)<=w && std::abs(bz)<=h) || (std::abs(dx)<=w && std::abs(dz)<=h)) return false;
             if(std::abs(dx*delta.z-dz*delta.x)<=w*az+h*ax) return false;
         }
         if(x==tx && z==tz) break;
@@ -455,7 +459,7 @@ Vec3 Battle::launchPoint(Vec3 pos) const {
 
 std::vector<Vec3> Battle::berths(int team) const {
     std::vector<Vec3> sites;
-    if(team<0 || team>=settings.players || defeated[team] || credits[team]<spec(Structure::Shipyard).cost) return sites;
+    if(techIssue(Structure::Shipyard,team) || credits[team]<spec(Structure::Shipyard).cost) return sites;
     // Search precisely the same lattice as the placement cursor. Even footprints
     // straddle the join between four cells, including on an oblique shoreline.
     auto nearby=[&](Vec3 center) {

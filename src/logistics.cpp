@@ -41,7 +41,7 @@ float speedFactor(const Unit& u,Surface ground) {
     constexpr float factors[4][3]{
         {1.25f,.88f,.38f}, {1.f,1.14f,1.05f}, {1.f,1.f,1.f}, {.98f,.95f,.89f}
     };
-    return factors[u.design.drive][int(ground)];
+    return factors[baseDrive(u.design.drive)][int(ground)];
 }
 
 // Resolve the included truck after movement, damage and ownership changes.
@@ -536,6 +536,8 @@ void Battle::updateRefit(Unit& u) {
     // Replace weapons only. Preserve the chassis, damage, firing cooldowns,
     // unit ID, command groups and all existing orders for other vehicles.
     const auto bp=spec(u.refitDesign);
+    u.deployment=0;
+    u.deploying=false;
     u.design=u.refitDesign;
     u.role=Role::Custom;
     u.kit=bp.kit;

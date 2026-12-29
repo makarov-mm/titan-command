@@ -247,12 +247,13 @@ struct Command : Reader {
                 const auto kind=d.platform==1?Role::Gunboat:d.platform==2?Role::Helicopter:
                                 d.harvester?Role::Harvester:Role::Custom;
                 if(kind!=role) return false;
-            } else if(role==Role::Custom || d!=Design{}) return false;
+            } else if(role==Role::Custom ? !factionPreset(d) : d!=Design{}) return false;
             if(op==Op::Produce) return call(&Battle::produce,role,0,d,std::move(label));
             return call(&Battle::cancelOrder,role,d,label);
         }
         case Op::Build: {
-            const auto type=choice(Structure::Bunker);
+            const auto type=choice(Structure::SandbagBunker);
+            if(type==Structure::FieldBunker) return false;
             auto p=point();
             return call(&Battle::build,type,p,team());
         }
@@ -411,7 +412,7 @@ bool NetOrders::togglePower(int id) {
 int NetOrders::extendWall(int anchor,Vec3 until) {
     if(output && anchor!=-1) {
         const auto* site=battle.building(anchor);
-        if(!site || site->team || site->type!=Structure::Wall || site->hp<=0) return -1;
+        if(!site || site->team || !wallType(site->type) || site->hp<=0) return -1;
         const Vec3 from=site->pos;
         return issue(battle,output,Op::WallLine,&Battle::extendWallFrom,from,until);
     }

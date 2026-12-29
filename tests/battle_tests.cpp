@@ -125,12 +125,15 @@ void openings(Arena arena) {
 }
 void construction() {
     constexpr int health[]={13000,3600,5400,3200,6200,2500,2600,3500,4900,3800,4600,7100,3500,
-                            1350,1750,1500,1450,1800,4200,2600};
+                            1350,1750,1500,1450,1800,4200,2600,2900,4700,3700,2100,1150,1700,900,6300,2100};
     static_assert(std::size(health)==int(Structure::Count));
     for (int i=0;i<int(Structure::Count);++i) {
         Battle b;
         idle(b);
         const auto type=Structure(i);
+        for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan})
+            if(availableTo(side,type)) {b.settings.doctrine[0]=side;break;}
+        if(type==Structure::LaserTower) complete(b,Structure::RelayPost);
         if(type==Structure::FieldBunker) {
             check(b.canBuild(type,b.bases[0]+Vec3{30,0,0})!=nullptr,"field bunkers require a truck");
             continue;
@@ -174,8 +177,11 @@ void construction() {
                 Vec3 p=pos+Vec3{dx,0,dz};
                 if (b.passable(p)) {target.pos=p;found=true;break;}
             }
-            run(b,1);
-            check(found && b.units.front().hp<b.units.front().maxHp,"automatic defensive gunfire");
+            // The flak gun can miss on its first shot.
+            run(b,type==Structure::Flak?5:1);
+            if(!found || b.units.empty() || b.units.front().hp==b.units.front().maxHp)
+                std::fprintf(stderr,"Defense %s, power %d/%d, target %d\n",bp.name,b.demand[0],b.power[0],b.building(id)->target);
+            check(found && !b.units.empty() && b.units.front().hp<b.units.front().maxHp,"automatic defensive gunfire");
         }
     }
     Battle b;
@@ -221,7 +227,7 @@ void defenses(Arena arena) {
             powered.step();
             const auto* gun=powered.building(id);
             check(gun->target==enemy.id && gun->recoil==1,"acquire enemy without an order");
-            check(powered.units.front().hp==enemy.hp-damage,"first defensive hit");
+            check(powered.units.front().hp==enemy.hp-(type==Structure::Missile?0:damage),"first defensive hit or guided launch");
             auto pose=*gun;
             pose.recoil=0;
             const auto& shot=powered.effects.back();
@@ -230,6 +236,12 @@ void defenses(Arena arena) {
             const float yaw=gun->yaw;
             powered.units.front().pos=titan::onGround(arena,origin+Vec3{3,0,22});
             powered.step();
+            if(type==Structure::Missile) {
+                check(powered.units.front().hp==enemy.hp && powered.effects.front().kind==Fx::Rocket &&
+                      length(powered.effects.front().to-centerOfUnit(powered.units.front()))<.001f,
+                      "missile follows the moving target before delivering damage");
+                run(powered,1);
+            }
             check(gun->yaw!=yaw && powered.units.front().hp==enemy.hp-damage,"tracking during reload");
         }
         {
@@ -246,7 +258,7 @@ void defenses(Arena arena) {
                   !backup.lowPower(),"shedding loads restores defenses");
             backup.step();
             const auto* gun=backup.building(id);
-            check(gun->target==enemy.id && backup.units.front().hp==enemy.hp-damage,
+            check(gun->target==enemy.id && backup.units.front().hp==enemy.hp-(type==Structure::Missile?0:damage),
                   "defense resumes on the first powered tick");
             const float cooldown=gun->reload;
             check(backup.togglePower(factory) && backup.lowPower(),"cut power mid-reload");
@@ -275,6 +287,7 @@ void defenses(Arena arena) {
             helicopter.pos.y=24;
             air.units.push_back(helicopter);
             air.step();
+            if(type==Structure::Missile) run(air,1);
             const int antiAir=type==Structure::Missile?390:0;
             check(air.units.front().hp==helicopter.hp-antiAir,"air target rules");
         }
@@ -284,6 +297,7 @@ void defenses(Arena arena) {
             check(boundary.passable(enemy.pos),"open range boundary");
             boundary.units.push_back(enemy);
             boundary.step();
+            if(type==Structure::Missile) run(boundary,1);
             check(boundary.units.front().hp==enemy.hp-damage,"inclusive weapon range");
         }
         {
@@ -356,8 +370,10 @@ void production() {
               vehicle.range==bp.range && vehicle.speed==bp.speed,"delivered vehicle matches blueprint");
     }
     for (auto role:{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::GunnerBot,
-                    Role::FlameBot,Role::LaserBot,Role::Harvester,Role::Gunboat,Role::Helicopter}) {
+                    Role::FlameBot,Role::LaserBot,Role::Grenadier,Role::Harvester,Role::Gunboat,Role::Helicopter}) {
         idle(b);
+        for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan})
+            if(availableTo(side,role)) {b.settings.doctrine[0]=side;break;}
         const auto type=producer(role);
         if (type!=Structure::Factory) {
             check(!b.produce(role),"producer required");
@@ -479,7 +495,7 @@ void platforms() {
               (u.bombs==3)==(platform==2 && module==2),"modular vehicle delivered as designed");
     }
     check(!validDesign({2,0,0,0,0,false,1}) && !validDesign({1,1,0,0,0,false,2}) &&
-          !validDesign({0,0,3,0,0,false,1}) && !validDesign({0,0,2,0,0,true,2}),
+          !validDesign({0,0,5,0,0,false,1}) && !validDesign({0,0,2,0,0,true,2}),
           "reject illegal deck and airframe combinations");
     check(b.produce(Role::Corvette) && b.produce(Role::Bomber),"presets accepted");
     run(b,16);

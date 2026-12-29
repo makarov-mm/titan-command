@@ -1,4 +1,4 @@
-#include "battle.hpp"
+#include "map_roster.hpp"
 #include "arena/district.hpp"
 #include "arena/compact.hpp"
 #include <algorithm>
@@ -171,7 +171,7 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
         place(Structure::HQ,t,bases[t],true);
     }
     initCity();
-    initDepots();
+    initDepots(map);
     for(int i=0;i<citySiteCount;++i) if(map.altered[i]) {
         if(city[i].bridge) {
             city[i].open=city[i+1].open=true;
@@ -179,11 +179,21 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
             city[i].hp=city[i+1].hp=crossingHealth;
         } else city[i].hp=0;
     }
+    std::vector<Vec3> taken;
+    for(const auto& item:map.pieces) {
+        for(int t=0;t<players;++t) if(settings.startIndex(t)==item.pad) {
+            const auto side=settings.doctrine[t];
+            if(item.unit) {
+                deploy(mapUnit(side,Role(item.kind)),t,item.pos);
+                if(mobility(units.back())!=Mobility::Air) taken.push_back(item.pos);
+            } else place(mapBuilding(side,Structure(item.kind)),t,item.pos,true);
+            break;
+        }
+    }
     buildGraph();
     refresh();
     seedMinerals(map);
     initWorks();
-    std::vector<Vec3> taken;
     for (int team=0;team<players;++team) {
         // Leave the two paved flanks clear for the player's first buildings.
         // The tanks face the center with a fire team directly behind them.
@@ -200,26 +210,38 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
     updateSight();
 }
 
-void Battle::initDepots() {
-    // Reuse two existing building lots near opposite flanks of the center.
-    // Prefer compact lots with space for a patrol around the service apron.
-    const auto& lots=titan::coverFor(arena);
-    for(const float sign:{-1.f,1.f}) {
-        const float side=titan::coasts[int(arena)].side;
-        const Vec3 ideal{sign*175*side,0,sign*45};
-        int best=-1;
-        float score=1.e6f;
-        for(int i=0;i<citySiteCount;++i) {
-            const auto& lot=lots[i];
-            if(lot.kind!=titan::CoverKind::Tenement || city[i].depot) continue;
-            const auto size=std::max(lot.half.x,lot.half.z);
-            // A service hall cannot fill a high-rise or a whole row of flats.
-            if(titan::cityForm(arena,lot)!=titan::CityForm::Compact) continue;
-            const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
-            if(distance<score) { score=distance; best=i; }
+bool SectorMap::depot(int index) const {
+    // Use the same immutable pair of lots in the editor and every match.
+    static const auto pairs=[] {
+        std::array<std::array<int,2>,titan::arenaCount> result{};
+        for(int a=0;a<titan::arenaCount;++a) {
+            const auto location=Arena(a);
+            const auto& lots=titan::coverFor(location);
+            auto& pair=result[a];
+            pair.fill(-1);
+            for(int j=0;j<2;++j) {
+                const float sign=j?1.f:-1.f;
+                const Vec3 ideal{sign*175*titan::coasts[a].side,0,sign*45};
+                float score=1.e6f;
+                for(int i=0;i<citySiteCount;++i) {
+                    const auto& lot=lots[i];
+                    if(i==pair[0] || lot.kind!=titan::CoverKind::Tenement ||
+                       titan::cityForm(location,lot)!=titan::CityForm::Compact) continue;
+                    const float size=std::max(lot.half.x,lot.half.z);
+                    const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
+                    if(distance<score) { score=distance; pair[j]=i; }
+                }
+            }
         }
-        if(best<0) continue;
-        auto& yard=city[best];
+        return result;
+    }();
+    const auto& pair=pairs[int(arena)];
+    return index>=0 && (index==pair[0] || index==pair[1]);
+}
+
+void Battle::initDepots(const SectorMap& map) {
+    for(int i=0;i<citySiteCount;++i) if(map.depot(i)) {
+        auto& yard=city[i];
         yard.depot=true;
         yard.hp=yard.maxHp=1400;
     }

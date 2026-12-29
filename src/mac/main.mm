@@ -284,13 +284,13 @@ struct Window {
             else c.pointer(pos);
         }
         auto flags=NSEvent.modifierFlags;
-        if(c.panel!=Panel::None || c.chatting || (flags&NSEventModifierFlagControl)) return;
+        if((c.panel!=Panel::None && !c.inField()) || c.chatting || (flags&NSEventModifierFlagControl)) return;
         auto move=edgeScroll(c);
         const bool right=held['D'] || held[VK_RIGHT],left=held['A'] || held[VK_LEFT];
         const bool down=held['S'] || held[VK_DOWN],up=held['W'] || held[VK_UP];
         if(right || left) move.x=float(right)-float(left);
         if(down || up) move.y=float(down)-float(up);
-        c.camera.scroll(move,elapsed*c.profile.prefs.panSpeed*.01f,flags&NSEventModifierFlagShift);
+        c.panView().scroll(move,elapsed*c.profile.prefs.panSpeed*.01f,flags&NSEventModifierFlagShift);
     }
 };
 

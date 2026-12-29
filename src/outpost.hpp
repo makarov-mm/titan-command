@@ -9,6 +9,8 @@ using namespace titan;
 constexpr float pi = kPi<float>;
 constexpr Vec3 up{0, 1, 0}, right{1, 0, 0}, back{0, 0, 1};
 constexpr float sides[]{-1.f, 1.f};
+// Local outlet centers for both the forge mesh and its wind-driven exhaust.
+inline constexpr Vec3 forgeFlues[]{{-5.05f,15.5f,-5.22f},{5.05f,13.3f,-5.22f}};
 
 inline Color metal(Vec3 rgb) { return tinted(Material::PaintedMetal, rgb); }
 inline const auto black = metal({.013f, .022f, .036f});
@@ -83,6 +85,7 @@ struct Assembly { MeshRange body{}, moving{}, barrel{}; };
 struct Outpost {
     Assembly structures[2][int(Structure::Count)]{};
     Assembly drills[3]{};
+    MeshRange rotaryDrum; // Six tubes, instanced once per side of the Union mount.
     // Each prefix contains the same gravel and a growing number of gems.
     // Depletion therefore never rerolls the surviving crystals.
     std::array<MeshRange,37> mineral{}, prismatic{};

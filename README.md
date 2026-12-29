@@ -4,13 +4,15 @@
 
 Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS with local skirmishes for up to eight commanders, a three-mission campaign and network matches for two to eight human players with optional AI commanders. The last alliance in play wins. By default, each commander must keep at least one base building they built. Everyone uses the same catalog. Income and production capacity determine army size.
 
+**[Illustrated catalog of units and buildings](docs/catalog.html)** · Open the downloaded HTML in a browser. Compare images, specifications and English and Russian descriptions offline. Filter by faction or inspect individual Workshop parts. [Regeneration and checks](docs/engineering.md#illustrated-catalog)
+
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [Field orders and AI playtests](docs/tactics.md) · [Audit R4](docs/audit-r4.md) · [Audit R5](docs/audit-r5.md)
 
 **Campaign.** Press **C** on the title screen to escort a fuel convoy from Pier 07 through a polar night and break the siege in Red Canyon. [Mission objectives and the battle report](docs/operations.md)
 
-**Skirmish.** Press **F2** and click a faction in the player list. [Union and Caravan](docs/factions.md) have different tank armor, industrial sites, radio calls and field abilities. Standard keeps the original balance. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
+**Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
-**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 10. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
+**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 15. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
 
 **Pause and chat.** In a network battle, **Space**, **Esc** or the pause button stops play for everyone at the next shared turn. Only the player who paused can resume. Anyone can use **Leave match** or chat while waiting. Press **Enter** to type and again to send to everyone. **Esc** cancels the draft. [Multiplayer controls](docs/operations.md#shared-pause-and-chat)
 
@@ -24,15 +26,38 @@ In network games, click once to place a wall segment and click farther along the
 
 **Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. [Local saves and replays](docs/archive.md)
 
-**Map editor.** Open **Skirmish → Map editor** or press **F2**, then **E**. Pick a template and move the starting positions, drills or ore seams. Open a crossing or turn a building into rubble. **Save as new** selects the copy for deployment. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
+**Map editor.** Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose a commander and paint buildings or units directly on the terrain. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
 
 ![Map editor on Pier 07](preview/Editor.png)
+
+![Field editor with building palette](preview/FieldEditor.png)
+
+**Faction vehicles.** Complete a Factory, then build your faction's facility from the Base tab. The last Vehicles card orders the ready-made rig. In **Workshop → Combat**, choose a preset below the turntable to try its chassis and roof separately. The main menu shows all three. A match offers the current faction's parts.
+
+| Faction | Facility | Vehicle | Field order |
+|---|---|---|---|
+| Standard | Signal station | [Kestrel](preview/Kestrel.png) | Mark a target for allied artillery using an ordinary attack order. |
+| Foundry Union | Walker forge | [Rampart](preview/Rampart.png) | Press **R** to plant four outriggers for longer reach and extra armor. |
+| Caravan | Reclamation yard | [Wayfarer](preview/Wayfarer.png) | Press **R** to repair vehicles and recover credits from nearby losses. |
+
+![Faction facilities and signature vehicles](preview/Factions.png)
+
+**Faction arsenals.** Standard invests in guided weapons and optics. Foundry Union fields heavier hulls, reinforced emplacements and rotary guns. Caravan can screen a wider front with inexpensive guns, lighter defenses and mobile radar. [Compare the three arsenals](preview/Arsenals.png) or read the [faction guide](docs/factions.md).
+
+| Equipment | Standard | Foundry Union | Caravan |
+| --- | --- | --- | --- |
+| Barracks specialists | Rocketeer, Laser bot | Rocketeer, Gunner bot | Grenadier, Flame bot |
+| Air and surface defense | Missile battery, Laser tower | Rotary battery | Flak battery |
+| Fortifications | Wall, Bunker | Wall, Steel bunker | Wire wall, Sandbag bunker |
+| Deployable vehicle | Bastion | Atlas launcher | Surveyor |
+| Escort | Corvette | Gatling boat | Flak boat |
+| Light gunship | Warden | Warden | Rotorcraft |
 
 **Industrial districts.** Railway stations face the freight line on Pier 07, Red Canyon, Polar Station and Wind Cape. Follow the service lanes past concrete workshops, transformer lines, wrecked cars and rooftop signs. In the Workshop, look for chipped paint, primer, tool marks and welds. On the battlefield, road dust and wet mud settle on the running gear. Ships carry salt streaks.
 
 ![Fighting near the freight station on Pier 07](preview/Station.png)
 
-**City fighting.** Send infantry into a high-rise or a row of apartments to defend a street. A roof flag shows who holds the building. A Factory can send a Bunker truck to an exposed road. For the base perimeter, choose the heavier Bunker on the Defense tab. [Garrison orders](docs/city.md#hold-a-building)
+**City fighting.** Send infantry into a high-rise or a row of apartments to defend a street. A roof flag shows who holds the building. A Factory can send a Bunker truck to an exposed road. Choose your faction’s permanent bunker on the Defense tab for the base perimeter. All bunkers occupy one cell and seat five infantry. [Garrison orders](docs/city.md#hold-a-building)
 
 **Selection and rally points.** Drag a box around a mining convoy to select its Harvesters together. Medics and Engineers join mixed combat groups while the Harvesters keep mining. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
 
@@ -40,7 +65,7 @@ In network games, click once to place a wall segment and click farther along the
 
 **Traffic and combat.** On Hard and Very Hard, computer commanders can build a second Factory when orders pile up and they have enough income and power. Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. Direct-fire units check each muzzle for cover. A mech can fire with one arm while the other is blocked. If every weapon is blocked during a focused attack, the unit looks for another firing position. [Movement and combat rules](docs/simulation.md#routes-and-combat)
 
-Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Field mixed squads of soldiers and combat robots, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
+Every commander opens with a Headquarters, two Line tanks and three Riflemen. Local maps can add forces and buildings to any starting pad. Protect experienced units to earn up to three stars. Field mixed squads of soldiers and combat robots, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
 ![Titan Command main menu](preview/Title.png)
 
@@ -68,6 +93,8 @@ Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset 
 | --- | --- |
 | **All bases** (default) | They lose their last original Base building, including HQs deployed from crawlers. Construction sites count. Defenses, garrisons, captured buildings, drills and depots do not count. |
 | **Headquarters only** | The commander loses control of their last completed HQ. A second completed HQ protects them, including one taken by an Engineer. |
+
+**Losing your last HQ.** Players and computer commanders need a completed HQ under their control to build. In **All bases**, losing it blocks new construction and pauses unfinished sites. Surviving factories can still produce units. Deploy an **HQ crawler** or capture a completed HQ with an Engineer to resume construction. On every difficulty the computer looks for an existing crawler first. If it needs one, it saves 1,050 credits, orders it at a surviving Factory and drives it to a clear site. Destroying the crawler before it deploys interrupts the recovery.
 
 Both rules apply separately to each commander, even on a team. If every side loses its last objective on the same tick, the alliance with the most surviving units wins. Troops in shelters and passengers in transports count individually. An exact tie goes to the alliance with the lowest active player number. **Restart** keeps the chosen rule.
 
@@ -140,7 +167,7 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 * Select damaged vehicles and **right-click a Repair pad**. They enter one at a time, then park nearby. Changing orders releases the bay and checks for traffic at the exit. If the pad is sold or destroyed, the vehicle lands where the deck stood. Each pad restores 85 HP/s. Extra Carriers require a Helipad and a Repair pad. Every 30 seconds the recovery service can replace a loss up to the number of completed pads.
 * Select infantry and right-click an **APC** (6 seats), **Dropship** (8) or **Landing craft** (12). Select the transport and press **U** or click **Unload** on suitable terrain. Bring the boat close to shore.
 * **Submarines** detect one another within 120 m. A shot exposes the attacker for 2.5 seconds after its latest launch. Ordinary sight alone cannot track a silent boat.
-* Build a Radar and a **3 × 3 Technology center** for the **Bastion**. Press **R** to deploy or pack up in 2.5 seconds. Its 64 m mobile gun becomes a 34–145 m siege weapon. A move order automatically retracts the supports.
+* Press **R** to deploy or pack up in 2.5 seconds. A move order retracts the supports. Standard’s **Bastion** trades a 64 m mobile gun for 34–145 m siege fire. Foundry Union’s **Atlas launcher** raises a single missile, fires at 45–185 m and reloads in eight seconds. Both require Radar and a **3 × 3 Technology center**. Caravan’s **Surveyor** requires Radar and reveals a 265 m radius while deployed.
 
 [Base expansion, Silo gauge and siege mode](preview/Frontier.png) · [Boarding and unloading](preview/Infantry.png) · [Red Canyon battle damage](preview/Aftermath.png) · [Full rules and statistics](docs/field-guide.md#recovery-flights-and-repair-queues)
 
@@ -203,12 +230,12 @@ A unit icon lights up when at least one standard unit has all its prerequisites.
 
 | Tab | Production building | Available units |
 |---|---|---|
-| **Infantry** | Barracks | Rifleman, Rocketeer, Engineer, Medic, Gunner bot, Flame bot and Laser bot |
+| **Infantry** | Barracks | Rifleman, Engineer, Medic and two faction specialists |
 | **Vehicles** | Factory | Tanks, walkers, land transports, support vehicles and Harvesters |
-| **Naval** | Shipyard | Gunboat, Corvette, Submarine and Landing craft |
-| **Air** | Helipad | Warden, Bomber, Dropship and Carrier |
+| **Naval** | Shipyard | Gunboat, faction escort, Submarine and Landing craft |
+| **Air** | Helipad | Warden or Rotorcraft, Bomber, Dropship and Carrier |
 
-The first row of the **Infantry** tab shows the four human specialists. The second row shows the three bots. Use the Gunner bot to screen a squad, the Flame bot to clear a tight street and the Laser bot to fire from behind the front line. Bring a Rocketeer for air defense. A Missile battery covers 92 m, or 100 m with Radar, enough to return fire against a Corvette at maximum range. All seven types take one seat in a troop transport. See the [infantry stats](docs/field-guide.md#infantry).
+Each faction has five infantry cards. Use the Gunner bot to screen a Union squad, the Flame bot to clear a tight street for Caravan or the Laser bot to fire from behind Standard's front line. A Grenadier throws explosive rounds at surface targets. Bring a Flak battery or a rocket-equipped vehicle to cover Caravan infantry against air attacks. All infantry take one seat in a troop transport. See the [infantry stats](docs/field-guide.md#infantry).
 
 Infantry have more health for their price. For 120 credits you can field two Rocketeers with a combined 1,140 HP and 144 damage per second, or a Brawler with 1,500 HP and about 115 damage per second. Soldiers leave a brief bloodstain when killed. Destroyed bots leave metal debris.
 
@@ -223,6 +250,8 @@ Keep the gate clear. Completed Factory orders wait in the queue if there is no n
 ![A Factory sends a new Line tank to the rally flag on Pier 07](preview/Rally.png)
 
 ### Mixed production queues
+
+Production tabs show their total orders. Hover over a card to check its queue, progress and missing credits. A building preview in the tooltip includes the projected power balance.
 
 Each active Barracks, Factory, Shipyard or Helipad works on one order at a time. Completing a second Factory automatically splits the work. Switching off, selling or losing a line moves its orders to the remaining compatible buildings and preserves progress. With all lines switched off, work waits. Selling the last line refunds the remaining orders. Losing it in combat or to capture forfeits them.
 
@@ -248,16 +277,18 @@ Press **F4** to design a unit. The Workshop pauses a solo battle. A network game
 
 | Family | Variants | Producer | Parts |
 |---|---:|---|---|
-| Combat | 96 | Factory | Wheels, tracks, legs or hover, light or heavy hull, two independent side weapons, rockets, howitzer or jammer on the roof |
-| Harvester | 8 | Factory | All four drives and both hulls, with a collection drum and cargo bed |
-| Naval | 6 | Shipyard | Light or heavy deck with cannon, missiles or jammer |
+| Combat | 160 per faction | Factory | 96 common designs plus 64 configurations using one or both specialist parts. The three catalogs together contain 288 distinct designs. |
+| Harvester | 8 | Factory | All four common drives and both hulls, with a collection drum and cargo bed |
+| Naval | 6 per faction | Shipyard | Light or heavy deck with a cannon, jammer or faction weapon |
 | Air | 6 | Helipad | Four or six fans with a rotary gun, laser or three bombs |
 
 | [Mistral missile corvette](preview/Naval.png) | [Kestrel heavy bomber](preview/Air.png) |
 |---|---|
 | ![Heavy naval deck and missile launcher](preview/Naval.png) | ![Six-fan aircraft with bomb racks](preview/Air.png) |
 
-**Shipyard or hovercraft?** Build a Shipyard across the shoreline, with dry land behind the slip and water in front. Keep the launch channel clear. The Gunboat and Corvette are ready-made orders. The heavy deck trades speed for 750 more HP, and missiles reach 78 m before the Radar bonus. A jammer ship screens its escorts but carries no gun. A Factory-built hovercraft can cross the beach and capture a drill. Ships stay afloat and support the landing from offshore.
+**Shipyard or hovercraft?** Build a Shipyard across the shoreline, with dry land behind the slip and water in front. Keep the launch channel clear. Order a Gunboat or your faction’s escort straight from the Naval tab. The heavy deck trades speed for 750 more HP, and missiles reach 78 m before the Radar bonus. A jammer ship screens its escorts but carries no gun. A Factory-built hovercraft can cross the beach and capture a drill. Ships stay afloat and support the landing from offshore.
+
+**Aircraft costs.** A Warden or Rotorcraft costs 310 credits, a Bomber 600, a Dropship 460 and an extra Carrier 520. [Workshop airframes and weapons](docs/field-guide.md#air-plans) use the same pricing as the stock aircraft. Each Repair pad still provides a free Carrier.
 
 **Bombing runs.** After the third bomb the aircraft seeks the nearest available Helipad. It can divert to another pad or wait for a replacement. Reloading takes three seconds. If the assigned enemy survives, the bomber heads back to the last contact and resumes tracking on sight.
 
@@ -273,12 +304,13 @@ Press **F4** to design a unit. The Workshop pauses a solo battle. A network game
 
 | Keep these buildings enabled | New options |
 |---|---|
-| Radar | Technology center, Missile battery, Marksman, Artillery, second laser, howitzer, heavy deck, naval missiles and air laser |
-| Radar and Technology center | Reactor, Jammer, Strider, Bastion, heavy airframe, bombs and mobile jammer modules |
+| Signal station | Laser tower for Standard, with air, land and surface fire |
+| Radar | Technology center, Marksman, Artillery, second laser, howitzer, heavy deck, air laser and faction equipment. Standard gains guided batteries and missile ships, Union gains rotary batteries and Gatling boats, Caravan gains the Surveyor. |
+| Radar and Technology center | Reactor, Jammer, Strider, Bastion or Atlas launcher, heavy airframe, bombs and mobile jammer modules |
 
 Each unit also needs its production facility. You can save a plan before its parts unlock. Losing a technology prerequisite locks the whole plan and pauses dependent jobs until it returns. If the producer itself is lost, the [queue transfer rules](#mixed-production-queues) apply. Finished units stay in service.
 
-[**Low power**](preview/PowerLoss.png) shows the missing amount at the top of the battlefield. If any defenses lose power, the warning adds **Defenses offline**. Machine gun turrets, Cannons, Missile batteries and Flame turrets go dark and stop firing and reloading until power returns. Bunker crews still fire. Unit production runs at 35% speed. Use the power tool to shed load or build a generator.
+[**Low power**](preview/PowerLoss.png) shows the missing amount at the top of the battlefield. If any defenses lose power, the warning adds **Defenses offline**. All powered defenses go dark and stop firing and reloading until power returns. Bunker crews still fire. Unit production runs at 35% speed. Use the power tool to shed load or build a generator.
 
 The **Reactor** costs 760 credits, occupies 3 × 3 cells and supplies 410 power. The **Strider** is a slow four-legged assault mech with two lasers, a howitzer and 3,100 HP. Its 24-second production time gives opponents a chance to disrupt the Factory.
 
@@ -302,7 +334,7 @@ Each standard deposit contains 40 traversable cells. Knife Pass has eight deposi
 
 A Silo's amber gauges show the fraction of total credit storage in use. Point to a Silo to see the percentage. [Vehicle tracks, dust, fallen infantry, crater lifetimes and storage limits](docs/effects.md) describe what remains after a fight.
 
-To shoot down aircraft, bring a Missile battery, Rocketeers, a rocket-equipped ground vehicle, a missile ship or a gun or laser drone. Bombers only strike ground and surface targets. The restriction applies to each weapon independently. A mech with a rocket pod and two guns can fire the pod at aircraft.
+To shoot down aircraft, use your faction’s air defense, naval escort, a rocket-equipped ground vehicle or a gun or laser aircraft. Standard and Union can also train Rocketeers. Bombers only strike ground and surface targets. The restriction applies to each weapon independently. A mech with a rocket pod and two guns can fire the pod at aircraft.
 
 Watch the ground for paired tire marks, track impressions and alternating footprints. Soft ground makes them more distinct. Machines below half health develop scorched panels, smoke and intermittent sparks.
 
@@ -334,7 +366,7 @@ Streets now run between compact housing, long residential wings in both directio
 | Right-click a transport with infantry / U | Board / unload into free space. |
 | Right-click a Repair pad / Ctrl + right-click | Queue damaged vehicles / refit one compatible vehicle. |
 | J / N | Deploy a mobile Headquarters / lay mines at the selected vehicles. |
-| R in battle | Deploy or pack up selected Bastions. |
+| R in battle | Deploy or pack up Bastions, walkers with Siege legs and vehicles with a Recovery crane. |
 | Shift + right-click | Append an attack-move or focus attack. Ctrl + Shift appends travel. |
 | T then click | Immediate attack-move or forced attack. |
 | P / K / L | Patrol to the pointer, change stance or change formation. |
@@ -399,7 +431,7 @@ brew install cmake ninja glslang spirv-cross
 
 `./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-Run `./build.sh Release test` for the 38 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 36 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 25 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 36 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 25 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys.
 
@@ -429,10 +461,13 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 38 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 36 presentation and graphics checks and an eight-process network test for a total of 75. See the [verification results](docs/verification.md#terrain-and-deployment) for the tested configurations.
+`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 37 presentation and graphics checks and two headless network tests for a total of 78. See the [verification results](docs/verification.md#faction-equipment) for the tested configurations.
 
 Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
 
+## Project notes
+
+[Audit R6 and regression coverage](docs/audit-r6.md) includes the map fixes and a visibility benchmark. On Normal and above, commanders send nearby missile teams to intercept air raids. Line tanks fire every 65 ticks. Production tabs show order counts and the purchase tooltip shows how a choice affects the power grid.
 
 ## Current scope
 
