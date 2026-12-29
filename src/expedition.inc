@@ -18,6 +18,14 @@ void tracks(Kit& b) {
         for(float end:sides) for(int k=0;k<4;k++)
             b.plate(steel,{x,.59f+k*.39f,end*4.28f},{.9f,.095f,.095f});
         b.plate(b.paint.hull,{x,2.38f,0},{1.04f,.25f,4.48f},.19f);
+        for(float z:{-1.82f,1.82f})
+            deckWeld(b,{x-.81f,2.59f,z},{x+.81f,2.59f,z});
+        // Hinged skirt doors with polished catches and dark joints.
+        for(float z:{-3.78f,3.78f}) {
+            b.plate(navy,{x,2.64f,z},{.57f,.059f,.24f},.09f);
+            b.pipe(steel,{x-.40f,2.71f,z},{x+.40f,2.71f,z},.095f);
+            for(float q:sides) b.plate(silver,{x+q*.31f,2.72f,z},{.063f,.11f,.141f});
+        }
         for(int i=-2;i<=2;++i) {
             b.plate(i==1?b.paint.stripe:navy,{x+side*.89f,2.04f,i*1.56f},{.18f,.43f,.73f},.12f);
             b.plate(silver,{x+side*1.08f,2.17f,i*1.56f},{.04f,.063f,.37f});

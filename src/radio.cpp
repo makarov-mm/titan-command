@@ -172,6 +172,40 @@ Line Radio::report(Line line,Report event,float now) {
     return lastLine=line;
 }
 
+Line Radio::construction(Structure site) {
+    using enum Line;
+    constexpr std::array lines{
+        BuildHQ,BuildPower,BuildRefinery,BuildBarracks,BuildFactory,BuildSilo,BuildRadar,BuildPad,
+        BuildPort,BuildAir,BuildTech,BuildReactor,BuildJammer,
+        BuildGun,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker
+    };
+    static_assert(lines.size()==unsigned(Structure::Count));
+    return unsigned(site)<lines.size() ? lines[unsigned(site)] : Count;
+}
+
+Line Radio::dispatch(Line line,float now) {
+    // These are actionable events even when a unit has just replied.
+    if(line<Line::BuildHQ || line>=Line::Count) return Line::Count;
+    if(line==Line::FundsLow) {
+        if(now<nextFunds) return Line::Count;
+        nextFunds=now+10.f;
+    } else if(line==Line::StorageFull) {
+        if(now<nextStorage) return Line::Count;
+        nextStorage=now+35.f;
+    } else if(line==Line::BaseHit) {
+        if(now<nextAlarm) return Line::Count;
+        nextAlarm=now+22.f;
+    }
+    quietUntil=std::max(quietUntil,now+2.7f);
+    return lastLine=line;
+}
+
+void Client::announce(Line line) {
+    if(mainBackground || panel!=Panel::None || battle.autoplay[0]) return;
+    if(line!=Line::MissionWin && line!=Line::MissionLoss && !readyForRadio(battle)) return;
+    if(auto tx=radio.dispatch(line,clock);tx!=Line::Count) audio.say(tx,false);
+}
+
 Line Radio::observe(const Battle& b,float now) {
     if(!readyForRadio(b)) return Line::Count;
     // Sample only our units. Track edges (a new hit, pickup, delivery, etc.)

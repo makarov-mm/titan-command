@@ -61,6 +61,10 @@ struct HudPaint : LayoutUI {
         g.text(x,y,size*s,value,color,0,bold);
     }
     void stroke(Vec2 a,Vec2 b,float width,Ink color){g.line(a*s,b*s,width*s,color);}
+    void bolt(Vec2 p,Ink color) {
+        g.tri((p+Vec2{3,-10})*s,(p+Vec2{-8,1})*s,(p+Vec2{3,1})*s,color);
+        g.tri((p+Vec2{-2,10})*s,(p+Vec2{9,-3})*s,(p+Vec2{-2,-3})*s,color);
+    }
     void diamond(Vec2 p,float r,Ink color) {
         p=p*s;
         Vec2 a{r*s,0},b{0,r*s};
@@ -73,6 +77,17 @@ struct HudPaint : LayoutUI {
         face({r.x+1,r.y+3,r.w,r.h},rgb(0x040506,90),rgb(0x040506,40),bevel);
         face(r,rgb(0x434a4f),rgb(0x2a3034),bevel);
         face({r.x+1,r.y+1,r.w-2,r.h-2},fill,fill,bevel-1);
+    }
+    // Recesses and slotted screws on the cast instrument housing.
+    void socket(Rect r,Ink top,Ink bottom) {
+        face(r,rgb(0x040608),rgb(0x596062),2);
+        face({r.x+1,r.y+1,r.w-2,r.h-2},top,bottom,2);
+    }
+    void fastener(Vec2 p,float turn) {
+        g.circle(p*s,3.8f*s,rgb(0x090c0c));
+        g.circle((p-Vec2{0,.4f})*s,2.95f*s,rgb(0x697071));
+        const Vec2 d{2,turn};
+        stroke(p-d,p+d,1.3f,rgb(0x1b2022));
     }
     // Segmented bar over a unit or building. The dark cells show the loss.
     void meter(Vec2 top,float width,float value,Ink ink,float height=3.f) {
@@ -107,13 +122,38 @@ struct HudPaint : LayoutUI {
     }
 };
 std::string two(int i) {return (i<10?"0":"")+std::to_string(i);}
+// Amber seven-segment instrument. A fixed pitch keeps the clock from
+// shifting as the digits roll over. Long games still show every minute.
+void elapsed(HudPaint& ui,float mid,int seconds) {
+    const Rect plate{mid-34,24,68,32};
+    ui.socket(plate,rgb(0x110e09),rgb(0x231e14));
+    if(seconds>=6000) {
+        ui.fit({mid-31,25,62,30},17,two(seconds/60)+":"+two(seconds%60),gold);
+        return;
+    }
+    constexpr unsigned digits[]{0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    constexpr Rect segment[]={{1,0,8,2},{8,2,2,7},{8,10,2,7},{1,17,8,2},
+                              {0,10,2,7},{0,2,2,7},{1,8.5f,8,2}};
+    auto digit=[&](float x,int n) {
+        for(int i=0;i<7;++i) {
+            const auto bar=segment[i];
+            ui.rect({mid+x+bar.x,30.5f+bar.y,bar.w,bar.h},digits[n]&(1u<<i)?gold:rgb(0x3c2c14));
+        }
+    };
+    digit(-27,seconds/600);
+    digit(-14,seconds/60%10);
+    digit(4,seconds/10%6);
+    digit(17,seconds%10);
+    for(float y:{35.f,42.f}) ui.rect({mid-1.25f,y,2.5f,2.5f},gold);
+}
+
 void minimapContent(Client& c, HudPaint& ui) {
     auto& h=c.hud;
     auto& b=c.battle;
     auto s=ui.s;
     const Rect map=c.minimap();
     const RadarProjection radar(c.camera,map);
-    h.gradient(map,rgb(0x101417),rgb(0x080a0c));
+    h.gradient(map,rgb(0x0d191b),rgb(0x080e10));
     for(float i=1;i<16;++i) {
         const float u=map.x+i*map.w/16.f;
         h.line({u,map.y},{u,map.y+map.h},.55f*s,alpha(ice,.065f));
@@ -233,7 +273,8 @@ void minimapContent(Client& c, HudPaint& ui) {
         ui.diamond(end/s,4.5f,ink);
         ui.diamond(end/s,2,bg);
     }
-    h.outline(map,line);
+    // The map stays unobstructed. Bearing ticks are confined to the rim.
+    h.outline(map,rgb(0x465b5c));
     for(float dx:{-1.f,1.f}) for(float dy:{-1.f,1.f}) {
         const Vec2 p{map.x+(dx<0?map.w:0),map.y+(dy<0?map.h:0)};
         h.line(p,p+Vec2{dx*12*s,0},2*s,b.radar[0]?ice:dim);
@@ -243,6 +284,10 @@ void minimapContent(Client& c, HudPaint& ui) {
         const float u=map.x+map.w*j/24;
         const float v=map.y+map.h*k;
         h.line({u,v},{u,v+(k?-s:s)*(j%6?2.2f:5.f)},s,alpha(dim,.62f));
+    }
+    for(int j=1;j<14;j++) for(int k:{0,1}) {
+        const float u=map.x+map.w*k,v=map.y+map.h*j/14;
+        h.line({u,v},{u+(k?-s:s)*(j==7?6.f:2.4f),v},s,alpha(ice,.57f));
     }
 }
 
@@ -658,7 +703,7 @@ void selection(Client& c,HudPaint& ui) {
     }
     if(c.attackMode && !c.targeting) hud.ring(c.cursor,14*s,2*s,gold);
     if(c.noticeTime>0) {
-        ui.label({mid-152,84,304,34},18,c.t(c.notice),white,.5f,false);
+        ui.label({mid-152,c.battle.lowPower()?101.f:84.f,304,34},18,c.t(c.notice),white,.5f,false);
     }
 }
 
@@ -828,10 +873,13 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
         const Tab tab=Tab(i);
         const auto r=ui.box(Category+i);
         const bool over=hover==Category+i, selected=c.tab==tab, ready=c.tabAvailable(tab);
-        if(selected && ready) ui.accent(r,false);
-        else if(ready || over) ui.button(r,over);
-        else ui.face(r,rgb(0x1d2124),rgb(0x121517));
-        if(selected && !ready) ui.rect({r.x+3,r.y+r.h-3,r.w-6,2},gold);
+        // The seven keys share one recessed switch bank. Each has a
+        // shallow lip, with an amber index under the current position.
+        if(selected && ready) ui.face(r,rgb(0xd59336),rgb(0xf4bc63),1);
+        else if(ready || over) ui.face(r,over?rgb(0x485256):rgb(0x343b3e),rgb(0x1c2224),1);
+        else ui.face(r,rgb(0x1d2124),rgb(0x121517),1);
+        ui.rect({r.x+1,r.y,r.w-2,1},selected?rgb(0x67451a):alpha(white,ready?.18f:.055f));
+        if(selected) ui.rect({r.x+6,r.y+r.h+1,r.w-12,2},gold);
 
         const Ink ink=!ready?rgb(0x687379):selected?bg:over?white:ice;
         const Vec2 p{r.x+r.w*.5f,r.y+r.h*.5f};
@@ -874,41 +922,73 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
         if(!source.empty()) ui.fit({x+14,y+31,width-28,21},16,source,ready?ice:gold,0);
     }
 }
+void powerWarning(Client& c,HudPaint& ui) {
+    const auto& b=c.battle;
+    const bool guns=std::any_of(b.buildings.begin(),b.buildings.end(),[](const Building& site) {
+        return !site.team && site.progress>=1.f && !site.disabled && spec(site.type).range>0;
+    });
+    const auto deficit=std::string(c.t("Low power"))+"  "+std::to_string(b.power[0]-b.demand[0]);
+    const auto offline=c.t("Defenses offline");
+    const float warning=std::min(168.f,ui.g.measure(18,deficit));
+    const float detail=guns?std::min(172.f,ui.g.measure(17,offline)):0.f;
+    const float width=46+warning+(guns?24+detail:0);
+    const float x=ui.mid-width*.5f;
+    ui.face({x,64,width,34},rgb(0x482017),rgb(0x200f0c),5);
+    ui.rect({x+1,64,33,33},gold);
+    ui.bolt({x+17,81},bg);
+    ui.fit({x+39,64,warning,33},18,deficit,gold);
+    if(guns) {
+        ui.rect({x+50+warning,71,1,19},red);
+        ui.fit({x+61+warning,64,detail,33},17,offline,white);
+    }
+    ui.rect({x+2,96,width-4,2},red);
+}
 void sidebar(Client& c,HudPaint& ui,int hover) {
     auto& b=c.battle;
     auto& g=c.hud;
     const float x=ui.side,h=ui.h,s=ui.s;
     g.gradient(ui.px({x-13,0,13,h}),rgb(0x050607,0),rgb(0x050607,158),true);
-    g.gradient(ui.px({x,0,330,h}),rgb(0x2a2f32),rgb(0x111315));
-    ui.rect({x,0,2,h},rgb(0x494e53));
-    ui.rect({x+3,0,2,h},rgb(0x0d0f12));
-    ui.face({x+8,6,317,232},rgb(0x171b1d),rgb(0x060809),10);
-    ui.rect({x+9,7,128,2},b.radar[0]?ice:dim);
+    g.enamel(ui.px({x,0,330,h}),s);
+    g.gradient(ui.px({x,0,330,h}),rgb(0x576367,53),rgb(0x080b0c,112));
+    ui.rect({x,0,2,h},rgb(0x72787a));
+    ui.rect({x+2,0,2,h},rgb(0x0d0f12));
+    ui.rect({x+6,0,1,h},alpha(white,.13f));
+    ui.socket({x+9,45,312,192},rgb(0x070b0c),rgb(0x121719));
+    const auto status=b.radar[0]?mineral:dim;
+    ui.socket({x+182,14,132,28},rgb(0x090f10),rgb(0x151f20));
+    ui.fastener({x+13,11},1);
+    ui.fastener({x+319,11},-1);
     g.buildingIcon(6,Vec2{x+32,28}*s,25*s,b.radar[0]?ice:dim);
     ui.fit({x+54,10,127,38},20,c.t("Radar"),hover==Home?ice:white,0);
-    ui.fit({x+181,10,104,38},14,c.t(b.radar[0]?"Online":"Offline"),b.radar[0]?mineral:dim,1);
-    for(int i=0;i<4;i++) ui.rect({x+292+i*5.f,31-i*4.f,3,5+i*4.f},b.radar[0]?mineral:i==0?gold:line);
-    ui.face({x+9,239,316,58},rgb(0x131719),rgb(0x1a1d20),5);
+    ui.fit({x+188,10,93,38},14,c.t(b.radar[0]?"Online":"Offline"),status,1);
+    for(int i=0;i<4;i++) ui.rect({x+288+i*5.f,31-i*4.f,3,5+i*4.f},b.radar[0]?status:i==0?gold:line);
+    ui.socket({x+9,239,312,58},rgb(0x080d0e),rgb(0x171d1e));
     ui.rect({x+164,244,1,47},line);
     minimapContent(c,ui);
     ui.diamond({x+24,254},9,gold);ui.diamond({x+24,254},4,bg);
     ui.fit({x+42,237,131,32},23,std::to_string(b.credits[0])+" / "+std::to_string(b.capacity[0]),gold,0);
-    const bool low=b.demand[0]>b.power[0];
-    auto color=low?red:ice;
-    g.tri(Vec2{x+193,244}*s,Vec2{x+182,255}*s,Vec2{x+193,255}*s,color);
-    g.tri(Vec2{x+188,264}*s,Vec2{x+199,251}*s,Vec2{x+188,251}*s,color);
+    const bool low=b.lowPower();
+    if(low) {
+        ui.face({x+166,240,154,56},rgb(0x57251c),rgb(0x2a100b),2);
+        ui.rect({x+167,241,4,54},alpha(red,.75f+.23f*std::sin(4.f*b.time)));
+    }
+    const auto color=low?gold:ice;
+    ui.bolt({x+190,254},color);
     ui.fit({x+204,237,110,32},22,std::to_string(b.demand[0])+" / "+std::to_string(b.power[0]),color,1);
     for(int i=0;i<2;++i) {
         float v=i?saturate(float(b.demand[0])/std::max(1,b.power[0])):saturate(float(b.credits[0])/std::max(1,b.capacity[0]));
         float start=x+15+i*167;
-        for(int tick=0;tick<23;tick++) {
-            Rect cell{start+tick*5.8f,269,4.4f,5};
+        for(int tick=0;tick<20;tick++) {
+            const int quarter=tick/5;
+            Rect cell{start+quarter*34.f+(tick%5)*6.2f,269,5,5};
             ui.rect(cell,rgb(0x32373b));
-            cell.w*=saturate(23*v-tick);
+            cell.w*=saturate(20*v-tick);
             ui.rect(cell,i?color:gold);
         }
-        ui.fit({start,275,134,22},14,c.t(i?(low?"Low power":"Power"):"Credits"),i?color:dim,float(i));
+        ui.fit({start,275,134,22},i && low?16.f:14.f,c.t(i?(low?"Low power":"Power"):"Credits"),
+               i && low?white:i?color:dim,float(i));
     }
+    ui.socket({x+9,342,312,50},rgb(0x090c0d),rgb(0x121516));
     productionTabs(c,ui,hover);
     auto tooltip=[&](Rect r,std::string name,std::string line1,std::string line2,Ink color,
                      const char* note=nullptr,bool orders=false,bool bot=false) {
@@ -932,9 +1012,9 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         const int i=a-RepairTool;
         const auto r=ui.box(a);
         const Ink ink=toolInk[i],fill=c.tool==a?active:hover==a?faint:steel;
-        ui.face(r,rgb(0x5b6267),rgb(0x07090b),6);
-        ui.face({r.x+1,r.y+1,r.w-2,r.h-3},c.tool==a?active:rgb(0x34393d),fill,5);
-        if(c.tool==a || hover==a) ui.rect({r.x+6,r.y+r.h-3,r.w-6,2},ink);
+        ui.face(r,rgb(0x677073),rgb(0x07090b),3);
+        ui.face({r.x+1,r.y+1,r.w-2,r.h-3},c.tool==a?bg:rgb(0x3c4345),fill,2);
+        ui.rect({r.x+6,r.y+r.h-4,r.w-12,2},c.tool==a || hover==a?ink:alpha(ink,.16f));
         toolIcon(ui,a,{r.x+17,r.y+r.h*.5f},ink,fill);
         ui.fit({r.x+33,r.y,r.w-39,r.h},15,c.t(toolNames[i]),white,0);
         if(hover==a) tooltip(r,std::string(c.t(toolNames[i])),
@@ -967,17 +1047,14 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             ui.rect({r.x+1,r.y+1,width,21},ice);
             ui.fit({r.x+3,r.y+1,width-4,21},17,digits,bg);
         }
-        ui.boxLine(r,hot?ice:locked?rgb(0x2e3235):rgb(0x53585c),hot?2.2f:1.f);
+        // Recessed portrait windows. Keep the heavy rim for the one
+        // unit under the pointer and mark queued cards with a lit edge.
+        ui.rect({r.x,r.y+r.h,r.w,1},alpha(white,locked?.07f:.17f));
+        if(hot) ui.boxLine(r,ice,2.f);
+        else if(count>0) ui.boxLine(r,alpha(ice,.68f));
+        else ui.rect({r.x,r.y,r.w,1},rgb(0x080909));
         if(count>0 && progress>0)
             ui.rect({r.x+1,r.y+r.h-3,(r.w-2)*saturate(progress),2},ice);
-        if(!locked) {
-            // Machined corner grips leave the portrait and its price unobstructed.
-            const auto ink=hot?ice:rgb(0x9aa1a6);
-            ui.rect({r.x+r.w-11,r.y,11,1.5f},ink);
-            ui.rect({r.x+r.w-1.5f,r.y,1.5f,9},ink);
-            ui.rect({r.x,r.y+r.h-8,1.5f,8},ink);
-            ui.rect({r.x,r.y+r.h-1.5f,10,1.5f},ink);
-        }
     };
     if(c.tab==Tab::Designs) {
         const DesignCards plans(c);
@@ -1109,10 +1186,12 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     }
 
     auto r=ui.box(Workshop);
-    ui.face(r,hover==Workshop?white:rgb(0xb68735),rgb(0x0e1113),9);
-    ui.face({r.x+1,r.y+1,r.w-2,r.h-3},hover==Workshop?rgb(0x4f5d68):rgb(0x353e46),rgb(0x1c2227),8);
+    ui.face(r,hover==Workshop?white:rgb(0x797d79),rgb(0x0e1113),3);
+    ui.face({r.x+1,r.y+1,r.w-2,r.h-3},hover==Workshop?rgb(0x4f5d68):rgb(0x3e4646),rgb(0x1c2227),2);
+    ui.rect({r.x+1,r.y+1,46,r.h-4},gold);
+    for(int i=0;i<3;i++) ui.stroke({r.x+5+i*8.f,r.y+39},{r.x+8+i*8.f,r.y+34},3,bg);
     ui.rect({r.x+48,r.y+9,1,26},alpha(ice,.29f));
-    g.roleIcon(int(Role::Custom),Vec2{r.x+28,r.y+25}*s,30*s,ice);
+    g.roleIcon(int(Role::Custom),Vec2{r.x+24,r.y+18}*s,27*s,bg);
     ui.fit({r.x+56,r.y,182,r.h},20,c.t("Workshop"),white,0);
     ui.keycap({r.x+249,r.y+11,39,24},"F4");
 }
@@ -1125,11 +1204,11 @@ void Client::drawHud() {
     selection(*this,ui);
     ui.panel(ui.box(ChooseMap),hover==ChooseMap?active:bg);
     const auto team=ui.team(0);
-    ui.face({23,23,47,44},rgb(0x30373d),rgb(0x1b1f23),6);
+    ui.socket({23,23,47,44},rgb(0x0b1214),rgb(0x293034));
     ui.fit({23,22,47,41},26,two(int(battle.arena)+1),white);
     for(int j=0;j<5;j++) ui.stroke({30+j*7.f,65},{33+j*7.f,60},3,team);
     ui.text(81,23,12,"TITAN COMMAND",ice,0,true,2.2f);
-    ui.fit({80,37,153,29},23,t(maps[int(battle.arena)]),white,0);
+    ui.fit({80,37,153,29},23,mapTitle(),white,0);
     ui.keycap({239,32,34,25},"F2");
     ui.panel({mid-203,16,406,48});
     ui.fit({mid-194,17,76,45},16,t("Drills"),dim);
@@ -1139,20 +1218,43 @@ void Client::drawHud() {
         const auto r=ui.box(DrillGo+i);
         ui.relay(battle.relays[i],i,{r.x+r.w/2,r.y+r.h/2},hover==DrillGo+i?20.f:16.f);
     }
-    ui.fit({mid+118,17,76,45},19,two(int(battle.time)/60)+":"+two(int(battle.time)%60),white);
+    elapsed(ui,mid+156,int(battle.time));
+    if(battle.lowPower()) powerWarning(*this,ui);
     for(int a:{Languages,Help,Pause}) ui.panel(ui.box(a),hover==a?active:bg);
     ui.fit(ui.box(Languages),17,localeCodes[int(profile.language)],ice);
     ui.fit(ui.box(Help),18,"F1");
     ui.rect({ui.side-45,30,4,16},white);ui.rect({ui.side-37,30,4,16},white);
     if((software || reportFPS) && renderer && fps>0) {
-        ui.label({26,79,449,29},16,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,0);
+        const float width=battle.lowPower()?std::min(449.f,mid-237.f):449.f;
+        ui.label({26,79,width,29},16,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,0);
     }
     controls(*this,ui,hover);
     sidebar(*this,ui,hover);
     if(!attackMode && !targeting && canCommand()) {
         const auto pick=aim(cursor,hover==Mini);
         const auto task=support(pick);
-        if(int id=entryTarget(pick);hover!=Mini && id>=0) {
+        if(const int truck=bunkerTarget(cursor);truck>=0) {
+            bunkering=true;
+            const auto* reason=battle.deployIssue(truck);
+            const auto ink=reason?red:mineral;
+            const float k=std::clamp(s,.96f,2.4f);
+            // A low roof and two unfolding supports frame the click point.
+            for(int pass=0;pass<2;++pass) {
+                const auto tint=pass?ink:bg;
+                const float w=(pass?2.5f:5.f)*k;
+                hud.line(cursor+Vec2{-10,-10}*k,cursor+Vec2{10,-10}*k,w,tint);
+                for(float side:{-1.f,1.f}) {
+                    auto at=[&](float x,float y){return cursor+Vec2{side*x,y}*k;};
+                    hud.line(at(9,-10),at(14,-4),w,tint);
+                    hud.line(at(7,3),at(15,11),w,tint);
+                    hud.line(at(15,4),at(15,12),w,tint);
+                    hud.line(at(16,11),at(8,11),w,tint);
+                }
+            }
+            const float x=cursor.x/s+232>ui.side?cursor.x/s-232:cursor.x/s+22;
+            const auto y=std::clamp(cursor.y/s+15.f,4.f,ui.h-32.f);
+            ui.label({x,y,210,23},15,t(reason?reason:"Deploy bunker"),ink,0);
+        } else if(int id=entryTarget(pick);hover!=Mini && id>=0) {
             const bool full=battle.occupants(id)>=battle.seats(id);
             const auto ink=full?red:mineral;
             const auto hint=t(full?"Garrison full":"Right-click to garrison");
@@ -1240,14 +1342,20 @@ void Client::drawWorkshop() {
         }
         ui.fit({col+6,h-72,134,31},28,number,i==0?gold:white);
     }
-    hud.gradient(ui.px({x,0,493,h}),rgb(0x23282c),rgb(0x0e1113));
-    ui.rect({x,0,1.3f,h},line);
-    ui.rect({x+32,0,146,4},ice);
+    hud.enamel(ui.px({x,0,493,h}),s);
+    hud.gradient(ui.px({x,0,493,h}),rgb(0x161b1f,65),rgb(0x05080a,174));
+    ui.rect({x,0,2,h},rgb(0x72787a));
+    ui.rect({x+3,0,2,h},rgb(0x0d0f12));
+    for(float y:{15.f,h-15}) {
+        ui.fastener({x+16,y},1);
+        ui.fastener({x+477,y},-1);
+    }
+    for(int j=0;j<5;j++) ui.stroke({x+34+7.f*j,18},{x+38+7.f*j,11},4,gold);
     ui.rect({x+32,76,427,1},line);
-    ui.fit({x+32,27,426,43},32,t(editing<0?"New blueprint":"Edit"),white,0);
+    ui.fit({x+32,27,365,43},32,t(editing<0?"New blueprint":"Edit"),white,0);
     ui.fit({x+32,84,420,26},17,t("Name"),dim,0);
     auto name=ui.box(Name);
-    ui.rect(name,typing?active:steel);
+    ui.socket(name,typing?active:rgb(0x0b1114),rgb(0x151d20));
     if(typing || hover==Name) ui.boxLine(name,ice);
     ui.fit({name.x+14,name.y,393,name.h},22,draft.name+(typing && std::fmod(clock,1.f)<.5f?"|":""),white,0);
     constexpr const char* tabs[]={"Combat","Harvester","Naval","Air"};
@@ -1255,7 +1363,7 @@ void Client::drawWorkshop() {
     for(int a:{CombatPlan,HarvesterPlan,ShipPlan,AirPlan}) {
         const auto r=ui.box(a);
         const bool current=a==activePlan;
-        ui.face(r,current?rgb(0xecb051):hover==a?faint:rgb(0x353b3f),current?rgb(0xe79b23):steel);
+        ui.face(r,current?rgb(0xd59336):hover==a?active:rgb(0x3c4345),current?rgb(0xf4bc63):steel,1);
         ui.fit({r.x+4,r.y,r.w-8,r.h},17,t(tabs[a-CombatPlan]),current?bg:dim);
     }
     const int drive=hover>=Part && hover<Part+(d.platform?2:4)?hover-Part:d.drive;
@@ -1287,9 +1395,10 @@ void Client::drawWorkshop() {
         const bool hot=hover==Part+i;
         if(hot) hoveredIssue=issue;
         const auto color=issue?rgb(0x818588):chosen?white:dim;
-        ui.face(r,issue?faint:chosen||hot?ice:line,chosen?ice:bg);
-        ui.face({r.x+1,r.y+1,r.w-2,r.h-2},issue?rgb(0x1c1f21):chosen?active:hot?faint:rgb(0x2e3337),chosen?rgb(0x202930):rgb(0x171b1e),6);
-        if(chosen) ui.rect({r.x+7,r.y+r.h-3,r.w-8,3},issue?dim:ice);
+        ui.face(r,issue?faint:chosen?bg:hot?ice:rgb(0x606667),chosen?line:bg,2);
+        ui.face({r.x+1,r.y+1,r.w-2,r.h-3},issue?rgb(0x1c1f21):chosen?rgb(0x10191d):hot?active:rgb(0x373d40),
+                chosen?active:rgb(0x171b1e),2);
+        if(chosen) ui.rect({r.x+6,r.y+r.h-5,r.w-12,3},issue?dim:ice);
         if(issue) {
             const Vec2 p{r.x+14,r.y+r.h*.5f};
             hud.ring((p+Vec2{0,-2})*s,4.f*s,1.8f*s,color);
@@ -1333,6 +1442,7 @@ void Client::drawWorkshop() {
     hud.portrait(ui.px({x+405,20,54,54}),draft.role(),d,productionIssue!=nullptr);
 }
 void Client::drawPanel() {
+    if(panel==Panel::Editor) {drawEditor();return;}
     HudPaint ui(*this);
     float x=ui.w*.5f,y=ui.h*.5f;
     int hover=action(cursor);
@@ -1343,9 +1453,18 @@ void Client::drawPanel() {
     if(panel==Panel::Maps) {
         ui.panel({x-647,y-352,1294,704},rgb(0x111416,251));
         ui.rect({x-647,y-352,154,4},ice);
-        ui.text(x-617,y-329,14,"TITAN COMMAND",ice,0,true,2.1f);
-        ui.fit({x-617,y-308,455,36},29,t("Skirmish"),white,0);
-        ui.fit({x-308,y-303,283,31},16,std::string(t("Select map"))+"    [1 - 6]",dim,1);
+        const bool custom=!charts.chosenFile.empty();
+        ui.fit({x-562,y-326,304,22},14,std::string(t("Skirmish"))+"   /   "+
+            std::string(t(custom?"Custom maps":"Select map"))+(charts.library.empty()?std::string{}:
+            "  +"+std::to_string(charts.library.size())),dim,0);
+        ui.fit({x-562,y-304,304,34},22,custom?std::string_view(charts.choice.name):
+            t(maps[int(arenaChoice)]),custom?gold:white,0);
+        for(int id:{MapLeft,MapRight,EditorOpen}) {
+            const auto r=ui.box(id);
+            ui.button(r,hover==id);
+            ui.fit({r.x+4,r.y,r.w-8,r.h},id==EditorOpen?18.f:24.f,
+                id==EditorOpen?t("Map editor"):id==MapLeft?"<":">",ice);
+        }
         for(int i=0;i<arenaCount;++i) {
             const Rect r=ui.box(Change+i);
             const bool chosen=int(arenaChoice)==i;
@@ -1356,7 +1475,7 @@ void Client::drawPanel() {
             const RadarProjection chart(camera,ui.px(coast));
             hud.radarImage(chart,Arena(i));
             for(int j=0;j<setup.players;++j) {
-                const auto p=chart.project(startPoint(Arena(i),setup.players,j));
+                const auto p=chart.project(chosen?charts.choice.starts[deploymentSeat(setup.players,j)]:startPoint(Arena(i),setup.players,j));
                 hud.circle(p,4.2f*ui.s,bg);
                 hud.circle(p,3.f*ui.s,faction(setup.colors[j]));
                 if(!j) hud.ring(p,4.4f*ui.s,ui.s,white);
@@ -1364,7 +1483,7 @@ void Client::drawPanel() {
             ui.boxLine(coast,line);
             ui.boxLine(r,chosen?ice:hover==Change+i?white:line,chosen?2.f:1.f);
             ui.text(r.x+13,r.y+128,17,two(i+1),chosen?ice:dim);
-            ui.fit({r.x+51,r.y+119,227,37},18,t(maps[i]),white,0);
+            ui.fit({r.x+51,r.y+119,227,37},18,t(maps[i]),chosen && custom?gold:white,0);
         }
         ui.fit({x+5,y-325,251,41},22,t("Match format"),white,0);
         ui.fit({x+267,y-325,186,41},17,t("Players"),dim,1);
@@ -1507,7 +1626,7 @@ void Client::drawPanel() {
     } else {
         bool end=panel==Panel::Result;
         ui.panel({x-255,y-210,510,484});
-        ui.fit({x-216,y-173,432,26},18,t(maps[int(battle.arena)]),ice);
+        ui.fit({x-216,y-173,432,26},18,mapTitle(),ice);
         ui.fit({x-228,y-128,456,58},46,t(end?(battle.allied(0,battle.winner)?"Victory":"Defeat"):"Paused"),end?ui.team(battle.winner):white);
         if(end) {
             ui.fit({x-215,y-44,430,33},19,std::string(t("Victory condition"))+"  /  "+

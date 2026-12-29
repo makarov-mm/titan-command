@@ -110,11 +110,11 @@ In a duel, both players start on the coast. In 2v2, each team has one coastal ba
 
 ## Selecting and commanding units
 
-A selection box keeps Medics and Engineers with your armed troops. When there are no armed units, it includes your other support vehicles too. If the only selectable units are Harvesters, the box selects them across every drive and hull. Enemy units and automatic Carriers do not count.
+A selection box keeps all controllable escorts with your armed troops, including Repair trucks, Medics, Engineers, unarmed transports and mobile bunkers. If the only selectable units are Harvesters, the box selects them across every drive and hull. Enemy units and automatic Carriers do not count.
 
 **Shift + click** toggles a unit. Use Shift to add a support escort to a combat group. Harvesters always stay separate from other types. **G** or **Ctrl + A** selects the army, including support units, and falls back to Harvesters when no other controllable units remain. Press **B** to stop or **T** and then click a destination for attack-move. **F1** opens the controls in battle.
 
-- **Double-click** one of your units to select all of that type in the current view. Harvesters count as one type across all drives and hulls. Ships and aircraft match others of the same family and weapon or mission module, regardless of deck or airframe. Custom land combat units match by roof module and number of lasers, even if the left and right weapons swap sides. Each standard land role has its own type.
+- **Double-click** one of your units to select all of that type in the current view. For Bunker trucks, hold **Ctrl** during the double-click to avoid deploying the truck. Harvesters count as one type across all drives and hulls. Ships and aircraft match others of the same family and weapon or mission module, regardless of deck or airframe. Custom land combat units match by roof module and number of lasers, even if the left and right weapons swap sides. Each standard land role has its own type.
 - The portraits at the bottom center count the units of each selected type. Click one to keep only those units selected. Hover to check combined health. A single unit also shows details such as range, terrain speed, cargo or remaining bombs.
 - Use **Ctrl + 0–9** to save the selection in one of ten groups for this battle. Save an empty selection to clear a number. The lower left shows each live group with its number and surviving count.
 - Press a **number** or click the matching portrait to recall a group. Repeat while it is selected to center the camera. Hold **Shift** to add a group. You can group Harvesters together, but adding combat units removes the Harvesters from the selection.
@@ -181,7 +181,7 @@ Use **Base** for structures and **Defense** for fortifications. Hover over any p
 
 Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
 
-Losing, selling or switching off a required Radar or Technology center locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
+Losing, selling or switching off a required Radar or Technology center locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects automatic defenses, production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
 
 ## Base structures
 
@@ -195,7 +195,9 @@ Foundations snap to 10 m cells at the cursor. One open cell between foundations 
 | 2 × 2 | Power plant, Barracks, Radar, Repair pad, Shipyard, Helipad, Jammer, Bunker |
 | 1 × 1 | Silo, Wall, Field bunker and all four gun emplacements |
 
-Power values below show output as positive and demand as negative. A shortage cuts unit production and defensive weapon reload speed to **35%**. Radar bonuses, stationary jamming and Repair pads go offline. Each shot still deals full damage. Construction, mineral deliveries and drill income continue.
+Power values below show output as positive and demand as negative. When demand exceeds supply, **Low power** shows the deficit. The command post announces the outage and the return of power. The warning adds **Defenses offline** when an active gun loses power. All four automatic gun types darken, drop their targets and stop reloading. Once power returns they find fresh targets and resume their remaining reload time. Bunker and building occupants can still fire.
+
+A shortage cuts unit production to **35%**. Radar bonuses, stationary jamming and Repair pads go offline. Construction, mineral deliveries and drill income continue.
 
 | Structure | Cost | Power | Time | HP | Function |
 |---|---:|---:|---:|---:|---|
@@ -250,7 +252,7 @@ Completed weapons automatically engage the nearest eligible enemy unit within ra
 
 **Protect a column from drones.** Escort it with Rocketeers, a rocket-equipped vehicle, a missile ship or a gun or laser drone. The Brawler, Flanker and Marksman all carry rockets. Against aircraft those vehicles fire only the roof rockets. Switching to a howitzer or jammer removes their air defense. Riflemen, gunboats with deck cannons, flame weapons, Striders and bombers cannot engage aircraft.
 
-Select a gun or start placing one to see its firing radius. Your color shows normal operation, amber indicates low power and red marks an invalid placement. The circle includes the powered Radar bonus. Cover can still block a shot. The table gives base ranges and full-power reload times.
+Select a gun or start placing one to see its firing radius. Your color shows normal operation, amber shows the potential range of an unpowered gun and red marks an invalid placement. The circle includes the powered Radar bonus. Cover can still block a shot. The table gives base ranges and full-power reload times.
 
 | Defense | Cost | Power | Time | HP | Range | Fire control |
 |---|---:|---:|---:|---:|---:|---|
@@ -330,7 +332,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Repair truck | Factory | 150 | 8 s | 950 | 17 m/s | — | Wheeled mobile crane. Repairs one bot or vehicle at 110 HP/s. |
 | APC | Factory | 145 | 9 s | 1,650 | 17 m/s | — | Armored tracked infantry transport with 6 seats. |
 | Minelayer | Factory | 195 | 11 s | 1,350 | 12 m/s | — | Tracked mine dispenser. Press **N** at the desired location. |
-| Bunker truck | Factory | 230 | 12 s | 1,750 | 10 m/s | — | Unarmed wheeled vehicle. Press **J** to convert it permanently into a Field bunker. |
+| Bunker truck | Factory | 230 | 12 s | 1,750 | 10 m/s | — | Unarmed wheeled vehicle. Click the selected truck again or press **J** to deploy a permanent Field bunker. |
 | HQ crawler | Factory | 1,050 | 28 s | 4,200 | 5 m/s | — | Deploys a completed Headquarters outside normal building range. |
 
 ### Naval
@@ -416,7 +418,7 @@ To move a mixed group past a vacant or friendly shelter, right-click its locatio
 
 Select the shelter and press **U** or use **Evacuate**. A right-click on open ground orders the squad to leave and move there. A house becomes neutral when vacated. A bunker stays yours. Clear its exits before evacuating and empty it before selling. Use the repair wrench on a friendly bunker, or select only Engineers and right-click the damaged bunker to spend one Engineer on repairs. A mixed infantry squad enters if there are seats. At full capacity, its Engineer can still repair the bunker. Engineers cannot take over an occupied enemy bunker.
 
-The **Bunker truck** leaves the Factory as a vehicle. Move it away from other units and press **J** on a clear 1 × 1 land cell. It keeps its remaining health percentage and permanently deploys a six-seat Field bunker. The 2 × 2 **Bunker** on the Defense tab holds ten. Both depend on their occupants for firepower. See [city combat](city.md#hold-a-building).
+The **Bunker truck** leaves the Factory as a vehicle. Move it to a clear 1 × 1 land cell. Select just the truck, point at it and click again with either mouse button when the bunker cursor appears. Red indicates a blocked site. You can also press **J**. It keeps its remaining health percentage and permanently deploys a six-seat Field bunker. The 2 × 2 **Bunker** on the Defense tab holds ten. Both depend on their occupants for firepower. See [city combat](city.md#hold-a-building).
 
 ### Forward repair posts
 

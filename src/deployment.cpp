@@ -41,6 +41,27 @@ auto oreSites(Arena arena,int players) {
 }
 } // namespace
 
+int deploymentSeat(int players,int slot) {
+    return players>=2 && players<=maxPlayers && slot>=0 && slot<players ? seats[players-2][slot] : -1;
+}
+
+SectorMap stockMap(Arena arena) {
+    SectorMap map;
+    map.arena=arena;
+    map.name=titan::arenaCodes[int(arena)];
+    map.starts=titan::deploymentSites(arena);
+    for(auto& p:map.starts) p=snapBuild(Structure::HQ,p);
+    map.drills=titan::drillSites(arena);
+    for(int layer:{0,1}) {
+        map.ore[layer]=oreSites(arena,layer?8:2);
+        for(int i=0;i<24;i++) {
+            map.ore[layer][i]=snapBuild(Structure::Silo,map.ore[layer][i]);
+            map.rich[layer][i]=layer ? i>=16 && (i%2!=0) : (i/2==3 || i/2==8 || i/2==11);
+        }
+    }
+    return map;
+}
+
 Vec3 startPoint(Arena arena,int players,int slot) {
     if(players<2 || players>maxPlayers || slot<0 || slot>=players) return {};
     const int seat=seats[players-2][slot];
@@ -48,7 +69,8 @@ Vec3 startPoint(Arena arena,int players,int slot) {
     return onGround(arena,snapBuild(Structure::HQ,p));
 }
 
-void Battle::reset(Arena location,Skirmish options) {
+void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
+    const auto map=(custom && custom->arena==location && custom->valid())?*custom:stockMap(location);
     *this=Battle{};
     arena=location;
     weather=weatherAt(arena,0);
@@ -66,21 +88,27 @@ void Battle::reset(Arena location,Skirmish options) {
     }
     effects.reserve(128);
     cells.resize(bins*bins);
-    const auto drills=titan::drillSites(arena);
+    const auto drills=map.drills;
     static_assert(drills.size()==drillCount);
     for(int i=0;i<drillCount;i++) relays[i].pos=onGround(arena,drills[i]);
     for(int t=0;t<players;++t) {
         credits[t]=1400;
         nextRaid[t]=firstRaid(t);
         autoplay[t]=t!=0;
-        bases[t]=startPoint(arena,players,t);
+        bases[t]=onGround(arena,map.starts[deploymentSeat(players,t)]);
         place(Structure::HQ,t,bases[t],true);
     }
     initCity();
     initDepots();
+    for(int i=0;i<citySiteCount;++i) if(map.altered[i]) {
+        if(city[i].bridge) {
+            city[i].open=city[i+1].open=true;
+            city[i].progress=1.f;
+        } else city[i].hp=0;
+    }
     buildGraph();
     refresh();
-    seedMinerals();
+    seedMinerals(map);
     std::vector<Vec3> taken;
     for (int team=0;team<players;++team) {
         // Leave the two paved flanks clear for the player's first buildings.
@@ -123,13 +151,13 @@ void Battle::initDepots() {
     }
 }
 
-void Battle::seedMinerals() {
+void Battle::seedMinerals(const SectorMap& map) {
     // Grow irregular patches from the center out. Reserve dry cells only
     // once, including when a tight inlet forces neighboring seams to spread.
     constexpr int cellCount=40;
     constexpr int side=int(2*titan::kLimit/buildCell)+1;
     std::bitset<side*side> occupied;
-    const auto sites=oreSites(arena,settings.players);
+    const auto& sites=map.ore[settings.players>2];
     const int starts=settings.players==2?2:maxPlayers;
     fields.reserve(sites.size()*cellCount);
     int deposit=0;
@@ -147,7 +175,7 @@ void Battle::seedMinerals() {
             Vec3 p=center+Vec3{(key%13-6)*buildCell,0,(key/13-6)*buildCell};
             if (deposit<starts) {
                 const auto home=settings.players==2?bases[deposit]:
-                    snapBuild(Structure::HQ,titan::deploymentSites(arena)[deposit]);
+                    map.starts[deposit];
                 const float bayX=home.x-40*titan::coasts[int(arena)].side;
                 if (std::abs(p.x-bayX)<30) continue;
             }
@@ -156,8 +184,7 @@ void Battle::seedMinerals() {
             if(occupied.test(idx)) continue;
             occupied.set(idx);
             // High-value seams are in symmetric pairs, away from starting docks.
-            const bool rich=settings.players==2 ?
-                (deposit/2==3 || deposit/2==8 || deposit/2==11) : deposit>=16 && (deposit%2!=0);
+            const bool rich=map.rich[settings.players>2][deposit];
             fields.push_back({onGround(arena,p),0,0,deposit,rich});
             if (++count==cellCount) break;
         }

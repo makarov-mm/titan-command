@@ -135,6 +135,13 @@ void Tool::platform() {
     rod(armor,{0,3.293f,.42f},{0,3.467f,.42f},1.388f,32);
     rod(copper,{0,3.318f,.42f},{0,3.387f,.42f},1.403f,32);
     for(float s:{-1.f,1.f}){
+        // Raised welds at the feet of the two artillery brackets.
+        const float toe=s*1.52f;
+        rod(soot,{toe,3.18f,-.56f},{toe,3.18f,1.39f},.102f,6);
+        for(int i=0;i<4;i++) {
+            const float z=-.51f+i*.47f;
+            rod(cap,{toe,3.25f,z},{toe,3.25f,z+.34f},.064f,5);
+        }
         hull(iron,{{3.11f,s*1.184f,.42f,.372f,1.091f},
                    {3.58f,s*1.184f,.42f,.27f,.986f},
                    {4.412f,s*1.184f,.42f,.241f,.474f}});

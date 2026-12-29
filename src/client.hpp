@@ -10,13 +10,37 @@
 #include <unordered_map>
 
 namespace tc {
-enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings };
+enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor };
 enum class Tab { Base, Defense, Designs, Infantry, Vehicles, Naval, Air, Count };
 struct Client {
     Battle battle;
     std::unique_ptr<Exhibition> exhibition;
     Skirmish setup;
     Arena arenaChoice=Arena::Pier;
+    // Edits never mutate an active match or the packaged templates.
+    struct Cartography {
+        std::filesystem::path templates, user;
+        struct Entry { SectorMap data; std::filesystem::path path; };
+        std::vector<Entry> library;
+        SectorMap active, choice, draft;
+        std::filesystem::path activeFile, chosenFile;
+        std::deque<SectorMap> history;
+        int layer{}, selected=-1, mode{};
+        const char* message=nullptr;
+        bool discard{};
+        void scan();
+        void choose(Arena a);
+        void cycle(int direction);
+        bool save(bool copy);
+        bool edit(Vec3 point);
+    } charts;
+    void openEditor();
+    void drawEditor();
+    void editorKey(int key,bool ctrl);
+    void editorClick(Vec2 p,bool right);
+    std::string_view mapTitle() const;
+    void restart(bool demo);
+
     int tool{};
     Camera camera;
     WorldData world;
@@ -26,6 +50,7 @@ struct Client {
     Frame frame;
     Audio audio;
     Radio radio;
+    void announce(Line line);
     void speak(std::span<const int> ids,Call call);
     void speak(const Unit& unit,Call call);
     Renderer* renderer{};
@@ -54,7 +79,7 @@ struct Client {
     };
     std::vector<Selection> composition() const;
     void selectType(int kind,bool allVisible);
-    int lastUnit=-1;
+    int lastUnit=-1, bunkerPress=-1;
     Vec2 lastUnitAt{};
     std::uint64_t lastUnitClick{};
     Panel panel = Panel::None, previous = Panel::None;
@@ -64,10 +89,10 @@ struct Client {
     float markerAge = 2, noticeTime{}, fps{};
     std::string notice;
     bool dragging{}, panning{}, mapping{}, muted{}, hideUI{}, reportFPS{}, attackMode{}, staging=true;
-    bool quit{}, screenshot{}, targeting{}, harvesting{};
+    bool quit{}, screenshot{}, targeting{}, harvesting{}, bunkering{};
     int markerTeam{}, hoverId{-1};
 
-    void reset(Arena arena,bool demo=false,Skirmish options={});
+    void reset(Arena arena,bool demo=false,Skirmish options={},const SectorMap* chosen=nullptr);
     void update(float seconds);
     void stepWorld();
     void tick();
@@ -122,6 +147,7 @@ struct Client {
     const Mineral* harvestTarget(const Aim& pick) const;
     bool canCommand() const;
     bool attackCursor() const;
+    int bunkerTarget(Vec2 p) const;
     int entryTarget(const Aim& pick) const;
     bool exitShelter();
     const Building* rallyProducer() const;

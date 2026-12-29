@@ -17,6 +17,9 @@ public:
     Line reply(const Unit& u,Call call,float now);
     Line report(Line line,Report event,float now);
     Line observe(const Battle& battle,float now);
+    static Line construction(Structure site);
+    Line dispatch(Line line,float now);
+    bool outage{},storageFull{};
     Line last() const { return lastLine; }
 private:
     struct Watch {
@@ -27,6 +30,7 @@ private:
     std::array<float,int(Report::Count)> nextReport{};
     std::array<std::array<unsigned,int(Call::Count)>,6> variant{};
     unsigned rescueCycle{};
+    float nextFunds{},nextStorage{},nextAlarm{};
     Line lastLine=Line::Count;
     float nextInput{},nextSelect{},quietUntil{},lastSelect=-10.f,nextJoke{};
     int repeated{},lastId=-1;

@@ -20,7 +20,7 @@ Enemy fire hits the building. Neither splash damage nor an Engineer can remove a
 | Shelter | Capacity | How to obtain it |
 |---|---:|---|
 | Civilian building | 4–8 on the six current maps | Occupy a vacant residential or office building. Capacity depends on the original floor count and footprint. |
-| Field bunker | 6 | Buy a **Bunker truck** at a Factory. Drive to a clear land cell and press **J**. The truck converts permanently and keeps its remaining health percentage. |
+| Field bunker | 6 | Buy a **Bunker truck** at a Factory. Drive to a clear land cell, select the truck alone and click it again with either button, or press **J**. The truck converts permanently and keeps its remaining health percentage. |
 | Bunker | 10 | Place a 2 × 2 **Bunker** from Defense within 54 m of an eligible completed building. A drill alone cannot anchor it. |
 
 To repair a damaged bunker, select only Engineers and right-click it. The repair consumes one Engineer. With infantry of other types selected too, entry takes priority while there is room. At full capacity, a selected Engineer can still repair the bunker. The repair wrench works at any occupancy.

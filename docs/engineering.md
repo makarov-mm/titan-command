@@ -72,7 +72,7 @@ The Repair, Sell and Power controls operate on completed structures owned by pla
 
 `Battle::techIssue` checks completed, enabled prerequisites by owner, including the producer for unit orders. `partIssue` checks the whole design. The Technology Center also requires Radar, so removing Radar affects both tiers. The sidebar, Workshop, AI and production queues consult the simulation rules. A queued design waits while the owner lacks a required building. Blueprint data survives the loss.
 
-Control groups store unit IDs for keys 0–9. The client clears groups at deployment and removes lost IDs during play. A group portrait and its number key recall the same list. Double-click selection uses the visible battlefield and `unitClass`. All Harvesters share a class. A modular boat or aircraft uses its payload, and a custom ground unit uses its roof and arm loadout. A fresh selection box groups Medics and Engineers with armed units. It keeps other support vehicles when no armed units are present and Harvesters when there is no other selection. Shift keeps deliberate escorts. The client also separates Harvesters on clicks and group recall. Automatic Carriers never participate.
+Control groups store unit IDs for keys 0–9. The client clears groups at deployment and removes lost IDs during play. A group portrait and its number key recall the same list. Double-click selection uses the visible battlefield and `unitClass`. All Harvesters share a class. A modular boat or aircraft uses its payload, and a custom ground unit uses its roof and arm loadout. A selection box keeps every controllable support unit alongside armed units. Harvesters join only when no other controllable type is present. A second unmodified click on a lone selected Bunker truck deploys it, so Ctrl + double-click handles type selection for that truck. The client also separates Harvesters on clicks and group recall. Automatic Carriers never participate.
 
 Production cards count matching work across all owned producers. Left and right clicks add and cancel orders. Ctrl changes the batch size to five. Each tab shares a 50-order limit across all producers. Designs includes every page and retains old cards for canceling orders after a plan changes. A refit snapshots a compatible loadout and locks one vehicle to a pad. The bay accepts one arrived refit at a time. See [refit behavior](simulation.md#ground-vehicle-refits).
 
@@ -203,13 +203,31 @@ F12 saves PNGs to `captures` beside the executable. When this folder cannot be c
 
 ## Audio
 
-The [mixer](../src/mixer.hpp) synthesizes 48 kHz stereo float samples from oscillators, filtered noise and envelopes. A per-cue interval suppresses repeated sounds when several weapons fire together. With all 24 voices active, higher priority cues may displace lower priority ones. Result cues rank first, followed by captures, interface feedback and combat sounds. Muting clears active voices.
+The [mixer](../src/mixer.hpp) combines field recordings, synthesized effects, speech and music in a 48 kHz stereo float stream. Master, battle, voice, interface, ambience and music gains are applied before the output limiter. Effects share 24 voices. A per-cue interval suppresses duplicate volleys. Higher priority cues can displace lower priority ones, with result cues ahead of captures, interface feedback and combat sounds. Muting clears the active effects, radio and pending echoes.
 
-One additional channel plays [German speech](radio.md) from the in-memory bank. The mixer interpolates mono 24 kHz samples at the 48 kHz output rate and centers speech. The effects mix drops by up to 35% while a line plays and recovers smoothly. A 100 ms gap separates responses. Only the latest explicit command can wait behind a playing line, and only if it can start within 1.25 seconds. Automatic reports never queue. Returning to the main menu, resetting the battle, muting speech or losing the audio endpoint clears the channel.
+### Battlefield sound
 
-A separate bus reads the [title theme](../assets/command.pcm) as signed little-endian 16-bit stereo at 48 kHz. This original instrumental was created with OpenAI Sound. A short crossfade joins the end to the start in the packaged loop, which has 3,291,429 stereo frames. The mixer ramps the music in and out over one second. A missing track leaves sound effects playable. The client reports allied depot capture and loss, Engineer completion and refits separately. Only allied work and ownership changes trigger these notices.
+The [client](../src/client.cpp) uses camera position to pan and attenuate each sound. For gunfire, rockets and explosions it keeps the loudest source of each kind per tick. A hit on a visible target can be heard without disclosing a hidden shooter. For nearby shots, the closest visible intact facade within 38 m supplies a reflection point. The extra path length at 343 m/s sets the delay, clamped to 12–230 ms. A filtered return comes from the facade, followed about 50 ms later by a quieter bounce. Both taps share a 16,384-frame stereo ring and consume no additional effect voices.
 
-The camera determines stereo position and attenuation. The client picks at most one visible nearby source per mechanical layer for treads, rotors, welding and ore. Shore, inland and hangar ambience use a separate level. Master, battle, voice, interface, ambience and music gains are applied before the output limiter.
+The client picks one nearby visible source per mechanical layer. Moving vehicles contribute engines, tracks or hydraulic strokes according to their chassis. Suspension rattle is quieter on roads. Deployment, welding, rotors and ore extraction have their own cues. Shore, inland and hangar ambience use a separate level. The mixer layers short 24 kHz mono recordings over synthetic machinery and retains the synthetic layer if a file is missing.
+
+The following Freesound excerpts are available under CC0. Offsets refer to the original recordings.
+
+| Game asset | Source and author | Start | Length |
+|---|---|---:|---:|
+| [Engine](../assets/engine.pcm) | [Diesel idle 1.wav](https://freesound.org/people/C-V/sounds/565598/) by C-V | 11.77 s | 3.80 s |
+| [Tracks](../assets/tracks.pcm) | [G15-23-M-4 Tank Pass By.wav](https://freesound.org/people/craigsmith/sounds/438119/) by craigsmith | 46.72 s | 2.52 s |
+| [Hydraulics](../assets/hydraulics.pcm) | [Demolition excavator field recording](https://freesound.org/people/Garuda1982/sounds/422081/) by Garuda1982 | 31.06 s | 2.50 s |
+
+### Radio and music
+
+One channel plays [German speech](radio.md) from the in-memory bank. The mixer interpolates 24 kHz mono samples, centers speech and adds a brief squelch at the edges of a transmission. Music and effects drop by up to 35% under speech and recover smoothly. A 100 ms gap separates responses. Routine unit reports never queue. The latest explicit command can wait up to 1.25 seconds. The command post can replace that pending reply with one alert and one construction report. Grid updates take precedence and keep the latest state. Simultaneous construction of different types gets a single general report. `Building::completedAt` and `Battle::baseHitAt` distinguish completion and incoming damage from sales, captures and changes to the building count. Returning to the main menu, resetting the battle, muting speech or losing the audio endpoint clears the channel. The client separately announces allied depot capture and loss, bridge completion and refits.
+
+OpenAI Sound generated four new instrumental pieces. The menu plays [Watch Office](../assets/title.pcm) followed by the [original theme](../assets/command.pcm), also made with OpenAI Sound. Both use 48 kHz stereo. Missions rotate through [Switchyard](../assets/mission-1.pcm), [Long Winter](../assets/mission-2.pcm) and [Voltage](../assets/mission-3.pcm) in 24 kHz stereo. Music and machinery files contain signed little-endian 16-bit PCM without headers.
+
+Each playlist loops with three-second equal-power crossfades. The two playlists fade between each other over one second and retain their positions. Pausing keeps the mission playlist playing. **Settings → Music** controls both, with mission music at 65% of the menu gain. Missing tracks are skipped independently.
+
+### Output
 
 On Windows, [audio output](../src/audio.cpp) uses an event-driven shared-mode WASAPI stream. The worker opens the default render endpoint on demand and releases it after about one second of silence. Windows handles sample-rate and channel conversion. On an endpoint error or timeout, the worker releases the stream, clears pending voices and waits one second before accepting new cues. A later cue can reopen the default endpoint. Automated captures and smoke tests mute audio.
 
@@ -219,7 +237,7 @@ English strings serve as keys. Supply all six translations in each row of the [l
 
 The macOS client stores preferences, locale and designs in `~/Library/Application Support/TitanCommand/blueprints.txt`. Windows stores them in `%LOCALAPPDATA%\TitanCommand\blueprints.txt`. Automated captures and smoke tests skip this file for repeatability. The UTF-8 reader accepts an optional byte order mark and either LF or CRLF line endings. The header consists of `TITAN-COMMAND 1` and a locale code on separate lines.
 
-The optional `voices N` line stores the unit voice level from 0 to 100. Earlier profiles default to 85. The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, menu music, the graphics preset and fullscreen mouse speed. The fullscreen field is retained for file compatibility. The launcher selects the session's display mode after reading this record. Volume levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent. The mouse speed defaults to 150%.
+The optional `voices N` line stores the unit voice level from 0 to 100. Earlier profiles default to 85. The optional `options` line stores integer levels for master, battle, interface and ambience, followed by pan speed, fullscreen, FPS, music, the graphics preset and fullscreen mouse speed. The fullscreen field is retained for file compatibility. The launcher selects the session's display mode after reading this record. Volume levels range from 0 to 100, pan speed from 50 to 180 percent and mouse speed from 50 to 300 percent. The mouse speed defaults to 150%.
 
 | Platform | Graphics preset ID | Fields after mouse speed |
 |---|---|---|
@@ -232,7 +250,7 @@ Each plan line contains five part indices and a quoted design name. A Harvester 
 
 On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 17 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 25 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 26 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -242,10 +260,11 @@ cmake --build build/gpu --parallel 8
 ctest --test-dir build/gpu --output-on-failure --timeout 300
 ```
 
-[CMake](../CMakeLists.txt) copies the arena sheet, title loop and German radio bank to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
+[CMake](../CMakeLists.txt) copies the arena sheet, six [TCMAP templates](map-editor.md), five music tracks, three vehicle recordings and German radio bank to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
 
 | CPU suites | Selected checks |
 |---|---|
+| [map editor](../tests/editor_tests.cpp) | Authoring and validating the six packaged templates, user library, map edits, save, reload, restart and isolation of a running match |
 | [battle](../tests/battle_tests.cpp), [logistics](../tests/logistics_tests.cpp) and [navigation](../tests/navigation_tests.cpp) | Combat, resource delivery, service orders and traversable routes |
 | [traffic](../tests/traffic_tests.cpp) | Open factory exits, five trucks sharing a bay, common destinations, narrow lanes, uphill fire, shipyard privacy, mobile HQ damage and depot handovers |
 | [production](../tests/production_tests.cpp) and [rescue](../tests/rescue_tests.cpp) | Parallel production, cancellation, technology gates, recovery flights, pad queues and emergency landings |
@@ -265,7 +284,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [models](../tests/model_tests.cpp) | Culling, transformed normals, elevated geometry, animated muzzles and wreck fragments |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-`TC_GPU_TESTS=ON` adds **25 tests** for a total of 50. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 17 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Eleven cover title, settings, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+`TC_GPU_TESTS=ON` adds **26 tests** for a total of 52. Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 18 image tests use automatic selection and write PNGs to the build directory. Six cover the sectors. Twelve cover title, settings, map editing, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
@@ -310,6 +329,7 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 
 | Argument | Behavior |
 |---|---|
+| `--editor` | Open the [tactical map editor](map-editor.md) on the chosen sector. Capture and smoke sessions skip the user library. |
 | `--menu` / `--options` | Select the title screen or settings for a capture. No arguments opens the main menu. Match arguments go directly to staging. |
 | `--arena pier` | Select a [sector code](../README.md#battlefields). |
 | `--players N` | Select 2–8 players with a separate alliance for each. |

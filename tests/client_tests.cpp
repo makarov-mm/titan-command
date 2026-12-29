@@ -55,6 +55,61 @@ void yard(Client& c,Arena map=Arena::Pier) {
     BattleFixture::develop(c.battle);
     c.selectAll();
 }
+void commandPost(Client& c) {
+    yard(c);
+    auto& b=c.battle;
+    b.autoplay.fill(false);
+    resetRadio(c);
+    auto id=[&](Structure type) {
+        for(auto& site:b.buildings) if(!site.team && site.type==type) return site.id;
+        return -1;
+    };
+    const int plant=id(Structure::Power),factory=id(Structure::Factory),refinery=id(Structure::Refinery);
+    c.tick();
+    require(c.radio.last()==Line::Count,"no construction report for an existing base");
+    require(b.sell(plant) && b.lowPower(),"power shortage between simulation ticks");
+    c.tick();
+    require(c.radio.last()==Line::GridLow,"outage after selling generator");
+    c.commandMessage("Insufficient credits",true);
+    c.tick();
+    require(c.radio.last()==Line::FundsLow,"a continuous outage does not repeat");
+    require(b.togglePower(refinery) && b.togglePower(factory) && !b.lowPower(),"shed load");
+    c.tick();
+    require(c.radio.last()==Line::GridUp,"power restored by the player");
+    b.credits[0]=b.capacity[0];
+    c.tick();
+    require(c.radio.last()==Line::StorageFull,"storage full edge");
+    b.dealDamage(-1,1,factory,5);
+    c.tick();
+    require(c.radio.last()==Line::BaseHit,"a factory hit is a base attack");
+    for(auto& site:b.buildings) {
+        if(site.id==factory) site.progress=.99999f;
+        if(site.id==refinery) site.incoming=site.hp+10;
+    }
+    c.tick();
+    require(!b.building(refinery) && c.radio.last()==Line::BuildFactory &&
+            c.notice=="Construction complete","completion survives simultaneous loss of another site");
+    c.tick();
+    require(c.radio.last()==Line::BuildFactory,"storage report is edge-triggered");
+    b.credits[0]=200;
+    resetRadio(c);
+    for(auto& site:b.buildings) if(site.team && site.type==Structure::Power) site.progress=.99999f;
+    c.tick();
+    require(c.radio.last()==Line::Count,"enemy work and old completions are silent");
+    for(int destroyed:{1,0}) {
+        c.reset(Arena::Pier);
+        b.autoplay.fill(false); // No new AI sites before the simulated fatal impact.
+        for(auto& site:b.buildings) if(site.team==destroyed) site.incoming=site.hp+1;
+        c.tick();
+        require(b.winner==1-destroyed && c.radio.last()==(destroyed?Line::MissionWin:Line::MissionLoss),
+                "local match result");
+    }
+    c.reset(Arena::Pier,true);
+    for(auto& site:b.buildings) if(!site.team) site.incoming=site.hp+1;
+    b.credits[0]=0;
+    c.tick();
+    require(b.winner==1 && c.radio.last()==Line::Count,"autopilot defeat remains silent");
+}
 void deploymentRadio(Client& c) {
     for(Role role:{Role::Crawler,Role::BunkerTruck}) {
         c.reset(Arena::Pier);
@@ -1291,6 +1346,7 @@ int main() {
         }
     }
     tabAvailability(c);
+    commandPost(c);
     deploymentRadio(c);
     specialistControls(c);
     groundHistory(c);

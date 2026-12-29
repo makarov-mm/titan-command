@@ -32,7 +32,7 @@ struct BattleFixture {
         b.buildGraph();
         b.refresh();
         b.fields.clear();
-        b.seedMinerals();
+        b.seedMinerals(stockMap(b.arena));
         std::vector<Vec3> taken;
         constexpr Role squad[]={Role::Brawler,Role::Flanker,Role::Brawler,
                                 Role::Marksman,Role::Artillery,Role::Marksman};

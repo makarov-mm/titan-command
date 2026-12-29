@@ -138,8 +138,8 @@ inline void drawPointer(Client& c) {
     const auto v=[&](float x,float y){return p+Vec2{x,y}*s;};
     if(c.panel==Panel::None && c.tool==RepairTool) {
         h.wrench(p,s,rgb(0x73ffe1));
-    } else if(c.panel==Panel::None && c.harvesting) {
-        // The HUD draws the collector jaws around this exact pickup point.
+    } else if(c.panel==Panel::None && (c.harvesting || c.bunkering)) {
+        // The HUD brackets this point with a collector or a deployment marker.
         h.circle(p,3*s,outline);
         h.circle(p,1.5f*s,white);
     } else if(c.panel==Panel::None && c.targeting) {

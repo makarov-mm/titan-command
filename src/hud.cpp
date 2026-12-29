@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include "water.hpp"
+#include "core/random.hpp"
 
 #ifdef __APPLE__
 #include <CoreText/CoreText.h>
@@ -34,6 +35,20 @@ static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
 constexpr int radarW=321, radarH=241, radarTop=704;
 static_assert(radarTop >= sheetHeight + sheetHeight/2 && radarTop+radarH<=Atlas::height);
 static_assert(previewWidth + radarW*arenaCount <= Atlas::width);
+
+// A brushed, dark enamel sheet in the free strip beside the radar atlas.
+// One texel of padding keeps filtered samples off the neighboring imagery.
+constexpr int metalX=3500,metalY=480,metalW=332,metalH=424;
+static_assert(metalX>=previewWidth+Atlas::width/2 && metalX>=previewWidth+radarW*arenaCount);
+static_assert(metalX+metalW<=Atlas::width && metalY>=sheetHeight && metalY+metalH<=1024);
+void makeEnamel(Atlas& atlas) {
+    for(int y=0;y<metalH;++y) for(int x=0;x<metalW;++x) {
+        const auto grain=titan::hash32(x,y);
+        const int streak=int(titan::hash32((x+y%19)/34,y)%7);
+        const int v=31+int(grain%15)+streak+(grain%173==0?16:0);
+        atlas.pixels[(metalY+y)*Atlas::width+metalX+x]=rgb(uint32_t((v<<16)|((v+5)<<8)|(v+6)));
+    }
+}
 
 Ink radarColor(Arena arena,Vec3 point) {
     const auto depth=waterDepth(arena,point);
@@ -338,8 +353,18 @@ Atlas Hud::makeAtlas(const std::filesystem::path& folder) {
         }
     }
     bakePortraits(atlas);
+    makeEnamel(atlas);
     atlas.pixels.front() = 0xffffffffu;
     return atlas;
+}
+
+void Hud::enamel(Rect r,float scale) {
+    if(scale<=0 || r.w<=0 || r.h<=0) return;
+    const float pitch=(metalH-2)*scale;
+    for(float y=r.y;y<r.y+r.h;y+=pitch) {
+        const float h=std::min(pitch,r.y+r.h-y);
+        image({r.x,y,r.w,h},{metalX+1.f,metalY+1.f,metalW-2.f,h/scale},rgb(0xffffff));
+    }
 }
 
 void Hud::tri(Vec2 a, Vec2 b, Vec2 c, Ink ink) {

@@ -38,6 +38,17 @@ enum class Line : unsigned {
     AirAim, AirBomb, AirReload, AirLanding, AirHit,
     AirSOS, AirRescue, AirLift, AirReturn, AirDown,
     AirWait, AirEmergency,
+
+    BuildHQ, BuildPower, BuildRefinery, BuildBarracks, BuildFactory, BuildSilo,
+    BuildRadar, BuildPad, BuildPort, BuildAir, BuildTech, BuildReactor,
+    BuildJammer, BuildGun, BuildWall, BuildBunker, BuildMany,
+    GridLow, GridUp, BaseHit, StorageFull, DrillLost, DepotTaken, DepotLost,
+    FundsLow, MissionWin, MissionLoss,
     Count
 };
+
+// Many wall segments placed together should sound like one job.
+constexpr Line combineBuilds(Line pending,Line next) {
+    return pending==Line::Count || pending==next ? next : Line::BuildMany;
+}
 } // namespace tc

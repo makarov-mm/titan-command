@@ -6,6 +6,14 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [AI playtests](docs/tactics.md) · [Audit follow-up](docs/verification.md#audit-follow-up)
 
+**Map editor.** Open **Skirmish → Map editor** or press **F2**, then **E**. Pick a template and move the starting positions, drills or ore seams. Open a crossing or turn a building into rubble. **Save as new** selects the copy for deployment. Use the arrows beside the sector name to switch between all six stock maps and your own maps. [Editing, sharing and the TCMAP format](docs/map-editor.md)
+
+![Map editor on Pier 07](preview/Editor.png)
+
+**Industrial districts.** Railway stations face the freight line on Pier 07, Red Canyon, Polar Station and Wind Cape. Follow the service lanes past concrete workshops, transformer lines, wrecked cars and rooftop signs. In the Workshop, look for chipped paint, primer, tool marks and welds. On the battlefield, road dust and wet mud settle on the running gear. Ships carry salt streaks.
+
+![Fighting near the freight station on Pier 07](preview/Station.png)
+
 **City fighting.** Send infantry into a high-rise or a row of apartments to defend a street. A roof flag shows who holds the building. A Factory can send a Bunker truck to an exposed road. For the base perimeter, choose the heavier Bunker on the Defense tab. [Garrison orders](docs/city.md#hold-a-building)
 
 **Selection and rally points.** Drag a box around a mining convoy to select its Harvesters together. Medics and Engineers join mixed combat groups while the Harvesters keep mining. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
@@ -30,9 +38,9 @@ The main menu runs its own skirmish. Two columns approach from opposite corners,
 
 **Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, unit voices, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, unit voices, interface, ambience and music levels are independent. Two menu themes give way to three mission tracks, *Switchyard*, *Long Winter* and *Voltage*. Both playlists crossfade and resume where they left off. Camera-relative machinery blends field recordings with synthesized suspension and drive sounds. Nearby facades return delayed gunfire and impacts. [Audio and recording credits](docs/engineering.md#audio) **M** mutes the game.
 
-**Unit voices.** Six characters speak [135 original German radio lines](docs/radio.md). A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). The voices play offline in German with any interface language.
+**Unit voices.** Six characters speak [162 original German radio lines](docs/radio.md). The command post identifies completed buildings and reports power cuts, restoration, base attacks, full storage, lost drills, depot changes and the match result. A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). The voices play offline in German with any interface language.
 
 **Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, other settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
@@ -141,7 +149,7 @@ See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for exa
 A unit earns a star after dealing **500**, **1,500** and **3,000** damage to enemy units and structures. Each star adds 10% of its base health and weapon damage. Hover over the unit for progress. A three-star **Veteran** has a 30% bonus. Medics treat nearby wounded soldiers. To follow a wounded soldier, select a Medic and right-click the patient. An Engineer or Repair truck can follow and repair a damaged bot the same way.
 
 * **J** turns the selected HQ crawler into a completed Headquarters on a free 3 × 3 site. The Factory charges for the whole conversion up front.
-* **J** also deploys a Bunker truck on one clear cell. Deployment is permanent. Right-click a house or friendly bunker in the main view to send infantry inside. Use the minimap to move the whole group past a shelter. Vehicles can drive past an empty house without attacking it. To demolish it, use **T** then **left-click**, or **Shift + right-click**. Select the shelter and press **U** to evacuate, or right-click a destination to send the squad there.
+* Select a Bunker truck alone and click it again on a clear land cell to deploy. A [bunker cursor](preview/BunkerDeploy.png) marks the action. Either mouse button or **J** works. Deployment is permanent. Hold **Ctrl** while double-clicking to select other Bunker trucks instead. Right-click a house or friendly bunker in the main view to send infantry inside. Use the minimap to move the whole group past a shelter. Vehicles can drive past an empty house without attacking it. To demolish it, use **T** then **left-click**, or **Shift + right-click**. Select the shelter and press **U** to evacuate, or right-click a destination to send the squad there.
 * **N** drops a pressure mine beneath each ready Minelayer. The charge arms after two seconds. A new charge takes six seconds.
 * Select **Defense → Wall** and place one cell. Move the pointer along either grid axis to preview up to seven more cells and their combined price. Click to build, or right-click to finish. A destroyed segment opens a gap immediately.
 
@@ -200,7 +208,7 @@ Every unit portrait has the same size. Its badge counts matching orders, and the
 
 ![Robots defend the base while the Barracks and Factory work in parallel on Pier 07](preview/Industry.png)
 
-Drag around Harvesters to select them together. A combat selection includes Medics and Engineers. Other support vehicles can be added with Shift. In mixed groups the Harvesters keep mining. Rescue Carriers stay under automatic control.
+Drag around Harvesters to select them together. Drag around a mixed column to select Repair trucks, Medics, Engineers, transports and other escorts along with the combat units. In mixed groups the Harvesters keep mining. Rescue Carriers stay under automatic control.
 
 ![Three Harvesters selected together by a rectangle](preview/Harvesters.png)
 
@@ -245,6 +253,8 @@ Press **F4** to design a unit. You can start from a selected machine, rotate the
 | Radar and Technology center | Reactor, Jammer, Strider, Bastion, heavy airframe, bombs and mobile jammer modules |
 
 Each unit also needs its production facility. You can save a plan before its parts unlock. Losing a technology prerequisite locks the whole plan and pauses dependent jobs until it returns. If the producer itself is lost, the [queue transfer rules](#mixed-production-queues) apply. Finished units stay in service.
+
+[**Low power**](preview/PowerLoss.png) shows the missing amount at the top of the battlefield. If any defenses lose power, the warning adds **Defenses offline**. Machine gun turrets, Cannons, Missile batteries and Flame turrets go dark and stop firing and reloading until power returns. Bunker crews still fire. Unit production runs at 35% speed. Use the power tool to shed load or build a generator.
 
 The **Reactor** costs 760 credits, occupies 3 × 3 cells and supplies 410 power. The **Strider** is a slow four-legged assault mech with two lasers, a howitzer and 3,100 HP. Its 24-second production time gives opponents a chance to disrupt the Factory.
 
@@ -352,7 +362,7 @@ brew install cmake ninja glslang spirv-cross
 
 `./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-Run `./build.sh Release test` for the 25 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 28 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 17 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 26 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 29 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 18 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys.
 
@@ -382,7 +392,7 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 25 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 25 graphics checks for a total of 50. See the [verification results](docs/verification.md#windows-hardware-checks) for the tested configurations.
+`tests.bat` builds Release and runs 26 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 26 graphics checks for a total of 52. See the [verification results](docs/verification.md#windows-hardware-checks) for the tested configurations.
 
 Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
 

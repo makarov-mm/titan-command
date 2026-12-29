@@ -239,8 +239,20 @@ void defenses(Arena arena) {
             check(backup.power[0]<backup.demand[0],"defensive power deficit");
             backup.units.push_back(enemy);
             run(backup,4);
-            const int hits=type==Structure::Cannon?2:type==Structure::Missile?1:type==Structure::FlameTurret?6:11;
-            check(backup.units.front().hp==enemy.hp-damage*hits,"backup rate preserves shot damage");
+            check(backup.units.front().hp==enemy.hp && backup.building(id)->target<0,
+                  "no target acquisition or fire on backup power");
+            const int factory=site(backup,Structure::Factory);
+            check(backup.togglePower(factory) && backup.togglePower(site(backup,Structure::Refinery)) &&
+                  !backup.lowPower(),"shedding loads restores defenses");
+            backup.step();
+            const auto* gun=backup.building(id);
+            check(gun->target==enemy.id && backup.units.front().hp==enemy.hp-damage,
+                  "defense resumes on the first powered tick");
+            const float cooldown=gun->reload;
+            check(backup.togglePower(factory) && backup.lowPower(),"cut power mid-reload");
+            run(backup,4);
+            check(backup.building(id)->target<0 && backup.building(id)->reload==cooldown &&
+                  backup.units.front().hp==enemy.hp-damage,"power loss releases lock and pauses reload");
         }
         {
             Battle siege=b;

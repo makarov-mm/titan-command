@@ -24,6 +24,14 @@ Assembly fieldTank(WorldData& world,int team,Role role) {
         shell(top,hull,{{-.56f,0,1.98f,1.83f},{.22f,.06f,2.31f,2.08f},{.99f,.29f,1.73f,1.67f}});
         top.plate(stripe,{0,.93f,.15f},{.48f,.08f,1.55f});
         top.stack(navy,{-.94f,.99f,.62f},.23f,.71f,.62f,10);
+        top.stack(steel,{-.94f,1.21f,.62f},.11f,.59f,.51f,10);
+        top.pipe(black,{-1.14f,1.35f,.62f},{-.74f,1.35f,.62f},.074f);
+        for(float side:sides) {
+            // Weld the lifting eyes to the shoulder of the cast turret.
+            const float x=side*1.58f;
+            deckWeld(top,{x,.95f,-.55f},{x,.95f,.18f});
+            top.cable(steel,{{x,1.f,-.45f},{x,1.27f,-.39f},{x,1.27f,-.08f},{x,1.f,-.02f}},.074f);
+        }
         optics(top,{.94f,1.17f,-.47f},.46f);
         top.pipe(black,{-1.39f,.21f,1.52f},{-1.39f,2.4f,1.86f},.061f);
         mount.plate(steel,{0,0,-1.7f},{.84f,.52f,.71f},.24f);

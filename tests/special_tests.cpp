@@ -137,6 +137,11 @@ void coastalMissiles() {
     b.updateSight();
     run(b,tickRate); // Allow the ship to turn its launcher before firing.
     check(battery.hp==battery.maxHp-178,"corvette can strike the nearest corner");
+    check(battery.target<0 && b.units[0].hp==ship.hp,"an unpowered battery cannot retaliate");
+    for(const auto& site:b.buildings) if(!site.team && site.type==Structure::Radar)
+        check(b.togglePower(site.id),"switch off radar to power the battery");
+    check(b.power[0]==b.demand[0],"coastal battery at exact power capacity");
+    b.step();
     check(battery.target==ship.id && b.units[0].hp==ship.hp-210,
           "coastal battery returns fire at maximum corvette standoff");
 }

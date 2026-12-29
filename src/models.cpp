@@ -70,6 +70,18 @@ MeshRange tire(WorldData& world, int team) {
     return b.appendTo(world);
 }
 
+// Skip-welded armour joints. A heat-affected strip sits flush with the
+// deck and the individual beads pick up light from either side. Kept in
+// the parent mesh so these details never need separate draw calls.
+void deckWeld(Kit& b,Vec3 a,Vec3 end) {
+    const Vec3 delta=end-a;
+    b.pipe(metal({.066f,.047f,.039f}),a,end,.096f,6);
+    for(int i=0;i<3;++i) {
+        const auto start=a+delta*((i+.075f)/3.f)+up*.072f;
+        b.pipe(tinted(Material::GalvanizedSteel,{.39f,.35f,.31f}),start,start+delta*.254f,.061f,5);
+    }
+}
+
 // The wheel and lift carriers share Titan's 3.15 m slew-bearing datum.
 MeshRange roadChassis(WorldData& world, int team) {
     Kit b(team);
@@ -83,6 +95,7 @@ MeshRange roadChassis(WorldData& world, int team) {
         b.plate(b.paint.hull,{s*3.13f,2.88f,0},{.98f,.38f,4.11f},.23f);
         b.plate(b.paint.stripe,{s*3.55f,3.27f,0},{.13f,.043f,3.78f});
         for (float e:sides) {
+            deckWeld(b,{s*2.52f,3.22f,e*1.35f},{s*3.81f,3.22f,e*1.35f});
             b.plate(steel,{s*1.72f,2.15f,e*3.96f},{.85f,.41f,.25f},.11f);
             b.plate(b.paint.lamp,{s*1.72f,2.17f,e*4.22f},{.63f,.19f,.04f});
         }
@@ -372,6 +385,8 @@ Assembly hauler(WorldData& world, int team) {
     for (float s:sides) {
         b.plate(hull,{s*3.19f,4.9f,1.57f},{.28f,1.27f,2.79f},.18f);
         b.plate(hazard,{s*3.19f,6.17f,1.57f},{.34f,.13f,2.84f},.08f);
+        // The inside rail is rubbed bright by falling ore.
+        b.pipe(silver,{s*2.91f,6.25f,-1.15f},{s*2.91f,6.25f,4.26f},.078f);
         b.plate(steel,{0,4.84f,1.57f+s*2.59f},{2.93f,1.06f,.19f},.11f);
         b.plate(hazard,{0,5.94f,1.57f+s*2.59f},{2.97f,.089f,.21f});
         for (int j=0;j<4;j++) {
@@ -1054,20 +1069,25 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const auto& f=fleet[variant(u.team)];
     const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber;
     const bool ship=u.role==Role::Gunboat || u.role==Role::Corvette;
-    const bool industrial=u.role==Role::Harvester || u.role==Role::RepairTruck || u.role==Role::BunkerTruck ||
-                          drone || u.role==Role::FlameTank || ship || robotInfantry(u.role);
-    const float wear=.4f*damageWear(u);
-    const Vec4 tint{3,u.hurt,float(u.team),(industrial?2.f:0.f)+wear};
+    // Keep a single mud line across all the articulated parts. The integer
+    // field in params.w carries the paint lot and the axle datum in quarter
+    // metres (254 = marine, 255 = aircraft). See vehicleFinish in surface.glsl.
+    const auto motion=mobility(u);
+    const float datum=motion==Mobility::Air ? 255.f : motion==Mobility::Water ? 254.f :
+                      std::clamp(std::round(u.pos.y*4.f),0.f,253.f);
+    const float finish=humanInfantry(u.role) ? 0.f :
+                       4.f+float(u.id&15)*256.f+datum+.4f*damageWear(u);
+    const Vec4 tint{3,u.hurt,float(u.team),finish};
     const float clock=time+.19f*u.id;
     const float gait=smoothstep(.04f,2.f,length(u.velocity));
     const bool transport=u.role==Role::Harvester;
     const bool burner=u.role==Role::FlameTank;
     if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
         const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
-        drawFieldTank(frame,u,craft,arena,clock,{3,u.hurt,float(u.team),2.f+wear});
+        drawFieldTank(frame,u,craft,arena,clock,tint);
     } else if(u.role>=Role::Carrier && u.role<=Role::Bastion) {
         const auto& craft=f.expedition[int(u.role)-int(Role::Carrier)];
-        drawExpedition(frame,u,craft,f.stabilizer,{3,u.hurt,float(u.team),2.f+wear},arena,clock,gait,time);
+        drawExpedition(frame,u,craft,f.stabilizer,tint,arena,clock,gait,time);
     } else if (isVehicle(u.role) || transport || burner) {
         const auto d=burner?Design{1}:u.design;
         const auto kit=u.role==Role::Custom || transport || burner ? spec(d).kit:u.kit;
@@ -1088,7 +1108,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             const auto rear=animateRig(variant(u.team),{u.pos+bogie,u.velocity,u.yaw,u.pitch,
                         phase+pi,u.recoil,u.hurt,0,clock,kit,u.heavyRecoil,u.baseYaw,u.elevation,u.recoilRight,arena});
             for(int j=mech::ThighL;j<mech::Crawler;++j) if(rear.visible&(1ull<<j))
-                emit(frame,fine?model.parts[j]:model.farParts[j],rear.parts[j],{1,u.hurt,float(u.team),wear});
+                emit(frame,fine?model.parts[j]:model.farParts[j],rear.parts[j],{1,u.hurt,float(u.team),finish});
         }
         for (int j=0;j<last;++j) {
             if (!(pose.visible&(1ull<<j))) continue;
@@ -1098,7 +1118,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             auto transform=pose.parts[j];
             if(strider && j==mech::Pelvis)transform=transform*Mat4::scale({1,1,1.97f});
             else if(strider && j<mech::Crawler)transform=T(-bogie)*transform;
-            emit(frame,part,transform,{1,u.hurt,float(u.team),wear});
+            emit(frame,part,transform,{1,u.hurt,float(u.team),finish});
         }
         const auto& basis=pose.parts[mech::Crawler];
         if (wheels) {
@@ -1275,10 +1295,13 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         if(!battle.allied(0,building.team) && !battle.canSee(0,building.pos))continue;
         const auto team=building.team;
         const auto& model=outpost.structures[variant(team)][int(building.type)];
-        const Vec4 tint{3,0,float(team),building.disabled?-1.f:1.f};
-        const auto h=spec(building.type).half;
+        const auto& type=spec(building.type);
+        const auto h=type.half;
         const Vec3 p=building.pos;
         const bool complete=building.progress>=1.f;
+        const bool powered=complete && !building.disabled && !battle.lowPower(team);
+        const bool dark=building.disabled || (complete && type.range>0 && !powered);
+        const Vec4 tint{3,0,float(team),dark?-1.f:1.f};
         const Mat4 origin=siteTransform(p,building.type,building.yaw);
         // As each floor clears the site, the lattice gantry rises with it.
         const Mat4 base=origin*T(-up*((1-building.progress)*1.95f*h.y));
@@ -1288,7 +1311,6 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         }
         emit(frame,model.body,base,tint);
         if (!model.moving.indexCount) continue;
-        const bool powered=complete && !building.disabled && battle.power[team]>=battle.demand[team];
         const float phase=time+building.id*.43f;
         Mat4 motion;
         switch (building.type) {

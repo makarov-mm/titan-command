@@ -54,6 +54,90 @@ Vec3 clearLane(const Battle& b) {
     check(false,"open lane");
     return {};
 }
+void supportSelection(Client& c) {
+    start(c);
+    auto& b=c.battle;
+    const auto p=clearLane(b);
+    c.camera.center(p);
+    const auto at=[&](float x){return p+c.camera.right()*x;};
+    b.units={make(Role::RepairTruck,601,at(-40)),make(Role::Harvester,602,at(-25)),
+             make(Role::Harvester,603,at(-10)),make(Role::Tank,604,at(5)),
+             make(Role::BunkerTruck,605,at(20)),make(Role::Crawler,606,at(35)),
+             make(Role::Carrier,607,at(50))};
+    b.updateSight();
+    auto box=[&](float from,float to,bool shift=false) {
+        const auto center=c.camera.origin();
+        c.pointer(center+Vec2{from,-25}*c.camera.ppm());
+        c.press(0,shift);
+        c.pointer(center+Vec2{to,21}*c.camera.ppm());
+        c.release(0,shift);
+    };
+    const std::vector<int> squad{601,604,605,606};
+    box(-50,60);
+    check(c.selected==squad,"mixed rectangle keeps repair and deployable trucks with tanks");
+    c.key('3',true,false);
+    box(-30,-5);
+    check(c.selected==std::vector<int>{602,603},"a harvester-only rectangle still selects the convoy");
+    c.key('3',false,false);
+    check(c.selected==squad,"control group retains support vehicles");
+    box(-30,-5,true);
+    check(c.selected==squad,"Shift does not add harvesters to a squad");
+    box(0,10);
+    box(-50,-5,true);
+    check(c.selected==std::vector<int>{604,601},"Shift box adds repair truck beside harvesters");
+    box(0,10);
+    c.pointer(c.camera.screen(centerOfUnit(b.units.front())));
+    c.press(0,true);
+    c.release(0,true);
+    check(c.selected==std::vector<int>{604,601},"Shift-click adds the repair truck");
+    c.key('G',false,false);
+    check(c.selected==squad,"G keeps all commandable support vehicles");
+    c.selected.clear();
+    c.key('A',true,false);
+    check(c.selected==squad,"Ctrl+A uses the same squad filter");
+}
+void deployByClick(Client& c,int buttonId) {
+    start(c);
+    auto& b=c.battle;
+    const auto p=clearLane(b);
+    b.units={make(Role::BunkerTruck,601,p)};
+    b.updateSight();
+    c.camera.center(p);
+    const auto point=c.camera.screen(centerOfUnit(b.units.front()));
+    check(c.bunkerTarget(point)<0,"unselected truck has no deployment cursor");
+    click(c,point);
+    check(c.selected==std::vector<int>{601} && c.bunkerTarget(point)==601,"first click only selects the truck");
+    b.units.push_back(make(Role::BunkerTruck,602,p+c.camera.right()*20));
+    c.press(0,false,true);
+    c.release(0,false);
+    check(c.selected==std::vector<int>{601,602} && c.bunkerTarget(point)<0,
+          "Ctrl-double-click selects matching trucks and a group never deploys on itself");
+    b.units.pop_back();
+    click(c,point);
+    c.hud.vertices=&c.frame.overlay;
+    c.frame.overlay.clear();
+    c.drawHud();
+    check(c.bunkering,"hovering the selected truck displays the deployment cursor");
+    c.press(0,false);
+    c.pointer(point+Vec2{24,24});
+    c.release(0,false);
+    check(b.find(601) && c.selected==std::vector<int>{601},"dragging from the truck does not deploy");
+    c.pointer(point);
+    c.press(0,true);
+    c.release(0,true);
+    check(c.selected.empty() && b.find(601),"Shift-click toggles the truck without deploying");
+    click(c,point);
+    c.key('3',true,false);
+    b.units.front().onPad=true;
+    click(c,point,buttonId);
+    check(c.notice=="Invalid order" && c.selected==std::vector<int>{601} && b.find(601),
+          "blocked self-deployment reports a reason and keeps the truck selected");
+    b.units.front().onPad=false;
+    click(c,point,buttonId);
+    const auto* bunker=b.building(c.selectedBuilding);
+    check(bunker && bunker->type==Structure::FieldBunker && !b.find(601) && c.groups[3].empty() &&
+          c.selected.empty(),"self-click deploys one permanent bunker and clears saved truck references");
+}
 void garrisonOrders(Client& c) {
     start(c);
     auto& b=c.battle;
@@ -278,6 +362,9 @@ int main() {
     for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1440}}) {
         c.camera.resize(size.x,size.y);
         mines(c);
+        supportSelection(c);
+        deployByClick(c,0);
+        deployByClick(c,1);
         garrisonOrders(c);
         deploy(c,true);
         deploy(c,false);

@@ -1,0 +1,64 @@
+TCMAP 1 wind
+name wind
+start -230 460
+start 430 460
+start -270 180
+start 430 180
+start -150 -460
+start 430 -460
+start -300 -140
+start 430 -140
+drill -211.904755 8
+drill -62 -246
+drill 72 -12
+drill 205 258
+drill 444 20
+duel -150 470 0
+duel -60 -450 0
+duel -110 550 0
+duel -30 -540 0
+duel -250 560 0
+duel -170 -560 0
+duel -170 320 1
+duel -90 -320 1
+duel 110 410 0
+duel 110 -410 0
+duel 360 490 0
+duel 360 -490 0
+duel 520 310 0
+duel 520 -310 0
+duel 390 120 0
+duel 390 -110 0
+duel 250 190 1
+duel 250 -190 1
+duel 100 100 0
+duel 100 -100 0
+duel -70 150 0
+duel -70 -150 0
+duel -210 100 1
+duel -290 -100 1
+squad -140 470 0
+squad 520 470 0
+squad -180 190 0
+squad 520 190 0
+squad -60 -450 0
+squad 520 -450 0
+squad -210 -130 0
+squad 520 -130 0
+squad -140 560 0
+squad 520 560 0
+squad -180 280 0
+squad 520 280 0
+squad -60 -560 0
+squad 520 -560 0
+squad -210 -240 0
+squad 520 -240 0
+squad 80 410 0
+squad 80 100 1
+squad 250 410 0
+squad 250 100 1
+squad 80 -400 0
+squad 80 -100 1
+squad 250 -400 0
+squad 250 -100 1
+end

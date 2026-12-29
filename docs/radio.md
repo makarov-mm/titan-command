@@ -1,6 +1,6 @@
 # Unit radio
 
-Titan Command has 135 original German responses from six characters. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
+Titan Command has 162 original German lines, including 135 unit responses and 27 command post reports. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
 
 ## Who answers
 
@@ -17,9 +17,17 @@ Select a squad, order it across a street and direct its infantry into a building
 
 The radio belongs to the local player. The main menu exhibition, computer armies and autopilot cannot use it. Damage, production and mission reports have separate cooldowns. A busy channel drops routine updates so a delivery or damage warning does not arrive long after the event. [Playback and mixer behavior](engineering.md#audio)
 
+## Command post
+
+The crew names the building as it comes online. All four powered weapons share a gun report. A wall run gives a single response. Several different projects finishing together trigger a general completion call. Existing buildings, enemy construction and takeovers do not count as newly built sites.
+
+The grid reports a shortage once and announces recovery when supply meets demand again. Incoming fire on a base building can trigger a voice alarm every 22 seconds. The command post also warns of full storage and insufficient credits, reports a lost drill or a change of control at an allied repair depot, and calls the match result. Repeated purchase failures have a ten-second cooldown. Full-storage reminders require another transition to full and at least 35 seconds since the last call.
+
 ## Recordings
 
-The script and characters are original. OpenAI Sound generated the German performances. The shipped clips have been trimmed, leveled, filtered and given short fades. The machine uses a low pulse vocoder with a separate consonant band. The pilot has a brighter radio sound. The game reads the finished samples locally without a speech service or a system voice installation.
+The script and characters are original. OpenAI Sound generated the German performances. The shipped clips have been trimmed, leveled, filtered and given short fades. The Machine now mixes more of the original voice with a quieter low pulse vocoder and a separate consonant band. This softens the metallic tone while keeping the words clear. The 27 new recordings follow the original unit lines in the bank. The game reads the finished samples locally without a speech service or a system voice installation.
+
+During playback, a little filtered hiss and a brief squelch mark the start and end of transmissions. The channel stays silent between replies. Music and effects dip under each line, then return to their previous levels.
 
 The [bank](../assets/radio-de.pcm) starts with the four bytes `TCR1`, followed by the sample rate (24000), clip count and one sample count per clip. All counts are little-endian unsigned 32-bit integers. The payload is consecutive mono signed 16-bit little-endian PCM. The clip order follows [Line](../src/radio_lines.hpp). Keep that order when replacing recordings or preparing another language. A missing or malformed bank leaves the rest of the audio available.
 
@@ -189,3 +197,40 @@ The table below gives the shipped dialogue in bank order. The keys are internal 
 | `AirDown` | Fahrzeug abgesetzt. |
 | `AirWait` | Platz belegt. Ich warte. |
 | `AirEmergency` | Abstand halten! |
+
+### Construction crew
+
+| Line | German |
+|---|---|
+| `BuildHQ` | Hauptquartier steht. |
+| `BuildPower` | Kraftwerk am Netz. |
+| `BuildRefinery` | Raffinerie fertig. |
+| `BuildBarracks` | Kaserne steht. |
+| `BuildFactory` | Fabrik einsatzbereit. |
+| `BuildSilo` | Silo fertig. |
+| `BuildRadar` | Radaranlage fertig. |
+| `BuildPad` | Reparaturplatz bereit. |
+| `BuildPort` | Werft fertig. |
+| `BuildAir` | Flugfeld bereit. |
+| `BuildTech` | Technologiezentrum fertig. |
+| `BuildReactor` | Reaktor am Netz. |
+| `BuildJammer` | Störsender aufgebaut. |
+| `BuildGun` | Geschütz montiert. |
+| `BuildWall` | Mauer steht. |
+| `BuildBunker` | Bunker fertig. |
+| `BuildMany` | Bauarbeiten abgeschlossen. |
+
+### Command post reports
+
+| Line | German |
+|---|---|
+| `GridLow` | Achtung, zu wenig Strom! |
+| `GridUp` | Stromversorgung wiederhergestellt. |
+| `BaseHit` | Unsere Basis wird angegriffen! |
+| `StorageFull` | Lager voll. Wir brauchen Silos. |
+| `DrillLost` | Bohrturm verloren. |
+| `DepotTaken` | Werkstatt gesichert. |
+| `DepotLost` | Werkstatt verloren. |
+| `FundsLow` | Nicht genug Geld. |
+| `MissionWin` | Sektor gesichert. Gute Arbeit! |
+| `MissionLoss` | Rückzug! Wir haben den Sektor verloren. |

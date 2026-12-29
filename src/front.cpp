@@ -13,7 +13,7 @@ constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
 #endif
                                 "Show FPS",
                                 "Camera speed","Mouse speed","Master volume","Battle sounds","Unit voices (DE)",
-                                "Interface sounds","Ambience","Menu music"};
+                                "Interface sounds","Ambience","Music"};
 static_assert(std::size(labels)==optionCount);
 constexpr Ink panelColor=rgb(0x111517,246);
 }

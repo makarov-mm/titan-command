@@ -2,6 +2,7 @@
 
 #include "arena/terrain.hpp"
 #include "modules.hpp"
+#include "map.hpp"
 #include <array>
 #include <deque>
 #include <map>
@@ -147,6 +148,7 @@ struct Building {
     Vec3 rally{};
     bool rallySet{}, rallyBlocked{};
     int builder{team}; // Stays with the site across engineer takeovers.
+    int completedAt{-1}; // Only an actual construction completion sets this tick.
 };
 inline bool canRally(const Building& site) {
     return canRally(site.type) && (site.type!=Structure::Refinery || site.harvesterPending);
@@ -368,6 +370,7 @@ public:
     std::array<bool,maxPlayers> defeated{};
     std::array<Vec3,maxPlayers> bases{};
     std::array<int,maxPlayers> credits{}, capacity{}, power{}, demand{};
+    std::array<int,maxPlayers> baseHitAt{};
     std::array<bool,maxPlayers> radar{};
     std::array<std::deque<Role>,maxPlayers> queue;
     std::array<bool,maxPlayers> autoplay{false,true};
@@ -389,7 +392,7 @@ public:
     float fog(int team,Vec3 p) const;
     bool jammed(int team,Vec3 p) const;
 
-    void reset(Arena location,Skirmish options={});
+    void reset(Arena location,Skirmish options={},const SectorMap* map=nullptr);
     // Each online silo displays the same fractional fill of the shared stockpile.
     float siloFill(const Building& b) const {
         if(b.type!=Structure::Silo || b.disabled || b.progress<1.f) return 0.f;
@@ -441,6 +444,7 @@ public:
     bool build(Structure type, Vec3 pos, int team = 0);
     const char* canBuild(Structure type, Vec3 pos, int team = 0) const;
     float buildProgress(int team) const;
+    bool lowPower(int team=0) const { return demand[team]>power[team]; }
     float defenseRange(Structure type,int team=0) const;
     float unitRange(const Unit& u) const;
     int count(int team) const;
@@ -546,7 +550,7 @@ private:
     void balanceLines();
     void launchHarvesters();
     void gather(Unit& u);
-    void seedMinerals();
+    void seedMinerals(const SectorMap& map);
     const char* canPlace(Structure type,Vec3 p,int team,bool remote,int crawler) const;
     void updateMines();
     void assist(Unit& u);

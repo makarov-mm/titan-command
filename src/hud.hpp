@@ -41,6 +41,7 @@ struct Hud {
     void ring(Vec2 p,float radius,float width,Ink ink,float progress=1);
     void rect(Rect r,Ink ink);
     void gradient(Rect r,Ink start,Ink end,bool horizontal=false);
+    void enamel(Rect r,float scale);
     void plate(Rect r,Ink top,Ink bottom,float cut);
     void outline(Rect r,Ink ink,float width=1);
     void image(Rect r,Rect uv,Ink ink);

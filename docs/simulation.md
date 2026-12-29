@@ -176,7 +176,7 @@ A bomb rack carries three bombs. The last drop records the target and its last s
 
 Each completed defense scans every six ticks and rechecks eligibility when ready to fire. Units take priority over structures. Only Missile batteries can select aircraft. Flame jets apply a direct hit and test a widening ground strip for additional exposed enemies every 15 ticks at full power. The range check includes the outer boundary and measures distance to a structure's footprint. A powered Radar adds 8 m. A blocked line to the nearest target leaves other targets eligible. Guns track yaw and pitch between shots. The [mount geometry](../src/battery.hpp) determines the muzzle position for the effects.
 
-A power deficit reduces the amount of reload progress per tick to 0.35. Normal progress resumes on the next powered tick. Damage per shot stays constant. The same factor slows production.
+A power deficit clears the target of each automatic defense and freezes its reload timer. The first powered tick allows a new scan. Bunker occupants act independently. Only unit production uses the 0.35 backup rate.
 
 ## Verification
 

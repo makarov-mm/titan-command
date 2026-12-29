@@ -1,0 +1,377 @@
+#include "keys.hpp"
+#include "layout_ui.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace tc {
+namespace fs=std::filesystem;
+namespace {
+enum Tool { Starts, Drills, Ore, Grade, Lots };
+constexpr const char* labels[]={"Starting positions","Drills","Minerals","Rich minerals","City blocks"};
+enum Control { NameBox, Layer2, Layer8, ToolBase, Undo=ToolBase+5, SaveMap, SaveCopy, Leave };
+constexpr float span=660.f;
+constexpr Rect chart{30,56,span,span};
+Rect control(int id) {
+    switch(id) {
+        case NameBox: return {734,93,522,48};
+        case Layer2: return {734,166,253,45};
+        case Layer8: return {997,166,259,45};
+        case Undo: return {734,550,522,40};
+        case SaveMap: return {734,606,254,51};
+        case SaveCopy: return {998,606,258,51};
+        case Leave: return {734,669,522,47};
+        default: return {734,232+(id-ToolBase)*48.f,522,42};
+    }
+}
+Vec2 boardOrigin(const Client& c) { return {c.camera.width/c.scale()/2-644,c.camera.height/c.scale()/2-374}; }
+Vec2 project(Vec3 p) { return {chart.x+span*(.5f+p.x/1200),chart.y+span*(.5f+p.z/1200)}; }
+Vec3 unproject(Vec2 p) { return {((p.x-chart.x)/span-.5f)*1200,0,((p.y-chart.y)/span-.5f)*1200}; }
+int plot(Arena arena,Vec3 p) {
+    const auto& lots=coverFor(arena);
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& b=lots[i];
+        if(b.kind==CoverKind::Local || std::abs(p.x-b.center.x)>b.half.x+5 ||
+            std::abs(p.z-b.center.z)>b.half.z+5) continue;
+        return b.kind==CoverKind::EastApproach?i-1:i;
+    }
+    return -1;
+}
+std::span<Vec3> markers(Client::Cartography& e) {
+    if(e.mode==Starts) return e.draft.starts;
+    if(e.mode==Drills) return e.draft.drills;
+    return e.draft.ore[e.layer];
+}
+void moveMarker(SectorMap& map,const Client::Cartography& e,Vec3 p) {
+    if(e.mode==Starts) map.starts[e.selected]=p;
+    else if(e.mode==Drills) map.drills[e.selected]=p;
+    else map.ore[e.layer][e.selected]=p;
+}
+int nearest(Client::Cartography& e,Vec3 p) {
+    const auto sites=markers(e);
+    int found=-1;
+    float best=27;
+    for(int i=0;i<int(sites.size());++i) {
+        const float d=length(sites[i]-p);
+        if(d<best) {best=d;found=i;}
+    }
+    return found;
+}
+}
+
+void Client::Cartography::choose(Arena a) {
+    chosenFile.clear();
+    if(!templates.empty()) {
+        auto stock=SectorMap::read(templates/mapFiles[int(a)]);
+        if(stock && stock->arena==a) {choice=*stock;return;}
+    }
+    choice=stockMap(a);
+}
+void Client::Cartography::scan() {
+    library.clear();
+    if(user.empty()) return;
+    std::error_code ec;
+    fs::directory_iterator it(user,ec);
+    for(int n=0;!ec && it!=fs::directory_iterator{} && n<2048 && library.size()<256;it.increment(ec),++n) {
+        const auto& file=*it;
+        std::error_code err;
+        if(file.path().extension()!=".tcmap" || !fs::is_regular_file(file.symlink_status(err))) continue;
+        auto map=SectorMap::read(file.path());
+        if(map && Hud::supports(map->name)) library.push_back({*map,file.path()});
+    }
+    std::sort(library.begin(),library.end(),[](const auto& a,const auto& b){return a.path<b.path;});
+}
+void Client::Cartography::cycle(int direction) {
+    int index=int(choice.arena);
+    for(int i=0;i<int(library.size());++i) if(library[i].path==chosenFile) index=arenaCount+i;
+    const int total=arenaCount+int(library.size());
+    index=(index+direction+total)%total;
+    if(index<arenaCount) choose(Arena(index));
+    else {
+        const auto& e=library[index-arenaCount];
+        choice=e.data;chosenFile=e.path;
+    }
+}
+bool Client::Cartography::save(bool copy) {
+    if(user.empty() || !draft.valid() || !Hud::supports(draft.name)) return false;
+    std::error_code ec;
+    fs::create_directories(user,ec);
+    if(ec) return false;
+    fs::path file=chosenFile;
+    if(copy || file.empty()) {
+        if(library.size()>=256) return false;
+        // The user-facing title is never interpreted as a filesystem path.
+        for(int i=1;i<=2048;++i) {
+            file=user/("sector-"+std::to_string(i)+".tcmap");
+            if(!fs::exists(file,ec) && !ec) break;
+            if(ec || i==2048) return false;
+        }
+    }
+    if(file.parent_path()!=user || file.extension()!=".tcmap") return false;
+    auto tmp=file;
+    tmp+="."+std::to_string(processId())+".tmp";
+    if(fs::exists(tmp,ec) || ec) return false;
+    if(draft.save(tmp)) {
+        fs::rename(tmp,file,ec);
+        if(!ec) {
+            choice=draft;
+            chosenFile=file;
+            scan();
+            return true;
+        }
+    }
+    fs::remove(tmp,ec);
+    return false;
+}
+bool Client::Cartography::edit(Vec3 point) {
+    message=nullptr;
+    auto next=draft;
+    if(mode==Lots) {
+        const int lot=plot(draft.arena,point);
+        if(lot<0) return false;
+        next.altered.flip(lot);
+    } else {
+        const int pick=nearest(*this,point);
+        if(mode==Grade) {
+            if(pick<0) return false;
+            next.rich[layer][pick]=!next.rich[layer][pick];
+        } else if(selected<0) {
+            selected=pick;
+            return pick>=0;
+        } else {
+            moveMarker(next,*this,snapBuild(Structure::Silo,point));
+        }
+    }
+    // Permit map edits while the title field is empty.
+    const auto title=next.name;
+    next.name="draft";
+    if(!next.valid()) return false;
+    next.name=title;
+    if(history.size()==64) history.pop_front();
+    history.push_back(draft);
+    draft=next;
+    selected=-1;
+    return true;
+}
+void Client::restart(bool demo) {
+    charts.chosenFile=charts.activeFile;
+    reset(battle.arena,demo,battle.settings,&charts.active);
+}
+std::string_view Client::mapTitle() const {
+    return charts.activeFile.empty()?t(maps[int(battle.arena)]):std::string_view(charts.active.name);
+}
+void Client::openEditor() {
+    auto& e=charts;
+    e.draft=e.choice;
+    if(e.chosenFile.empty()) e.draft.name=std::string(t(maps[int(e.draft.arena)]))+" II";
+    e.layer=setup.players>2;
+    e.history.clear(); e.message=nullptr; e.discard=false;
+    e.mode=Starts; e.selected=-1;
+    panel=Panel::Editor;
+    typing=replaceName=false;
+    cancelDrag();
+}
+void Client::editorKey(int k,bool ctrl) {
+    auto& e=charts;
+    if(ctrl && k=='S') typing=false;
+    if(typing) {
+        if(k==VK_ESCAPE || k==VK_RETURN) typing=false;
+        if(k==VK_BACK) {
+            auto& name=e.draft.name;
+            if(replaceName) name.clear();
+            else if(!name.empty()) {
+                size_t at=name.size()-1;
+                while(at && (static_cast<unsigned char>(name[at])&0xc0)==0x80) --at;
+                name.resize(at);
+            }
+            replaceName=false;
+        }
+        return;
+    }
+    int id=-1;
+    if(k==VK_ESCAPE && e.selected>=0) {e.selected=-1;e.message=nullptr;return;}
+    if(k==VK_ESCAPE) id=Leave;
+    else if(ctrl && k=='Z') id=Undo;
+    else if(ctrl && k=='S') id=e.chosenFile.empty()?SaveCopy:SaveMap;
+    else if(k>='1' && k<='5') id=ToolBase+(k-'1');
+    else if(k=='M') audio.mute(muted=!muted);
+    if(id>=0) {
+        auto r=control(id);
+        editorClick(boardOrigin(*this)+Vec2{r.x+1,r.y+1},false);
+    }
+}
+void Client::editorClick(Vec2 p,bool right) {
+    auto& e=charts;
+    p=p-boardOrigin(*this);
+    typing=false;
+    e.message=nullptr;
+    const bool confirm=e.discard;
+    e.discard=false;
+    if(right) {e.selected=-1;return;}
+    if(chart.contains(p)) {
+        const bool ok=e.edit(unproject(p));
+        if(!ok) e.message="Invalid position";
+        audio.play(ok?Cue::Select:Cue::Invalid);
+        return;
+    }
+    for(int i=NameBox;i<=Leave;++i) {
+        if(!control(i).contains(p)) continue;
+        e.selected=-1;
+        switch(i) {
+        case NameBox:typing=replaceName=true;break;
+        case Layer2:case Layer8:e.layer=i-Layer2;break;
+        case Leave:
+            if(!confirm && (!e.history.empty() || e.draft.name!=(e.chosenFile.empty()?
+                std::string(t(maps[int(e.draft.arena)]))+" II":e.choice.name))) e.discard=true;
+            else panel=Panel::Maps;
+            break;
+        case Undo:
+            if(!e.history.empty()) {
+                auto title=e.draft.name;
+                e.draft=e.history.back(); e.history.pop_back();
+                e.draft.name=title;
+            }
+            break;
+        case SaveMap:case SaveCopy:
+            if(i==SaveMap && e.chosenFile.empty()) return;
+            if(e.save(i==SaveCopy)) {
+                arenaChoice=e.choice.arena;
+                panel=Panel::Maps;
+            } else {
+                e.message="Cannot save map";
+                audio.play(Cue::Invalid);
+                return;
+            }
+            break;
+        default:e.mode=i-ToolBase;break;
+        }
+        audio.play(Cue::Select);
+        return;
+    }
+}
+void Client::drawEditor() {
+    auto& e=charts;
+    const auto& m=e.draft;
+    const Vec2 offset=boardOrigin(*this);
+    const float s=scale();
+    const auto mouse=cursor/s-offset;
+    const Ink paper=rgb(0x151b1c),border=rgb(0x415159),light=rgb(0xb1bfc0),dark=rgb(0x090f10);
+    auto xy=[&](Vec2 v){return (v+offset)*s;};
+    auto px=[&](Rect r){return Rect{(r.x+offset.x)*s,(r.y+offset.y)*s,r.w*s,r.h*s};};
+    auto fit=[&](Rect r,float size,std::string_view text,Ink color,float align=.5f) {
+        const auto w=hud.measure(size,text,true);
+        if(w>r.w) size*=r.w/w;
+        hud.text((offset.x+r.x+r.w*align)*s,(offset.y+r.y+(r.h-size)*.5f)*s,size*s,text,color,align);
+    };
+    auto button=[&](int id,std::string_view title,bool hot=false) {
+        auto r=control(id);
+        const bool over=r.contains(mouse);
+        hud.rect(px(r),hot?gold:over?rgb(0x33484c):rgb(0x263033));
+        hud.outline(px(r),hot?gold:over?ice:border,s);
+        fit({r.x+10,r.y,r.w-20,r.h},19,title,hot?dark:white);
+    };
+    hud.rect({0,0,camera.width,camera.height},rgb(0x080c0f,199));
+    hud.rect(px({0,0,1288,748}),paper);
+    hud.outline(px({0,0,1288,748}),border,s);
+    hud.rect(px({0,0,162,4}),gold);
+    hud.rect(px({710,0,1,748}),border);
+    fit({30,7,450,44},22,std::string("TC  /  ")+std::string(t(maps[int(m.arena)])),ice,0);
+    const auto point=unproject(mouse);
+    const auto coord=snapBuild(Structure::Silo,point);
+    if(chart.contains(mouse)) fit({490,7,200,44},17,"X "+std::to_string(int(coord.x))+"   Z "+std::to_string(int(coord.z)),gold,1);
+    hud.image(px(chart),Hud::radarUV(m.arena),rgb(0xffffff));
+    for(int i=1;i<12;++i) {
+        const float gap=span*i/12;
+        hud.rect(px({chart.x+gap,chart.y,1,span}),rgb(0xbad1d1,27));
+        hud.rect(px({chart.x,chart.y+gap,span,1}),rgb(0xbad1d1,27));
+    }
+    const auto& lots=coverFor(m.arena);
+    int hoverLot=e.mode==Lots && chart.contains(mouse)?plot(m.arena,point):-1;
+    for(int i=0;i<citySiteCount;++i) {
+        const auto& lot=lots[i];
+        const Vec2 p=project(lot.center);
+        const float w=lot.half.x*span/1200,h=lot.half.z*span/1200;
+        const int west=lot.kind==CoverKind::EastApproach?i-1:i;
+        const Rect r=px({p.x-w,p.y-h,w*2,h*2});
+        const bool base=lot.kind==CoverKind::Local;
+        const bool bridge=lot.kind==CoverKind::WestApproach;
+        const Ink ink=base?rgb(0x39464b):m.altered[west]?red:west==hoverLot?white:
+            bridge || west!=i?rgb(0x70c7a6):e.mode==Lots?ice:rgb(0x768487);
+        if(bridge) hud.line(xy(p),xy(project(lots[i+1].center)),s*4,ink);
+        hud.rect(r,ink);
+        hud.outline(r,dark,s);
+    }
+    for(int i=0;i<24;++i) {
+        const auto p=xy(project(m.ore[e.layer][i]));
+        const Ink ink=m.rich[e.layer][i]?rgb(0xd19cfa):gold;
+        hud.circle(p,s*9,dark); hud.circle(p,s*7,ink);
+        if(m.rich[e.layer][i]) hud.circle(p,s*3,dark);
+    }
+    for(int i=0;i<drillCount;++i) {
+        auto p=project(m.drills[i]);
+        hud.rect(px({p.x-10,p.y-10,20,20}),dark);
+        hud.outline(px({p.x-10,p.y-10,20,20}),rgb(0x72e7c2),s*1.6f);
+        fit({p.x-10,p.y-10,20,20},14,std::string(1,char('A'+i)),white);
+    }
+    for(int i=0;i<maxPlayers;++i) {
+        const auto p=project(m.starts[i]);
+        const int count=e.layer?std::max(3,setup.players):2;
+        int player=-1;
+        for(int j=0;j<count;++j) if(deploymentSeat(count,j)==i) player=j;
+        const bool active=player>=0;
+        hud.circle(xy(p),s*13,dark);
+        hud.circle(xy(p),s*11,active?faction(setup.colors[player]):border);
+        fit({p.x-11,p.y-11,22,22},16,active?std::to_string(player+1):"-",active?dark:white);
+    }
+    bool invalid=false;
+    if(e.mode!=Lots) {
+        const int hover=nearest(e,point);
+        if(hover>=0) hud.ring(xy(project(markers(e)[hover])),15*s,2*s,white);
+        if(e.selected>=0) {
+            const auto p=xy(project(markers(e)[e.selected]));
+            hud.ring(p,17*s,2*s,gold);
+            if(chart.contains(mouse)) {
+                const auto ghost=xy(project(coord));
+                auto preview=m;
+                preview.name="draft";
+                moveMarker(preview,e,coord);
+                invalid=!preview.valid();
+                const Ink ink=invalid?red:rgb(0x9fe5bc);
+                hud.line(p,ghost,1.5f*s,ink); hud.ring(ghost,12*s,2*s,ink);
+            }
+        }
+    }
+    hud.outline(px(chart),border,2*s);
+    fit({734,17,380,46},29,t("Map editor"),white,0);
+    fit({1095,17,161,46},15,"TCMAP  /  01",dim,1);
+    fit({734,59,510,32},16,t("Map name"),ice,0);
+    hud.rect(px(control(NameBox)),dark);
+    hud.outline(px(control(NameBox)),typing?gold:border,s);
+    fit({750,93,490,48},21,m.name+(typing?"_":""),typing?gold:white,0);
+    button(Layer2,"1 vs 1",e.layer==0);
+    button(Layer8,"3 - 8   /   "+std::string(t("Players")),e.layer==1);
+    const Ink colors[]={palette[0],rgb(0x72e7c2),gold,rgb(0xd19cfa),ice};
+    for(int i=0;i<5;++i) {
+        const auto r=control(ToolBase+i);
+        const bool hot=e.mode==i;
+        const auto ink=colors[i];
+        hud.rect(px(r),hot?rgb(0x354549):r.contains(mouse)?rgb(0x2c363a):rgb(0x222b2e));
+        if(hot) hud.rect(px({r.x,r.y,4,r.h}),ink);
+        fit({r.x+9,r.y,40,r.h},16,"0"+std::to_string(i+1),ink);
+        fit({r.x+61,r.y,400,r.h},19,t(labels[i]),hot?white:light,0);
+        const auto p=xy({r.x+r.w-26,r.y+r.h*.5f});
+        if(i==1 || i==4) hud.rect({p.x-6*s,p.y-6*s,12*s,12*s},ink);
+        else {hud.circle(p,7*s,ink);if(i==3) hud.circle(p,3*s,dark);}
+    }
+    const char* hint=invalid?"Invalid position":e.message?e.message:e.mode==Lots?"Toggle a house or a crossing":e.mode==Grade?
+        "Click a deposit to change its grade":e.selected<0?"Select a marker on the map":"Click a new position";
+    fit({734,478,522,30},18,t(hint),invalid || e.message?red:ice,0);
+    fit({734,511,522,23},15,t("Right-click to cancel"),dim,0);
+    button(Undo,std::string(t("Undo"))+"    /    Ctrl + Z");
+    if(e.chosenFile.empty()) {
+        hud.rect(px(control(SaveMap)),dark);
+        fit(control(SaveMap),16,t("Read only"),dim);
+    } else button(SaveMap,t("Save changes"),true);
+    button(SaveCopy,t("Save as new"),e.chosenFile.empty());
+    button(Leave,t(e.discard?"Discard changes?":"Back"),e.discard);
+}
+} // namespace tc

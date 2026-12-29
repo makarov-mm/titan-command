@@ -200,8 +200,10 @@ void machinery(const Fixture& f) {
         return frame.draws;
     };
     for(auto role:{Role::Brawler,Role::Harvester,Role::Gunboat,Role::Helicopter,Role::RepairTruck,
-                   Role::GunnerBot,Role::FlameBot,Role::LaserBot}) {
+                   Role::GunnerBot,Role::FlameBot,Role::LaserBot,Role::Tank,Role::Bastion}) {
         auto machine=sample(role,0);
+        machine.pos.y=6.75f;
+        machine.id=15;
         machine.maxHp=800;
         machine.hp=399;
         const auto worn=show(machine);
@@ -213,11 +215,18 @@ void machinery(const Fixture& f) {
               "Wear changed assembly visibility");
         for(size_t i=0;i<worn.size();++i) {
             const float intact=repaired[i].params.w;
+            const auto travel=mobility(machine);
+            const int datum=travel==Mobility::Air?255:travel==Mobility::Water?254:27;
+            check(int(intact)==4+15*256+datum,"Articulated parts lost their common finish");
             check(intact==std::floor(intact) && intact<worn[i].params.w &&
                   worn[i].params.w<critical[i].params.w && critical[i].params.w<intact+.5f,
                   "Health did not change surface wear independently of the paint mode");
         }
+        machine.id=11;
+        check(show(machine).front().params.w!=repaired.front().params.w,"Identical paint damage on all units");
     }
+    for(const auto& part:show(sample(Role::Medic,0)))
+        check(part.params.w==0,"Vehicle weathering on clothing");
     for(int team:{0,1}) {
         std::set<Parts> carriers;
         for(int drive=0;drive<4;drive++) for(int heavy:{0,1}) {
@@ -477,6 +486,9 @@ void defenses(const Fixture& f) {
     auto& site=b.buildings.emplace_back();
     site.progress=1;
     site.pos={31,2,9};
+    b.demand[0]=b.demand[1]=20;
+    b.power[0]=20;
+    b.power[1]=19;
     for (Structure type:{Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret})
     for (int team:{0,1}) for (float pitch:{-.31f,.42f,1.14f}) {
         site.type=type;
@@ -491,6 +503,8 @@ void defenses(const Fixture& f) {
             Frame frame;
             f.models.draw(frame,f.world,b,Camera{});
             f.validate(frame);
+            for(int i=0;i<3;i++)
+                check((frame.draws.at(i).params.w<0)==(team==1),"Defense lighting ignores the owner's grid");
             const auto& gun=frame.draws.at(2);
             check(length(transformVector(gun.model,{0,0,-1})-direction)<.001f,
                   "Defense barrel missed its aim direction");

@@ -675,7 +675,7 @@ void Battle::refresh() {
         if (b.type==Structure::Silo) capacity[t]+=2500;
         if (b.type==Structure::Radar) radar[t]=true;
     }
-    for (int t=0;t<settings.players;++t) if (demand[t]>power[t]) radar[t]=false;
+    for (int t=0;t<settings.players;++t) if (lowPower(t)) radar[t]=false;
 }
 
 const char* Battle::setRally(int id,Vec3 point) {
@@ -775,13 +775,13 @@ void Battle::economy() {
     bool changed=false;
     for (auto& b:buildings) {
         const auto t=b.team;
-        const bool offline=power[t]<demand[t];
+        const bool offline=lowPower(t);
         b.recoil=std::max(0.f,b.recoil-3.f*dt);
         if (b.progress<1) {
             if(techIssue(b.type,t)) continue;
             const float previous=b.progress;
             b.progress+=dt/spec(b.type).buildTime;
-            if (b.progress>.99998f) { b.progress=1; changed=true; }
+            if (b.progress>.99998f) { b.progress=1; b.completedAt=ticks; changed=true; }
             b.hp=std::min(b.maxHp,b.hp+.8f*b.maxHp*(b.progress-previous));
             // Avoid offering to consume an engineer on rounding error alone.
             if (b.progress==1.f && b.maxHp-b.hp<.5f) b.hp=b.maxHp;
@@ -1682,8 +1682,14 @@ void Battle::creditDamage() {
 }
 
 void Battle::guard(Building& b) {
-    const float rate=power[b.team]<demand[b.team]?backupRate:1.f;
-    b.reload=std::max(0.f,b.reload-rate);
+    // Only production runs on backup power. Freeze the battery's reload
+    // and force a fresh target scan as soon as the grid recovers.
+    if(lowPower(b.team)) {
+        b.target=-1;
+        b.nextScan=ticks;
+        return;
+    }
+    b.reload=std::max(0.f,b.reload-1.f);
     const auto pivot=batteryPivot(b.type);
     const Vec3 origin=b.pos+up*pivot.y;
     auto aim=[&](Vec3 hit) {
@@ -2098,6 +2104,7 @@ void Battle::step() {
     }
     std::vector<std::pair<int,titan::Cover>> collapsed;
     for (auto& b:buildings) {
+        if(b.incoming>0 && b.type<Structure::Turret) baseHitAt[b.team]=ticks;
         b.hp-=b.incoming;
         b.incoming=0.f;
         if (b.hp<=0) wreck(b);

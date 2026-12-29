@@ -200,25 +200,25 @@ void deck(WorldData& w,Arena arena) {
     const float roadX=13.f*int(arena), roadZ=9.f*int(arena);
     const auto crane=plane*Mat4::translation({roadX,0,0});
     const auto junction=plane*Mat4::translation({roadX,-roadZ,0});
-    constexpr Vec3 oldWhite{0.56f,0.56f,0.49f};
-    const Vec3 oldYellow=arena==Arena::Pier?Vec3{0.86f,0.43f,0.028f}:stripe(arena);
-    // The crane roadway has double yellow edges and paired slots for the rails.
-    for (float s : sides) {
-        p.transform=crane;
+    constexpr Vec3 oldWhite{.36f,.345f,.298f};
+    const Vec3 oldYellow=arena==Arena::Pier?Vec3{.52f,.28f,.063f}:stripe(arena)*.65f;
+    // The east crane rail survives. The west shoulder carries freight.
+    p.transform=crane;
+    p.paint(oldYellow);
+    p.rect({13.4f, 0, 0.006f}, 0.165f, kLimit-1);
+    p.rect({13.94f, 0, 0.006f}, 0.055f, kLimit-1);
+    p.paint(ink);
+    p.rect({15.3f, 0, 0.004f}, 0.18f, kLimit-1);
+    p.use(M::GalvanizedSteel);
+    p.rect({15.3f, 0, 0.008f}, 0.072f, kLimit-1);
+    for (int i = 1-int(kLimit/4); i < int(kLimit/4); ++i) {
+        const float y = float(i) * 4;
+        p.use(M::DarkMetal);
+        p.rect({15.3f, y, 0.009f}, 0.29f, 0.089f);
         p.paint(oldYellow);
-        p.rect({s*13.4f, 0, 0.006f}, 0.165f, kLimit-1);
-        p.rect({s*13.94f, 0, 0.006f}, 0.055f, kLimit-1);
-        p.paint(ink);
-        p.rect({s*15.3f, 0, 0.004f}, 0.18f, kLimit-1);
-        p.use(M::GalvanizedSteel);
-        p.rect({s*15.3f, 0, 0.008f}, 0.072f, kLimit-1);
-        for (int i = 1-int(kLimit/4); i < int(kLimit/4); ++i) {
-            const float y = float(i) * 4;
-            p.use(M::DarkMetal);
-            p.rect({s*15.3f, y, 0.009f}, 0.29f, 0.089f);
-            p.paint(oldYellow);
-            p.rect({s*13, y, 0.007f}, i % 4 ? 0.22f : 0.5f, 0.081f);
-        }
+        p.rect({13, y, 0.007f}, i % 4 ? 0.22f : 0.5f, 0.081f);
+    }
+    for (float s : sides) {
         // Perimeter service road.
         for (int i = 0; i < 2; ++i) {
             p.transform = plane * toMat4(Quat::axisAngle(out, float(i)*pi/2), Vec3{});
@@ -262,6 +262,7 @@ void deck(WorldData& w,Arena arena) {
     p.mesh={};
     // The shader draws continuous asphalt and road markings on every
     // landscape. Add district stencils only at the paved yard junctions.
+    Rng paintWear(hash32(int(arena),1146));
     for (int axis=0;axis<2;++axis) for (int lane=-3;lane<=3;++lane) {
         if (!axis && lane==0) continue;
         for (int sector=-3;sector<=3;++sector) {
@@ -271,11 +272,16 @@ void deck(WorldData& w,Arena arena) {
             if (std::max(std::abs(x),std::abs(z))>kLimit-53) continue;
             p.transform=plane*toMat4(Quat::axisAngle(out,axis*pi/2),{x,-z,0});
             for (float side:sides) {
-                p.paint(oldWhite*.84f);
-                p.rect({side*4.4f,side*16.7f,.008f},4.1f,.27f);
+                // Sun-bleached stop bars break up around the wheel paths.
+                for(int strip=-5;strip<=5;++strip) {
+                    if(paintWear.chance(.12f)) continue;
+                    p.paint(oldWhite*paintWear.range(.49f,1.08f));
+                    p.rect({side*4.4f+strip*.74f,side*16.7f,.008f},.365f,paintWear.range(.13f,.26f));
+                }
+                if(paintWear.chance(.45f)) continue;
                 p.paint(oldYellow);
                 p.hatching({side*11.f,side*21.f,.006f},2.f,5.32f,2);
-                p.paint(oldWhite);
+                p.paint(oldWhite*paintWear.range(.48f,1.08f));
                 p.label(serial(1+(lane+3)*7+(sector+3)),{side*14.4f,side*21,.009f},3.4f,.62f);
                 {
                     constexpr float y=38.f;
@@ -562,7 +568,8 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
     }
 }
 
-constexpr Vec3 freight[] = {rust, navy, {0.05f,0.25f,0.38f}, vermilion*0.8f, steel, ochre, {0.048f,0.25f,0.20f}, enamel*0.83f};
+constexpr Vec3 freight[] = {rust*.68f, navy, {.062f,.164f,.225f}, {.405f,.116f,.048f}, steel*.68f,
+                            {.52f,.275f,.06f}, {.062f,.179f,.155f}, enamel*.56f};
 
 // The outside faces share one solid backing. Only the exposed doors and
 // roof plates need paint geometry, irrespective of how deep the stack is.
@@ -578,7 +585,11 @@ void stack(Yard& b, int id, const Cover& c, bool detail) {
     b.paint(ink);
     b.box({0,c.half.y,0},{w-.069f,c.half.y-.034f,d-.069f});
     auto paint=[&](int i,int j,int k) {
-        return freight[hash32(i+j*11,k,id*73u)%std::size(freight)];
+        const auto batch=hash32(id,231,k/3)%std::size(freight);
+        const auto box=hash32(i+j*11,k,id*73u);
+        const Vec3 coat=freight[box%4?batch:box%std::size(freight)];
+        return lerp(coat,steel*.64f,.28f*unitFloat(hash32(i,k,id))) *
+               (.75f+.41f*unitFloat(box));
     };
     b.transform=group*Mat4::fromBasis(right,-out,up,{0,c.half.y*2,0});
     for (int i=0;i<nx;++i) for (int k=0;k<nz;++k) {
@@ -631,12 +642,15 @@ void stack(Yard& b, int id, const Cover& c, bool detail) {
     }
 }
 
+#include "industrial.inc"
+
 void tenement(Yard&,Arena,const Cover&,int,int);
 void clearing(Yard&,Arena,const Cover&,int);
 void fieldCrossing(Yard&,Arena,const Cover&,int);
 void viaduct(Yard&,Arena,const Cover&,int);
 void installation(Yard&,Arena,const Cover&,int,bool);
 void shelters(WorldData& w,Arena arena) {
+    const district::District buildings(w,arena);
     int id=0;
     for (const Cover& c : coverFor(arena)) {
         Yard site;
@@ -649,15 +663,18 @@ void shelters(WorldData& w,Arena arena) {
                 if(c.kind==CoverKind::Tenement) {
                     if(stage<3) tenement(layer,arena,c,id,stage);
                     else clearing(layer,arena,c,id);
+                    if(!stage) district::billboard(layer,arena,c,id);
                 } else if(!stage) viaduct(layer,arena,c,id);
                 else fieldCrossing(layer,arena,c,stage);
                 lot.stages[stage]=append(w,layer.mesh);
             }
             continue;
         }
-        if (arena!=Arena::Pier) installation(site,arena,c,id,true);
-        else if (c.half.y>=6) shed(w,site,id,c,true);
-        else stack(site,id,c,true);
+        if(!buildings.draw(site,arena,c,id)) {
+            if (arena!=Arena::Pier) installation(site,arena,c,id,true);
+            else if (c.half.y>=6) shed(w,site,id,c,true);
+            else stack(site,id,c,true);
+        }
         chunk(w,site);
     }
 }

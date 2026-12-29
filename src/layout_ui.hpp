@@ -96,7 +96,7 @@ enum Action { None, Block, Mini, ChooseMap, Help, Pause, Begin, AttackMove, Stop
               Name, Save, CopyPlan, DeletePlan, Back, Home, CombatPlan, HarvesterPlan, ShipPlan, AirPlan,
               Change=30, DrillGo=40, Category=50, Card=60, Edit=86, Part=94, LanguageChoice=110,
               RepairTool=120, SellTool, PowerTool, SetupGame, StartMatch, CancelMatch, Fewer, More,
-              Refit=129, Preset=130, VictoryBases=135, VictoryHQ, TeamChoice=140, Swatch=160,
+              Refit=129, Preset=130, VictoryBases=135, VictoryHQ, EditorOpen, MapLeft, MapRight, TeamChoice=140, Swatch=160,
               Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240 };
 inline constexpr const char* formations[]={"1v1","2v2","1v3","Free for all","4v4"};
 inline constexpr int formationCount=int(std::size(formations));
@@ -199,6 +199,9 @@ struct LayoutUI {
             case CancelMatch:return {w/2+109,h/2+268,226,54};
             case VictoryBases:return {w/2-409,h/2+265,211,39};
             case VictoryHQ:return {w/2-190,h/2+265,256,39};
+            case EditorOpen:return {w/2-193,h/2-322,168,50};
+            case MapLeft:return {w/2-617,h/2-322,43,50};
+            case MapRight:return {w/2-247,h/2-322,43,50};
             case Fewer:return {w/2+471,h/2-325,44,41};
             case More:return {w/2+573,h/2-325,44,41};
             case RepairTool: case SellTool: case PowerTool:return {side+12+(a-RepairTool)*104.f,302,98,36};

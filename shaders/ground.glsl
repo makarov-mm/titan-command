@@ -1,3 +1,9 @@
+// The same soil ends up in the ruts and on the running gear.
+vec3 localClay(int arena) {
+    return arena==2?vec3(.215,.235,.255):arena==3?vec3(.058,.040,.026):
+           arena==1?vec3(.180,.090,.050):arena==5?vec3(.250,.172,.105):vec3(.105,.088,.070);
+}
+
 // Ground detail is in metres, continuous across terrain chunks. High
 // octaves fade as the projected footprint of a pixel grows.
 struct Surface {
@@ -247,8 +253,7 @@ void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
         vec3 swale=relief(.31*p-V2(bed.x*.5));
         float low=.62*bed.x+.38*swale.x;
         float pool=smoothstep(.605,.645,low+.030*(clod.x-.5)+.10*(wet-1.20));
-        vec3 clay=arena==2?vec3(.215,.235,.255):arena==3?vec3(.058,.040,.026):
-                  arena==1?vec3(.180,.090,.050):arena==5?vec3(.250,.172,.105):vec3(.105,.088,.070);
+        vec3 clay=localClay(arena);
         // The soil darkens steadily towards the waterline.
         clay*=mix(1.15,.55,smoothstep(.30,.60,low))*(.90+.20*clod.x+.16*grit);
         s.albedo=mix(s.albedo,mix(clay,clay*.40,pool),mud);

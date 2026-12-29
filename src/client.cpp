@@ -27,6 +27,35 @@ int tile(float coordinate) {
     return std::clamp(int((coordinate+kLimit)/groundTileSize),0,groundTiles-1);
 }
 
+Reflection facadeReturn(const Battle& world,const Camera& view,Vec3 source) {
+    // Measure the excess path via a nearby facade relative to the direct
+    // sound. Only visible buildings can affect the return through the fog.
+    constexpr float reach=38;
+    float best=reach*reach;
+    Vec3 point{};
+    const auto test=[&](Vec3 center,Vec3 half) {
+        const auto relative=source-center;
+        if(std::abs(relative.x)>reach+half.x || std::abs(relative.z)>reach+half.z) return;
+        Vec3 face=center;
+        for(int i:{0,1,2}) face[i]+=std::clamp(relative[i],-half[i],half[i]);
+        const float d=lengthSq(face-source);
+        if(d>1 && d<best && world.canSee(0,center)) {best=d;point=face;}
+    };
+    const auto& lots=titan::coverFor(world.arena);
+    for(int i=0;i<citySiteCount;++i)
+        if(world.city[i].hp>0 && !world.city[i].bridge) test(lots[i].center,lots[i].half);
+    for(const auto& site:world.buildings) {
+        if(site.hp<=0 || site.progress<1 || site.type==Structure::Wall) continue;
+        const auto box=foundation(site);
+        test(box.center,box.half);
+    }
+    if(best>=reach*reach) return {};
+    const float d=std::sqrt(best);
+    const float detour=d+length(point-view.focus)-length(source-view.focus);
+    const float pan=view.screen(point).x/std::max(1.f,view.width-view.sidebar)*2-1;
+    return {detour/343.f,pan,.32f*(1.f-d/reach)};
+}
+
 // Fit daylight to the portion of the map visible in this frame. Padding
 // keeps nearby off-screen shadow casters, the snapped origin avoids shimmer.
 void daylight(Uniforms& scene,const Camera& cam,bool studio) {
@@ -52,7 +81,7 @@ void daylight(Uniforms& scene,const Camera& cam,bool studio) {
     scene.grid={kLimit,groundTileSize,float(groundTiles),studio?1.f:radius/185.f};
 }
 }
-void Client::reset(Arena arena,bool demo,Skirmish options) {
+void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chosen) {
     mainBackground=canContinue=false;
     radio={};
     audio.clearRadio();
@@ -62,7 +91,11 @@ void Client::reset(Arena arena,bool demo,Skirmish options) {
     menuOrigins.clear();
     ambienceDelay=mechanicalDelay=impactGuard=0;
     const bool load=world.chunks.empty() || arena!=battle.arena;
-    battle.reset(arena,options);
+    if(!chosen || chosen->arena!=arena || !chosen->valid()) charts.choose(arena);
+    else charts.choice=*chosen;
+    charts.active=charts.choice;
+    charts.activeFile=charts.chosenFile;
+    battle.reset(arena,options,&charts.active);
     prepareSetup();
     tool=None;
     battle.autoplay[0]=demo;
@@ -192,6 +225,8 @@ void Client::stepWorld() {
 }
 
 void Client::tick() {
+    // Defeat turns off autopilot inside stepWorld, even for an exhibition.
+    const bool observing=battle.autoplay[0];
     std::array<int,drillCount> owners;
     for(int i=0;i<drillCount;++i) owners[i]=battle.relays[i].owner;
     // Compare only allied ownership and Engineer jobs. Events in unseen
@@ -208,30 +243,40 @@ void Client::tick() {
     // Check each pending takeover after damage and ownership changes. An
     // Engineer who finishes this tick may no longer be present afterwards.
     std::vector<int> captures;
-    int before=0,after=0;
-    float baseHealth=0;
-    for(const auto& site:battle.buildings) if(!site.team && site.type==Structure::HQ) baseHealth+=site.hp;
     for(const auto& u:battle.units) if(u.servicing && u.capturing && !u.team)
         captures.push_back(u.repairId);
-    for(const auto& b:battle.buildings) if(!b.team && b.progress>=1) ++before;
     stepWorld();
     const bool localRadio=!battle.autoplay[0] && !battle.defeated[0] && battle.winner<0 &&
                           panel==Panel::None && !mainBackground;
     auto report=[&](Line line,Report event) {
         if(localRadio) if(auto tx=radio.report(line,event,clock);tx!=Line::Count) audio.say(tx,false);
     };
-    if(localRadio && battle.ticks%6==0)
-        if(auto tx=radio.observe(battle,clock);tx!=Line::Count) audio.say(tx,false);
-    if(impactGuard<=0 && !battle.autoplay[0] && battle.winner<0) {
-        for(const auto& site:battle.buildings) if(!site.team && site.type==Structure::HQ) baseHealth-=site.hp;
-        if(baseHealth>.1f) { audio.play(Cue::Warning); impactGuard=11.f; }
+    const bool full=battle.capacity[0]>0 && battle.credits[0]>=battle.capacity[0];
+    if(radio.outage!=battle.lowPower()) {
+        radio.outage=battle.lowPower();
+        announce(radio.outage?Line::GridLow:Line::GridUp);
+    }
+    if(full && !radio.storageFull) announce(Line::StorageFull);
+    radio.storageFull=full;
+    if(impactGuard<=0 && localRadio && battle.baseHitAt[0]==battle.ticks) {
+        audio.play(Cue::Warning);
+        announce(Line::BaseHit);
+        impactGuard=11.f;
     }
     if(placing==Structure::Shipyard && battle.ticks>=nextBerthCheck) {
         berths=battle.berths();
         nextBerthCheck=battle.ticks+15;
     }
-    for(auto& b:battle.buildings) if(!b.team && b.progress>=1) ++after;
     if(!battle.autoplay[0]) {
+        // Count actual completions, even if another building fell on this tick.
+        Line built=Line::Count;
+        for(const auto& b:battle.buildings) if(!b.team && b.completedAt==battle.ticks)
+            built=combineBuilds(built,Radio::construction(b.type));
+        if(built!=Line::Count) {
+            audio.play(Cue::Ready);
+            announce(built);
+            commandMessage("Construction complete");
+        }
         if(std::any_of(captures.begin(),captures.end(),[&](int id) {
             const auto* site=battle.building(id);
             return site && !site->team;
@@ -239,12 +284,17 @@ void Client::tick() {
             audio.play(Cue::Captured);
             report(Line::TechTake,Report::Objective);
             commandMessage("Building captured");
-        } else if(after>before) {audio.play(Cue::Ready);commandMessage("Construction complete");}
+        }
     }
+    if(localRadio && battle.ticks%6==0)
+        if(auto tx=radio.observe(battle,clock);tx!=Line::Count) audio.say(tx,false);
     if(auto site=battle.building(selectedBuilding);(!site || site->team) &&
        !(battle.occupants(selectedBuilding) && battle.shelterOwner(selectedBuilding)==0)) selectedBuilding=-1;
     std::erase_if(selected,[&](int id){return !battle.find(id);});
     for(auto& group:groups) std::erase_if(group,[&](int id){return !battle.find(id);});
+    // A volley needs one return path per weapon class, not one per gun.
+    struct Loudest { Vec3 pos{}; float pan{},volume{}; };
+    std::array<Loudest,unsigned(Cue::Count)> shots{};
     for(auto& e:battle.effects) if(e.age==0) {
         // A gun hidden in the dark or inside a jammer stays hidden, but a hit
         // on a visible target is never silent.
@@ -256,6 +306,10 @@ void Client::tick() {
         const float pan=std::clamp(p.x/field*2-1,-.94f,.94f);
         const float distance=length(soundPosition-camera.focus);
         const float volume=.88f/(1+distance*distance/34000.f);
+        const auto record=[&](Cue cue) {
+            auto& out=shots[unsigned(cue)];
+            if(volume>out.volume) out={soundPosition,pan,volume};
+        };
         switch(e.kind) {
             case Fx::Refit: case Fx::Spawn:
                 if(!e.team && !battle.autoplay[0]) {
@@ -272,23 +326,28 @@ void Client::tick() {
                 }
                 break;
             case Fx::Impact:break;
-            case Fx::Bullet:audio.play(Cue::Gun,pan,volume);break;
+            case Fx::Bullet:record(Cue::Gun);break;
             case Fx::Laser:audio.play(Cue::Laser,pan,volume);break;
             case Fx::Flame:audio.play(Cue::Flame,pan,volume);break;
-            case Fx::Cannon:audio.play(Cue::Shell,pan,volume);break;
-            case Fx::Rocket:audio.play(Cue::Rocket,pan,volume);break;
-            case Fx::Shell:audio.play(Cue::Heavy,pan,volume);break;
+            case Fx::Cannon:record(Cue::Shell);break;
+            case Fx::Rocket:record(Cue::Rocket);break;
+            case Fx::Shell:record(Cue::Heavy);break;
             case Fx::Wreck:
-                if(!e.fallenSoldier()) audio.play(e.structure!=Structure::Count?Cue::Collapse:Cue::Explosion,pan,volume);
+                if(!e.fallenSoldier()) record(e.structure!=Structure::Count?Cue::Collapse:Cue::Explosion);
                 break;
-            case Fx::Explosion:audio.play(e.phase>0?Cue::Collapse:Cue::Explosion,pan,volume);break;
-            default: audio.play(Cue::Explosion,pan,volume);break;
+            case Fx::Explosion:record(e.phase>0?Cue::Collapse:Cue::Explosion);break;
+            default:record(Cue::Explosion);break;
         }
+    }
+    if(!muted) for(unsigned i=0;i<shots.size();++i) if(const auto& s=shots[i];s.volume>0) {
+        const auto reflection=s.volume>.18f?facadeReturn(battle,camera,s.pos):Reflection{};
+        audio.play(Cue(i),s.pan,s.volume,reflection);
     }
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=battle.city[i];
         if(site.depot && held[i]!=battle.allied(0,site.owner)) {
             audio.play(held[i]?Cue::Invalid:Cue::Captured);
+            announce(held[i]?Line::DepotLost:Line::DepotTaken);
             commandMessage(held[i]?"Repair depot lost":"Repair depot captured");
         }
         if(rebuilding[i] && site.open && titan::coverFor(battle.arena)[i].kind==titan::CoverKind::WestApproach) {
@@ -302,10 +361,12 @@ void Client::tick() {
         if(heldNow==battle.allied(0,owners[i])) continue;
         audio.play(heldNow?Cue::Captured:Cue::Invalid);
         if(battle.relays[i].owner==0) report(Line::InfWin,Report::Objective);
+        else if(!heldNow) announce(Line::DrillLost);
         commandMessage(heldNow?"Drill captured":"Drill lost");
     }
     if(battle.winner>=0) {
         audio.clearRadio();
+        if(!observing) announce(battle.allied(0,battle.winner)?Line::MissionWin:Line::MissionLoss);
         panel=Panel::Result;
         hideUI=false;
         audio.play(battle.allied(0,battle.winner)?Cue::Victory:Cue::Defeat);
@@ -334,8 +395,8 @@ void Client::soundscape(float seconds) {
     mechanicalDelay=.39f;
     // Keep at most one visible source per mechanical layer. This makes a
     // column sound near or far without its loudness scaling with army size.
-    struct Emitter { float distance=204.f,pan{}; };
-    Emitter sources[4];
+    struct Emitter { float distance=204.f,pan{},gain{}; };
+    std::array<Emitter,unsigned(Cue::Count)> sources{};
     const float width=std::max(1.f,camera.width-camera.sidebar);
     const auto atDepot=[&](int id) {
         return std::any_of(battle.city.begin(),battle.city.end(),[id](const CitySite& site){
@@ -346,17 +407,32 @@ void Client::soundscape(float seconds) {
         if(!battle.canSeeUnit(0,u)) continue;
         const auto v=camera.screen(u.pos);
         if(v.x<0 || v.y<0 || v.x>width || v.y>camera.height) continue;
-        const int sound=u.servicing || u.refitTicks>0 || (u.crossing>=0 && u.path.empty()) ||
-            (u.hp<u.maxHp && atDepot(u.id)) ? 0 :
-            u.role==Role::Harvester && u.extraction>0 && u.gathering?3:
-            mobility(u)==Mobility::Air?2:lengthSq(u.velocity)>4 && unitSize(u)>2?1:-1;
-        if(sound<0) continue;
         const float d=length(u.pos-camera.focus);
-        if(d<sources[sound].distance) sources[sound]={d,v.x/width*2-1};
+        auto emit=[&](Cue cue,float gain=1.f) {
+            auto& source=sources[unsigned(cue)];
+            if(d<source.distance) source={d,v.x/width*2-1,gain};
+        };
+        if(u.servicing || u.refitTicks>0 || (u.crossing>=0 && u.path.empty()) ||
+           (u.hp<u.maxHp && atDepot(u.id))) emit(Cue::Weld);
+        else if(u.role==Role::Harvester && u.extraction>0 && u.gathering) emit(Cue::Ore);
+        else if(mobility(u)==Mobility::Air) emit(Cue::Rotor);
+        else if(u.deployment>0 && u.deployment<1) emit(Cue::Hydraulic);
+        else if(lengthSq(u.velocity)>4 && !infantry(u.role)) {
+            const auto travel=mobility(u);
+            const float throttle=std::clamp(length(u.velocity)/std::max(u.speed,1.f),.3f,1.f);
+            if(travel==Mobility::Land && u.design.drive==2) emit(Cue::Hydraulic,throttle);
+            else {
+                emit(Cue::Engine,.48f+.52f*throttle);
+                if(travel==Mobility::Land) {
+                    if(u.design.drive==1) emit(Cue::Treads,.85f*throttle);
+                    const float bumps=battle.currentSurface(u.pos)==Surface::Road?.23f:.71f;
+                    emit(Cue::Suspension,bumps*throttle);
+                }
+            }
+        }
     }
-    constexpr Cue cues[]={Cue::Weld,Cue::Treads,Cue::Rotor,Cue::Ore};
-    for(int i=0;i<4;i++) if(sources[i].distance<204)
-        audio.play(cues[i],sources[i].pan,.76f*(1.f-sources[i].distance/220.f));
+    for(unsigned i=0;i<sources.size();++i) if(const auto& s=sources[i];s.distance<204)
+        audio.play(Cue(i),s.pan,.76f*s.gain*(1.f-s.distance/220.f));
 }
 void Client::update(float seconds) {
     if(mainBackground && panel!=Panel::Workshop && exhibition) {
@@ -490,7 +566,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
 void Client::compose() {
     hoverId=!tool && action(cursor)==None?hit(cursor,-1):-1;
     targeting=attackCursor();
-    harvesting=false;
+    harvesting=bunkering=false;
     frame.draws.clear();
     frame.overlay.clear();
     frame.sprites.clear();
@@ -672,12 +748,13 @@ int Client::hitCity(Vec2 p) const {
 int Client::action(Vec2 p) const {
     LayoutUI l(*this);
     p=p/l.s;
+    if(panel==Panel::Editor) return Block;
     if(panel==Panel::Main || panel==Panel::Settings) return frontAction(p);
     if(panel==Panel::Maps) {
         for(int i=1;i<setup.players;++i)
             for(int id:{SkillChoice+i,StyleChoice+i}) if(l.box(id).contains(p)) return id;
         for(int i=0;i<arenaCount;i++) if(l.box(Change+i).contains(p)) return Change+i;
-        for(int a:{StartMatch,CancelMatch,Fewer,More,VictoryBases,VictoryHQ}) if(l.box(a).contains(p)) return a;
+        for(int a:{StartMatch,CancelMatch,Fewer,More,VictoryBases,VictoryHQ,EditorOpen,MapLeft,MapRight}) if(l.box(a).contains(p)) return a;
         for(int i=0;i<formationCount;i++) if(l.box(Preset+i).contains(p)) return Preset+i;
         for(int i=0;i<2*setup.players;i++) if(l.box(TeamChoice+i).contains(p)) return TeamChoice+i;
         for(int i=0;i<maxPlayers*setup.players;i++) if(l.box(Swatch+i).contains(p)) return Swatch+i;
@@ -731,6 +808,7 @@ int Client::action(Vec2 p) const {
     return None;
 }
 void Client::commandMessage(std::string s,bool error) {
+    if(error && s=="Insufficient credits") announce(Line::FundsLow);
     notice=std::move(s);
     noticeTime=2;
     if(error) audio.play(Cue::Invalid);
@@ -837,18 +915,26 @@ void Client::selectAll() {
 void Client::prepareSetup() {
     setup=battle.settings;
     arenaChoice=battle.arena;
+    charts.choice=charts.active;
+    charts.chosenFile=charts.activeFile;
 }
 void Client::togglePanel(Panel target) {
     cancelDrag();
     if(panel==target) {panel=previous;return;}
     if(panel!=Panel::Maps && panel!=Panel::Help && panel!=Panel::Languages) previous=panel;
-    if(target==Panel::Maps) prepareSetup();
+    if(target==Panel::Maps) {prepareSetup();charts.scan();}
     panel=target;
 }
 bool Client::activate(int a) {
     if(a>=FrontBattle || panel==Panel::Main || panel==Panel::Settings) return frontActivate(a);
     if(panel==Panel::Maps) {
-        if(a>=Change && a<Change+arenaCount) arenaChoice=Arena(a-Change);
+        if(a>=Change && a<Change+arenaCount) {arenaChoice=Arena(a-Change);charts.choose(arenaChoice);}
+        else if(a==EditorOpen) openEditor();
+        else if(a==MapLeft || a==MapRight) {
+            charts.cycle(a==MapLeft?-1:1);
+            arenaChoice=charts.choice.arena;
+            audio.play(Cue::Select);
+        }
         else if(a==VictoryBases) setup.victory=VictoryRule::AllBases;
         else if(a==VictoryHQ) setup.victory=VictoryRule::Headquarters;
         else if(a>=Preset && a<Preset+formationCount) {
@@ -866,7 +952,7 @@ bool Client::activate(int a) {
             if(other!=setup.colors.end()) std::swap(*other,color);
         } else if(a==Fewer || a==More) setup.players=std::clamp(setup.players+(a==More?1:-1),2,maxPlayers);
         else if(a==StartMatch) {
-            if(setup.valid()) { reset(arenaChoice,false,setup); audio.play(Cue::Deploy); }
+            if(setup.valid()) { reset(arenaChoice,false,setup,&charts.choice); audio.play(Cue::Deploy); }
             else audio.play(Cue::Invalid);
         } else if(a==CancelMatch) panel=previous;
         return true;
@@ -1014,8 +1100,8 @@ bool Client::activate(int a) {
             if(panel==Panel::Result) togglePanel(Panel::Maps);
             else panel=panel==Panel::Help?previous:Panel::None;
             break;
-        case Restart:reset(battle.arena,false,battle.settings);break;
-        case Auto:reset(battle.arena,true,battle.settings);break;
+        case Restart:restart(false);break;
+        case Auto:restart(true);break;
         case Exit:quit=true;break;
         case Home:camera.center(battle.bases[0]);break;
         case Center:focusSquad();break;
@@ -1157,6 +1243,14 @@ bool Client::canCommand() const {
     const int button=action(cursor);
     return button==None || button==Mini;
 }
+int Client::bunkerTarget(Vec2 p) const {
+    // Converting the truck is irreversible. Only a sole selection can deploy on itself.
+    if(selected.size()!=1 || panel!=Panel::None || tool || buildingMode() || attackMode ||
+       panning || mapping || battle.autoplay[0] || battle.defeated[0] || battle.winner>=0) return -1;
+    const auto* u=battle.find(selected.front());
+    if(!u || u->team || u->role!=Role::BunkerTruck || action(p)!=None) return -1;
+    return hit(p,-1)==u->id?u->id:-1;
+}
 int Client::entryTarget(const Aim& pick) const {
     const int id=pick.city>=0?cityTargetBase+pick.city:pick.friendly;
     if(id<0 || !battle.seats(id) || battle.shelterOwner(id)>0) return -1;
@@ -1199,6 +1293,7 @@ const Building* Client::rallyProducer() const {
     return site && !site->team && canRally(*site)?site:nullptr;
 }
 void Client::order(Vec2 p,bool engage,bool ctrl) {
+    if(!engage && !ctrl && bunkerTarget(p)>=0) {activate(DeployHQ);return;}
     attackMode=false;
     if(battle.autoplay[0]) { commandMessage("Press Tab to take command");return; }
     const bool map=onMap(p);
@@ -1386,6 +1481,7 @@ const char* Client::toolIssue(int id) const {
     return nullptr;
 }
 void Client::press(int button,bool shift,bool ctrl) {
+    if(panel==Panel::Editor) {if(button<2) editorClick(cursor/scale(),button==1);return;}
     const int a=action(cursor);
     if(panel==Panel::Workshop) {
         if(button==0) {
@@ -1481,6 +1577,7 @@ void Client::press(int button,bool shift,bool ctrl) {
         return;
     }
     if(button==1 || (button==0 && attackMode)) {order(cursor,shift||attackMode,ctrl);return;}
+    bunkerPress=!shift && !ctrl?bunkerTarget(cursor):-1;
     dragging=true;
     origin=cursor;
 }
@@ -1534,9 +1631,16 @@ void Client::keepHarvestersSeparate() {
 }
 void Client::release(int button,bool shift) {
     if(!button && dragging && panel==Panel::None) {
+        const bool click=length(cursor-origin)<6*scale();
+        // Let drags and modified clicks keep their ordinary selection semantics.
+        if(click && !shift && bunkerPress>=0 && bunkerTarget(cursor)==bunkerPress) {
+            cancelDrag();
+            lastUnit=-1;
+            activate(DeployHQ);
+            return;
+        }
         if(!shift) selected.clear();
         selectedBuilding=-1;
-        const bool click=length(cursor-origin)<6*scale();
         const int id=click?hit(cursor,0):-1;
         const auto retained=selected.size();
         const int first=retained?selected.front():-1;
@@ -1573,24 +1677,13 @@ void Client::release(int button,bool shift) {
             }
         } else {
             lastUnit=-1;
-            // Infantry specialists stay with a fighting squad. Preserve a
-            // support-only selection when there are no weapons in the box.
-            bool armed=false;
             for(const auto& u:battle.units) {
                 if(u.team || u.role==Role::Carrier) continue;
                 const auto center=centerOfUnit(u);
                 if(camera.clipW(center)<Camera::minW) continue;
                 const auto p=camera.screen(center);
                 if((p.x-origin.x)*(p.x-cursor.x)>0 || (p.y-origin.y)*(p.y-cursor.y)>0) continue;
-                armed|=u.range>0;
                 if(!retained || !includes(selected,u.id)) selected.push_back(u.id);
-            }
-            if(armed) {
-                const auto auxiliary=[&](int candidate) {
-                    const auto* u=battle.find(candidate);
-                    return u && u->range<=0 && !infantry(u->role);
-                };
-                selected.erase(std::remove_if(selected.begin()+retained,selected.end(),auxiliary),selected.end());
             }
         }
         keepHarvestersSeparate();
@@ -1606,11 +1699,12 @@ void Client::release(int button,bool shift) {
     }
     cancelDrag();
 }
-void Client::cancelDrag() { panning=mapping=dragging=spinning=false; }
+void Client::cancelDrag() { panning=mapping=dragging=spinning=false; bunkerPress=-1; }
 void Client::key(int k,bool ctrl,bool shift) {
     lastUnit=-1;
     if(k==VK_F12) {screenshot=true;return;}
     if(showingFinalBlast()) return;
+    if(panel==Panel::Editor) {editorKey(k,ctrl);return;}
     if(frontKey(k)) return;
     if(panel==Panel::Workshop) {
         if(k==VK_ESCAPE) activate(Back);
@@ -1646,11 +1740,13 @@ void Client::key(int k,bool ctrl,bool shift) {
     if(k==VK_F6) {togglePanel(Panel::Languages);return;}
     if(panel==Panel::Maps) {
         if(k>='1' && k<'1'+arenaCount) activate(Change+k-'1');
+        else if(k=='E') activate(EditorOpen);
+        else if(k==VK_LEFT || k==VK_RIGHT) activate(k==VK_LEFT?MapLeft:MapRight);
         if(k==VK_RETURN) activate(StartMatch);
         return;
     }
     if(panel!=Panel::None) {
-        if(k=='R' && (panel==Panel::Pause||panel==Panel::Result)) reset(battle.arena,false,battle.settings);
+        if(k=='R' && (panel==Panel::Pause||panel==Panel::Result)) restart(false);
         return;
     }
     if(k>='0' && k<='9') {
@@ -1733,7 +1829,7 @@ void Client::openWorkshop(int index) {
     panel=Panel::Workshop;
 }
 void Client::character(wchar_t ch) {
-    if(panel!=Panel::Workshop || !typing || ch<32 || ch==127) return;
+    if((panel!=Panel::Workshop && panel!=Panel::Editor) || !typing || ch<32 || ch==127) return;
     char data[4]{};
 #ifdef __APPLE__
     if(ch>0xffff || (ch>=0xd800 && ch<=0xdfff)) return;
@@ -1751,10 +1847,11 @@ void Client::character(wchar_t ch) {
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,&ch,1,data,4,nullptr,nullptr);
 #endif
     if(!n || !Hud::supports(std::string_view(data,n))) return;
-    if(replaceName) draft.name.clear();
+    auto& label=panel==Panel::Editor?charts.draft.name:draft.name;
+    if(replaceName) label.clear();
     replaceName=false;
-    if(std::count_if(draft.name.begin(),draft.name.end(),[](unsigned char c){return (c&0xc0)!=0x80;})<22)
-        draft.name.append(data,n);
+    if(std::count_if(label.begin(),label.end(),[](unsigned char c){return (c&0xc0)!=0x80;})<22)
+        label.append(data,n);
 }
 void Client::savePlan(bool duplicate) {
     if(draft.name.find_first_not_of(' ')==std::string::npos) draft.name="TC-"+std::to_string(profile.plans.size()+1);

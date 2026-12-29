@@ -59,7 +59,7 @@ struct Options {
     std::optional<Language> language;
     Tab tab=Tab::Base;
     std::optional<Vec3> focus;
-    bool shipyard=false, menu=false, options=false;
+    bool shipyard=false, menu=false, options=false,editor=false;
 
     void applyOverrides(Profile& profile) const {
         // Display mode is per session, including for profiles saved in a window.
@@ -158,6 +158,7 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             if(!options.language) throw std::runtime_error("Unknown language code.");
         }
         else if(arg==L"--maps") options.maps=true;
+        else if(arg==L"--editor") options.editor=options.maps=true;
         else if(arg==L"--help") options.help=true;
         else if(arg==L"--ticks") options.ticks=std::clamp(std::stoi(next()),0,36000);
         else if(arg==L"--turn") options.turn=std::stoi(next())&3;
@@ -184,14 +185,18 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     opts.applyOverrides(c.profile);
     c.audio.mute(offscreen || opts.smoke);
     c.applyPreferences();
-    if(!offscreen && !opts.smoke) {
-        c.audio.theme(root/"assets"/"command.pcm");
-        c.audio.radioBank(root/"assets"/"radio-de.pcm");
-    }
     c.camera.width=float(opts.width);
     c.camera.height=float(opts.height);
+    c.charts.templates=root/"assets"/"maps";
+    if(!c.profile.file.empty()) c.charts.user=c.profile.file.parent_path()/"maps";
     gpuLog("Building arena and models");
     c.reset(opts.arena,opts.demo,opts.match);
+    if(!offscreen && !opts.smoke) {
+        // Select a soundtrack only after reset, which otherwise starts a match.
+        c.audio.theme(root/"assets"/"command.pcm");
+        c.audio.radioBank(root/"assets"/"radio-de.pcm");
+        c.audio.menu(opts.menu);
+    }
     if(opts.turn>=0) c.camera.turn=opts.turn;
     c.hideUI=opts.clean;
     c.tab=opts.tab;
@@ -215,7 +220,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     if(offscreen && opts.shipyard && !c.berths.empty())
         c.pointer(c.camera.screen(c.berths.front()));
     if(opts.workshop) c.openWorkshop();
-    if(opts.maps) c.panel=Panel::Maps;
+    if(opts.maps && !opts.menu) c.togglePanel(Panel::Maps);
     if(opts.help) c.panel=Panel::Help;
     if(opts.menu) {
         c.goHome(false);
@@ -223,6 +228,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     }
     c.software=opts.graphics.api==Api::Warp;
     if(opts.menu && opts.maps) c.togglePanel(Panel::Maps);
+    if(opts.editor) c.openEditor();
     if(opts.options) c.showSettings();
     if(offscreen) {
         c.compose();

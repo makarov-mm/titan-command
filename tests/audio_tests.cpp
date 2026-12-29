@@ -62,11 +62,11 @@ void channels() {
     m.ui=0;
     check(!m.mix(samples.data(),512) && !m.play(Cue::Debit,0,1,0),"UI volume stops ongoing audio");
     m.onTitle=true;
-    m.track={32767,-32768,4000,2000};
-    check(m.mix(samples.data(),3) && m.playhead==2 && samples[0]>0 && samples[1]<0 &&
+    m.title.tracks={{32767,-32768,4000,2000}};
+    check(m.mix(samples.data(),3) && m.title.frame==1 && samples[0]>0 && samples[1]<0 &&
         samples[4]>samples[0],"fading stereo loop wraps");
     m.master=0;
-    check(!m.mix(samples.data(),3) && m.playhead==2,"master volume stops music");
+    check(!m.mix(samples.data(),3) && m.title.frame==1,"master volume stops music");
     m.master=1;
     m.music=0;
     check(!m.mix(samples.data(),3),"dedicated music level");
@@ -75,7 +75,7 @@ void channels() {
     check(!m.mix(samples.data(),3),"mute includes soundtrack");
     m.mute(false);
     for(int i=0;i<100;++i) check(m.mix(samples.data(),512),"title loop");
-    check(m.fade==1,"full title level");
+    check(m.title.fade==1,"full title level");
     for(int bus=0;bus<3;++bus) {
         auto silent=m;
         if(bus==0) silent.mute(true);
@@ -85,11 +85,78 @@ void channels() {
         silent.mix(samples.data(),512);
         silent.mute(false);
         silent.master=silent.music=1;
-        check(!silent.mix(samples.data(),512) && !silent.fade,"no stale title audio after silence");
+        check(!silent.mix(samples.data(),512) && !silent.title.fade,"no stale title audio after silence");
     }
     m.onTitle=false;
     for(int i=0;i<100;++i) m.mix(samples.data(),512);
-    check(m.fade==0 && !m.mix(samples.data(),512),"match fades out menu loop");
+    check(m.title.fade==0 && !m.mix(samples.data(),512),"match fades out menu loop");
+}
+
+void missionMusic() {
+    Mixer m;
+    constexpr unsigned size=sound::rate;
+    m.title.tracks={{1300,1300}};
+    m.onTitle=true;
+    // Three deliberately distinct one-second tracks. The first is silent in
+    // the right speaker and the second in the left, so both gains can be read.
+    auto& p=m.playlist;
+    p.tracks.resize(3);
+    for(unsigned i=0;i<size/2;++i) {
+        p.tracks[0].insert(p.tracks[0].end(),{13000,0});
+        p.tracks[1].insert(p.tracks[1].end(),{0,13000});
+        p.tracks[2].insert(p.tracks[2].end(),{-13000,-13000});
+    }
+    std::vector<float> out(2*size);
+    check(m.musicActive() && m.mix(out.data(),size) && p.frame==0,"no mission music behind title");
+    m.onTitle=false;
+    m.title.fade=0;
+    check(m.musicActive() && m.mix(out.data(),size),"mission starts");
+    check(out[size]>0 && out[size+1]==0 && out[7*size/4]>0 && out[7*size/4+1]>0 &&
+          p.index==1 && p.frame==size/4,"mission equal-power overlap and carry");
+    check(m.mix(out.data(),size*3/4) && out[0]==0 && out[1]>0 && p.index==2,"second song");
+    check(m.mix(out.data(),size*3/4) && out[0]<0 && out[1]<0 && p.index==0,"playlist loops");
+    m.mute(true);
+    const auto at=p.frame;
+    check(!m.musicActive() && !m.mix(out.data(),size) && at==p.frame,"mute freezes mission music");
+    m.mute(false);
+    m.music=0;
+    check(!m.mix(out.data(),512) && p.frame==at,"music preference silences missions");
+    m.music=1;
+    check(m.mix(out.data(),512) && p.frame==at+512,"mission resumes");
+    m.onTitle=true;
+    check(m.mix(out.data(),size) && !p.fade && m.title.fade==1,"return from match to menu");
+    p.tracks.resize(1);
+    p.index=p.frame=0;
+    m.onTitle=false;
+    check(m.mix(out.data(),size) && p.index==0 && p.frame==size/4,"single surviving track loops");
+}
+
+void machineryAndEchoes() {
+    std::vector<float> out(sound::rate*2);
+    Mixer room;
+    check(room.play(Cue::Gun,-1,1,1,{.04f,1,.28f}),"rifle at left, building at right");
+    check(room.mix(out.data(),sound::rate),"room sample");
+    float reflected=0;
+    for(unsigned i=0;i<sound::rate;++i) {
+        if(i<1920) check(!out[2*i+1],"reflection cannot arrive before the round trip");
+        else reflected=std::max(reflected,std::abs(out[2*i+1]));
+    }
+    check(reflected>.001f && !room.mix(out.data(),512),"audible return and bounded tail");
+    check(room.play(Cue::Heavy,0,1,1000,{.23f,-1,.3f}) && room.mix(out.data(),4096) &&
+          room.echoFrames>0,"echo ring has pending returns");
+    room.mute(true);
+    room.mute(false);
+    check(!room.echoFrames && !room.mix(out.data(),512),"mute cancels returns");
+    for(auto cue:{Cue::Engine,Cue::Treads,Cue::Hydraulic}) {
+        Mixer a,b;
+        auto& f=b.recordings;
+        f.engine=f.tracks=f.hydraulic={8192,9000,3500,1000};
+        check(a.play(cue,0,1,10) && b.play(cue,0,1,10),"machinery buses");
+        std::array<float,4096> dry{};
+        check(a.mix(dry.data(),2048) && b.mix(out.data(),2048) &&
+              !std::equal(dry.begin(),dry.end(),out.begin()),"recording layers over fallback");
+        check(b.mix(out.data(),sound::rate) && !b.mix(out.data(),512),"finite mechanical clip");
+    }
 }
 
 void radio() {
@@ -133,6 +200,18 @@ void radio() {
           "short gap between replies");
     check(m.mix(out.data(),2) && out[0]>0 && !m.mix(out.data(),512),"only the most recent order follows");
     m.radio={};
+    check(m.say(Line(0),true,1) && m.say(Line(1),true,1) &&
+          m.say(Line::BuildWall,false,1) && m.say(Line::BuildWall,false,1) &&
+          m.radio.construction==Line::BuildWall,"group simultaneous wall segments");
+    check(m.say(Line::BuildFactory,false,1) && m.say(Line::GridLow,false,1) &&
+          !m.say(Line::FundsLow,false,1) && m.say(Line::GridUp,false,1) &&
+          !m.say(Line(2),true,1),"grid recovery supersedes a queued outage");
+    check(m.mix(out.data(),4) && m.mix(out.data(),sound::rate/10) &&
+          m.radio.current==Line::GridUp,"grid takes priority after the current phrase");
+    check(m.mix(out.data(),2) && m.mix(out.data(),sound::rate/10) &&
+          m.radio.current==Line::BuildMany,"construction survives other reports");
+    check(m.mix(out.data(),2) && !m.mix(out.data(),512),"no stale orders after alerts");
+    m.radio={};
     m.effects=1;
     check(m.play(Cue::Explosion,0,1,1),"effect before ducking");
     auto dry=m;
@@ -147,6 +226,7 @@ void radio() {
     for(int bus=0;bus<5;++bus) {
         auto test=m;
         check(test.say(Line(0),true,0) && test.say(Line(1),true,0),"prepare active and pending reply");
+        check(test.say(Line::BuildHQ,false,0) && test.say(Line::GridLow,false,0),"queue base news");
         if(bus==0) test.mute(true);
         if(bus==1) test.master=0;
         if(bus==2) test.speech=0;
@@ -161,6 +241,17 @@ void radio() {
 }
 
 void dispatch() {
+    for(int i=0;i<int(Structure::Count);++i) {
+        const auto line=Radio::construction(Structure(i));
+        check(line>=Line::BuildHQ && line<Line::BuildMany,"all structures map to a specific report");
+    }
+    Radio base;
+    check(base.dispatch(Line::BaseHit,1)==Line::BaseHit && base.dispatch(Line::BaseHit,21)==Line::Count &&
+          base.dispatch(Line::BaseHit,24)==Line::BaseHit,"repeated enemy fire throttled");
+    check(base.dispatch(Line::StorageFull,24)==Line::StorageFull &&
+          base.dispatch(Line::StorageFull,43)==Line::Count,"full storage does not repeat on every delivery");
+    check(base.dispatch(Line::FundsLow,45)==Line::FundsLow &&
+          base.dispatch(Line::FundsLow,49)==Line::Count,"rejected purchases throttled");
     Radio r;
     Unit u;
     u.id=12;
@@ -277,6 +368,8 @@ void recovery() {
 int main(int argc,char** argv) {
     voiceLimit();
     channels();
+    missionMusic();
+    machineryAndEchoes();
     radio();
     dispatch();
     if(argc>1) packagedRadio(argv[1]);

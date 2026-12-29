@@ -2,6 +2,22 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Command post, defenses and selection
+
+The Windows x64 Release build passed **52/52 tests** in 87.89 seconds with three workers. All 14 shader modules passed SPIR-V validation. The Vulkan presentation check also passed with the Khronos validation layer and synchronization checks enabled.
+
+The mixer checks every one of the 162 German clips. Tests cover grouped wall reports, mixed construction, a grid recovery overtaking an outdated warning, a factory hit, a simultaneous completion and building loss, match results, autopilot silence and clearing pending messages. The original 135 recordings are byte-identical to the preceding bank. The 40 packaged files were compared with the build and launcher sources.
+
+The power test covers target release, suspended reloads and recovery for all four powered guns. The input suite tests mixed support columns, separate Harvester groups, both mouse buttons, blocked deployment, dragging, modified clicks and saved group cleanup. Vulkan captures show the [outage](../preview/PowerLoss.png) and the [Bunker truck cursor](../preview/BunkerDeploy.png) at 1920 × 1080. The shortage banner and a simultaneous notice were also checked in Russian at 960 × 540. Physical audio hardware and macOS were not tested.
+
+## Map editor, industrial districts and audio
+
+The Windows x64 Release build passed **52/52 tests** in 111.48 seconds using three CTest workers. These include 26 CPU suites and 26 graphics checks. All 14 SPIR-V modules passed Vulkan 1.3 validation. The packaged executable passed its Vulkan presentation test with Khronos validation and synchronization checks enabled.
+
+The [map editor](map-editor.md) test compares the six shipped maps to their simulation templates. It places objectives, changes ore quality, starts with a ruined building and a restored crossing, saves and reloads a user map, launches it and checks restart behavior. The editor was inspected at 960 × 540 in Russian and 1920 × 1080 in English. A byte comparison of the 40-file portable archive checked all runtime assets, including six TCMAP files and nine PCM banks and tracks.
+
+A mixer harness exercised both full playlists, including the transitions between the main menu and the battlefield. The German bank retains all 135 cues. Only the 23 machine recordings changed. Physical playback devices and a native macOS build were not tested in this pass.
+
 ## German unit voices on Windows
 
 The Windows x64 Release build with [German unit voices](radio.md) passed **25/25 CPU suites** in 112.43 seconds and **25/25 graphics checks** in 116.58 seconds. All 14 SPIR-V modules passed Vulkan 1.3 validation. The Vulkan presentation test passed with Khronos validation and synchronization checks enabled.
@@ -83,13 +99,14 @@ The initial tests of these changes ran on Linux without a GPU. The Windows execu
 | Navigation | 1 | Both starting ports on every map, off-map orders, valid and invalid yards, ship orientation, blocked exits, fleet routing, island detours, shore attacks and hovercraft crossings. |
 | Camera | 1 | 130,680 camera rays across six maps, four rotations and five viewport sizes. Tests check perspective, ground picking, clipping and the fixed 208 m vertical span. |
 | Input | 1 | Single and multiple Harvesters across four chassis, reversed and mixed boxes, support units, Shift, control groups, Carrier selection filtering, submarine targeting, boarding and unloading, deployment, single-use Repair, mixed orders, targeted cancellation, refits, depot targeting, Engineer work, bunker repairs, minimap movement past garrisons and explicit demolition. Completion notices distinguish a refit, opening a road and capturing a repair depot. Double-click matching, numbered groups, group portraits, platform plans, dragging, selection, orders, staging, Radar, simultaneous takeovers, the F3 panel without a renderer, hiding the HUD, ground-dependent tracks and footprints, trail lifetime, shoreline placement and minimap orders. Saved language, LF and CRLF profiles, unique copies at the UTF-8 name limit and orders surviving blueprint edits. |
-| Translations | 1 | 380 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
+| Map editor | 1 | Stock sectors, serialized user layouts, validation, undo, save, reload, discard, deployment and restart. |
+| Translations | 1 | 394 keys in seven languages, glyph atlas, purchase portraits, tooltip names, coastline agreement, rotating map coordinates, the clipped camera footprint and structure and unit icons. |
 | Models | 1 | Structure and bunker previews, eight player colors, oriented docks, defense muzzle alignment and recoil, every custom configuration, visible damage thresholds and paint preservation, progressive cargo and three cargo grades, crane motion, Warden rotors and flying debris, Gunboat pose, normal transforms, zero-progress wrecks and 2,474 draw ranges in a 128-unit scene. |
 | Menu | 1 | Main menu, Workshop, controls, 13 Windows settings, all seven graphics presets, saved ray tracing preference, mouse speed default of 150% and limits of 50% and 300%, profile round trips, seven AI rows, pausing and resuming, launcher icon and wrench hotspot at three client sizes. |
-| Audio | 1 | All 26 synthesized cues, 135 German voice clips, role mapping, command and status timing, bank validation, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
+| Audio | 1 | All 29 effect cues, machinery recordings, facade returns, both playlists, 162 German voice clips, role mapping, command and status timing, bank validation, hard panning, independent volume controls, loop boundaries, music fades, priority, muting and timing of retries without requiring an audio device. |
 | Compatibility | 1 | Adapter classification, all seven preset mappings, ray tracing and fullscreen defaults, fallback order, renderer isolation, edge scrolling and software pointer geometry at 960 × 540, 1920 × 1080 and 3440 × 1369. Six 90-second exhibition battles. |
 | Presentation | 8 | Hidden windows with audio muted and resize requested halfway through. Automatic selection (60 frames), DX11, OpenGL, DX12 and Vulkan (30 each), DX11 Lite (24), WARP (12) and Safe mode with simulated hardware failure (8). |
-| Interface and fleet | 7 | English title, Russian settings, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
+| Interface and fleet | 8 | English title, Russian settings and map editor, Ukrainian Workshop, Russian production sidebar, French Shipyard placement, a Gunboat leaving Pier 07 and terrain in Jungle Ruins. |
 | Match setup | 4 | Eight-player setup, 3440 × 1369 team match, one against three, and eight-player free-for-all. |
 | Arenas | 6 | One offscreen capture per map after 610 simulated ticks, using automatic renderer selection. |
 

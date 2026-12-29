@@ -1,5 +1,66 @@
-// Object kinds in params.x: 0 map geometry, 1 vehicles, 2 open sea,
-// 3 buildings, 4 placement preview, 5 minerals, 6 workshop floor,
+// The body, gun and suspension move independently. Rust and scratches
+// belong to each part, while wet soil reaches up from a common wheel line.
+// The upper bits vary the finish between units of the same model.
+void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
+    float lot=floor((code-4.)/256.);
+    float axle=floor(code)-4.-lot*256.;
+    bool sea=axle==254.;
+    vec2 uv=faceUV(local,facing);
+    vec2 id=lot*vec2(2.31,4.59);
+    vec3 grain=relief(uv*1.35+id);
+    float age=noise(uv*.43+id);
+    float wet=scene.weather.w;
+    float grit=.66*grain.x+.34*age;
+    f.grain=grit;
+    f.base*=.74+.54*grit;
+    f.rough+=.21*(grit-.5);
+    vec2 slope=grain.yz*.041;
+#ifndef TC_LITE
+    // Exposed edges lose their topcoat first. Elongated scuffs reveal the
+    // primer and then a glint of bare steel. Drips run down vertical faces.
+    float detail=resolved(.64);
+    float rim=1.-smoothstep(.85,1.,max(facing.x,max(facing.y,facing.z)));
+    float runoff=noise(uv*vec2(3.8,.33)+id);
+    float cut=noise(uv*vec2(.73,6.1)-id);
+    float abrasion=.42*grain.x+.58*cut+.16*rim;
+    // Fine pitting, tool marks and flecks only resolve in the workshop.
+    // Break the edges up instead of applying a uniform scratch overlay.
+    float fine=resolved(.17);
+    BRANCH if(fine>0.) {
+        vec3 pits=relief(uv*10.8+id);
+        float score=noise(vec2(uv.x*2.7,(uv.y+.23*uv.x)*19.)-id);
+        float etch=fine*(.60*pits.x+.40*score-.5);
+        abrasion+=.86*etch;
+        slope+=pits.yz*(.048*fine);
+        f.base*=1.+.42*etch;
+        f.rough+=.21*etch;
+        grit+=.32*etch;
+    }
+    float primer=smoothstep(.67,.79,abrasion)*detail;
+    float steel=smoothstep(.79,.90,abrasion)*detail;
+    float rust=smoothstep(.64,.88,.51*runoff+.29*age+.2*grain.x+.10*rim)*(1.-facing.y);
+    f.base=mix(f.base,vec3(.17,.064,.021),rust*(sea?.68:.43));
+    if(enamel) f.base=mix(f.base,vec3(.062,.065,.060),primer*.72);
+    f.base=mix(f.base,vec3(.36,.34,.30),steel*.83);
+    f.metal=mix(f.metal,.87,steel);
+    f.rough+=.18*rust-.21*steel;
+#endif
+    f.normal=embossed(f.normal,faceSlope(slope,facing));
+    // Aircraft stay clear of ground spray. Salt collects around the
+    // waterline of boats, while rain darkens mud on tracks and feet.
+    float height=spot.y-.25*axle;
+    float mud=(1.-smoothstep(.22,2.95,height+2.35*(grit-.43)))*(.37+.29*wet);
+    float salt=.45*band(spot.y-.47+.43*(grit-.5),.17);
+    float cover=sea?salt:axle==255.?0.:mud;
+    vec3 soil=sea?vec3(.32,.33,.31):localClay(arena)*mix(1.47,.56,wet);
+    f.base=mix(f.base,soil*(.52+.96*age),cover);
+    f.rough=mix(f.rough,.82-.36*wet,cover);
+    f.rough=clamp(f.rough-.11*wet*facing.y,.17,.94);
+    f.metal*=1.-cover;
+}
+
+// Object kinds in params.x: 0 map geometry, 1 Titan rig, 2 open sea,
+// 3 buildings and vehicles, 4 placement preview, 5 minerals, 6 workshop floor,
 // 7 scenery outside the playing field.
 void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
     int m=int(tint.a+.5);
@@ -44,20 +105,8 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         if(m==13 || m==17) f.glow=tint.rgb*3.6;
         if(m==21) {f.glow=tint.rgb*.55; f.base*=.25; f.rough=.14;}
         if(m==15) {f.glow=tint.rgb*.10; f.rough=.20;} // ore in an open hopper
-        if(m==0 || m==6 || m==4 || m==7 || coat) {
-            vec2 uv=faceUV(local,facing);
-            vec3 patina=relief(uv*1.13);
-            float scuffs=noise(uv*vec2(.89,6.42));
-            float near=resolved(.42);
-            float chipped=smoothstep(.66,.90,.58*scuffs+.42*patina.x)*near;
-            float dust=(1.-smoothstep(-.2,2.6,local.y+1.4*patina.x))*(m==7?.4:1.);
-            f.base*=.86+.30*patina.x;
-            f.base=mix(f.base,skyBounce*.42,.40*dust);
-            f.base=mix(f.base,vec3(.30,.31,.32),chipped*.45);
-            f.metal=mix(f.metal,.9,chipped*.5);
-            f.rough=clamp(f.rough+.18*(patina.x-.5)+.20*dust,.12,.95);
-            f.normal=embossed(f.normal,faceSlope(patina.yz*(.026*1.13),facing));
-        }
+        if(m<=4 || m==6 || m==7 || coat)
+            vehicleFinish(f,params.w,arena,coat || m==0 || m==6);
         f.glow+=max(0.,params.y)*vec3(.9,.28,.08);
         return;
     }
@@ -111,9 +160,11 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         f.base*=.80+.28*wear.x+.16*(pores.x-.5)+.10*(broad-.5);
         f.normal=embossed(f.normal,faceSlope(wear.yz*(.070*.34)+pores.yz*(.031*1.32),facing)*(m==0?1.5:.6));
         f.rough=clamp(f.rough+.25*(wear.x-.5),.2,.95);
+    } else if(kind==3 && params.w>=4. && (m<=4 || coat)) {
+        vehicleFinish(f,params.w,arena,coat || m==3);
     } else if(m<=3 || coat) f.base*=.86+.28*broad;
     // Buildings and cranes. The fraction of params.w is hull damage.
-    if((kind==3 || kind==4) && abs(params.w)>.5 && (m<=3 || coat))
+    if((kind==3 || kind==4) && abs(params.w)>.5 && params.w<4. && (m<=3 || coat))
         cladding(f,m==2?2:m==0?0:3,params.w>1.5?.6:1.);
     if(kind==5 && (m==3 || m==15)) {
         // Minerals are glassy. A clear facet returns light from inside the

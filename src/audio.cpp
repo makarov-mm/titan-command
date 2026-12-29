@@ -51,13 +51,22 @@ constexpr Profile profiles[] = {
     { .73f,.17f,115 }, { 1.14f,.22f,130 }, { 2.45f,.28f,240 }, // rockets, artillery, collapse
     { .57f,.14f,210 }, { .84f,.14f,270 }, { 1.28f,.12f,425 }, { .72f,.13f,275 }, // machinery
     { 3.8f,.14f,840 }, { 4.2f,.115f,840 }, { 4.3f,.14f,840 }, // surf, wind, hangar
-    { .21f,.14f,55 }, { .9f,.19f,1600 }, { .58f,.16f,170 }
+    { .21f,.14f,55 }, { .9f,.19f,1600 }, { .58f,.16f,170 },
+    { .91f,.115f,290 }, { .63f,.12f,315 }, { .46f,.10f,650 } // driveline, hydraulic piston, suspension
 };
 static_assert(std::size(profiles) == unsigned(Cue::Count));
 
+// Random start points prevent a whole convoy from repeating the same stroke.
+// The engine and tracks overlap under a short window, actuators play from rest.
+static float fieldSample(const Samples& pcm,float at,unsigned offset) {
+    const auto index=(unsigned(at)+offset)%pcm.size();
+    const auto next=index+1<pcm.size()?index+1:0;
+    return std::lerp(float(pcm[index]),float(pcm[next]),at-unsigned(at))/32768.f;
+}
+
 // Chassis resonance and filtered noise follow the weapon design of Titan
 // Rivals. The command deck uses relay clicks, scanner sweeps and servos.
-float Voice::sample() {
+float Voice::sample(const Recordings& recordings) {
     const float t = float(frame) * pitch / float(rate);
     seed = 1664525u * seed + 1013904223u;
     const float noise = float(seed >> 8) * (2.f / 16777216.f) - 1.f;
@@ -78,8 +87,13 @@ float Voice::sample() {
           (1-exp(-68*t))*exp(-5.4f*t);
         break;
     case Cue::Heavy:
+        // Muzzle crack, pressure wave and the slower breech return.
         s=(noise*1.6f+sin(1700*t))*exp(-74*t)+(.91f*sin(252*t+4.4f*sin(35*t))+5.1f*low)*exp(-5*t);
-        if(t>.143f) s+=(low*2.f+.065f*noise)*exp(-5*(t-.143f));
+        s+=.46f*sin(t*(650.f/(1+8*t)))*exp(-10*t);
+        if(t>.143f) {
+            const float dt=t-.143f;
+            s+=(low*2.f+.065f*noise)*exp(-5*dt)+(.26f*sin(dt*2900)+.34f*noise)*exp(-42*dt);
+        }
         break;
     case Cue::Collapse:
         s=(4.8f*low+.73f*sin(213*t+3.1f*sin(71*t)))*exp(-2.2f*t)+noise*exp(-50*t);
@@ -90,10 +104,38 @@ float Voice::sample() {
         s=(.21f*noise+.23f*sin(t*766+4*low)+.91f*noise*pulse(773*t,32))*
           (.64f+.35f*sin(t*41+sin(t*5)))*exp(-3*t);
         break;
-    case Cue::Treads:
-        s=(.32f*sin(348*t+3*low)+1.85f*low+(.56f*noise+sin(892*t))*pulse(92*t,37))*
-          std::sin(3.141593f*frame/length);
+    case Cue::Engine: case Cue::Treads: {
+        const auto& pcm=cue==Cue::Engine?recordings.engine:recordings.tracks;
+        const float rpm=123*t+.19f*sin(t*12);
+        s=cue==Cue::Engine ?
+            .9f*low+(.22f*sin(2*rpm)+.18f*sin(3*rpm)+.11f*sin(6*rpm))*(.91f+.09f*sin(29*t)):
+            .32f*sin(348*t+3*low)+1.85f*low+(.56f*noise+sin(892*t))*pulse(92*t,37);
+        if(!pcm.empty()) s=.38f*s+1.24f*fieldSample(pcm,t*(rate/2),offset);
+        const float window=sin(3.141593f*frame/length);
+        s*=window*window;
         break;
+    }
+    case Cue::Hydraulic: {
+        const float stroke=sin(3.141593f*frame/length);
+        s=(.19f*sin(t*(2750.f-1270.f*t))+.24f*noise+1.4f*low)*stroke*stroke;
+        if(!recordings.hydraulic.empty())
+            s=.4f*s+fieldSample(recordings.hydraulic,t*(rate/2),0)*stroke;
+        if(t>.34f) {
+            const float dt=t-.34f;
+            s+=(1.2f*low+.48f*sin(dt*369)+.18f*noise)*exp(-23*dt);
+        }
+        break;
+    }
+    case Cue::Suspension: {
+        // Spring compression and a loose metallic link rattling on rebound.
+        const float scrape=.14f*sin(t*(3450.f-1740.f*t)+1.3f*sin(131*t))+.25f*noise;
+        s=(1.8f*low+.35f*sin(517*t)+scrape)*exp(-27*t)+scrape*exp(-9*t);
+        if(t>.108f) {
+            const float dt=t-.108f;
+            s+=(.34f*sin(dt*1610)+.23f*sin(dt*2751)+.33f*noise)*exp(-31*dt);
+        }
+        break;
+    }
     case Cue::Rotor:
         s=(2.66f*low+.25f*sin(646*t+sin(25*t))+.15f*sin(3550*t+2*sin(6*t)))*
           (.63f+.37f*sin(161*t))*std::sin(3.141593f*frame/length);
@@ -121,12 +163,15 @@ float Voice::sample() {
     case Cue::Ready:    s = click + (.62f*sin(8100*t/(1+3*t)) + .15f*noise)*exp(-13*t); break;
     case Cue::Gun:
         s = (4*low + .94f*sin(380*t+5*sin(58*t)))*exp(-22*t) + noise*exp(-67*t);
+        if(t>.036f) s+=(.19f*sin(6210*t)+.26f*noise)*exp(-85*(t-.036f));
         break;
     case Cue::Laser:
         s = (.95f*sin(7500*t/(1+5*t)+2*sin(810*t)) + .12f*noise)*exp(-18*t);
         break;
     case Cue::Shell:
         s = (5.8f*low + .68f*sin(285*t+6*sin(49*t)))*exp(-6*t) + noise*exp(-25*t);
+        s+=.42f*sin(900*t/(1+11*t))*exp(-14*t);
+        if(t>.095f) s+=(.32f*sin(2260*t)+.22f*noise+low)*exp(-48*(t-.095f));
         break;
     case Cue::Flame:
         s = (4.2f*low + .22f*noise + .13f*sin(322*t+11*sin(23*t))) *
@@ -153,12 +198,12 @@ static int priority(Cue cue) {
     if (cue==Cue::Victory || cue==Cue::Defeat) return 3;
     if (cue==Cue::Captured || cue==Cue::Warning) return 2;
     if (cue>=Cue::Surf && cue<=Cue::Hangar) return -2;
-    if (cue>=Cue::Weld && cue<=Cue::Ore) return -1;
+    if ((cue>=Cue::Weld && cue<=Cue::Ore) || cue>=Cue::Engine) return -1;
     if (cue>=Cue::Rocket && cue<=Cue::Collapse) return 0;
     return cue>=Cue::Gun && cue<=Cue::Explosion ? 0 : 1;
 }
 
-bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now) {
+bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection) {
     const unsigned i=unsigned(cue);
     if (i>=std::size(profiles) || !std::isfinite(pan) || !(volume>0) ||
         muted || now<retryAfter || now<nextTime[i]) return false;
@@ -179,6 +224,14 @@ bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now) {
     random=1664525u*random+1013904223u;
     const float pitch=priority(cue)<=0 ? .93f+.14f*float(random>>16)/65535.f : 1.f;
     *slot={cue,gain*std::sqrt(1-pan),gain*std::sqrt(1+pan),pitch,0,0,unsigned(rate*p.seconds),random};
+    slot->offset=random>>8;
+    if(reflection.gain>0 && std::isfinite(reflection.pan) && std::isfinite(reflection.delay)) {
+        const float side=std::clamp(reflection.pan,-1.f,1.f);
+        const float level=gain*std::min(.4f,reflection.gain);
+        slot->delay=unsigned(std::clamp(reflection.delay,.012f,.23f)*rate);
+        slot->echoLeft=level*std::sqrt(1-side);
+        slot->echoRight=level*std::sqrt(1+side);
+    }
     nextTime[i]=now+p.gapMs;
     return true;
 }
@@ -217,9 +270,20 @@ bool Mixer::say(Line line,bool order,std::uint64_t now) {
         radio.current=line;
         return true;
     }
-    // Finish the phrase already on air. Only the latest explicit command
-    // may follow it, and only if it can start within 1.25 seconds.
-    if(!order) return false;
+    // Reserve two bounded slots for the command post. A grid transition
+    // supersedes stale grid news. Don't interrupt the speaker mid-word.
+    if(line>=Line::BuildHQ) {
+        radio.pending=Line::Count;
+        if(line<=Line::BuildMany)
+            radio.construction=combineBuilds(radio.construction,line);
+        else if(line<=Line::GridUp || radio.alert>Line::GridUp) {
+            if(line>Line::BaseHit && radio.alert==Line::BaseHit) return false;
+            radio.alert=line;
+        } else return false;
+        return true;
+    }
+    // Only the latest explicit command may follow, within 1.25 seconds.
+    if(!order || radio.alert!=Line::Count || radio.construction!=Line::Count) return false;
     radio.pending=Line::Count;
     if(radio.current==line) return false;
     if(radio.current!=Line::Count) {
@@ -236,7 +300,7 @@ bool Mixer::mixRadio(float* stereo,unsigned frames) {
         radio={};
         return false;
     }
-    bool active=radio.pending!=Line::Count;
+    bool active=radio.pending!=Line::Count || radio.alert!=Line::Count || radio.construction!=Line::Count;
     for(unsigned i=0;i<frames;++i) {
         float sample=0;
         if(radio.current!=Line::Count) {
@@ -247,14 +311,29 @@ bool Mixer::mixRadio(float* stereo,unsigned frames) {
             // Interpolate 24 kHz to 48 kHz without reading across a boundary.
             sample=bank.pcm[at];
             if((radio.frame&1) && at+1<end) sample=.5f*(sample+bank.pcm[at+1]);
-            if(++radio.frame==2*(end-bank.offsets[id])) {
+            const auto length=2*(end-bank.offsets[id]);
+            if(length>rate/10) {
+                // A short squelch at push-to-talk edges over a much quieter
+                // radio bed. Leave speech colour and silent channel gaps intact.
+                radio.seed=1664525u*radio.seed+1013904223u;
+                const float noise=float(radio.seed>>8)*(2.f/16777216.f)-1.f;
+                radio.hiss+=.51f*(noise-radio.hiss);
+                const auto edge=std::min(radio.frame,length-1-radio.frame);
+                const float burst=std::max(0.f,1.f-edge/(rate*.037f));
+                sample+=radio.hiss*(46.f+435.f*burst*burst)*std::min(1.f,edge/65.f);
+            }
+            if(++radio.frame==length) {
                 radio.current=Line::Count;
                 radio.frame=0;
                 radio.gap=radioGap;
             }
             radio.duck=std::min(1.f,radio.duck+80.f/rate);
         } else {
-            if(radio.gap && !--radio.gap) radio.current=std::exchange(radio.pending,Line::Count);
+            if(radio.gap && !--radio.gap) {
+                auto& next=radio.alert!=Line::Count ? radio.alert :
+                           radio.construction!=Line::Count ? radio.construction : radio.pending;
+                radio.current=std::exchange(next,Line::Count);
+            }
             if(!radio.duck) {
                 if(radio.current==Line::Count && !radio.gap) break;
                 continue;
@@ -269,8 +348,13 @@ bool Mixer::mixRadio(float* stereo,unsigned frames) {
     return active;
 }
 
-bool Mixer::mix(float* stereo,unsigned frames) {
-    std::fill_n(stereo,2*frames,0.f);
+void Mixer::clearEchoes() {
+    if(echoFrames) std::fill(echoes.begin(),echoes.end(),std::array<float,2>{});
+    echoFrames=0;
+}
+
+bool Mixer::mixEffects(float* stereo,unsigned frames) {
+    if(!master || !effects) clearEchoes();
     bool active=false;
     for (auto& v:voices) {
         if (v.frame>=v.length) continue;
@@ -279,27 +363,96 @@ bool Mixer::mix(float* stereo,unsigned frames) {
         if(!gain) { v.frame=v.length; continue; }
         active=true;
         for (unsigned i=0;i<frames && v.frame<v.length;++i) {
-            const float s=v.sample()*gain;
-            stereo[2*i]+=s*v.left;
-            stereo[2*i+1]+=s*v.right;
+            const float s=v.sample(recordings);
+            stereo[2*i]+=s*v.left*gain;
+            stereo[2*i+1]+=s*v.right*gain;
+            if(v.delay) {
+                // A dull wall return followed by a quieter, diffuse bounce.
+                // The two taps live in one fixed ring, never in new voices.
+                constexpr unsigned second=2417;
+                const auto when=i+v.delay;
+                v.filtered+=.32f*(s-v.filtered);
+                auto& early=echoes[(cursor+when)%ringSize];
+                auto& late=echoes[(cursor+when+second)%ringSize];
+                early[0]+=v.filtered*v.echoLeft;
+                early[1]+=v.filtered*v.echoRight;
+                late[0]+=v.filtered*v.echoRight*.36f;
+                late[1]+=v.filtered*v.echoLeft*.36f;
+                echoFrames=std::max(echoFrames,when+second+1);
+            }
         }
     }
-    if(mixRadio(stereo,frames)) active=true;
-    // The title loop has a separate stereo bus. Leaving the front end
-    // releases it over one second, preserving the playhead for Resume.
-    if(muted || master<=0 || music<=0) fade=0;
-    else if ((onTitle || fade>0) && track.size()>=2) {
+    if(echoFrames) {
         active=true;
-        const float delta=(onTitle?1.f:-1.f)/rate;
-        for(unsigned i=0;i<frames;++i) {
-            fade=std::clamp(fade+delta,0.f,1.f);
-            if(!fade) break;
-            const float gain=fade*master*music/32768.f;
-            stereo[2*i]+=gain*track[playhead++];
-            stereo[2*i+1]+=gain*track[playhead++];
-            if(playhead+1>=track.size()) playhead=0;
+        const unsigned n=std::min(frames,echoFrames);
+        const float gain=master*effects;
+        for(unsigned i=0;i<n;++i) {
+            auto& tap=echoes[(cursor+i)%ringSize];
+            stereo[2*i]+=tap[0]*gain;
+            stereo[2*i+1]+=tap[1]*gain;
+            tap={};
+        }
+        cursor=(cursor+n)%ringSize;
+        echoFrames-=n;
+    }
+    return active;
+}
+
+bool Playlist::mix(float* stereo,unsigned frames,bool playing,float gain) {
+    if(!gain) fade=0;
+    if(!gain || tracks.empty() || (!playing && !fade)) return false;
+    const float step=(playing?1.f:-1.f)/rate;
+    // At 24 kHz stereo each 48 kHz output frame advances by one source
+    // sample. Interpolate each channel separately, holding the last frame.
+    const unsigned stride=format==FullRate?2:1;
+    const auto read=[stride](const Samples& pcm,unsigned pos,unsigned ch) {
+        if(stride==2) return float(pcm[2*pos+ch]);
+        const unsigned at=(pos&~1u)+ch;
+        const float first=pcm[at];
+        return (pos&1) && at+2<pcm.size() ? .5f*(first+pcm[at+2]) : first;
+    };
+    for(unsigned i=0;i<frames;++i) {
+        fade=std::clamp(fade+step,0.f,1.f);
+        if(!fade) break;
+        const auto next=(index+1)%tracks.size();
+        const auto& a=tracks[index];
+        const auto& b=tracks[next];
+        const unsigned duration=unsigned(a.size())/stride;
+        const unsigned overlap=std::min({rate*3,duration/4,unsigned(b.size())/stride/4});
+        const unsigned remaining=duration-frame;
+        const unsigned blend=remaining<overlap?overlap-remaining:0;
+        const float t=blend?float(blend)/overlap:0;
+        const float in=std::sqrt(t),out=std::sqrt(1-t);
+        for(unsigned ch=0;ch<2;++ch) {
+            float s=out*read(a,frame,ch);
+            if(blend) s+=in*read(b,blend,ch);
+            stereo[2*i+ch]+=s*(fade*gain/32768.f);
+        }
+        if(++frame==duration) {
+            index=next;
+            frame=overlap;
         }
     }
+    return true;
+}
+
+bool Mixer::musicActive() const {
+    return !muted && master && music && !(onTitle?title:playlist).tracks.empty();
+}
+
+bool Mixer::mix(float* stereo,unsigned frames) {
+    std::fill_n(stereo,2*frames,0.f);
+    bool active=false;
+    // Bound a block plus the longest two-tap delay to the return ring.
+    constexpr unsigned block=2048;
+    static_assert(block+unsigned(rate*.23f)+2417<ringSize);
+    for(unsigned i=0;i<frames;i+=block)
+        if(mixEffects(stereo+2*i,std::min(block,frames-i))) active=true;
+    // Both music buses keep their playheads across menu visits.
+    const float musicGain=muted?0.f:master*music;
+    if(title.mix(stereo,frames,onTitle,musicGain)) active=true;
+    if(playlist.mix(stereo,frames,!onTitle,.65f*musicGain)) active=true;
+    if(mixRadio(stereo,frames)) active=true;
     if (active)
         for (unsigned i=0;i<2*frames;++i) stereo[i]=(30000.f/32768.f)*std::tanh(stereo[i]);
     return active;
@@ -308,13 +461,14 @@ bool Mixer::mix(float* stereo,unsigned frames) {
 void Mixer::disconnect(std::uint64_t now) {
     voices={};
     radio={};
+    clearEchoes();
     nextTime={};
     retryAfter=now+1000;
 }
 
 void Mixer::mute(bool value) {
     muted=value;
-    if (value) { voices={}; radio={}; fade=0; }
+    if (value) { voices={}; radio={}; clearEchoes(); title.fade=playlist.fade=0; }
 }
 } // namespace sound
 
@@ -507,14 +661,14 @@ struct Audio::Impl {
 Audio::Audio() : impl_(std::make_unique<Impl>()) {}
 Audio::~Audio() = default;
 
-void Audio::play(Cue cue,float pan,float volume) {
+void Audio::play(Cue cue,float pan,float volume,Reflection reflection) {
     auto& m=*impl_;
 #ifndef __APPLE__
     if(!m.worker.joinable()) return;
 #endif
     {
         std::lock_guard lock(m.mutex);
-        if(!m.mixer.play(cue,pan,volume,sound::nowMs())) return;
+        if(!m.mixer.play(cue,pan,volume,sound::nowMs(),reflection)) return;
     }
     m.startOutput();
 }
@@ -544,26 +698,46 @@ void Audio::clearRadio() {
     impl_->mixer.radio={};
 }
 
-void Audio::theme(const std::filesystem::path& path) {
-    // Packaged stereo s16le at the native mix rate. A missing optional
-    // asset must not prevent the client from starting.
+static sound::Samples readPcm(const std::filesystem::path& path,unsigned channels,unsigned samplesLimit) {
     std::ifstream file(path,std::ios::binary|std::ios::ate);
     const std::streamoff bytes=file.tellg();
-    if(bytes<=0 || bytes>64*1024*1024 || bytes%4) return;
-    std::vector<std::int16_t> samples(static_cast<std::size_t>(bytes)/2);
+    if(bytes<=0 || bytes>2*samplesLimit || bytes%(channels*2)) return {};
+    sound::Samples samples(static_cast<std::size_t>(bytes)/2);
     file.seekg(0);
-    if(!file.read(reinterpret_cast<char*>(samples.data()),bytes)) return;
+    if(!file.read(reinterpret_cast<char*>(samples.data()),bytes)) return {};
+    return samples;
+}
+
+void Audio::theme(const std::filesystem::path& path) {
+    // The title runs at 48 kHz. Missions and mono machinery use 24 kHz.
+    // Read outside the audio lock. Missing field recordings retain synthesis.
+    const auto assets=path.parent_path();
+    sound::Playlist title(sound::Playlist::FullRate);
+    for(const auto& file:{assets/"title.pcm",path}) {
+        auto song=readPcm(file,2,sound::rate*2*180);
+        if(song.size()>=sound::rate*2) title.tracks.push_back(std::move(song));
+    }
+    sound::Playlist playlist(sound::Playlist::HalfRate);
+    for(auto name:{"mission-1.pcm","mission-2.pcm","mission-3.pcm"}) {
+        auto song=readPcm(assets/name,2,sound::rate*180);
+        if(song.size()>=sound::rate) playlist.tracks.push_back(std::move(song));
+    }
+    constexpr unsigned maxClip=sound::rate/2*4;
+    sound::Recordings recordings{readPcm(assets/"engine.pcm",1,maxClip),
+                                  readPcm(assets/"tracks.pcm",1,maxClip),
+                                  readPcm(assets/"hydraulics.pcm",1,maxClip)};
     std::lock_guard lock(impl_->mutex);
-    impl_->mixer.track.swap(samples);
-    impl_->mixer.playhead=0;
+    std::swap(impl_->mixer.title,title);
+    std::swap(impl_->mixer.playlist,playlist);
+    std::swap(impl_->mixer.recordings,recordings);
 }
 
 void Audio::menu(bool show) {
     std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.onTitle=show;
-    if(show) m.radio={};
-    const bool start=show && !m.muted && m.master && m.music && !m.track.empty();
+    if(show) { m.radio={}; m.clearEchoes(); }
+    const bool start=m.musicActive();
     lock.unlock();
     if(start) impl_->startOutput();
 }
@@ -575,15 +749,15 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music,int voic
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
     m.speech=level(voices);
     if(!m.master || !m.speech) m.radio={};
-    if(!m.master || !m.music) m.fade=0;
-    const bool start=m.onTitle && !m.muted && m.master && m.music;
+    if(!m.master || !m.music) m.title.fade=m.playlist.fade=0;
+    const bool start=m.musicActive();
     lock.unlock();
     if(start) impl_->startOutput();
 }
 void Audio::mute(bool value) {
     std::unique_lock lock(impl_->mutex);
     impl_->mixer.mute(value);
-    const bool start=!value && impl_->mixer.onTitle;
+    const bool start=impl_->mixer.musicActive();
     lock.unlock();
     if(start) impl_->startOutput();
 }
