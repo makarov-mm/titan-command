@@ -1,4 +1,5 @@
 #include "layout_ui.hpp"
+#include "arena/district.hpp"
 #include <cstdio>
 
 namespace tc {
@@ -152,14 +153,18 @@ void minimapContent(Client& c, HudPaint& ui) {
     h.radarFog(radar,b);
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=b.city[i];
-        if(!(site.bridge || site.depot) || !b.explored(0,terrain[i].center)) continue;
+        if(!(site.bridge || site.depot || site.owner>=0)) continue;
+        const bool seen=b.cityVisible(0,i);
+        if(!seen && !b.explored(0,terrain[i].center)) continue;
         const Vec2 p=radar.project(terrain[i].center)/s;
-        const bool seen=b.canSee(0,terrain[i].center);
         if(site.depot && b.coverActive(i,true)) {
             const auto ink=seen && site.owner>=0?ui.team(site.owner):white;
             ui.diamond(p,9,bg);
             ui.rect({p.x-1.6f,p.y-5,3.2f,10},ink);
             ui.rect({p.x-5,p.y-1.6f,10,3.2f},ink);
+        } else if(!site.bridge && site.owner>=0 && seen) {
+            ui.diamond(p,5,bg);
+            ui.diamond(p,3.8f,ui.team(site.owner));
         } else if(site.bridge && terrain[i].kind==CoverKind::WestApproach && i+1<citySiteCount) {
             const auto q=radar.project(terrain[i+1].center)/s;
             const auto center=(p+q)*.5f;
@@ -271,7 +276,7 @@ void shipyardGuide(Client& c,HudPaint& ui,bool overUI) {
 // Draw a shared edge once. The corners use the same terrain heights and
 // snapped center as the 3D preview, including on the waterline.
 void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
-    const auto point=crawler?snapBuild(Structure::HQ,crawler->pos):c.buildPoint();
+    const auto point=crawler?snapBuild(deploymentType(crawler->role),crawler->pos):c.buildPoint();
     if(!crawler && c.placing==Structure::Wall) {
         const auto plan=c.battle.wallPlan(c.wallAnchor,point);
         const int existing=c.wallAt(point);
@@ -298,7 +303,7 @@ void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
         }
         return;
     }
-    const int count=footprint(crawler?Structure::HQ:c.placing);
+    const int count=footprint(crawler?deploymentType(crawler->role):c.placing);
     const auto ink=(crawler?c.battle.deployIssue(crawler->id):c.battle.canBuild(c.placing,point))?red:mineral;
     auto corner=[&](int i,int j) {
         return c.camera.screen(onGround(c.battle.arena,point+
@@ -318,6 +323,30 @@ void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
     }
 }
 
+// A pennant marks an occupied roof on both sides of the front. The number
+// stays readable against snow, masonry and the dark side of a tower.
+void garrisonFlag(HudPaint& ui,Vec2 p,int id) {
+    const auto& b=ui.battle;
+    const int owner=b.shelterOwner(id);
+    const auto ink=owner<0?white:ui.team(owner);
+    const int count=b.occupants(id);
+    if(count) {
+        p.x-=31;
+        auto a=p+Vec2{0,6},end=p+Vec2{0,-12};
+        ui.stroke(a,end,4,bg);
+        ui.stroke(a,end,1.8f,white);
+        for(int pass=0;pass<2;++pass) {
+            const auto color=pass?ink:bg;
+            const float edge=pass?0.f:1.6f;
+            Vec2 lo=p+Vec2{1,-11-edge},hi=p+Vec2{1,1+edge};
+            const Vec2 tail=lo+Vec2{19+edge,0},tip=hi+Vec2{19+edge,0},mid=p+Vec2{15-edge,-5};
+            auto tri=[&](Vec2 x,Vec2 y,Vec2 z){ui.g.tri(x*ui.s,y*ui.s,z*ui.s,color);};
+            tri(lo,tail,mid);tri(lo,mid,hi);tri(mid,tip,hi);
+        }
+        p.x+=44;
+    }
+    ui.label({p.x-22,p.y-13,44,21},15,std::to_string(count)+"/"+std::to_string(b.seats(id)),ink);
+}
 void cityOverlay(Client& c,HudPaint& ui,int focus) {
     const auto& b=c.battle;
     const auto& lots=coverFor(b.arena);
@@ -328,22 +357,24 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=b.city[i];
         if(!site.bridge && site.hp<=0) continue;
-        const bool hot=i==focus;
-        if(!hot && !site.depot && (site.bridge ? site.open || (site.worker<0 && !engineer) : site.hp==site.maxHp))
+        const int id=cityTargetBase+i;
+        const bool hot=i==focus || c.selectedBuilding==id;
+        const bool occupied=!site.depot && site.owner>=0;
+        if(!hot && !occupied && !site.depot && (site.bridge ? site.open || (site.worker<0 && !engineer) : site.hp==site.maxHp))
             continue;
         const auto& box=lots[i];
-        if(!b.canSee(0,box.center)) continue;
+        if(!b.cityVisible(0,i)) continue;
         // Both approaches share one operation. Show a single progress label
         // above the hovered side or the one occupied by the Engineer.
         if(site.bridge && !hot) {
             const int paired=i+(box.kind==CoverKind::WestApproach?1:-1);
             if(focus==paired) continue;
             const auto* worker=b.find(site.worker);
-            if(worker && worker->crossing==paired && b.canSee(0,lots[paired].center)) continue;
-            if(!worker && paired<i && b.canSee(0,lots[paired].center)) continue;
+            if(worker && worker->crossing==paired && b.cityVisible(0,paired)) continue;
+            if(!worker && paired<i && b.cityVisible(0,paired)) continue;
         }
         auto at=onGround(b.arena,box.center);
-        if(!site.open) at.y+=std::max(3.f,2*box.half.y-at.y)*(1-.24f*site.stage());
+        if(!site.open) at.y=std::max(at.y+3.f,2*damagedPlot(b.arena,box,site.stage(),site.depot).half.y);
         const auto p=c.camera.screen(at+Vec3{0,2,0})/ui.s;
         if(p.x<12 || p.x>ui.side-12 || p.y<64 || p.y>ui.h-20) continue;
         const auto owner=site.owner>=0?ui.team(site.owner):white;
@@ -353,9 +384,11 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
             ui.rect({p.x-7,p.y-2,14,4},owner);
             if(site.contested) ui.label({p.x+14,p.y-11,14,20},20,"!",red,0);
         }
+        const bool capacity=!site.depot && !site.bridge && (occupied || hot);
         const float bar=p.y-(site.depot?21:8);
-        if(!site.bridge && (hot || site.hp<site.maxHp)) {
-            ui.meter({p.x,bar+1.5f},60,saturate(site.hp/site.maxHp),site.depot?owner:gold,2.5f);
+        if(capacity) garrisonFlag(ui,{p.x,bar-12},id);
+        if(!site.bridge && (hot || occupied || site.hp<site.maxHp)) {
+            ui.meter({p.x,bar+1.5f},60,saturate(site.hp/site.maxHp),site.depot || occupied?owner:gold,2.5f);
         }
         if(!site.open && (site.progress>0 || (site.bridge && site.worker>=0))) {
             ui.rect({p.x-37,bar-10,74,8},bg);
@@ -364,7 +397,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         }
         if(!hot && !(site.bridge && !site.open && (site.worker>=0 || engineer))) continue;
         std::string name(c.t(site.bridge?(site.open?"Crossing open":"Rebuild crossing"):
-                             site.depot?"Repair depot":"Ruined block"));
+                             site.depot?"Repair depot":occupied?"Garrison":"Civilian building"));
         if(!site.bridge) name+="   "+value(site.hp);
         if((site.bridge && site.worker>=0) || site.capturing>=0) name+="   "+value(100*site.progress)+"%";
         if(site.contested) name+="   !";
@@ -372,8 +405,8 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         const float width=std::clamp(ui.g.measure(15,name)+24.f,142.f,245.f);
         const float left=std::clamp(p.x-width/2,4.f,ui.side-4-width);
         const float height=site.depot?(friendly?49.f:71.f):28.f;
-        const float top=std::max(68.f,bar-height-13);
-        ui.label({left+5,top+2,width-10,24},15,name,site.contested?red:site.depot?owner:ice);
+        const float top=std::max(68.f,bar-height-(capacity?24.f:13.f));
+        ui.label({left+5,top+2,width-10,24},15,name,site.contested?red:site.depot || occupied?owner:ice);
         if(site.depot) {
             const char* status=friendly?(site.worker>=0?"Repairing":"Send for repair"):
                 site.capturing>=0?"Capture":"Right-click to capture";
@@ -551,8 +584,14 @@ void selection(Client& c,HudPaint& ui) {
         const auto* missing=creating && !b.team?c.battle.techIssue(b.type):nullptr;
         const bool waiting=!b.team && waitingToLaunch(b);
         const bool status=!b.team && (b.repairing || b.disabled);
-        if(!focus && !creating && !waiting && !status && b.hp==b.maxHp && b.type!=Structure::HQ) continue;
+        const bool fortified=bunker(b.type) && !creating && (focus || c.battle.occupants(b.id));
+        if(!focus && !creating && !waiting && !status && !fortified && b.hp==b.maxHp && b.type!=Structure::HQ) continue;
         auto p=c.camera.screen(b.pos+Vec3{0,2*spec(b.type).half.y+1,0})/s;
+        const auto bar=p-Vec2{0,2};
+        if(fortified) {
+            garrisonFlag(ui,{p.x,p.y-15},b.id);
+            p.y-=26;
+        }
         Ink col=creating?gold:ui.team(b.team);
         if(&b==producer && !c.tool && !c.buildingMode() && !c.attackMode) {
             const auto ink=b.rallyBlocked?red:b.rallySet?gold:ice;
@@ -560,13 +599,21 @@ void selection(Client& c,HudPaint& ui) {
                 "Right-click to move   /   B to clear":"Right-click to set a rally point";
             ui.label({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
         }
-        ui.meter({p.x,p.y-2},78,creating?b.progress:saturate(b.hp/b.maxHp),col);
+        ui.meter(bar,78,creating?b.progress:saturate(b.hp/b.maxHp),col);
         if(status) {
             std::string state;
-            if(b.repairing) state=c.t("Repairing");
-            if(b.disabled) state+=(b.repairing?"   /   ":"")+std::string(c.t("Offline"));
-            if(focus && b.type==Structure::Silo) state+="    "+value(100*c.battle.siloFill(b))+"%";
-            ui.label({p.x-77,p.y-33,154,25},16,state,b.disabled?gold:mineral);
+            if(b.disabled) state=c.t("Offline");
+            if(focus && b.type==Structure::Silo) {
+                if(!state.empty()) state+="    ";
+                state+=value(100*c.battle.siloFill(b))+"%";
+            }
+            const float width=std::min(154.f,hud.measure(16,state));
+            if(b.repairing) {
+                const auto head=p+Vec2{(width>0?-width*.5f-3.f:5.f),-25.f};
+                hud.wrench(head*s,.77f*s,mineral);
+            }
+            if(!state.empty()) ui.label({p.x-width*.5f+(b.repairing?15.f:0.f),p.y-33,width,25},
+                                        16,state,b.disabled?gold:mineral);
         } else if(missing) {
             ui.label({p.x-114,p.y-33,228,25},16,c.t(missing),gold);
         } else if(waiting) {
@@ -701,7 +748,9 @@ void controls(Client& c,HudPaint& ui,int hover) {
         ui.face(r,hover==a?active:steel,bg,7);
         ui.keycap({r.x+6,r.y+6,30,27},a==MineDrop?"N":a==DeployHQ?"J":a==Disembark?"U":"R");
         const bool loading=a==MineDrop && actionUnit->ready[0]>c.battle.ticks;
-        auto text=std::string(c.t(a==MineDrop?"Lay mine":a==DeployHQ?"Deploy HQ":a==Disembark?"Unload":
+        auto text=std::string(c.t(a==MineDrop?"Lay mine":a==DeployHQ?
+                                 (actionUnit->role==Role::BunkerTruck?"Deploy bunker":"Deploy HQ"):a==Disembark?
+                                 (c.selected.empty()?"Evacuate":"Unload"):
                                  actionUnit->deploying?"Pack up":"Siege mode"));
         if(loading) text+="   "+value(std::ceil((actionUnit->ready[0]-c.battle.ticks)/float(tickRate)));
         const auto* blocked=a==DeployHQ?c.battle.deployIssue(actionUnit->id):nullptr;
@@ -772,6 +821,59 @@ void controls(Client& c,HudPaint& ui,int hover) {
     }
 }
 
+void productionTabs(const Client& c,HudPaint& ui,int hover) {
+    constexpr const char* headings[]={"Base","Defense","Designs","Infantry","Vehicles","Naval","Air"};
+    static_assert(std::size(headings)==tabCount);
+    for(int i=0;i<tabCount;++i) {
+        const Tab tab=Tab(i);
+        const auto r=ui.box(Category+i);
+        const bool over=hover==Category+i, selected=c.tab==tab, ready=c.tabAvailable(tab);
+        if(selected && ready) ui.accent(r,false);
+        else if(ready || over) ui.button(r,over);
+        else ui.face(r,rgb(0x1d2124),rgb(0x121517));
+        if(selected && !ready) ui.rect({r.x+3,r.y+r.h-3,r.w-6,2},gold);
+
+        const Ink ink=!ready?rgb(0x687379):selected?bg:over?white:ice;
+        const Vec2 p{r.x+r.w*.5f,r.y+r.h*.5f};
+        const auto center=p*ui.s;
+        const float size=29*ui.s;
+        switch(tab) {
+            case Tab::Base: ui.g.buildingIcon(int(Structure::HQ),center,size,ink); break;
+            case Tab::Defense:
+                // A split shield keeps the defense silhouette distinct from the tank.
+                for(float side:{-1.f,1.f}) {
+                    auto point=[&](float x,float y){return (p+Vec2{x*side,y})*ui.s;};
+                    const auto a=point(1,-13),b=point(12,-9),d=point(10,4),e=point(1,13);
+                    ui.g.tri(a,b,d,ink);
+                    ui.g.tri(a,d,e,ink);
+                }
+                break;
+            case Tab::Designs: ui.g.roleIcon(int(Role::Custom),center,size,ink); break;
+            case Tab::Infantry: ui.g.roleIcon(int(Role::Rifleman),center,size,ink); break;
+            case Tab::Vehicles: ui.g.roleIcon(int(Role::Tank),center,size,ink); break;
+            case Tab::Naval: ui.g.roleIcon(int(Role::Gunboat),center,size,ink); break;
+            case Tab::Air: ui.g.roleIcon(int(Role::Helicopter),center,size,ink); break;
+            case Tab::Count: break;
+        }
+        if(!over) continue;
+        const auto roles=tabRoles(tab);
+        const auto name=c.t(headings[i]);
+        std::string source;
+        if(!roles.empty()) source=c.t(spec(producer(roles.front())).name);
+        if(!roles.empty() || tab==Tab::Designs) {
+            const int count=tab==Tab::Designs?c.battle.orderCount(Role::Custom,0,true):
+                                              c.battle.orderCount(roles.front());
+            if(!source.empty()) source+="   ";
+            source+=std::to_string(count)+" / "+std::to_string(orderLimit);
+        }
+        const float width=std::max(ui.g.measure(18,name),ui.g.measure(16,source))+28;
+        const float height=source.empty()?38.f:60.f;
+        const float x=ui.side-width-10,y=p.y-height*.5f;
+        ui.panel({x,y,width,height});
+        ui.fit({x+14,y+7,width-28,24},18,name,white,0);
+        if(!source.empty()) ui.fit({x+14,y+31,width-28,21},16,source,ready?ice:gold,0);
+    }
+}
 void sidebar(Client& c,HudPaint& ui,int hover) {
     auto& b=c.battle;
     auto& g=c.hud;
@@ -807,29 +909,22 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         }
         ui.fit({start,275,134,22},14,c.t(i?(low?"Low power":"Power"):"Credits"),i?color:dim,float(i));
     }
-    constexpr const char* headings[]={"Base","Defense","Units","Designs"};
-    for(int i=0;i<4;i++) {
-        auto r=ui.box(Category+i);
-        bool focus=int(c.tab)==i;
-        const bool over=hover==Category+i;
-        ui.face(r,focus?rgb(0xecb051):over?rgb(0x4b5359):rgb(0x2b3034),
-                focus?rgb(0xe79b23):rgb(0x121517),6);
-        ui.fit({r.x+4,r.y,r.w-8,r.h},16,c.t(headings[i]),focus?bg:over?white:dim);
-    }
+    productionTabs(c,ui,hover);
     auto tooltip=[&](Rect r,std::string name,std::string line1,std::string line2,Ink color,
-                     const char* note=nullptr,bool orders=false) {
+                     const char* note=nullptr,bool orders=false,bool bot=false) {
         float y=std::clamp(r.y-12,120.f,h-215);
-        const float height=(note?120.f:96.f)+(orders?52.f:0.f);
+        const float height=(note?120.f:96.f)+(orders?52.f:0.f)+(bot?24.f:0.f);
         ui.panel({x-319,y,306,height},rgb(0x0f1215,251));
         ui.rect({x-319,y,3,height},color);
         ui.fit({x-303,y+10,277,25},20,name,white,0);
         ui.fit({x-303,y+41,277,20},16,line1,dim,0,false);
         ui.fit({x-303,y+65,277,20},16,line2,color,0,false);
         if(note) ui.fit({x-303,y+89,277,20},16,c.t(note),mineral,0);
+        if(bot) ui.fit({x-303,y+113,277,20},15,c.t("Repaired by Engineers and repair trucks"),dim,0);
         if(orders) {
             ui.rect({x-303,y+height-56,277,1},line);
-            ui.fit({x-303,y+height-50,277,20},15,c.t("Shift + click for five"),ice,0);
-            ui.fit({x-303,y+height-29,277,20},15,c.t("Ctrl + click to cancel"),ice,0);
+            ui.fit({x-303,y+height-50,277,20},15,c.t("Right-click to cancel"),ice,0);
+            ui.fit({x-303,y+height-29,277,20},15,c.t("Ctrl + click to add or remove five"),ice,0);
         }
     };
     constexpr const char* hints[]={"2 HP per credit","Half the value at current health","Toggle building power"};
@@ -844,11 +939,11 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         ui.fit({r.x+33,r.y,r.w-39,r.h},15,c.t(toolNames[i]),white,0);
         if(hover==a) tooltip(r,std::string(c.t(toolNames[i])),
             std::string(c.t(a==RepairTool?"Choose a building or vehicle":"Choose your building")),
-            std::string(c.t(hints[i])),ink,a==SellTool?"Queued orders refunded in full":nullptr);
+            std::string(c.t(hints[i])),ink,a==SellTool?"Orders transfer or get refunded":nullptr);
     }
     // Render the same model portraits for presets and saved blueprints.
     // Price is always visible. The full name and requirements live in the tooltip.
-    auto finishTile=[&](Rect r,int price,bool hot,bool locked,int count=0) {
+    auto finishTile=[&](Rect r,int price,bool hot,bool locked,int count,float progress) {
         if(price>0) {
             const float chip=std::min(r.w,21.f+8.f*std::to_string(price).size());
             const float y=r.y+r.h-19;
@@ -873,6 +968,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             ui.fit({r.x+3,r.y+1,width-4,21},17,digits,bg);
         }
         ui.boxLine(r,hot?ice:locked?rgb(0x2e3235):rgb(0x53585c),hot?2.2f:1.f);
+        if(count>0 && progress>0)
+            ui.rect({r.x+1,r.y+r.h-3,(r.w-2)*saturate(progress),2},ice);
         if(!locked) {
             // Machined corner grips leave the portrait and its price unobstructed.
             const auto ink=hot?ice:rgb(0x9aa1a6);
@@ -883,7 +980,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         }
     };
     if(c.tab==Tab::Designs) {
-        const int n=int(c.profile.plans.size());
+        const DesignCards plans(c);
+        const int n=plans.size();
         const auto* vehicle=c.refitTarget();
         const auto* selected=c.selected.size()==1?b.find(c.selected.front()):nullptr;
         const bool compatible=selected && isVehicle(selected->role) && selected->role!=Role::Strider;
@@ -894,27 +992,42 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         if(hover==Refit) tooltip(refit,std::string(c.t("Refit")),
             std::string(c.t(compatible?"Choose a compatible design":"Select a combat vehicle")),
             std::string(c.t("Same drive and hull required")),ice,"Requires repair pad");
-        ui.fit({x+58,395,107,36},15,std::string(c.t(vehicle?"Refit":"Designs"))+"  "+std::to_string(c.page+1)+
+        ui.fit({x+58,catalogTop-1,107,36},15,std::string(c.t(vehicle?"Refit":"Designs"))+"  "+std::to_string(plans.page+1)+
             " / "+std::to_string(std::max(1,(n+plansPerPage-1)/plansPerPage)),vehicle?gold:white);
         for(int a:{PrevPage,NextPage}) {
             ui.rect(ui.box(a),hover==a?active:steel);ui.fit(ui.box(a),20,a==PrevPage?"<":">",ice);
         }
         if(!n) {
-            g.roleIcon(int(Role::Custom),Vec2{x+165,483}*s,70*s,line);
-            ui.fit({x+22,535,286,35},19,c.t("No saved designs"),dim);
-            ui.fit({x+22,577,286,35},16,c.t("Design a vehicle"),ice);
+            g.roleIcon(int(Role::Custom),Vec2{x+165,513}*s,70*s,line);
+            ui.fit({x+22,565,286,35},19,c.t("No saved designs"),dim);
+            ui.fit({x+22,607,286,35},16,c.t("Design a vehicle"),ice);
         }
-        for(int i=0;i<plansPerPage && i+c.page*plansPerPage<n;i++) {
-            const auto& p=c.profile.plans[i+c.page*plansPerPage];
+        for(int i=0;i<plansPerPage && i+plans.page*plansPerPage<n;i++) {
+            const int index=i+plans.page*plansPerPage;
+            const auto& p=plans[index];
             const auto bp=spec(p.design);
             const auto r=ui.planBox(i);
-            const auto issue=vehicle?b.canRefit(vehicle->id,p.design,c.refitPad):b.canProduce(p.role(),0,p.design);
+            if(index>=int(plans.saved.size())) {
+                float progress=0;
+                const int count=b.pending(p.role(),p.design,p.name,&progress);
+                g.portrait(ui.px(r),p.role(),p.design,true);
+                finishTile(r,bp.cost,hover==Card+i,true,count,progress);
+                const auto label=ui.box(Edit+i);
+                ui.rect(label,steel);
+                ui.fit({label.x+4,label.y,label.w-8,label.h},15,p.name,dim);
+                if(hover==Card+i) tooltip(r,p.name,std::string(c.t("Right-click to cancel")),
+                    std::string(c.t("Ctrl + click to add or remove five")),gold);
+                continue;
+            }
+            const auto issue=vehicle?b.canRefit(vehicle->id,p.design,c.refitPad):b.canProduce(p.role(),0,p.design,p.name);
             const bool locked=vehicle?issue && std::string_view(issue)!="Insufficient credits":
                 b.techIssue(p.role(),0,p.design)!=nullptr;
             const int price=vehicle?(issue && std::string_view(issue)=="Same drive and hull required"?
                 0:refitCost(*vehicle,p.design)):bp.cost;
             g.portrait(ui.px(r),p.role(),p.design,locked);
-            finishTile(r,price,hover==Card+i,locked,b.pending(p.role(),p.design,p.name));
+            float progress=0;
+            const int count=b.pending(p.role(),p.design,p.name,&progress);
+            finishTile(r,price,hover==Card+i,locked,count,progress);
             const auto edit=ui.box(Edit+i);
             ui.rect(edit,hover==Edit+i?active:steel);
             ui.fit({edit.x+4,edit.y,edit.w-8,edit.h},15,hover==Edit+i?c.t("Edit"):p.name,ice);
@@ -931,82 +1044,70 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
             }
         }
     } else {
-        const bool unit=c.tab==Tab::Units;
+        const auto roles=tabRoles(c.tab);
+        const bool unit=!roles.empty();
         const int n=cardCount(c.tab);
         for(int i=0;i<n;++i) {
-            const auto r=ui.box(Card+i);
+            auto r=ui.box(Card+i);
+            const Role role=unit?roles[i]:Role::Custom;
             const auto type=Structure(i+(c.tab==Tab::Defense?baseCards:0));
-            const int price=unit?spec(Role(i)).cost:spec(type).cost;
-            const auto tech=unit?b.techIssue(Role(i)):b.techIssue(type);
+            const int price=unit?spec(role).cost:spec(type).cost;
+            const auto tech=unit?b.techIssue(role):b.techIssue(type);
             const bool locked=tech!=nullptr;
-            const auto msg=unit?b.canProduce(Role(i)):tech?tech:price>b.credits[0]?"Insufficient credits":nullptr;
+
             const bool hot=hover==Card+i || (!unit && c.placing==type);
-            if(unit) g.portrait(ui.px(r),Role(i),spec(Role(i)).design,locked);
+            if(unit) {
+                r.h-=unitCaption;
+                Rect caption{r.x,r.y+r.h,r.w,unitCaption};
+                ui.rect(caption,hot?active:steel);
+                ui.fit({caption.x+3,caption.y,caption.w-6,caption.h},14,c.t(spec(role).name),locked?dim:hot?ice:white);
+            }
+            if(unit) g.portrait(ui.px(r),role,spec(role).design,locked);
             else g.portrait(ui.px(r),type,locked);
-            finishTile(r,price,hot,locked,unit?b.pending(Role(i)):0);
+            float progress=0;
+            const int count=unit?b.pending(role,{}, {},&progress):0;
+            finishTile(r,price,hot,locked,count,progress);
             if(hover==Card+i) {
-                const auto name=c.t(unit?spec(Role(i)).name:spec(type).name);
-                const float hp=unit?spec(Role(i)).hp:spec(type).hp;
-                const float secs=unit?spec(Role(i)).buildTime:spec(type).buildTime;
+                const auto msg=unit?b.canProduce(role):tech?tech:price>b.credits[0]?"Insufficient credits":nullptr;
+                const auto name=c.t(unit?spec(role).name:spec(type).name);
+                const float hp=unit?spec(role).hp:spec(type).hp;
+                const float secs=unit?spec(role).buildTime:spec(type).buildTime;
                 std::string stats=std::string(c.t("Health"))+" "+value(hp)+"     "+std::string(c.t("Build time"))+" "+value(secs);
                 const int power=unit?0:spec(type).power;
-                std::string more=unit?std::string(c.t(spec(producer(Role(i))).name)):
+                std::string more=unit?std::string(c.t(spec(producer(role)).name)):
                     sizeLabel(type)+"     "+std::string(c.t("Power"))+"  "+(power>0?"+":"")+std::to_string(power);
-                if(unit && spec(Role(i)).range>0) more+="     "+std::string(c.t("Range"))+" "+value(spec(Role(i)).range+b.sensorBonus(0));
-                if(unit && transportCapacity(Role(i))) more+="     "+std::string(c.t("Seats"))+" "+std::to_string(transportCapacity(Role(i)));
-                if(unit && Role(i)==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
+                if(unit && spec(role).range>0) more+="     "+std::string(c.t("Range"))+" "+value(spec(role).range+b.sensorBonus(0));
+                if(unit && transportCapacity(role)) more+="     "+std::string(c.t("Seats"))+" "+std::to_string(transportCapacity(role));
+                if(unit && role==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
                     std::to_string(b.carrierReady(0))+"/"+std::to_string(b.carrierCount(0));
                 if(!unit && type==Structure::Jammer) more+="     "+std::string(c.t("Range"))+" "+value(jammerRadius);
                 if(!unit && spec(type).range>0) more+="     "+std::string(c.t("Range"))+" "+value(b.defenseRange(type));
-                const char* note=unit && (Role(i)==Role::Gunboat || Role(i)==Role::Corvette)?"Water route only":
-                    unit && Role(i)==Role::Minelayer?"N  /  Lay a mine here":
-                    unit && Role(i)==Role::Crawler?"J  /  Deploy on a clear 3x3 site":
-                    unit && Role(i)==Role::Medic?"Heals nearby infantry":
+                const char* note=unit && (role==Role::Gunboat || role==Role::Corvette)?"Water route only":
+                    unit && role==Role::Minelayer?"N  /  Lay a mine here":
+                    unit && role==Role::Crawler?"J  /  Deploy on a clear 3x3 site":
+                    unit && role==Role::BunkerTruck?"J  /  Permanent field bunker (6)":
+                    !unit && type==Structure::Bunker?"Holds 10 infantry":
+                    unit && role==Role::Medic?"Heals human infantry":
+                    unit && role==Role::GunnerBot?"Machine gun vs. ground targets":
+                    unit && role==Role::FlameBot?"Flame cone at close range":
+                    unit && role==Role::LaserBot?"Long-range laser":
                     !unit && type==Structure::Wall?"Click again to extend up to 7 cells":
-                    unit && Role(i)==Role::Bastion?"R to deploy or pack up":
-                    unit && Role(i)==Role::Submarine?"Sonar detects submarines":
-                    unit && Role(i)==Role::Carrier?"Automatic recovery at 30% health":
-                    unit && transportCapacity(Role(i))?"Board with infantry, U to unload":
+                    unit && role==Role::Bastion?"R to deploy or pack up":
+                    unit && role==Role::Submarine?"Sonar detects submarines":
+                    unit && role==Role::Carrier?"Automatic recovery at 30% health":
+                    unit && transportCapacity(role)?"Board with infantry, U to unload":
                     !unit && type==Structure::Repair?"Includes one Carrier":
                     !unit && type==Structure::Refinery?"Includes one Harvester":
-                    unit && Role(i)==Role::Bomber?"Bombers return to a helipad to reload.":
-                    unit && Role(i)==Role::Engineer?"Repair vehicles or enter buildings":
-                    unit && Role(i)==Role::RepairTruck?"Right-click a damaged vehicle":
-                    unit && Role(i)==Role::Harvester?"Change drive and hull in Workshop":
+                    unit && role==Role::Bomber?"Bombers return to a helipad to reload.":
+                    unit && role==Role::Engineer?"Repair vehicles or enter buildings":
+                    unit && role==Role::RepairTruck?"Right-click a damaged vehicle":
+                    unit && role==Role::Harvester?"Change drive and hull in Workshop":
                     !unit && type==Structure::Shipyard?"Place on the shoreline":nullptr;
-                tooltip(r,std::string(name),stats,msg?std::string(c.t(msg)):more,msg?red:ice,note,unit);
+                tooltip(r,std::string(name),stats,msg?std::string(c.t(msg)):more,msg?red:ice,note,unit,robotInfantry(role));
             }
         }
     }
-    auto q=ui.box(Queue);
-    ui.face(q,hover==Queue?steel:rgb(0x0d0f12),rgb(0x1e2225),6);
-    ui.rect({q.x+5,q.y+1,q.w-12,1},rgb(0x393e42));
-    if(auto plant=c.busyBuilding()) {
-        auto& job=plant->queue.front();
-        ui.fit({q.x+11,q.y+4,205,23},16,title(c,job),white,0);
-        ui.fit({q.x+207,q.y+4,84,23},16,std::to_string(b.queue[0].size())+" / "+value(100*job.progress)+"%",gold,1);
-        bool blocked=waitingToLaunch(*plant);
-        const char* missing=b.techIssue(job.role,0,job.design);
-        const char* status=plant->disabled?"Offline":missing?missing:blocked?"Waiting for clear water":spec(plant->type).name;
-        int lines=0;
-        for(const auto& site:b.buildings) if(!site.team && !site.disabled && !site.queue.empty()) ++lines;
-        const auto label=lines>1 && !missing && !blocked && !plant->disabled?
-            std::string(c.t("Production lines"))+"  "+std::to_string(lines):std::string(c.t(status));
-        ui.fit({q.x+11,q.y+24,279,22},14,hover==Queue?std::string(c.t("Right-click to cancel")):label,blocked||missing?gold:dim,0);
-        if(lines>0) {
-            int lane=0;
-            const float stride=q.w/lines;
-            for(const auto& site:b.buildings) if(!site.team && !site.disabled && !site.queue.empty()) {
-                const float x0=q.x+lane++*stride;
-                const float width=std::max(.25f,stride-std::min(3.f,stride*.1f));
-                ui.rect({x0,q.y+q.h-4,width,4},line);
-                ui.rect({x0,q.y+q.h-4,width*site.queue.front().progress,4},site.id==plant->id?gold:ice);
-            }
-        }
-    } else {
-        ui.fit({q.x+12,q.y,134,q.h},16,c.t("Production"),dim,0);
-        ui.fit({q.x+151,q.y,139,q.h},16,c.t("Idle"),dim,1);
-    }
+
     auto r=ui.box(Workshop);
     ui.face(r,hover==Workshop?white:rgb(0xb68735),rgb(0x0e1113),9);
     ui.face({r.x+1,r.y+1,r.w-2,r.h-3},hover==Workshop?rgb(0x4f5d68):rgb(0x353e46),rgb(0x1c2227),8);
@@ -1049,8 +1150,16 @@ void Client::drawHud() {
     controls(*this,ui,hover);
     sidebar(*this,ui,hover);
     if(!attackMode && !targeting && canCommand()) {
-        const auto task=support(aim(cursor,hover==Mini));
-        if(task!=Support::None) {
+        const auto pick=aim(cursor,hover==Mini);
+        const auto task=support(pick);
+        if(int id=entryTarget(pick);hover!=Mini && id>=0) {
+            const bool full=battle.occupants(id)>=battle.seats(id);
+            const auto ink=full?red:mineral;
+            const auto hint=t(full?"Garrison full":"Right-click to garrison");
+            const auto x=std::clamp(cursor.x/s+18.f,4.f,ui.side-218.f);
+            const auto y=std::clamp(cursor.y/s+15.f,4.f,ui.h-32.f);
+            ui.label({x,y,210,23},15,hint,ink,0);
+        } else if(task!=Support::None) {
             const bool capture=task==Support::Capture;
             const auto ink=capture?gold:mineral;
             const auto hint=t(capture?"Capture - uses engineer":
@@ -1067,6 +1176,24 @@ void Client::drawHud() {
                 ui.rect({left+12,top+14.5f,15,5},ink);
             }
             ui.label({left+35,top,width-45,34},16,hint,ink,0);
+        } else if(const auto* field=harvestTarget(pick)) {
+            harvesting=true;
+            const auto ink=field->rich?richOre:gold;
+            const float k=std::clamp(s,.96f,2.4f)*(hover==Mini?.67f:1.f);
+            // Collector jaws bracket the crystal, leaving the hot spot at its center.
+            for(float side:{-1.f,1.f}) {
+                auto at=[&](float x,float y){return cursor+Vec2{side*x,y}*k;};
+                for(int pass=0;pass<2;++pass) {
+                    const auto tint=pass?ink:bg;
+                    const float w=(pass?3.f:6.f)*k;
+                    hud.line(at(9,-10),at(16,-4),w,tint);
+                    hud.line(at(15,-5),at(15,6),w,tint);
+                    hud.line(at(16,5),at(5,14),w,tint);
+                }
+            }
+            ui.diamond(cursor/s,10*k/s,bg);
+            ui.diamond(cursor/s,7.5f*k/s,ink);
+            hud.tri(cursor-Vec2{0,7.5f*k},cursor-Vec2{7.5f*k,0},cursor,white);
         }
     }
     if(targeting) {
@@ -1209,6 +1336,9 @@ void Client::drawPanel() {
     HudPaint ui(*this);
     float x=ui.w*.5f,y=ui.h*.5f;
     int hover=action(cursor);
+    const bool allBases=(panel==Panel::Maps?setup:battle.settings).victory==VictoryRule::AllBases;
+    const auto objective=allBases?"Destroy all enemy bases.":"Destroy all enemy headquarters.";
+    constexpr auto exclusions="Defenses and captured buildings do not count.";
     ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,182));
     if(panel==Panel::Maps) {
         ui.panel({x-647,y-352,1294,704},rgb(0x111416,251));
@@ -1280,7 +1410,12 @@ void Client::drawPanel() {
                     auto r=ui.box(id);
                     ui.rect(r,hover==id?active:faint);
                     auto name=id==SkillChoice+i?difficulties[int(setup.difficulty[i])]:tactics[int(setup.tactic[i])];
-                    ui.fit({r.x+5,r.y,r.w-22,r.h},16,t(name),white);
+                    const auto caption=t(name);
+                    const auto split=caption.find(' ');
+                    if(split!=std::string_view::npos && hud.measure(14,caption,true)>r.w-22) {
+                        ui.fit({r.x+5,r.y+2,r.w-22,16},14,caption.substr(0,split),white);
+                        ui.fit({r.x+5,r.y+19,r.w-22,16},14,caption.substr(split+1),white);
+                    } else ui.fit({r.x+5,r.y,r.w-22,r.h},16,caption,white);
                     ui.fit({r.x+r.w-17,r.y,14,r.h},14,">",ice);
                 }
             } else ui.fit({x+198,top,217,38},16,"—",dim);
@@ -1305,7 +1440,18 @@ void Client::drawPanel() {
         }
         const bool valid=setup.valid();
         ui.rect({x-617,y+252,1234,1},line);
-        ui.fit({x-617,y+268,668,54},18,t(valid?"Use the same letter for allies.":"Choose at least two teams."),valid?dim:red,0);
+        ui.fit({x-617,y+265,195,39},18,t("Victory condition"),white,0);
+        for(int a:{VictoryBases,VictoryHQ}) {
+            const auto r=ui.box(a);
+            const bool chosen=allBases==(a==VictoryBases);
+            ui.rect(r,chosen?active:hover==a?faint:steel);
+            if(chosen) ui.rect({r.x,r.y+r.h-3,r.w,3},ice);
+            ui.fit({r.x+8,r.y,r.w-16,r.h},17,t(a==VictoryBases?"All bases":"Headquarters only"),chosen?white:dim);
+        }
+        const bool teams=hover>=TeamChoice && hover<TeamChoice+2*setup.players;
+        const auto hint=!valid?"Choose at least two teams.":teams?"Use the same letter for allies.":
+            allBases?exclusions:objective;
+        ui.fit({x-617,y+308,683,28},16,t(hint),valid?dim:red,0);
         auto back=ui.box(CancelMatch),start=ui.box(StartMatch);
         ui.button(back,hover==CancelMatch);
         ui.fit({back.x+10,back.y,back.w-20,back.h},18,std::string(t("Cancel"))+"   ["+std::string(t("Esc"))+"]");
@@ -1326,7 +1472,8 @@ void Client::drawPanel() {
     } else if(panel==Panel::Help) {
         ui.panel({x-479,y-346,958,692});
         ui.text(x-439,y-310,16,"TITAN COMMAND     /     "+std::string(t("Controls")),ice);
-        ui.fit({x-439,y-278,878,40},31,t("Destroy all enemy headquarters."),white,0);
+        ui.fit({x-439,y-281,878,40},31,t(objective),white,0);
+        if(allBases) ui.fit({x-439,y-240,878,22},17,t(exclusions),dim,0);
         const char* tips[]={"Mine minerals and capture drills for extra income.",
             "Build near your base or a held drill",
             "Right-click damaged vehicles with a repair truck or an engineer.",
@@ -1335,7 +1482,7 @@ void Client::drawPanel() {
             "Build shipyards on the coast. Green markers show available sites.",
             "Gunboats stay on water. Hovercraft can cross the shoreline."};
         for(int i=0;i<int(std::size(tips));i++)
-            ui.fit({x-439,y-232+i*23.f,880,23},18,t(tips[i]),white,0,false);
+            ui.fit({x-439,y-217+i*21.f,880,21},18,t(tips[i]),white,0,false);
         ui.rect({x-439,y-65,878,1},line);
         const char* entries[][2]={{"Left click / drag","Select units"},{"Shift + LMB","Add or remove a unit"},
             {"Right click","Move, mine, repair or attack"},{"Shift + RMB","Attack-move"},{"B","Stop"},
@@ -1344,9 +1491,10 @@ void Client::drawPanel() {
             {"F12","Save screenshot"},{"F4","Open workshop"},
             {"F6","Language"},{"Tab","Autopilot"},{"Space","Pause"},{"F2","New battle"},{"M","Mute"},
             {"Double-click","Select visible units of this type"},{"F","Center"},
-            {"Production","Shift + click for five"},{"Production","Ctrl + click to cancel"},
+            {"Production","Right-click to cancel"},{"Production","Ctrl + click to add or remove five"},
             {"Repair pad","Repair queue"},{"Ctrl + RMB","Refit"},{"Engineer","Rebuild crossing"},
             {"Transport","Right-click to board"},{"U","Unload"},{"R","Siege mode"},{"N","Lay mine"},{"J","Deploy HQ"},
+            {"J","Deploy bunker"},{"Garrison","Right-click to garrison"},{"U","Evacuate"},
             {"Repair depot","Right-click to capture"},{"Repair depot","T + click to demolish"},
             {"Production","Right-click to set a rally point"},{"B","Clear rally point"}};
         constexpr int rows=(int(std::size(entries))+1)/2;
@@ -1361,7 +1509,13 @@ void Client::drawPanel() {
         ui.panel({x-255,y-210,510,484});
         ui.fit({x-216,y-173,432,26},18,t(maps[int(battle.arena)]),ice);
         ui.fit({x-228,y-128,456,58},46,t(end?(battle.allied(0,battle.winner)?"Victory":"Defeat"):"Paused"),end?ui.team(battle.winner):white);
-        ui.fit({x-215,y-44,430,33},20,t(end?"Base destroyed":"Destroy all enemy headquarters."),white);
+        if(end) {
+            ui.fit({x-215,y-44,430,33},19,std::string(t("Victory condition"))+"  /  "+
+                   std::string(t(allBases?"All bases":"Headquarters only")),white);
+        } else {
+            ui.fit({x-215,y-(allBases?56:44),430,33},20,t(objective),white);
+            if(allBases) ui.fit({x-225,y-23,450,24},15,t(exclusions),dim);
+        }
         ui.fit({x-216,y+8,432,31},17,"F1   "+std::string(t("Controls"))+"      /      F2   "+std::string(t("New battle")),dim);
         for(int a:{OpenSettings,ReturnHome}) {
             auto r=ui.box(a);

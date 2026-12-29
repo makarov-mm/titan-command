@@ -6,6 +6,8 @@ namespace tc {
 // A built-up logistics yard for tests that exercise production, refitting,
 // mining and combined forces in isolation. The game has no alternate start.
 struct BattleFixture {
+    static void rebuildObstacles(Battle& b) { b.buildGraph(); }
+    static void settleCityDamage(Battle& b) { b.updateCity(); }
     static void blockedShot(Battle& b) {
         b.fire(b.units[0],b.units[1].pos+Vec3{0,2,0},b.units[1].id,50);
     }

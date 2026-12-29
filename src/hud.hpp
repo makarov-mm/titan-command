@@ -50,6 +50,7 @@ struct Hud {
     void radarFog(const RadarProjection& projection,const Battle& battle);
     void portrait(Rect r,Role role,Design design={},bool locked=false);
     void portrait(Rect r,Structure type,bool locked=false);
+    void wrench(Vec2 head,float scale,Ink ink);
     void roleIcon(int role, Vec2 center, float size, Ink ink);
     void buildingIcon(int index, Vec2 center, float size, Ink ink);
 };

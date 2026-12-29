@@ -168,7 +168,9 @@ void harvesting(bool included) {
               b.build(Structure::Power,b.bases[0]+Vec3{15*side,0,25}),"construct a first refinery");
     } else b=yard();
     const auto target=inland(b,1);
-    check(!b.setRally(site(b,Structure::Refinery),target),"refinery rendezvous");
+    const auto source=included?Structure::Refinery:Structure::Factory;
+    const int id=site(b,source);
+    check(canRally(*b.building(id)) && !b.setRally(id,target),"Harvester follows its own source's flag");
     if(!included) check(b.produce(Role::Harvester),"order a paid truck");
     bool visited=false;
     for(int i=0;i<75*tickRate;++i) {
@@ -178,7 +180,15 @@ void harvesting(bool included) {
         check(b.units.size()==1 && u.role==Role::Harvester,"one truck per launch");
         visited|=gap(u.pos,target)<2;
         if(!visited) check(!u.cargo && u.field<0,"dispatch takes precedence over mining");
-        if(visited && u.cargo>0) return;
+        if(visited && u.cargo>0) {
+            const auto& producer=*b.building(id);
+            if(included) {
+                check(!canRally(producer) && !producer.rallySet && !producer.rallyBlocked && producer.rally==Vec3{},
+                      "delivery retires the refinery flag");
+                check(b.setRally(id,target) && !b.clearRally(id),"delivered refineries no longer accept rally orders");
+            } else check(canRally(producer) && producer.rallySet,"a factory retains its flag after dispatch");
+            return;
+        }
     }
     check(false,included?"included truck must rally then mine":"paid truck must rally then mine");
 }
@@ -200,7 +210,8 @@ void controls(Client& c) {
     const auto center=building.pos+Vec3{0,spec(building.type).half.y,0};
     c.camera.center(center);
     click(c,c.camera.screen(center),0);
-    check(c.selected.empty() && c.selectedBuilding==factory,"select a producer from the world");
+    check(c.selected.empty() && c.selectedBuilding==factory && c.tab==Tab::Vehicles,
+          "selecting a factory opens its production tab");
     const auto world=inland(b,-1),remote=inland(b,1);
     c.camera.center(world);
     click(c,c.camera.screen(world),1);
@@ -215,6 +226,11 @@ void controls(Client& c) {
     click(c,c.camera.screen(center),1);
     check(!building.rallySet,"right-click selected producer to clear");
     check(b.units.front().path.empty() && b.units.front().focus<0,"orders do not redirect field units");
+    const auto& refinery=*b.building(site(b,Structure::Refinery));
+    const auto roof=refinery.pos+Vec3{0,spec(refinery.type).half.y,0};
+    c.camera.center(roof);
+    click(c,c.camera.screen(roof),0);
+    check(c.selectedBuilding==refinery.id && !c.rallyProducer(),"a finished refinery has no rally control");
 }
 } // namespace
 

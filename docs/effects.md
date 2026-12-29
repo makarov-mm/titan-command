@@ -6,7 +6,9 @@
 
 A moving crawler leaves two broken ruts. A walker marks the point where each shoe lands, including the rear legs of the Strider. Infantry leave alternating boot prints. The [contact sampler](../src/client.cpp) records these positions six simulation ticks apart. The [particle renderer](../src/effects.cpp) uses the newest contacts as emission sites. Dust lifts away in the wind for up to 1.7 seconds. It thins on pavement and damp ground, takes on the local soil color and becomes pale powder in snow. No dust appears on water.
 
-When a machine breaks up, its pieces follow ballistic paths, bounce and settle on the local terrain. The original loadout determines the visible parts. A soldier falls onto their pack and leaves a dark pool. Passing a tracked vehicle over the body stains the nearer tread. The stain diminishes over about ten metres of travel. Infantry deaths have no fuel fireball. Engineers consumed by successful building work leave no casualty. Wreckage is cosmetic and never blocks a route or offers cover.
+Human soldiers fall onto their packs. A dark bloodstain appears on impact and spreads over the first 0.55 seconds. Passing a tracked vehicle over the body stains the nearer tread. The stain on the tread diminishes over about ten metres of travel. Engineers consumed by successful building work leave no casualty.
+
+When a machine breaks up, its pieces follow ballistic paths, bounce and settle on the local terrain. The original loadout determines the visible parts. Each infantry bot leaves a torso, weapon and four leg segments near a small scorch mark. The orientation of each part determines its resting height. Bots leave no blood. Wreckage is cosmetic and never blocks a route or offers cover.
 
 Explosions, fires, muzzle flashes and welding light up nearby walls, hulls and ground. A blast starts with a flash of a few frames, throws sparks and fragments and turns into a smoke column that drifts with the wind. Cannon and rocket hits raise a cloud of dirt. Wrecks keep burning for a few seconds. Smoke and fire disappear behind buildings in front of them.
 
@@ -21,7 +23,7 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 | Dust | 900 quads, at most 5,400 sprite vertices per frame | Reconstructed from contacts on every frame |
 | All effect sprites | 72,000 vertices per frame | Reconstructed from the simulation state on every frame |
 | Point lights | 16 per frame, six in the reduced pipeline | The strongest sources in view |
-| Resting poses | 128 per battle | Oldest first on overflow. Wrecks disappear at age 5.4 seconds, infantry at 6.2 seconds |
+| Resting poses | 128 per battle | Oldest first on overflow. Mechanical and structural debris fades out by 5.4 seconds. Human bodies and blood pools fade out by 6.2 seconds |
 | Craters and building foundations | 1,536 per battle | Merge nearby hits and replace old entries on overflow. Reset on a new match |
 | City foundations | One per collapsed site | Derived from the existing city state |
 
@@ -31,7 +33,7 @@ The terrain materials of every backend read the same tiled [mark records](../sha
 
 ## Repeat the checks
 
-The [effects suite](../tests/effects_tests.cpp) runs as part of `tests.bat`. It checks actual combat deaths, tread transfer, stain depletion, structure footprints, expiry and match reset. The stress cases submit 20,480 impact events, 51,200 wrecks and 150 saturated dust frames. They check the caps and confirm that storage stops growing after warm-up.
+The [effects suite](../tests/effects_tests.cpp) runs as part of `tests.bat`. It checks the Harvester cursor, human blood pools, robot debris, tread transfer, stain depletion, structure footprints, expiry and match reset. The [model suite](../tests/model_tests.cpp) checks the six parts of each bot when they separate, settle and fade. The stress cases submit 20,480 impact events, 51,200 wrecks and 150 saturated dust frames. They check the caps and confirm that storage stops growing after warm-up.
 
 For an additional offscreen Vulkan run, use PowerShell in the checkout after a Release build. The optional last argument writes the final frame.
 

@@ -623,7 +623,7 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
         if(!fixing && !(site.bridge && site.progress>0 && !site.open) &&
            !(site.hp>0 && site.stage()>0)) continue;
         const auto& plot=lots[i];
-        if(!battle.canSee(0,plot.center) || !frustum.intersects(plot.center,38.f)) continue;
+        if(!battle.cityVisible(0,i) || !frustum.intersects(plot.center,38.f)) continue;
         const auto floor=onGround(battle.arena,plot.center);
         if(fixing) {
             if(auto u=battle.find(site.worker);u && battle.canSeeUnit(0,*u)) {

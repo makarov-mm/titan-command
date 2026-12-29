@@ -109,7 +109,7 @@ void narrowLane() {
 void baseLayout(Arena arena) {
     Battle b;
     auto options=preset(2);
-    options.difficulty.fill(Difficulty::Hard);
+    options.difficulty.fill(Difficulty::VeryHard);
     options.tactic[1]=Tactic::Fortress;
     b.reset(arena,options);
     b.autoplay[0]=true;
@@ -173,7 +173,8 @@ void fireLanes() {
     // The turret is within its firing tolerance but still traversing.
     // The hull and muzzle both see the target past the corner. Only
     // the short segment from hull to muzzle clips the silo.
-    for(Role role:{Role::Tank,Role::Heavy,Role::Bastion,Role::FlameTank,Role::Submarine,
+    for(Role role:{Role::Tank,Role::GunnerBot,Role::FlameBot,Role::LaserBot,
+                   Role::Bastion,Role::FlameTank,Role::Submarine,
                    Role::Gunboat,Role::Corvette,Role::Brawler}) {
         const auto corner=right+Vec3{3.69f,0,4.35f};
         const auto victim=role==Role::Brawler?Role::Helicopter:Role::Minelayer;

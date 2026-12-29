@@ -12,14 +12,15 @@ constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
                                 "MSAA",
 #endif
                                 "Show FPS",
-                                "Camera speed","Mouse speed","Master volume","Battle sounds","Interface sounds","Ambience","Menu music"};
+                                "Camera speed","Mouse speed","Master volume","Battle sounds","Unit voices (DE)",
+                                "Interface sounds","Ambience","Menu music"};
 static_assert(std::size(labels)==optionCount);
 constexpr Ink panelColor=rgb(0x111517,246);
 }
 void Client::applyPreferences() {
     const auto& p=profile.prefs;
     reportFPS=p.fps;
-    audio.levels(p.master,p.effects,p.interfaceLevel,p.ambience,p.music);
+    audio.levels(p.master,p.effects,p.interfaceLevel,p.ambience,p.music,p.voices);
 }
 void Client::goHome(bool keepMatch) {
     cancelDrag();
@@ -93,6 +94,7 @@ bool Client::frontActivate(int a) {
             case OptMouse: adjust(p.mouseSpeed,50,300);break;
             case OptMaster: adjust(p.master);break;
             case OptBattle: adjust(p.effects);break;
+            case OptVoices: adjust(p.voices);break;
             case OptInterface: adjust(p.interfaceLevel);break;
             case OptAmbience: adjust(p.ambience);break;
             case OptMusic: adjust(p.music);break;
@@ -261,8 +263,8 @@ void Client::drawFront() {
             std::string(t(p.rt?"On":"Off")),
 #endif
             std::string(t(p.fps?"On":"Off")),std::to_string(p.panSpeed)+"%",std::to_string(p.mouseSpeed)+"%",
-            std::to_string(p.master)+"%",std::to_string(p.effects)+"%",std::to_string(p.interfaceLevel)+"%",
-            std::to_string(p.ambience)+"%",std::to_string(p.music)+"%"};
+            std::to_string(p.master)+"%",std::to_string(p.effects)+"%",std::to_string(p.voices)+"%",
+            std::to_string(p.interfaceLevel)+"%",std::to_string(p.ambience)+"%",std::to_string(p.music)+"%"};
         static_assert(std::size(values)==optionCount);
         for(int i=0;i<optionCount;i++) {
             Rect r=ui.box(OptionLeft+i);
@@ -286,12 +288,13 @@ void Client::drawFront() {
                     p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?panelColor:ice);
             }
         }
-        face({x+22,y+86,492,88},rgb(0x14181b),rgb(0x0f1215),8);
-        fit({x+40,y+95,451,32},16,t("Restart to apply graphics changes"),gold);
+        const float note=ui.box(OptionLeft+int(OptMusic)).y+52;
+        face({x+22,note,492,52},rgb(0x14181b),rgb(0x0f1215),8);
+        fit({x+40,note+3,451,23},16,t("Restart to apply graphics changes"),gold);
 #ifdef __APPLE__
-        fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Metal",dim,0,.65f);
+        fit({x+40,note+26,451,22},14,std::string(t("Ray tracing"))+"    /    Metal",dim,0,.65f);
 #else
-        fit({x+40,y+133,451,27},14,std::string(t("Ray tracing"))+"    /    Vulkan, DX12",dim,0,.65f);
+        fit({x+40,note+26,451,22},14,std::string(t("Ray tracing"))+"    /    Vulkan, DX12",dim,0,.65f);
 #endif
         box({x-514,y+197,1028,1},rgb(0x41474b));
         for(int a:{OptionsReset,OptionsBack}) {

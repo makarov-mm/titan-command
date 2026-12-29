@@ -19,6 +19,12 @@ void selection() {
     const wchar_t* raster[]={L"game",L"--opengl",L"--rt",L"off"};
     options=parseOptions(4,raster);
     require(options.graphics.api==Api::OpenGL && !options.graphics.rt,"OpenGL raster");
+    const wchar_t* switches[]={L"--infantry",L"--vehicles",L"--naval",L"--air",L"--units"};
+    const Tab expected[]={Tab::Infantry,Tab::Vehicles,Tab::Naval,Tab::Air,Tab::Vehicles};
+    for(size_t i=0;i<std::size(switches);++i) {
+        const wchar_t* launch[]={L"game",switches[i]};
+        require(parseOptions(2,launch).tab==expected[i],"production tab command line");
+    }
     options=parseOptions(1,args);
     require(options.graphics.api==Api::Auto && options.graphics.rt && !options.graphics.fullRT &&
             !options.windowed,"automatic fullscreen with balanced rays");

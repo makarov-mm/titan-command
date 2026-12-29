@@ -1,6 +1,6 @@
 # Titan Command 0.13.1 field guide
 
-**Destroy or capture every completed enemy headquarters.** Everyone uses the same equipment. Build a Radar and a Technology center to unlock advanced designs. There is no separate research queue, army limit or cap on production orders.
+**Eliminate all opposing commanders to win.** Everyone uses the same equipment. Build a Radar and a Technology center to unlock advanced designs. Army size is unlimited. Each production tab accepts 50 pending orders, including jobs in progress.
 
 ## Set up a skirmish
 
@@ -12,11 +12,17 @@ Choose **Skirmish** from the main menu or press **F2** to configure a match. You
 2. Choose **1v1**, **2v2**, **1v3**, **4 / Free for all** or **4v4**. In 1v3 the three AI players fight together against you. Use **−** and **+** for any count from two to eight.
 3. Use the arrows in each **Team** column to give allies the same letter. Keep at least two different letters in play. Give everyone a different letter for a free-for-all.
 4. Click the **Difficulty** and **Tactics** cells on each computer-controlled row to choose its behavior. Allies can use different strategies too.
-5. Pick a color on each row. Choosing an occupied color swaps the two players’ colors. Check the preview, then select **Deploy** or press **Enter** to start a new battle. **Esc** returns without replacing the current match.
+5. Pick a color on each row. Choosing an occupied color swaps the two players’ colors. Choose a **Victory condition**. Check the preview, then select **Deploy** or press **Enter** to start a new battle. **Esc** returns without replacing the current match.
 
 Allies share vision and appear on your minimap even without a Radar. They help defend drills and cannot damage your forces. Each player commands their own army and manages their own credits, power grid, production queues and construction sites.
 
-Losing your last completed HQ eliminates you. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins if an ally holds the last surviving headquarters. **Restart** keeps the sector, teams, colors and AI settings.
+### Victory conditions
+
+**All bases** is the default. Keep at least one of your own Base structures. Construction sites and powered-down buildings count. You can lose every Headquarters and keep fighting from a surviving outpost. Walls, bunkers, gun emplacements, garrisoned houses, captured buildings, drills and repair depots cannot keep you in the match. If an Engineer retakes a building you originally built, it counts again.
+
+**Headquarters only** eliminates a commander who loses their last completed HQ. A captured HQ counts for its current owner under this rule. An unfinished HQ or a traveling crawler offers no protection.
+
+Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
 
 ### Computer opponents
 
@@ -24,13 +30,16 @@ Difficulty changes how often a commander gives orders and how many military orde
 
 | Difficulty | Decision interval | Military queue target | First assault timing |
 |---|---:|---:|---|
-| Easy | 4 s | 1 | 35 seconds later |
-| Normal | 2 s | 2 | Standard |
-| Hard | 1 s | 3 | 10 seconds earlier |
+| Easy | 8 s | One basic reinforcement every 48 s at most | 240–420 s |
+| Normal | 4 s | 1 | 35 seconds later |
+| Hard | 2 s | 2 | Standard |
+| Very Hard | 1 s | 3 | 10 seconds earlier |
 
-Hard commanders also repair damaged buildings, react to nearby threats and use visible forward repair posts to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
+Choose **Easy** for a first game. This opponent runs one Harvester, leaves the drills to you and maintains up to six basic fighters. Rush waits four minutes before raiding, Balanced five, Economy six and Fortress seven. Each raid can send one tank and one infantry unit. Follow-up raids wait at least two minutes. Try building a Refinery, a Power plant and a Factory, then send four more Line tanks with your starting patrol.
 
-| Tactics | First assault on Normal | What to expect |
+**Normal** is the default. The following tactics describe Normal through Very Hard. Very Hard commanders also repair damaged buildings, react to nearby threats and use visible forward repair posts to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
+
+| Tactics | First assault on Hard | What to expect |
 |---|---:|---|
 | Balanced | 75 s | Contests drills while developing the base, then sends regular attack waves. |
 | Fortress | 180 s | Builds defenses and a Repair pad, patrols the perimeter and retains a home guard after sending its main force out. |
@@ -85,11 +94,13 @@ If a selected renderer prevents startup, run `TitanCommand.exe --safe --lite` an
 
 ### Language and audio
 
-Choose **Language** to switch the interface. Set **Master volume** for the entire mix, then adjust **Battle sounds**, **Interface sounds**, **Ambience** and **Menu music** independently. Press **M** to mute or restore audio without changing the saved levels.
+Choose **Language** to switch the interface. Set **Master volume** for the entire mix, then adjust **Battle sounds**, **Unit voices (DE)**, **Interface sounds**, **Ambience** and **Menu music** independently. Press **M** to mute or restore audio without changing the saved levels.
+
+[German radio calls](radio.md) play at 85% by default with every interface language. Set **Unit voices (DE)** to 0% to keep the battle effects and silence the crew. When a group receives a command, only one participant responds. An Engineer in a mixed squad can confirm a takeover and a Medic can confirm treatment. A Carrier pilot reports rescue flights and delays at a busy Repair pad. Rapid orders and automatic reports share one channel, so some replies are intentionally skipped.
 
 ## Reading the battlefield
 
-The camera stays at one height. Its vertical span is 208 m at the focus plane, so wider windows show more terrain on either side. Pan with **WASD**, the arrow keys, the screen edges or a middle-button drag. Hold **Shift** to speed up keyboard and edge panning. Edge panning stops while dragging a selection or using a menu. Rotate a quarter turn with **Q** or **E**. **H** centers on your headquarters and **F** on the selection.
+The camera stays at one height. Its vertical span is 208 m at the focus plane, so wider windows show more terrain on either side. Pan with **WASD**, the arrow keys, the screen edges or a middle-button drag. Hold **Shift** to speed up keyboard and edge panning. Edge panning stops while dragging a selection or using a menu. Rotate a quarter turn with **Q** or **E**. **H** centers on a completed HQ, or another surviving base if all your HQs are gone. **F** centers on the selection.
 
 Click or drag on the minimap to move the camera. Right-click a point there to send selected units. The five letters above the map jump to individual drills. The coastal drill is **E** on eastern shores and **A** on western shores. A Gunboat can cover its ring from offshore.
 
@@ -99,7 +110,7 @@ In a duel, both players start on the coast. In 2v2, each team has one coastal ba
 
 ## Selecting and commanding units
 
-Click a unit or drag a box around a group. A box selects your armed units first. Without armed units, it selects support units such as Medics or Engineers. If your only selectable units in the box are Harvesters, it selects all of them across all drives and hulls. Enemy units and automatic Carriers do not count.
+A selection box keeps Medics and Engineers with your armed troops. When there are no armed units, it includes your other support vehicles too. If the only selectable units are Harvesters, the box selects them across every drive and hull. Enemy units and automatic Carriers do not count.
 
 **Shift + click** toggles a unit. Use Shift to add a support escort to a combat group. Harvesters always stay separate from other types. **G** or **Ctrl + A** selects the army, including support units, and falls back to Harvesters when no other controllable units remain. Press **B** to stop or **T** and then click a destination for attack-move. **F1** opens the controls in battle.
 
@@ -123,6 +134,7 @@ With a powered Radar, the minimap tracks enemies your team can currently see. Wi
 | Gunboat and Corvette | 127 m |
 | Submarine | 120 m |
 | Dropship, Carrier and Landing craft | 110 m |
+| Occupied house or bunker | 110 m |
 | Harvester | 92 m |
 | Other units | 110 m or their current weapon range plus 20 m, whichever is greater |
 | Wall | No sight of its own |
@@ -146,7 +158,7 @@ Each arena has **24 fields** with 4,800 units of ore apiece. All 40 cells in a f
 
 Duels have six rich fields. Matches with three to eight players have four, near the center. A truck can mix ore grades. The colored crystals in its bed and the colored segment of its cargo bar show the rich fraction. A load of 100 rich and 120 ordinary units pays 420 credits.
 
-Every **new Refinery includes one Harvester** in its 400-credit price. At completion a light wheeled truck rolls out of the striped bay and starts mining automatically. If a unit blocks the bay, move it away. The truck waits for the bay to clear and the Refinery to be enabled. It takes no production time or queue slot. Capturing a Refinery grants the building alone.
+Every **new Refinery includes one Harvester** in its 400-credit price. At completion a light wheeled truck rolls out of the striped bay and starts mining automatically. If a unit blocks the bay, move it away. The truck waits for the bay to clear and the Refinery to be enabled. It takes no production time or queue slot. Capturing a Refinery grants the building alone. Order additional Harvesters from a **Factory**, including saved designs. With a Harvester selected, hover over a mineral cell on the map or minimap for the collection cursor. Right-click to send the truck.
 
 A Harvester lowers its toothed drum on a cell, loads 60 units per second and rolls to a nearby cell when the crystals run out. The bed fills in about 3.7 seconds of actual gathering, plus driving time. It returns with a partial load if no nearby cell is available. The striped bay on the south side of a completed, enabled Refinery receives up to five units per tick from each truck. Rich cargo unloads first. Keep the cross lane and exit clear. The field loses minerals during loading and the balance increases on delivery. A destroyed truck loses its cargo.
 
@@ -160,7 +172,7 @@ Base storage holds 3,000 credits. When full, trucks retain the surplus and drill
 
 ## Technology and purchase cards
 
-Hover over the picture on a **Base**, **Defense**, **Units** or **Designs** card to see its name, statistics and any missing requirement. A gray picture with a padlock means a building or technology is missing. A red price means you need more credits.
+Use **Base** for structures and **Defense** for fortifications. Hover over any purchase card to see its name, statistics and any missing requirement. A gray picture with a padlock means a building or technology is missing. A red price means you need more credits.
 
 | Required buildings | Unlocks |
 |---|---|
@@ -169,29 +181,29 @@ Hover over the picture on a **Base**, **Defense**, **Units** or **Designs** card
 
 Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
 
-Losing, selling or switching off your last prerequisite locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
+Losing, selling or switching off a required Radar or Technology center locks the affected cards and pauses dependent construction and queued jobs. Restore the building to resume progress. Existing units and finished structures remain in service. A general power shortage affects production speed and sensors but preserves technology access while the prerequisites remain enabled. Each commander starts with two Line tanks and three Riflemen.
 
 ## Base structures
 
-Choose a card in **Base** or **Defense**, then left-click a clear site. Right-click to cancel placement. The new building's center must lie within 54 m of one of your completed structures or one of your uncontested drills. A completed building other than a Wall provides its own construction radius even if the enemy takes the drill later. A forward Refinery shortens the return trip from distant fields. Leave room around the Refinery for two-way traffic. A site blocks movement immediately and starts with 20% of its final health. Its functions and power balance come online at completion.
+Choose a card in **Base** or **Defense**, then left-click a clear site. Right-click to cancel placement. The new building's center must lie within 54 m of one of your completed structures or one of your uncontested drills. Walls and Field bunkers provide no construction radius. Other completed buildings keep theirs even if the enemy takes the drill later. A permanent Bunker requires a nearby building even when you hold a drill. A forward Refinery shortens the return trip from distant fields. Leave room around the Refinery for two-way traffic. A site blocks movement immediately and starts with 20% of its final health. Its functions and power balance come online at completion.
 
 Foundations snap to 10 m cells at the cursor. One open cell between foundations fits infantry and every ground vehicle in single file. Buildings can touch. Bordering pads then form a wall. Keep clear of the refinery bay and the Shipyard launch channel.
 
 | Cells | Structures |
 |---|---|
 | 3 × 3 | Headquarters, Refinery, Factory, Reactor, Technology center |
-| 2 × 2 | Power plant, Barracks, Radar, Repair pad, Shipyard, Helipad, Jammer |
-| 1 × 1 | Silo, Wall and all four gun emplacements |
+| 2 × 2 | Power plant, Barracks, Radar, Repair pad, Shipyard, Helipad, Jammer, Bunker |
+| 1 × 1 | Silo, Wall, Field bunker and all four gun emplacements |
 
 Power values below show output as positive and demand as negative. A shortage cuts unit production and defensive weapon reload speed to **35%**. Radar bonuses, stationary jamming and Repair pads go offline. Each shot still deals full damage. Construction, mineral deliveries and drill income continue.
 
 | Structure | Cost | Power | Time | HP | Function |
 |---|---:|---:|---:|---:|---|
-| Headquarters | 850 | +20 | 22 s | 13,000 | Keeps the army in play. A second completed HQ protects against a strike on the first. A construction site cannot keep you alive. |
+| Headquarters | 850 | +20 | 22 s | 13,000 | Grants power and construction range. In Headquarters only, complete a second HQ to protect against a strike on the first. |
 | Power plant | 220 | +100 | 8 s | 3,600 | Feeds the entire base. Spread plants apart to make simultaneous attacks harder. |
-| Refinery | 400 | −25 | 12 s | 5,400 | Includes one light wheeled Harvester. Accepts minerals and produces additional trucks. Build near a distant field to shorten the return trip. |
-| Barracks | 180 | −10 | 7 s | 3,200 | Trains Riflemen, Rocketeers, Engineers, Medics and Heavy infantry. Useful for cheap drill garrisons. |
-| Factory | 480 | −30 | 14 s | 6,200 | Builds combat vehicles, Repair trucks, Minelayers, HQ crawlers and saved combat blueprints. Additional factories run in parallel. |
+| Refinery | 400 | −25 | 12 s | 5,400 | Includes one light wheeled Harvester. Accepts mineral deliveries. Build near a distant field to shorten the return trip. |
+| Barracks | 180 | −10 | 7 s | 3,200 | Trains all seven [infantry](#infantry) types, including the three combat bots. |
+| Factory | 480 | −30 | 14 s | 6,200 | Builds combat vehicles, Harvesters, Repair trucks, Minelayers, HQ crawlers, Bunker trucks and saved combat blueprints. Additional factories run in parallel. |
 | Silo | 100 | 0 | 5 s | 2,500 | Adds 2,500 credits of storage. Amber gauges show the fraction of total capacity used. Hover to read the percentage, capped at 100%. Losing one leaves existing funds intact but may prevent further deposits. |
 | Radar | 210 | −15 | 8 s | 2,600 | Enables enemy tracking on the minimap and adds 8 m of engagement range to armed units and defenses. Multiple radars provide redundancy. |
 | Repair pad | 230 | −15 | 8 s | 3,500 | Provides a Carrier and services one vehicle at a time at 85 HP/s. Shares its bay with refits. |
@@ -207,11 +219,11 @@ Choose a tool above the **Base** and **Defense** tabs, hover over one of your co
 
 | Tool | Effect |
 |---|---|
-| **Repair** | Restores up to 100 HP per second at one credit per two HP. Work pauses if credits run out and ends at full health. Apply Repair again to stop early. |
-| **Sell** | Immediately removes the structure and returns half its construction price at full health, less if damaged. Pending unit orders receive full refunds. You must keep one completed HQ. |
-| **Power** | Switches a power consumer off or back on. Switching off frees its power demand and suspends its function. A Factory keeps its queue, a defense stops firing and a Refinery stops accepting deliveries. Repairs can still proceed. |
+| **Repair** | Restores up to 100 HP per second at one credit per two HP. Work pauses if credits run out and ends at full health. A wrench marks the building while repairs are enabled. Apply Repair again to stop early. |
+| **Sell** | Immediately removes the structure and returns half its construction price at full health, less if damaged. Orders move to surviving lines. Selling the last line refunds its pending orders. You cannot sell your last completed HQ or your last building that counts toward victory. |
+| **Power** | Switches a power consumer off or back on. Switching off frees its power demand and suspends its function. A Factory passes work to the remaining lines, a defense stops firing and a Refinery stops accepting deliveries. Repairs can still proceed. |
 
-You can also click a damaged vehicle with the wrench. It goes to a reachable powered Repair pad or an allied forward repair post. If no suitable site is available, an idle Engineer or Repair truck can come to the vehicle. Infantry cannot use this service. A Harvester sent for service waits for a new mining order afterward.
+You can also click a damaged vehicle with the wrench. It goes to a reachable powered Repair pad or an allied forward repair post. If no suitable site is available, an idle Engineer or Repair truck can come to the vehicle. Clicking a damaged infantry bot with the wrench dispatches an idle Engineer or Repair truck directly. Human infantry need a Medic. A Harvester sent for service waits for a new mining order afterward.
 
 For example, if you lose a Power plant, turn off an idle Factory to free 30 power. Switch it back on after replacing the plant.
 
@@ -224,7 +236,7 @@ For example, if you lose a Power plant, turn off an idle Factory to free 30 powe
 | Producer | Valid rally point | Behavior |
 |---|---|---|
 | Barracks and Factory | Open land | Troops and vehicles gather near the flag. A Factory needs a common destination reachable by both land and hover chassis. |
-| Refinery | Open land, including mineral fields | The included Harvester and paid orders visit the flag before choosing nearby ore. Without a flag they start gathering immediately. |
+| Refinery | Open land, including mineral fields | Set the flag before the included Harvester leaves. The flag disappears at launch. The truck visits that point before mining. Purchased trucks use the Factory flag. |
 | Shipyard | Navigable water at least 12 m from the launch point | Vessels leave the slip and gather offshore. |
 | Helipad | Land or water | Aircraft fly to the point. Rescue Carriers stay in reserve for emergencies. |
 
@@ -234,7 +246,7 @@ Every line uses its own destination at launch, even for an order transferred fro
 
 ## Fixed defenses
 
-Completed weapons automatically engage the nearest eligible enemy unit within range and line of sight. If no such unit is visible, they attack enemy buildings in reach. A blocked target does not prevent fire on a different exposed target. Only the Missile battery can target aircraft among the static defenses.
+Completed weapons automatically engage the nearest eligible enemy unit within range and line of sight. If no such unit is visible, they attack enemy buildings in reach. A blocked target does not prevent fire on a different exposed target. The Missile battery is the only fixed weapon that targets aircraft. Rocketeers in a bunker can also shoot down aircraft.
 
 **Protect a column from drones.** Escort it with Rocketeers, a rocket-equipped vehicle, a missile ship or a gun or laser drone. The Brawler, Flanker and Marksman all carry rockets. Against aircraft those vehicles fire only the roof rockets. Switching to a howitzer or jammer removes their air defense. Riflemen, gunboats with deck cannons, flame weapons, Striders and bombers cannot engage aircraft.
 
@@ -244,9 +256,13 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 |---|---:|---:|---:|---:|---:|---|
 | Machine gun turret | 140 | −10 | 6 s | 1,350 | 46 m | Fires every eight ticks. Deals 30 damage to infantry and 14 to other units. Covers a narrow approach efficiently. |
 | Cannon | 230 | −15 | 9 s | 1,750 | 63 m | Hits ground targets for 180 every 1.33 s. Pair with a Missile battery against aircraft. |
-| Missile battery | 310 | −20 | 11 s | 1,500 | 76 m | Fires every 2.17 s. Deals 390 damage to aircraft or 210 to ground units. |
+| Missile battery | 310 | −20 | 11 s | 1,500 | 92 m | Fires every 2.17 s. Deals 390 damage to aircraft or 210 to ships and ground targets. |
+| Bunker | 260 | 0 | 10 s | 4,200 | Crew | Holds 10 infantry. Build within 54 m of your base structures. |
+| Field bunker | Included with truck | 0 | Immediate | 2,600 | Crew | Holds 6 infantry. Deploy a Bunker truck on open land. |
 | Wall | 35 | 0 | 3 s | 1,800 | — | Blocks ground movement and low shots. Takes 15% damage from machine guns and full cannon damage. |
 | Flame turret | 190 | −15 | 8 s | 1,450 | 32 m | Emits a jet every 0.25 s. Each hit deals 80 to infantry and 39 to other targets. The widening stream also hits exposed enemies along its path. |
+
+**Coastal defense.** Place a Missile battery where it has a clear shot across the water. It can return fire even when a Corvette with Radar attacks from its maximum range of 86 m. Your own powered Radar extends the battery's reach to 100 m.
 
 ![Flame weapons in action in Jungle Ruins](../preview/Flames.png)
 
@@ -258,47 +274,82 @@ Each cell takes damage independently. The top section drops as health falls belo
 
 ## Units
 
-With armed units selected, a red reticle marks enemy units or structures you can order them to attack. Right-click to pursue the target. An order can require movement before the first shot. The reticle also appears over enemies shown on the minimap. Only units with a suitable weapon accept the order. For example, a Flame tank cannot attack a Warden. The range shown when hovering over a single selected gun unit includes the active Radar bonus. The table below lists base ranges.
+With armed units selected, a red reticle marks enemy units or structures you can order them to attack. Right-click to pursue the target. An order can require movement before the first shot. The reticle also appears over enemies shown on the minimap. Only units with a suitable weapon accept the order. For example, a Flame tank cannot attack a Warden. The range shown when hovering over a single selected gun unit includes the active Radar bonus. The tables below list base ranges.
 
-Choose a card in **Units** or a saved plan in **Designs**. Each card counts its own outstanding orders, including jobs already in production. Switch between cards to mix different types. Credits are charged at order time and each job enters the shortest compatible production queue. Independent lines run at the same time. A newly idle line can accept the oldest waiting order behind an active job of the same producer type. A disabled line retains its orders. Each segment under Production shows one line's progress.
+Select a production building to open its tab, or click an icon in the row below Repair, Sell and Power. Hover to identify a tab and its producers. The first three icons open Base, Defense and Designs.
+
+The four unit icons light up as soon as a completed, enabled building you own can produce at least one of their units. A Factory unlocks Vehicles and builds every purchased Harvester. Losing or disabling the last suitable producer dims the icon. You can still open the tab and inspect the locked cards. A red price means you need more credits to place an order.
+
+| Tab | Production building | Available units |
+|---|---|---|
+| [Infantry](#infantry) | Barracks | Four human roles and three combat bots. |
+| [Vehicles](#vehicles) | Factory | Tanks, walkers, Harvesters and other support vehicles. |
+| [Naval](#naval) | Shipyard | Gunboats, Corvettes, Submarines and Landing craft. |
+| [Air](#air) | Helipad | Wardens, Bombers, Dropships and Carriers. |
+
+Order saved blueprints from **Designs**. Each tab has room for **50 orders** across all cards and production buildings, including active and paused orders. All pages of Designs share one limit. Hover over the tab to see the total. The number on each card counts matching orders. A thin strip shows progress on the most advanced matching unit.
+
+Completed production buildings work in parallel. When a new line opens, it takes work from busier lines automatically. If a line is disabled, sold, destroyed or captured, surviving lines take over and preserve progress. If all lines are disabled, the orders wait. Selling your last line refunds its remaining orders. Destruction or capture of the last line loses them.
 
 | Input on a purchase card | Result |
 |---|---|
 | Left-click | Order one. |
-| Shift + click | Order up to five, limited by available credits. |
-| Ctrl + click | Cancel the newest matching order for a full refund. |
-| Ctrl + Shift + click | Cancel up to five matching orders. |
+| Right-click | Cancel the newest matching order for a full refund. |
+| Ctrl + left-click | Add up to five, limited by available credits and remaining slots. |
+| Ctrl + right-click | Cancel up to five matching orders. |
 
-Canceling one type leaves other jobs in place. Right-click the production queue itself to cancel its producer's last job. Destroying or capturing the building discards its pending jobs.
+At 48 orders, Ctrl + left-click adds at most two more. If a card has three orders, Ctrl + right-click cancels just those three. A blueprint edited or removed during production leaves a temporary card on Designs so its existing orders can still be canceled.
+
+### Infantry
+
+| Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
+|---|---|---:|---:|---:|---:|---:|---|
+| Rifleman | Barracks | 35 | 3 s | 410 | 10 m/s | 36 m | Deals 9 damage every 0.2 s (45 DPS). A low-cost drill guard. |
+| Rocketeer | Barracks | 60 | 4 s | 570 | 9 m/s | 58 m | Fires a 108-damage rocket every 1.5 s (72 DPS). The only infantry unit that can shoot down aircraft. |
+| Engineer | Barracks | 60 | 5 s | 510 | 10 m/s | — | Repairs bots and vehicles at 35 HP/s. Restores a building in 3 s or captures it in 5 s. |
+| Medic | Barracks | 55 | 4 s | 470 | 10 m/s | — | Heals one other human soldier at 48 HP/s within 7.8 m. |
+| Gunner bot | Barracks | 85 | 6 s | 900 | 7 m/s | 55 m | Sustained machine gun fire deals 22 damage every 0.25 s (88 DPS). Use its armor to screen other troops. |
+| Flame bot | Barracks | 90 | 6 s | 810 | 9 m/s | 24 m | Sprays a cone every 0.4 s. The primary hit deals 80 damage to infantry (200 DPS) or 39 to other targets (97.5 DPS). Other exposed units in the stream take 42 or 17 damage per hit respectively. |
+| Laser bot | Barracks | 110 | 7 s | 880 | 8 m/s | 62 m | Deals 52 damage every 0.6 s (86.7 DPS). Fire from behind Gunner bots along an open lane. |
+
+Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall resistance. For 120 credits, two Rocketeers have 1,140 HP between them and deal 144 DPS at up to 58 m. A Brawler at the same price has 1,500 HP and deals 114.8 DPS against ground units within 40 m. Keep the Rocketeers apart to limit splash damage. Losing one halves their firepower.
+
+### Vehicles
 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
 | Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 every 1.25 s. |
-| Medic | Barracks | 55 | 4 s | 290 | 10 m/s | — | Treats one wounded friendly soldier at 48 HP/s within 7.8 m. Cannot treat itself. |
-| Heavy infantry | Barracks | 85 | 6 s | 680 | 7 m/s | 55 m | Armored machine gunner. Deals 22 every 0.25 s against surface targets. |
-| Minelayer | Factory | 195 | 11 s | 1,350 | 12 m/s | — | Tracked mine dispenser. Press **N** at the desired location. |
-| HQ crawler | Factory | 1,050 | 28 s | 4,200 | 5 m/s | — | Deploys a completed Headquarters outside normal building range. |
 | Brawler | Factory | 120 | 8 s | 1,500 | 8.5 m/s | 40 m | Heavy legs, twin rotary guns and rockets. Lead a push or hold a drill under fire. |
 | Flanker | Factory | 90 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. |
 | Marksman | Factory | 140 | 9 s | 1,150 | 11 m/s | 69 m | Light legs, twin lasers and rockets. Support a slower front line from an open lane. |
-| Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
-| Rifleman | Barracks | 35 | 3 s | 310 | 10 m/s | 34 m | Fires eight damage every 0.15 s. A low-cost drill guard. |
-| Rocketeer | Barracks | 60 | 4 s | 360 | 9 m/s | 52 m | Fires a 108-damage rocket every 1.33 s. Keep behind armored units. |
-| Engineer | Barracks | 60 | 5 s | 320 | 10 m/s | — | Repairs vehicles at 35 HP/s. Restores a building in 3 s or captures it in 5 s. |
-| Repair truck | Factory | 150 | 8 s | 950 | 17 m/s | — | Wheeled mobile crane. Restores one nearby vehicle at 110 HP/s. |
 | Flame tank | Factory | 160 | 10 s | 1,550 | 13 m/s | 30 m | Armored tracked chassis. Uses the Flame turret’s damage and firing interval. Secondary hits deal 42 to infantry and 17 to other vehicles. |
-| Harvester | Refinery | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
+| Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
+| Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
+| Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
+| Harvester | Factory | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
+| Repair truck | Factory | 150 | 8 s | 950 | 17 m/s | — | Wheeled mobile crane. Repairs one bot or vehicle at 110 HP/s. |
+| APC | Factory | 145 | 9 s | 1,650 | 17 m/s | — | Armored tracked infantry transport with 6 seats. |
+| Minelayer | Factory | 195 | 11 s | 1,350 | 12 m/s | — | Tracked mine dispenser. Press **N** at the desired location. |
+| Bunker truck | Factory | 230 | 12 s | 1,750 | 10 m/s | — | Unarmed wheeled vehicle. Press **J** to convert it permanently into a Field bunker. |
+| HQ crawler | Factory | 1,050 | 28 s | 4,200 | 5 m/s | — | Deploys a completed Headquarters outside normal building range. |
+
+### Naval
+
+| Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
+|---|---|---:|---:|---:|---:|---:|---|
 | Gunboat | Shipyard | 160 | 9 s | 1,100 | 17 m/s | 58 m | Water only. Its stabilized twin gun deals 83 damage every 0.75 s. Cover a landing or shell coastal structures. Cannot capture drills. |
 | Corvette | Shipyard | 300 | 16 s | 1,850 | 13 m/s | 78 m | Heavy deck with missiles. Requires Radar. Deals 178 damage every 1.5 s against ships, aircraft or shore targets. |
+| Submarine | Shipyard | 285 | 16 s | 1,200 | 21 m/s | 72 m | Fires a missile for 176 damage every 1.5 s. Sonar reaches 120 m. |
+| Landing craft | Shipyard | 200 | 12 s | 1,950 | 16 m/s | — | Water-only infantry transport with 12 seats. |
+
+### Air
+
+| Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
+|---|---|---:|---:|---:|---:|---:|---|
 | Warden | Helipad | 155 | 9 s | 670 | 23 m/s | 50 m | Light gunship. The rotary gun deals 9 damage every eight ticks. Scout behind enemy lines or escort a Bomber. |
 | Bomber | Helipad | 300 | 16 s | 1,060 | 18 m/s | 13 m | Heavy airframe with three bombs. Requires Radar and Technology center. Targets ground and water, then returns to rearm. |
-| Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
-| Carrier | Helipad | 260 | 15 s | 750 | 62 m/s | — | Automatic recovery aircraft. Buying one also requires a completed, enabled Repair pad. |
-| APC | Factory | 145 | 9 s | 1,650 | 17 m/s | — | Armored tracked infantry transport with 6 seats. |
 | Dropship | Helipad | 230 | 14 s | 1,040 | 29 m/s | — | Tandem-rotor transport helicopter with 8 seats. |
-| Landing craft | Shipyard | 200 | 12 s | 1,950 | 16 m/s | — | Water-only infantry transport with 12 seats. |
-| Submarine | Shipyard | 285 | 16 s | 1,200 | 21 m/s | 72 m | Fires a missile for 176 damage every 1.5 s. Sonar reaches 120 m. |
-| Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
+| Carrier | Helipad | 260 | 15 s | 750 | 62 m/s | — | Automatic recovery aircraft. Buying one also requires a completed, enabled Repair pad. |
 
 ## Combat experience
 
@@ -315,11 +366,11 @@ Promotion preserves the current health percentage. Repair, lifting, boarding and
 
 ## Forward operations
 
-**Medic.** An idle Medic treats the most severely injured member of your nearby infantry by health percentage. It stays put if that patient leaves. Right-click a wounded infantry unit with a Medic to follow it until treatment finishes. Medics and Heavy infantry can use all three troop transports.
+**Medic.** An idle Medic treats the nearby human soldier with the lowest percentage of health. It stays put if that patient leaves. To have a Medic follow a wounded soldier until treatment finishes, select the Medic and right-click the patient. For a damaged bot, give the same order to an Engineer or a Repair truck.
 
 **Minelayer.** **N** or **Lay mine** places a mine under each ready vehicle. An amber ring marks a fresh charge. It arms after two seconds, reloads in six seconds and needs 8 m of separation from allied mines. Friendly troops pass safely. Enemy ground units trigger the mine. Aircraft, hovercraft and ships pass over it. The blast deals up to 900 damage, tapering to zero at 13 m. Cover blocks the blast. The mine retains its layer's firepower at planting. Mines remain hidden from enemies and stay armed after losing the vehicle.
 
-**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. Deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
+**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. In Headquarters only, deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
 
 | [Minelayer and fresh charge](../preview/Minelayer.png) | [HQ deployment grid](../preview/Crawler.png) | [Completed second Headquarters](../preview/ForwardHQ.png) |
 |---|---|---|
@@ -331,13 +382,13 @@ The first completed **Repair pad** brings one free Carrier. Each additional pad 
 
 A powered pad can dispatch an aircraft when a ground or hover vehicle falls to **30% health or less**. The most badly damaged eligible vehicle gets priority. The Carrier flies in from the boundary, picks up the vehicle and carries it under the lift frame. It prefers a pad with no other reservations, including refits. With all pads occupied, loaded aircraft wait overhead and can divert when another bay becomes available. A Harvester keeps its cargo and resumes its previous mining order once clear of the pad or after an emergency drop. A stopped Harvester stays idle. An APC keeps its passengers.
 
-Protect the flight from rockets and armed drones. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra aircraft from **Units** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
+Protect the flight from rockets and armed drones. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra Carriers from **Air** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
 
 Select one or several damaged vehicles and **right-click your completed Repair pad**. Vehicles approach the apron, enter one at a time, heal and leave the bay. A repaired vehicle parks nearby. Click another destination or press **B** to leave the queue. Hover vehicles approach as ground traffic. Ships need water near the pad and aircraft stay alongside it. Loss of power suspends service. Capturable district depots still provide local field repair.
 
 ## Troop transports
 
-Select Riflemen, Rocketeers, Engineers, Medics or Heavy infantry and right-click a friendly transport you own. The nearest troops take the available seats. Troops walk to the vehicle before boarding. If a Dropship crosses inaccessible terrain, troops keep their seat reservations for up to five seconds while looking for a new approach. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
+All seven infantry types can ride in an APC, Dropship or Landing craft. Each soldier or bot takes one seat. Select the troops and right-click one of your transports. The nearest troops take the available seats. Troops walk to the vehicle before boarding. If a Dropship crosses inaccessible terrain, troops keep their seat reservations for up to five seconds while looking for a new approach. Their health and identities survive the trip. Passengers cannot fire, capture, provide vision or take separate orders during the journey.
 
 Select a loaded vehicle and press **U** or click **Unload**. An APC needs a clear path beside it, a Dropship needs open land underneath or nearby, and a Landing craft needs an accessible beach within 22 m. Troops without a legal landing spot stay aboard. Move the transport and try again. A transport destroyed with passengers aboard loses the entire load.
 
@@ -353,9 +404,19 @@ Select one or more Bastions and press **R** or click **Siege mode**. Deploying t
 
 Watch for [blackened armor, smoke and intermittent sparks](../preview/Damage.png) when a vehicle drops below half health. Heavier damage produces darker smoke and occasional flames. Repairs to half health or above clear these signs.
 
-Select an Engineer or a Repair truck and right-click one of your damaged vehicles. The helper moves into reach and follows a moving target. Both helpers survive the job. Boats need to come close enough to shore for a land crew. Aircraft can use a powered Repair pad. Mobile repairs work through a power deficit.
+Select an Engineer or a Repair truck and right-click one of your damaged bots or vehicles. The helper moves into reach and follows a moving target. Both helpers survive the job. Boats need to come close enough to shore for a land crew. Aircraft can use a powered Repair pad. Mobile repairs work through a power deficit.
 
-An Engineer can also enter a completed building. Right-click one of your damaged structures to restore it to full health, or a hostile one to take ownership. The Engineer must remain alive and in reach for the entire progress bar. Moving, stopping or losing the Engineer interrupts the job. Successful entry consumes the Engineer. Taking an opponent’s last completed HQ eliminates that player. In a mixed group, Shift + right-click on the target forces armed units to attack instead.
+An Engineer can also enter a completed building. Right-click one of your damaged structures to restore it to full health, or a hostile one to take ownership. The Engineer must remain alive and in reach for the entire progress bar. Moving, stopping or losing the Engineer interrupts the job. Successful entry consumes the Engineer. Taking the last building that counts under the chosen victory condition eliminates its owner. In a mixed group, Shift + right-click on the target forces armed units to attack instead.
+
+### Garrison a house or bunker
+
+Select infantry and **right-click** in the main view to enter a vacant house, an occupied house you control or your completed bunker. All seven infantry types can enter. The nearest troops take the available seats. A roof flag shows the owner and the seat count. The houses on the six current maps hold 4–8 troops each, depending on their original size. The garrison has 110 m sight, shares it with allies and keeps its usual weapon ranges and target restrictions. Enemies must destroy the occupied structure to force the defenders out.
+
+To move a mixed group past a vacant or friendly shelter, right-click its location on the minimap. A normal right-click with vehicles alone never orders demolition of a vacant house. A visible facade lets your forces identify and fire on a hostile garrison even if the center is jammed.
+
+Select the shelter and press **U** or use **Evacuate**. A right-click on open ground orders the squad to leave and move there. A house becomes neutral when vacated. A bunker stays yours. Clear its exits before evacuating and empty it before selling. Use the repair wrench on a friendly bunker, or select only Engineers and right-click the damaged bunker to spend one Engineer on repairs. A mixed infantry squad enters if there are seats. At full capacity, its Engineer can still repair the bunker. Engineers cannot take over an occupied enemy bunker.
+
+The **Bunker truck** leaves the Factory as a vehicle. Move it away from other units and press **J** on a clear 1 × 1 land cell. It keeps its remaining health percentage and permanently deploys a six-seat Field bunker. The 2 × 2 **Bunker** on the Defense tab holds ten. Both depend on their occupants for firepower. See [city combat](city.md#hold-a-building).
 
 ### Forward repair posts
 
@@ -369,7 +430,7 @@ Press **T** and click, or use **Shift + right-click** with armed units, to destr
 
 Select an Engineer and right-click a broken viaduct approach. The Engineer walks into reach and takes **eight uninterrupted seconds** to restore the route. An enemy ground unit near either approach or a hit on the Engineer interrupts work. Guard both ends until the crossing opens. The Engineer survives a successful job.
 
-Armed units can also right-click a visible apartment block to open a path. Shells and bombs can damage buildings near an impact. Buildings show two damage stages before collapse. The wreckage becomes traversable after the final collapse.
+Use **T** and click a neutral or enemy building to order demolition. A collapsing garrison scatters its occupants and costs each 15% of current health. Shells and bombs can damage buildings near an impact. Buildings show two damage stages before collapse. The wreckage becomes traversable after the final collapse.
 
 ### Refitting weapons
 
@@ -404,7 +465,7 @@ All six sectors have a navigable coast connecting the coastal bases. An inland p
 
 **Build a port.** Choose **Base → Shipyard**. Green icons suggest valid sites near your completed structures. The camera brings a site into view if needed. The yard faces the water automatically. Its center must be within 5.1 m of the bank. Both ends of the landward platform must be dry and both ends of the slip must reach water. A site still needs the ordinary 54 m build radius, room for its 20 × 20 m footprint and a clear launch point 17 m in front of its center. The shipyard and the arrow turn together as you move the preview.
 
-**Launch.** Choose **Units → Gunboat**, **Units → Corvette** or the picture of a saved naval design. A blocked exit holds the paid vessel at 100% and pauses the next job in that yard. Move the obstruction away or destroy a blockading enemy. The vessel launches automatically and tries to clear the slip. Set a [rally point](#rally-points) offshore to keep the launch channel clear.
+**Launch.** Choose a vessel under **Naval** or order a saved ship from **Designs**. A blocked exit holds the paid vessel at 100% and pauses the next job in that yard. Move the obstruction away or destroy a blockading enemy. The vessel launches automatically and tries to clear the slip. Set a [rally point](#rally-points) offshore to keep the launch channel clear.
 
 **Command a fleet.** Right-click water to sail, or use Shift + right-click to engage on the way. The foredeck gun tracks its target independently as the hull turns and rolls. The rotating scanner is part of the ship model. Build a Radar on land for the range and minimap bonuses. A Gunboat needs about 5.8 m of clearance around its center. It cannot sail across a strip of land even if both endpoints are in water. Right-click a hostile building or unit to seek a firing position. Terrain, structures, range and the shoreline can put a target out of reach. A boat cannot occupy a drill. Use hovercraft to take it and screen them with the boat.
 
@@ -414,7 +475,7 @@ All six sectors have a navigable coast connecting the coastal bases. An inland p
 
 ## Workshop and blueprints
 
-Press **F4** or click **Workshop** below the sidebar queue. Select a single Brawler, Flanker, Marksman, Artillery vehicle, Harvester, custom combat vehicle, ship or aircraft first to copy its parts. The Strider is a dedicated assault model with its own chassis and weapons.
+Press **F4** or click **Workshop** at the bottom of the sidebar. Select a single Brawler, Flanker, Marksman, Artillery vehicle, Harvester, custom combat vehicle, ship or aircraft first to copy its parts. The Strider is a dedicated assault model with its own chassis and weapons.
 
 1. Choose **Combat**, **Harvester**, **Naval** or **Air**. Pick components and watch the price and statistics under the model. Drag the preview or press the left and right arrow keys to rotate it.
 2. Enter a name, then save the design. **Enter** also saves. A missing building prevents production but still lets you plan ahead.
@@ -424,7 +485,7 @@ Existing units and queued jobs retain their original names and parts. Designs, s
 
 ### Harvester plans
 
-In the **Harvester** tab, choose any drive and hull. The drum and cargo bed occupy the weapon positions. Order these eight designs through **Designs** at a Refinery. The standard Units card builds the light wheeled version. Cargo capacity stays at 220.
+In the **Harvester** tab, choose any drive and hull. The drum and cargo bed occupy the weapon positions. Order these eight designs through **Designs** at a Factory. The **Vehicles → Harvester** card builds the light wheeled version. Cargo capacity stays at 220.
 
 | Drive | Light cost | Light HP | Light speed | Light build time |
 |---|---:|---:|---:|---:|
@@ -469,7 +530,7 @@ Choose one deck and one module. The Shipyard builds every combination. A light d
 | Heavy | Missiles (Corvette) | 300 | 16 s | 78 m | Radar |
 | Heavy | Jammer | 345 | 16 s | — | Radar and Technology center |
 
-The deck changes speed and endurance. The module sets the weapon. A cannon delivers 83 damage every 0.75 s and missiles deliver 178 every 1.5 s. A jammer ship is unarmed. Keep it behind a gun line and within 94 m of ships you want to screen. The **Units** tab offers the Gunboat and Corvette without requiring a saved design.
+The deck changes speed and endurance. The module sets the weapon. A cannon delivers 83 damage every 0.75 s and missiles deliver 178 every 1.5 s. A jammer ship is unarmed. Keep it behind a gun line and within 94 m of ships you want to screen. The **Naval** tab offers the Gunboat and Corvette without requiring a saved design.
 
 | Missile loadout | Jammer loadout |
 |---|---|

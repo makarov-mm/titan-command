@@ -52,7 +52,8 @@ void Battle::recordImpacts() {
             const bool site=e.structure!=Structure::Count;
             if(site && e.phase<=0) continue;
             if(site) stamp(e.from,.5f*buildCell*footprint(e.structure),true);
-            stamp(e.from,site?3.f+2.f*footprint(e.structure):e.design.hull?6.7f:5.2f,false);
+            stamp(e.from,site?3.f+2.f*footprint(e.structure):robotInfantry(e.role)?2.25f:
+                  e.design.hull?6.7f:5.2f,false);
         } else if(e.kind==Fx::Explosion && e.age==0 && e.phase==0) {
             stamp(e.to,5.9f,false);
         } else if(e.kind==Fx::Cannon || e.kind==Fx::Rocket) {

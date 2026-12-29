@@ -163,16 +163,6 @@ Assembly infantry(WorldData& world, int team, Role role) {
         b.plate(green,{0,3.99f,-.04f},{.11f,.02f,.37f});
         b.plate(steel,{.29f,2.38f,-1.16f},{.42f,.37f,.26f},.08f);
         b.plate(green,{.29f,2.43f,-1.44f},{.27f,.096f,.02f});
-    } else if(role==Role::Heavy) {
-        for(float s:sides) {
-            b.plate(hull,{s*.81f,2.83f,0},{.43f,.44f,.56f},.19f);
-            b.plate(stripe,{s*.83f,3.21f,0},{.34f,.09f,.47f},.06f);
-            b.plate(navy,{s*.51f,2.52f,.74f},{.37f,.69f,.36f},.12f);
-        }
-        b.plate(steel,{0,3.85f,-.07f},{.55f,.19f,.56f},.11f);
-        b.plate(black,{.24f,2.68f,-1.24f},{.41f,.34f,.61f},.15f);
-        b.pipe(steel,{.24f,2.75f,-1.64f},{.24f,2.75f,-2.61f},.22f);
-        b.cable(copper,{{.62f,2.4f,.78f},{1.17f,1.97f,0},{.91f,2.05f,-1.13f},{.46f,2.68f,-1.17f}},.14f);
     } else if (engineer) {
         // Rescue pack, hard hat, oxygen bottles and a luminous welding lance.
         for (float s:sides) b.stack(copper,{s*.33f,2.04f,.74f},1.16f,.22f,.22f);
@@ -205,9 +195,113 @@ MeshRange boot(WorldData& world,int team) {
     return b.appendTo(world);
 }
 
+// Powered infantry share a compact walking frame. Each leg pivots at the
+// hip and knee, so its links can also come apart when the robot is hit.
+MeshRange robotThigh(WorldData& world,int team) {
+    Kit b(team);
+    b.pipe(steel,{-.32f,0,0},{.32f,0,0},.26f);
+    b.pipe(black,{0,0,0},{0,-.87f,0},.22f);
+    b.plate(b.paint.hull,{0,-.42f,-.15f},{.31f,.34f,.23f},.11f);
+    b.pipe(silver,{0,-.22f,.19f},{0,-.82f,.24f},.095f,6);
+    return b.appendTo(world);
+}
+
+MeshRange robotBoot(WorldData& world,int team) {
+    Kit b(team);
+    b.pipe(black,{-.34f,0,0},{.34f,0,0},.23f);
+    b.pipe(steel,{-.36f,0,0},{.36f,0,0},.13f);
+    b.plate(navy,{0,-.36f,0},{.24f,.38f,.25f},.09f);
+    b.plate(b.paint.stripe,{0,-.23f,-.23f},{.28f,.29f,.13f},.08f);
+    b.plate(black,{0,-.8f,-.12f},{.34f,.11f,.54f},.06f);
+    b.plate(b.paint.hull,{0,-.65f,-.32f},{.33f,.14f,.38f},.08f);
+    return b.appendTo(world);
+}
+
+Assembly infantryRobot(WorldData& world,int team,Role role,MeshRange thigh) {
+    Kit b(team), gun(team);
+    const auto [hull,stripe,lamp]=b.paint;
+    const auto flame=role==Role::FlameBot, laser=role==Role::LaserBot;
+    const auto pilot=tinted(Material::Neon,{1,.21f,.018f});
+    const auto beam=tinted(Material::Neon,{.08f,1,.91f});
+
+    // A rotating chest, horizontal trunnions and a recessed sensor head.
+    b.plate(navy,{0,1.88f,0},{.61f,.23f,.42f},.13f);
+    b.turntable(steel,2.06f,2.32f,.46f,.5f,8);
+    shell(b,hull,{{2.23f,0,.53f,.45f},{2.92f,0,.82f,.68f},{3.5f,.04f,.71f,.55f}});
+    b.pipe(black,{-1.15f,2.8f,0},{1.15f,2.8f,0},.29f);
+    b.plate(black,{0,3.71f,-.15f},{.55f,.39f,.55f},.16f);
+    b.plate(stripe,{0,4.03f,-.16f},{.57f,.14f,.56f},.095f);
+    b.plate(hull,{0,4.16f,-.06f},{.34f,.048f,.38f},.035f);
+    if(laser) {
+        b.pipe(silver,{0,3.69f,-.65f},{0,3.69f,-.81f},.255f);
+        b.pipe(beam,{0,3.69f,-.81f},{0,3.69f,-.86f},.184f);
+    } else {
+        b.plate(flame?pilot:lamp,{0,3.71f,-.7f},{.42f,.108f,.041f});
+    }
+
+    // The entire weapon cradle elevates about the same axis as its arms.
+    gun.plate(navy,{0,0,-.96f},{.47f,.4f,.42f},.14f);
+    for(float s:sides) {
+        gun.pipe(steel,{s*.98f,0,0},{s*.98f,-.4f,-.65f},.2f);
+        gun.pipe(hull,{s*.98f,-.4f,-.65f},{s*.4f,-.14f,-1.07f},.235f);
+        gun.pipe(black,{s*.81f,-.4f,-.65f},{s*1.24f,-.4f,-.65f},.237f);
+        gun.pipe(silver,{s*1.24f,-.4f,-.65f},{s*1.28f,-.4f,-.65f},.13f);
+        if(flame) {
+            // Twin high-visibility pressure vessels with armored caps.
+            const Vec3 tank{s*.84f,2.11f,.63f};
+            b.stack(copper,tank,2.03f,.42f,.42f,9);
+            for(float y:{.23f,1.69f}) b.stack(black,tank+up*y,.19f,.44f,.44f,9);
+            b.stack(hazard,tank+up*2.03f,.26f,.42f,.25f,9);
+            b.stack(steel,tank+up*2.29f,.09f,.19f,.19f,8);
+            b.plate(hull,{s*1.02f,3.07f,-.22f},{.36f,.42f,.44f},.14f);
+            b.cable(black,{tank+up*.18f,{s*1.38f,2.07f,.22f},{s*1.2f,2.32f,-.66f}},.11f);
+        } else if(laser) {
+            // Swept capacitor fins frame the single optical sensor.
+            b.at(T({s*.92f,3.36f,.36f})*rz(-s*.36f)*rx(.34f),[&]{
+                shell(b,hull,{{-.81f,0,.25f,.31f},{.42f,0,.35f,.47f},{1.15f,.17f,.19f,.32f}});
+                b.plate(beam,{0,.12f,-.456f},{.11f,.39f,.044f});
+                b.plate(steel,{0,1.14f,.16f},{.22f,.09f,.34f},.062f);
+                b.plate(beam,{0,1.24f,.16f},{.11f,.026f,.21f});
+            });
+        } else {
+            // Broad gun shields and a vented ammunition pack.
+            b.plate(hull,{s*1.02f,3.15f,0},{.56f,.55f,.71f},.19f);
+            b.plate(stripe,{s*1.06f,3.695f,0},{.21f,.05f,.52f});
+            b.plate(lamp,{s*1.02f,3.19f,-.71f},{.36f,.072f,.035f});
+            b.plate(navy,{s*.41f,2.95f,.84f},{.4f,.8f,.39f},.11f);
+            for(float z:{.68f,.98f}) b.plate(steel,{s*.41f,3.75f,z},{.25f,.024f,.063f});
+        }
+    }
+    if(flame) {
+        gun.pipe(steel,{0,0,-1.18f},{0,0,-2.16f},.29f);
+        for(float z:{-1.42f,-1.74f}) gun.pipe(hazard,{0,0,z},{0,0,z-.17f},.337f);
+        gun.pipe(black,{0,0,-2.03f},{0,0,-2.35f},.45f);
+        gun.pipe(pilot,{0,0,-2.35f},{0,0,-2.39f},.31f);
+        gun.pipe(black,{0,0,-2.39f},{0,0,-2.4f},.19f);
+        gun.pipe(pilot,{0,-.44f,-2.19f},{0,-.44f,-2.39f},.092f);
+    } else if(laser) {
+        gun.pipe(beam,{0,0,-1.34f},{0,0,-2.4f},.161f);
+        for(float s:sides) {
+            gun.plate(stripe,{s*.31f,0,-1.76f},{.135f,.32f,.61f},.085f);
+            gun.plate(beam,{s*.444f,0,-1.79f},{.025f,.075f,.41f});
+        }
+    } else {
+        gun.pipe(steel,{0,0,-1.1f},{0,0,-1.54f},.47f);
+        gun.pipe(navy,{0,0,-2.f},{0,0,-2.22f},.42f);
+        for(int i=0;i<5;++i) {
+            const float a=2*pi*i/5;
+            const Vec3 p{.27f*std::sin(a),.27f*std::cos(a),0};
+            gun.pipe(steel,p-back*1.48f,p-back*2.4f,.124f,7);
+            gun.pipe(black,p-back*2.4f,p-back*2.41f,.081f,7);
+        }
+        b.cable(copper,{{.6f,2.45f,.86f},{1.32f,2.04f,.48f},{1.4f,1.99f,-.54f},{1.11f,2.28f,-.72f}},.153f);
+    }
+    return {b.appendTo(world),thigh,gun.appendTo(world)};
+}
+
 // The industrial chassis uses the same 3.15 m deck and tire gauge as the
 // combat vehicles. The cab sits ahead of the hopper or crane turntable.
-void workCab(Kit& b,int team,bool rescue=false) {
+void workCab(Kit& b,int team,bool omitSerial=false) {
     const auto [hull,stripe,lamp]=b.paint;
     b.plate(navy,{0,3.39f,0},{3.59f,.27f,4.24f},.21f);
     shell(b,hull,{{3.46f,-2.61f,3.32f,1.56f},{4.24f,-2.73f,3.43f,1.64f},
@@ -238,11 +332,33 @@ void workCab(Kit& b,int team,bool rescue=false) {
         for (float z:{-3.52f,3.81f})
             b.plate(hazard,{3.57f*side,3.46f,z},{.099f,.151f,.32f});
     }
-    if (rescue) return;
+    if (omitSerial) return;
     mech::Tool stencil(team!=0,false);
     stencil.b.transform=Mat4::fromBasis(-right,back,up,{0,6.225f,-2.41f});
     stencil.serial({},1.71f,team?42:7,stripe);
     b.mesh.append(stencil.b.mesh);
+}
+
+MeshRange bunkerCab(WorldData& world,int team) {
+    Kit b(team);
+    workCab(b,team,true);
+    // Drop frame, folded hydraulic feet and the latches that secure the
+    // telescoping firing cell until the crew lowers it over the wheelbase.
+    b.plate(steel,{0,3.8f,1.58f},{3.57f,.23f,2.77f},.12f);
+    for(float side:sides) {
+        b.pipe(navy,{side*3.59f,4.27f,-.5f},{side*3.59f,4.27f,3.67f},.27f);
+        for(float end:sides) {
+            const Vec3 foot{side*3.58f,3.31f,1.58f+end*2.08f};
+            b.stack(black,foot,.23f,.57f,.54f,8);
+            b.stack(silver,foot+up*.23f,.91f,.23f,.23f,8);
+            b.stack(hazard,foot+up*1.14f,1.41f,.34f,.34f,8);
+            b.stack(navy,foot+up*2.55f,.29f,.42f,.38f,8);
+            b.plate(b.paint.hull,foot+Vec3{-side*.32f,2.84f,0},{.53f,.26f,.37f},.12f);
+        }
+        b.plate(navy,{side*3.17f,5.51f,1.58f},{.21f,1.67f,.33f},.12f);
+        b.plate(b.paint.stripe,{side*3.39f,5.8f,1.58f},{.052f,.42f,.25f});
+    }
+    return b.appendTo(world);
 }
 
 Assembly hauler(WorldData& world, int team) {
@@ -855,8 +971,16 @@ void Models::build(WorldData& world) {
     };
     for (int team=0;team<2;++team) {
         auto& f=fleet[team];
-        for(auto role:{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::Heavy})
-            f.troops[soldierIndex(role)]=infantry(world,team,role);
+        const auto thigh=robotThigh(world,team);
+        f.robotBoot=robotBoot(world,team);
+        measure(thigh);measure(f.robotBoot);
+        for(auto role:infantryRoles) {
+            auto& trooper=f.troops[soldierIndex(role)];
+            if(robotInfantry(role)) {
+                trooper=infantryRobot(world,team,role,thigh);
+                measure(trooper.body);measure(trooper.barrel);
+            } else trooper=infantry(world,team,role);
+        }
         f.fieldTanks={fieldTank(world,team,Role::Tank),fieldTank(world,team,Role::Minelayer),
                       fieldTank(world,team,Role::Crawler)};
         for(const auto& craft:f.fieldTanks) {
@@ -873,6 +997,8 @@ void Models::build(WorldData& world) {
         f.jets=lift.moving;
         f.armor=heavyArmor(world,team);
         f.truck=hauler(world,team);
+        f.bunkerCab=bunkerCab(world,team);
+        measure(f.bunkerCab);
         f.cargo=load(world,team,0);
         f.mixed=load(world,team,.48f);
         f.rich=load(world,team,1);
@@ -928,8 +1054,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const auto& f=fleet[variant(u.team)];
     const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber;
     const bool ship=u.role==Role::Gunboat || u.role==Role::Corvette;
-    const bool industrial=u.role==Role::Harvester || u.role==Role::RepairTruck ||
-                          drone || u.role==Role::FlameTank || ship;
+    const bool industrial=u.role==Role::Harvester || u.role==Role::RepairTruck || u.role==Role::BunkerTruck ||
+                          drone || u.role==Role::FlameTank || ship || robotInfantry(u.role);
     const float wear=.4f*damageWear(u);
     const Vec4 tint{3,u.hurt,float(u.team),(industrial?2.f:0.f)+wear};
     const float clock=time+.19f*u.id;
@@ -1011,10 +1137,16 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         } else if (d.hull) emit(frame,f.armor,pose.parts[mech::Chest],tint);
         if(!transport && d.roof==2)
             emit(frame,f.array,pose.parts[mech::Chest]*T(mech::RackPivot)*ry(clock),tint);
-    } else if (u.role==Role::RepairTruck) {
+    } else if (u.role==Role::RepairTruck || u.role==Role::BunkerTruck) {
         const auto body=groundFrame(u.pos,u.baseYaw,arena);
         emit(frame,f.wheels,body,tint);
         axleSet(frame,f.tire,body,u.phase/1.25f,tint);
+        if(u.role==Role::BunkerTruck) {
+            emit(frame,f.bunkerCab,body,tint);
+            const auto& cell=outpost.structures[variant(u.team)][int(Structure::FieldBunker)];
+            emit(frame,cell.moving,body*T({0,2.71f,1.58f})*Mat4::scale({.79f,.84f,.61f}),tint);
+            return;
+        }
         emit(frame,f.repair.body,body,tint);
         const float pitch=u.servicing?.32f+.038f*std::sin(clock*3):.34f;
         const float yaw=u.servicing ? u.yaw : u.baseYaw+pi;
@@ -1060,7 +1192,9 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         const auto& soldier=f.troops[soldierIndex(u.role)];
         const float angle=u.phase*(2*pi/3.25f);
         const float stridePhase=gait*std::sin(angle);
-        const float sway=.075f*stridePhase;
+        const bool robot=robotInfantry(u.role);
+        const float stance=robot?.427f:.251f;
+        const float sway=(robot?.034f:.075f)*stridePhase;
         // Lower the hip at full extension. The straight supporting leg
         // stays planted while the opposite knee folds during the swing.
         const float extension=.49f*stridePhase;
@@ -1068,11 +1202,12 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         const Vec3 origin=u.pos-up*drop;
         const auto body=T(origin)*ry(-u.yaw)*rz(sway)*T(back*(.13f*u.recoil));
         emit(frame,soldier.body,body,tint);
+        if(robot) emit(frame,soldier.barrel,body*T(up*2.8f)*rx(u.pitch),tint);
         for (float side:sides) {
             const float bend=.07f+gait*std::max(0.f,side*std::cos(angle))*.81f;
-            const auto hip=T(origin)*ry(-u.baseYaw)*T({side*.251f,1.81f,0})*rx(side*extension+.39f*bend);
+            const auto hip=T(origin)*ry(-u.baseYaw)*T({side*stance,1.81f,0})*rx(side*extension+.39f*bend);
             emit(frame,soldier.moving,hip,tint);
-            emit(frame,f.boot,hip*T(-up*.9f)*rx(-bend),tint);
+            emit(frame,robot?f.robotBoot:f.boot,hip*T(-up*.9f)*rx(-bend),tint);
         }
     }
 }
@@ -1122,7 +1257,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         const auto& city=battle.city[lot.index];
         const auto center=plots[lot.index].center;
         if(!frustum.intersects(center,68.f)) continue;
-        const bool seen=battle.canSee(0,center);
+        const bool seen=battle.cityVisible(0,lot.index);
         int stage=seen?city.stage():city.knownStage;
         if(city.depot && stage!=3) {
             drawDepot(frame,world,battle,lot.index);
@@ -1298,7 +1433,8 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const Vec3 origin=transformPoint(draw.model,box.center());
         const float radius=length(box.extent());
         Rng rng(hash32(seed+uint32_t(i-first)));
-        const float impulse=site?1.55f:1.35f;
+        const bool bot=!site && robotInfantry(e.role);
+        const float impulse=site?1.55f:bot?.62f:1.35f;
         const float speed=impulse*rng.range(8.f,16.f)/(1.f+.12f*radius);
         const float angle=rng.range(0,2*pi);
         const Vec3 direction=normalize(Vec3{origin.x-e.from.x,0,origin.z-e.from.z}+
@@ -1318,10 +1454,19 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const float surface=groundHeight(battle.arena,pos);
         // Once the last bounce ends, each link rests on the local slope.
         // Dither its coverage during the last 1.55 s without moving it.
-        pos.y=std::max(pos.y,surface+.1f*radius);
         const float spin=motion*speed/(1.3f+radius*.24f);
-        draw.model=T(pos)*ry(spin*rng.range(-1,1))*rx(spin)*rz(spin*rng.range(-1,1))*
-                   T(-origin)*draw.model;
+        const auto rotation=ry(spin*rng.range(-1,1))*rx(spin)*rz(spin*rng.range(-1,1));
+        float height=.1f*radius;
+        if(bot) {
+            // Small weapons and limbs disappear into the pavement when the
+            // center of each piece is treated as its contact point.
+            const auto pose=rotation*draw.model;
+            const auto extent=box.extent();
+            height=.85f*(std::abs(pose.col[0].y)*extent.x+std::abs(pose.col[1].y)*extent.y+
+                         std::abs(pose.col[2].y)*extent.z);
+        }
+        pos.y=std::max(pos.y,surface+height);
+        draw.model=T(pos)*rotation*T(-origin)*draw.model;
         draw.params.y=.74f*(1-smoothstep(0.f,.24f,e.age))-fade;
         if(!site) draw.params.w+=.28f*smoothstep(.1f,.53f,e.age);
         if(fade>=.5f) draw.shadow=false;

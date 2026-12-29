@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "arena/district.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -17,13 +18,40 @@ void verifyMap(Arena arena,int players) {
         std::exit(EXIT_FAILURE);
     };
     if(players==2) {
-        int approaches=0, cityBlocks=0;
-        for(const auto& site:titan::coverFor(arena)) {
+        int approaches=0, cityBlocks=0, depots=0, towers=0, eastWest=0, northSouth=0;
+        const auto& lots=titan::coverFor(arena);
+        for(int i=0;i<citySiteCount;++i) {
+            const auto& site=lots[i];
             check(!titan::touchesRoad(arena,site.center,site.half),"cover overlaps a paved route");
             for(float x=-site.half.x;x<=site.half.x;x+=1.f)
                 for(float z=-site.half.z;z<=site.half.z;z+=1.f)
                     check(surfaceAt(arena,site.center+Vec3{x,0,z})!=Surface::Road,"covered asphalt");
-            if(site.kind==titan::CoverKind::Tenement) ++cityBlocks;
+            if(site.kind==titan::CoverKind::Tenement) {
+                ++cityBlocks;
+                const auto shape=titan::cityForm(arena,site);
+                for(float x:{-site.half.x,site.half.x}) for(float z:{-site.half.z,site.half.z}) {
+                    const auto corner=site.center+Vec3{x,0,z};
+                    check(std::abs(titan::groundHeight(arena,corner)-titan::groundHeight(arena,site.center))<.6f,
+                          "hillside cuts into street-level facade");
+                }
+                if(b.city[i].depot) {
+                    ++depots;
+                    check(shape==titan::CityForm::Compact,"service post in a tower or housing row");
+                }
+                if(shape==titan::CityForm::Tower) ++towers;
+                if(shape==titan::CityForm::Row) {
+                    if(site.half.x>site.half.z) ++eastWest;
+                    else ++northSouth;
+                }
+                for(int j=0;j<citySiteCount;++j) if(i!=j) {
+                    const auto gap=site.center-lots[j].center;
+                    const auto span=site.half+lots[j].half;
+                    check(std::abs(gap.x)>=span.x+15 || std::abs(gap.z)>=span.z+15,"blocked city alley");
+                }
+                const auto damaged=titan::damagedPlot(arena,site,1,false);
+                const auto ruin=titan::damagedPlot(arena,site,2,false);
+                check(site.half.y>damaged.half.y && damaged.half.y>ruin.half.y,"missing roof damage stage");
+            }
             if(site.kind==titan::CoverKind::WestApproach) {
                 ++approaches;
                 const auto gap=site.center+Vec3{34,0,0};
@@ -32,6 +60,7 @@ void verifyMap(Arena arena,int players) {
             }
         }
         check(approaches>0 && cityBlocks>=12,"missing ruined district");
+        check(depots==2 && towers>=2 && eastWest>=2 && northSouth>=2,"missing city variety");
     }
     check(b.settings.players==players,"wrong number of players");
     check(int(b.units.size())==5*players,"incomplete starting force");

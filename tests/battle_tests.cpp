@@ -90,6 +90,7 @@ void openings(Arena arena) {
     check(b.credits[0]>1400 && b.credits[1]>1400,"both harvesters deliver");
     valid(b);
     idle(b,arena);
+    b.settings.victory=VictoryRule::Headquarters;
     std::erase_if(b.units,[](const Unit& u){return u.team==1;});
     std::vector<int> attackers;
     for (const auto& u:b.units) if (isVehicle(u.role)) attackers.push_back(u.id);
@@ -105,7 +106,10 @@ void openings(Arena arena) {
     std::printf("  Idle: %.1f s winner %d, survivors %d / %d\n",b.time,b.winner,b.count(0),b.count(1));
     check(b.time>60 && b.winner==1,"unopposed AI destroys HQ after preparation");
     valid(b);
-    b.reset(arena);
+    // Both sides use the full production and naval strategy.
+    auto options=preset(2);
+    options.difficulty.fill(Difficulty::Hard);
+    b.reset(arena,options);
     b.autoplay[0]=true;
     bool sailed[2]{};
     for (int i=0;i<1500*tickRate && b.winner<0;++i) {
@@ -121,12 +125,16 @@ void openings(Arena arena) {
 }
 void construction() {
     constexpr int health[]={13000,3600,5400,3200,6200,2500,2600,3500,4900,3800,4600,7100,3500,
-                            1350,1750,1500,1450,1800};
+                            1350,1750,1500,1450,1800,4200,2600};
     static_assert(std::size(health)==int(Structure::Count));
     for (int i=0;i<int(Structure::Count);++i) {
         Battle b;
         idle(b);
         const auto type=Structure(i);
+        if(type==Structure::FieldBunker) {
+            check(b.canBuild(type,b.bases[0]+Vec3{30,0,0})!=nullptr,"field bunkers require a truck");
+            continue;
+        }
         if(b.techIssue(type)) complete(b,Structure::Radar);
         if(b.techIssue(type)) complete(b,Structure::Tech);
         b.credits[0]=1400;
@@ -149,6 +157,7 @@ void construction() {
             check(b.units.front().hp==b.units.front().maxHp,"repair pad restores armor");
         }
         if (type==Structure::HQ) {
+            b.settings.victory=VictoryRule::Headquarters;
             b.buildings[0].incoming=b.buildings[0].maxHp;
             b.step();
             check(b.winner<0 && b.bases[0]==b.building(id)->pos,"reserve HQ takes command");
@@ -334,10 +343,11 @@ void production() {
               vehicle.planName=="Trial" && vehicle.kit==bp.kit && vehicle.maxHp==bp.hp &&
               vehicle.range==bp.range && vehicle.speed==bp.speed,"delivered vehicle matches blueprint");
     }
-    for (auto role:{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Harvester,Role::Gunboat,Role::Helicopter}) {
+    for (auto role:{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::GunnerBot,
+                    Role::FlameBot,Role::LaserBot,Role::Harvester,Role::Gunboat,Role::Helicopter}) {
         idle(b);
         const auto type=producer(role);
-        if (type!=Structure::Refinery) {
+        if (type!=Structure::Factory) {
             check(!b.produce(role),"producer required");
             check(construct(b,type)>0,"producer placement");
             run(b,int(spec(type).buildTime));
@@ -358,8 +368,10 @@ void production() {
     check(construct(b,Structure::Barracks)>0,"barracks placement");
     run(b,7);
     b.credits[0]=3000;
-    for (int i=0;i<60;++i) check(b.produce(Role::Rifleman),"uncapped queue");
-    run(b,180);
+    for (int batch=0;batch<2;++batch) {
+        for(int i=0;i<30;++i) check(b.produce(Role::Rifleman),"train another platoon");
+        run(b,90);
+    }
     check(b.count(0)>=60 && b.queue[0].empty(),"uncapped army");
     valid(b);
 }
@@ -552,6 +564,7 @@ void resources() {
 void recovery() {
     Battle b;
     idle(b);
+    b.settings.difficulty[0]=Difficulty::Hard;
     for (auto& site:b.buildings) if (!site.team && site.type==Structure::Power) site.incoming=site.hp;
     b.step();
     b.autoplay[0]=true;
@@ -702,7 +715,8 @@ void airDefense() {
         if(isVehicle(role) && allowed)
             check(b.effects.size()==4 && drone.hp==foe.hp-124,"only the roof salvo fires at a drone");
     };
-    for(auto role:{Role::Rifleman,Role::FlameTank,Role::Gunboat,Role::Strider,Role::Artillery})
+    for(auto role:{Role::Rifleman,Role::GunnerBot,Role::FlameBot,Role::LaserBot,
+                   Role::FlameTank,Role::Gunboat,Role::Strider,Role::Artillery})
         duel(role,{},false,Fx::Bullet);
     for(auto role:{Role::Rocketeer,Role::Brawler,Role::Marksman,Role::Flanker})
         duel(role,{},true,Fx::Rocket);

@@ -2,6 +2,7 @@
 #include "audio.hpp"
 #include <array>
 #include <cstdint>
+#include <iosfwd>
 #include <vector>
 
 namespace tc::sound {
@@ -12,6 +13,13 @@ struct Voice {
     float left{}, right{}, pitch{}, low{};
     unsigned frame{}, length{}, seed{};
     float sample();
+};
+
+struct RadioBank {
+    // Consecutive mono clips at half the output rate, indexed by Line.
+    std::array<unsigned,unsigned(Line::Count)+1> offsets{};
+    std::vector<std::int16_t> pcm;
+    static RadioBank read(std::istream& file);
 };
 
 struct Mixer {
@@ -26,7 +34,17 @@ struct Mixer {
     float fade{};
     bool onTitle{};
 
+    RadioBank bank;
+    float speech=.85f;
+    struct {
+        Line current=Line::Count, pending=Line::Count;
+        unsigned frame{}, gap{};
+        float duck{};
+    } radio;
+
     bool play(Cue cue,float pan,float volume,std::uint64_t now);
+    bool say(Line line,bool order,std::uint64_t now);
+    bool mixRadio(float* stereo,unsigned frames);
     bool mix(float* stereo,unsigned frames);
     void disconnect(std::uint64_t now);
     void mute(bool value);

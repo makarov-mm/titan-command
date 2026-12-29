@@ -54,6 +54,57 @@ Vec3 clearLane(const Battle& b) {
     check(false,"open lane");
     return {};
 }
+void garrisonOrders(Client& c) {
+    start(c);
+    auto& b=c.battle;
+    const auto& lots=titan::coverFor(b.arena);
+    int i=0;
+    while(i<citySiteCount && (!b.seats(cityTargetBase+i) || std::abs(lots[i].center.z)>350 ||
+          std::abs(lots[i].center.x)>310)) ++i;
+    check(i<citySiteCount,"central civilian lot");
+    const auto& box=lots[i];
+    const auto door=onGround(b.arena,box.center+Vec3{box.half.x+6,0,0});
+    b.units={make(Role::Engineer,601,door)};
+    b.updateSight();
+    c.camera.center(door);
+    c.selected={601};
+    const auto roof=c.camera.screen(box.center);
+    c.pointer(roof);
+    check(!c.attackCursor() && c.entryTarget(c.aim(roof,false))==cityTargetBase+i,"infantry entry cursor");
+    click(c,roof,1);
+    c.tick();
+    check(c.selected.empty() && b.occupants(cityTargetBase+i)==1,"right-click garrisons a civilian house");
+    click(c,roof);
+    check(c.selectedBuilding==cityTargetBase+i,"select occupied house");
+    action(c,Disembark);
+    check(c.selected==std::vector<int>{601} && b.find(601),"evacuate button selects the survivors");
+    click(c,roof,1);
+    c.tick();
+    click(c,roof);
+    const auto dest=clearLane(b);
+    c.camera.center(dest);
+    click(c,c.camera.screen(dest),1);
+    check(b.garrisons.empty() && b.find(601) && !b.find(601)->path.empty(),"right-click orders an exit and move");
+    start(c);
+    const auto p=clearLane(b);
+    b.units={make(Role::BunkerTruck,603,p)};
+    b.updateSight();
+    c.camera.center(p);
+    c.selected={603};
+    c.key('J',false,false);
+    const auto* bunker=b.building(c.selectedBuilding);
+    check(bunker && bunker->type==Structure::FieldBunker && b.units.empty(),"J deploys a one-way bunker");
+    b.units={make(Role::GunnerBot,604,p+Vec3{0,0,-10})};
+    c.selected={604};
+    c.selectedBuilding=-1;
+    const auto screen=c.camera.screen(p+Vec3{0,3,0});
+    click(c,screen,1);
+    c.tick();
+    check(b.occupants(bunker->id)==1,"robot infantry boards bunker");
+    click(c,screen);
+    c.key('U',false,false);
+    check(c.selected==std::vector<int>{604} && b.garrisons.empty(),"U evacuates a selected bunker");
+}
 void mines(Client& c) {
     start(c);
     auto& b=c.battle;
@@ -88,10 +139,10 @@ void mines(Client& c) {
     c.selected={601};
     action(c,MineDrop);
     check(b.mines.size()==3 && b.mines.back().source==601,"context button lays a mine after reload");
-    action(c,Category+int(Tab::Units));
-    for(auto role:{Role::Tank,Role::Medic,Role::Heavy,Role::Minelayer,Role::Crawler}) {
-        const int id=Card+int(role);
-        check(c.action(button(c,id))==id,"new production card hit target");
+    for(auto tab:{Tab::Vehicles,Tab::Infantry,Tab::Air,Tab::Naval}) {
+        action(c,Category+int(tab));
+        for(int i=0;i<cardCount(tab);++i)
+            check(c.action(button(c,Card+i))==Card+i,"new production card hit target");
     }
 }
 void deploy(Client& c,bool keyboard) {
@@ -139,7 +190,7 @@ void medics(Client& c) {
     start(c);
     auto& b=c.battle;
     const auto p=clearLane(b);
-    b.units={make(Role::Medic,601,p),make(Role::Heavy,602,p-Vec3{0,0,24}),
+    b.units={make(Role::Medic,601,p),make(Role::Rocketeer,602,p-Vec3{0,0,24}),
              make(Role::Tank,603,p-Vec3{0,0,42})};
     b.units[1].hp-=96.f;
     b.units[2].hp-=120.f;
@@ -161,6 +212,14 @@ void medics(Client& c) {
     check(c.support(c.aim(point(603),false))==Client::Support::None,"medic ignores vehicle damage");
     click(c,point(603),1);
     check(b.find(601)->repairId<0 && !b.find(601)->path.empty(),"vehicle click issues movement");
+    b.units={make(Role::Medic,601,p),make(Role::FlameBot,602,p-Vec3{0,0,24}),
+             make(Role::Engineer,603,p-Vec3{0,0,42})};
+    b.units[1].hp-=80.f;
+    check(c.support(c.aim(point(602),false))==Client::Support::None,"medic ignores a damaged robot");
+    action(c,RepairTool);
+    click(c,point(602));
+    check(!c.tool && b.find(603)->repairId==602 && b.find(601)->repairId<0,
+          "repair wrench dispatches an engineer to robot infantry");
 }
 void walls(Client& c) {
     start(c);
@@ -219,6 +278,7 @@ int main() {
     for(Vec2 size:{Vec2{960,540},Vec2{1920,1080},Vec2{3440,1440}}) {
         c.camera.resize(size.x,size.y);
         mines(c);
+        garrisonOrders(c);
         deploy(c,true);
         deploy(c,false);
         medics(c);

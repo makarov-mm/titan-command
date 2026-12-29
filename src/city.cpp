@@ -35,7 +35,7 @@ int Battle::cityAt(Vec3 point) const {
     for(int i=0;i<citySiteCount;++i) {
         const auto& c=city[i];
         const auto& box=plots[i];
-        if((c.bridge ? !c.open : c.hp>0) && wallDistance(point,box)<=.5f && canSee(0,box.center)) return i;
+        if((c.bridge ? !c.open : c.hp>0) && wallDistance(point,box)<=.5f && cityVisible(0,i)) return i;
     }
     return -1;
 }
@@ -62,8 +62,11 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
     if(index<0 || index>=citySiteCount || winner>=0) return false;
     const auto& c=city[index];
     const auto& box=titan::coverFor(arena)[index];
-    if(!canSee(0,box.center)) return false;
-    if(!c.bridge) return attack(ids,cityTargetBase+index);
+    if(!cityVisible(0,index)) return false;
+    if(!c.bridge) {
+        if(!c.depot && (c.owner<0 || c.owner==0)) return enter(ids,cityTargetBase+index);
+        return attack(ids,cityTargetBase+index);
+    }
     if(c.open) return false;
     Unit* worker=nullptr;
     auto best=std::numeric_limits<float>::max();
@@ -117,6 +120,7 @@ void Battle::updateCity() {
     for(int i=0;i<citySiteCount;++i) {
         auto& site=city[i];
         if(site.incoming<=0) continue;
+        site.lastThreat=ticks;
         const auto old=site.stage();
         site.hp=std::max(0.f,site.hp-site.incoming);
         site.incoming=0;
@@ -126,7 +130,7 @@ void Battle::updateCity() {
         const auto base=onGround(arena,plot.center);
         const float height=std::max(4.f,plot.half.y*2-base.y);
         // Keep collateral damage audible and visible only inside allied sight.
-        if(canSee(0,plot.center)) {
+        if(cityVisible(0,i)) {
             const Vec3 origin=base+Vec3{0,height*(.76f-.19f*stage),0};
             Effect blast{Fx::Explosion,base,origin,0,0,stage==3?4.2f:3.f};
             blast.phase=float(stage);
@@ -178,10 +182,14 @@ void Battle::updateCity() {
         east.contested=west.contested;
         east.progress=west.progress;
     }
-    if(changed) buildGraph();
+    if(changed) {
+        buildGraph();
+        for(int i=0;i<citySiteCount;++i)
+            if(city[i].hp<=0 && occupants(cityTargetBase+i)) releaseCrew(cityTargetBase+i,plots[i],true);
+    }
     for(int i=0;i<citySiteCount;++i) {
         auto& site=city[i];
-        if(site.knownStage!=site.stage() && canSee(0,plots[i].center)) site.knownStage=site.stage();
+        if(site.knownStage!=site.stage() && cityVisible(0,i)) site.knownStage=site.stage();
     }
 }
 } // namespace tc

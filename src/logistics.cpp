@@ -56,6 +56,8 @@ void Battle::launchHarvesters() {
         deploy(Role::Harvester,site.team,exit);
         dispatchToRally(site,units.back());
         site.harvesterPending=false;
+        site.rallySet=site.rallyBlocked=false;
+        site.rally={};
     }
 }
 
@@ -201,13 +203,14 @@ void Battle::gather(Unit& u) {
 bool canService(const Unit& helper,const Unit& target) {
     return isHelper(helper) && helper.id!=target.id && helper.team==target.team &&
         target.hp>0 && target.hp<target.maxHp && mobility(target)!=Mobility::Air &&
-        (helper.role==Role::Medic)==infantry(target.role);
+        (helper.role==Role::Medic)==humanInfantry(target.role);
 }
 
 bool Battle::repair(const std::vector<int>& ids,int id) {
     if (winner>=0) return false;
     const auto* b=building(id);
     const auto* v=find(id);
+    if(b && b->team && occupants(id)) return false;
     if (b && (b->progress<1 || (allied(0,b->team) && (b->team!=0 || b->hp>=b->maxHp)))) return false;
     bool accepted=false;
     for (auto& u:units) {
@@ -247,7 +250,7 @@ void Battle::assist(Unit& u) {
     if (u.repairId<0) return;
     auto* v=find(u.repairId);
     auto* b=building(u.repairId);
-    if (b ? (b->team!=u.team)!=u.capturing || (u.capturing && allied(b->team,u.team)) || (!u.capturing && b->hp>=b->maxHp) :
+    if (b ? (b->team!=u.team)!=u.capturing || (u.capturing && (allied(b->team,u.team) || occupants(b->id))) || (!u.capturing && b->hp>=b->maxHp) :
              !v || !canService(u,*v)) {
         u.path.clear();
         u.repairId=-1;
@@ -318,10 +321,11 @@ bool Battle::finishService(Unit& u) {
     if (!b || (b->team!=u.team)!=u.capturing || (u.capturing && allied(b->team,u.team))) return false;
     auto& site=buildings[b-buildings.data()];
     if (u.capturing) {
+        // Transferred orders retain their original owner and progress.
+        retireLine(site);
         site.team=u.team;
         site.rallySet=site.rallyBlocked=false;
         site.rally={};
-        site.queue.clear();
         site.harvesterPending=false;
         site.disabled=site.repairing=false;
         site.target=-1;
@@ -506,6 +510,6 @@ void Battle::updateRefit(Unit& u) {
     u.elevation=bp.kit.secondary?.7f:0;
     u.refitPaid=0;
     cancelRefit(u);
-    effects.push_back({Fx::Refit,u.pos,centerOfUnit(u),u.team,0,.8f});
+    effects.push_back({Fx::Refit,u.pos,centerOfUnit(u),u.team,0,.8f,u.role,Structure::Count,u.design});
 }
 } // namespace tc

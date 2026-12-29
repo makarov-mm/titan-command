@@ -14,10 +14,26 @@ void click(Client& c,Vec2 point,int button=0,bool shift=false,bool ctrl=false) {
     c.press(button,shift,ctrl);
     c.release(button,shift);
 }
+// The tests use the real input dispatcher with audio output muted. Start
+// each check with an idle channel to distinguish silence from throttling.
+void resetRadio(Client& c) {
+    c.clock+=3.f;
+    c.radio={};
+}
 Vec2 buttonCenter(Client& c,int id) {
     LayoutUI layout(c);
     auto r=layout.px(layout.box(id));
     return {r.x+r.w/2,r.y+r.h/2};
+}
+const Building* busyBuilding(const Client& c) {
+    for(const auto& site:c.battle.buildings) if(!site.team && !site.queue.empty()) return &site;
+    return nullptr;
+}
+Vec2 unitButton(Client& c,Role role) {
+    const auto roles=tabRoles(c.tab);
+    const auto it=std::find(roles.begin(),roles.end(),role);
+    require(it!=roles.end(),"unit is listed in the active tab");
+    return buttonCenter(c,Card+int(it-roles.begin()));
 }
 Vec3 distantOre(const Battle& b) {
     return std::max_element(b.fields.begin(),b.fields.end(),[&](const auto& a,const auto& z) {
@@ -38,6 +54,40 @@ void yard(Client& c,Arena map=Arena::Pier) {
     c.reset(map);
     BattleFixture::develop(c.battle);
     c.selectAll();
+}
+void deploymentRadio(Client& c) {
+    for(Role role:{Role::Crawler,Role::BunkerTruck}) {
+        c.reset(Arena::Pier);
+        auto& b=c.battle;
+        auto& truck=b.units.front();
+        const int id=truck.id;
+        truck.role=role;
+        truck.design=spec(role).design;
+        c.selected={id};
+        for(float x=-300;x<300 && b.deployIssue(id);x+=30)
+            for(float z=-300;z<300 && b.deployIssue(id);z+=30) {
+                truck.pos=onGround(b.arena,{x+1,0,z-2});
+                b.updateSight();
+            }
+        require(!b.deployIssue(id),"deployment site for radio test");
+        resetRadio(c);
+        c.key('J',false,false);
+        require(!b.find(id) && c.radio.last()==(role==Role::Crawler?Line::CrewBase:Line::CrewBunker),
+                "conversion acknowledges the original truck after it leaves the unit list");
+    }
+    c.reset(Arena::Pier);
+    auto& layer=c.battle.units.front();
+    layer.role=Role::Minelayer;
+    c.selected={layer.id};
+    resetRadio(c);
+    c.key('N',false,false);
+    require(c.radio.last()==Line::CrewMine,"mine placement confirmed");
+    resetRadio(c);
+    c.key('N',false,false);
+    require(c.radio.last()==Line::Count,"reloading minelayer cannot confirm a second placement");
+    c.key(VK_TAB,false,false);
+    c.key('G',false,false);
+    require(c.battle.autoplay[0] && c.radio.last()==Line::Count,"observing the AI does not trigger replies");
 }
 void specialistControls(Client& c) {
     c.reset(Arena::Pier);
@@ -64,19 +114,33 @@ void specialistControls(Client& c) {
     require(c.selected.size()==3,"automatic carrier excluded from army selection");
     b.units.resize(3);
     c.selected={soldier};
+    resetRadio(c);
     click(c,c.camera.screen(centerOfUnit(apc)),1);
     require(b.find(soldier)->boarding==truck,"RMB sends infantry to transport");
+    require(c.radio.last()==Line::InfBoard,"boarding order comes from the passenger");
     for(int i=0;i<60 && b.find(soldier);++i)c.stepWorld();
     require(!b.find(soldier) && passengerCount(*b.find(truck))==1,"passenger leaves world");
     c.selected={truck};
     require(c.action(buttonCenter(c,Disembark))==Disembark,"contextual unload button");
+    resetRadio(c);
     c.key('U',false,false);
     require(b.find(soldier) && !passengerCount(*b.find(truck)),"unload shortcut");
+    require(c.radio.last()==Line::CrewOut,"unloading order comes from the transport");
+    b.units.front().role=Role::Dropship;
+    b.units.front().passengers.push_back(b.units.back());
+    b.units.pop_back();
+    resetRadio(c);
+    c.key('U',false,false);
+    require(b.find(soldier) && c.radio.last()==Line::AirLanding,"Dropship pilot confirms landing");
     c.selected={tank};
+    resetRadio(c);
     click(c,buttonCenter(c,SiegeMode));
     require(b.find(tank)->deploying,"contextual deploy action");
+    require(c.radio.last()==Line::CrewDeploy,"Bastion acknowledges deployment");
+    resetRadio(c);
     c.key('R',false,false);
     require(!b.find(tank)->deploying,"pack shortcut");
+    require(c.radio.last()==Line::CrewPack,"Bastion acknowledges packing");
     b.units[0].role=Role::Submarine;
     b.units[0].team=1;
     b.updateSight();
@@ -84,6 +148,9 @@ void specialistControls(Client& c) {
     require(c.hit(contact,-1)!=truck,"submarine hidden from mouse");
     b.units[0].revealedUntil=b.ticks+150;
     require(c.hit(contact,-1)==truck,"submarine target after firing");
+    resetRadio(c);
+    c.speak(b.units[0],Call::Select);
+    require(c.radio.last()==Line::Count,"visible hostiles cannot speak for the player");
 }
 void groundHistory(Client& c) {
     yard(c);
@@ -249,8 +316,8 @@ void checkControls(Client& c,Arena map) {
     c.camera.center(units[7].pos);
     click(c,at(7),1);
     require(units[0].focus==units[7].id,"focus a rival");
-    click(c,buttonCenter(c,Category+2));
-    click(c,buttonCenter(c,Card+1));
+    click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+    click(c,unitButton(c,Role::Flanker));
     require(c.battle.queue[0].size()==1 && c.battle.queue[0][0]==Role::Flanker,"foundry card");
     c.key(VK_SPACE,false,false);
     c.key(VK_F1,false,false);
@@ -314,11 +381,22 @@ void harvesterRectangles(Client& c) {
     box(-8,-68);
     require(c.selected==trucks,"all harvester drives selected despite enemy tank and friendly Carrier");
     c.key('8',true,false);
+    resetRadio(c);
     box(-68,64);
-    require(c.selected==fighters,"combat takes priority in a mixed rectangle");
+    const std::vector<int> squad{307,308,309,310};
+    require(c.selected==squad,"mixed rectangle includes the Medic and Engineer but no trucks");
+    require(c.radio.last()!=Line::Count,"a mixed selection answers");
+    resetRadio(c);
+    c.key('7',true,false);
+    require(c.radio.last()==Line::Count,"saving a group does not reselect it");
+    c.selected.clear();
+    c.key('7',false,false);
+    require(c.selected==squad,"an infantry escort stays in a saved combat group");
+    require(c.radio.last()!=Line::Count,"recalling the group gets a reply");
     box(-68,-8,true);
     c.key('8',false,true);
-    require(c.selected==fighters,"Shift rectangle and group recall cannot add trucks to combat");
+    require(c.selected==squad,"Shift rectangle and group recall cannot add trucks to combat");
+    box(33,64);
     box(0,27,true);
     require(c.selected==std::vector<int>{309,310,307,308},"Shift adds an intentional support escort");
     box(0,27);
@@ -391,6 +469,8 @@ void matchSetup(Client& c) {
         click(c,center);
     };
     choose(SetupGame);
+    require(c.setup.victory==VictoryRule::AllBases,"default skirmish requires all bases");
+    choose(VictoryHQ);
     choose(Fewer);
     require(c.setup.players==2,"minimum of two players");
     choose(TeamChoice+2);
@@ -419,7 +499,8 @@ void matchSetup(Client& c) {
     c.key(VK_RETURN,false,false);
     auto& b=c.battle;
     require(c.staging && c.panel==Panel::None && b.arena==Arena(2) && b.settings.players==4 &&
-        b.allied(0,2) && b.allied(1,3) && b.color(0)==7,"apply match settings");
+        b.allied(0,2) && b.allied(1,3) && b.color(0)==7 &&
+        b.settings.victory==VictoryRule::Headquarters,"apply match settings and preserve victory rule across presets");
     for(int slot:{2,3}) {
         const bool enemy=slot==3;
         c.pointer(c.mini(b.bases[slot]));
@@ -437,11 +518,19 @@ void matchSetup(Client& c) {
     }
     c.key(VK_F2,false,false);
     choose(Preset);
+    choose(VictoryBases);
+    require(c.setup.victory==VictoryRule::AllBases,"change victory rule");
     choose(CancelMatch);
-    require(c.playing() && b.settings.players==4,"discard skirmish edits");
+    require(c.playing() && b.settings.players==4 && b.settings.victory==VictoryRule::Headquarters,
+            "discard skirmish edits");
     c.key(VK_ESCAPE,false,false);
     choose(Restart);
-    require(c.staging && b.settings.players==4 && b.allied(0,2) && b.color(0)==7,"restart preserves settings");
+    require(c.staging && b.settings.players==4 && b.allied(0,2) && b.color(0)==7 &&
+            b.settings.victory==VictoryRule::Headquarters,"restart preserves settings");
+    choose(SetupGame);
+    choose(VictoryBases);
+    choose(StartMatch);
+    require(c.staging && b.settings.victory==VictoryRule::AllBases,"deploy with all bases");
     auto imported=preset(4,2);
     imported.colors={2,3,6,0,4,5,6,7};
     c.reset(Arena::Pier,false,imported);
@@ -468,8 +557,8 @@ void buildingTools(Client& c) {
     c.key(VK_ESCAPE,false,false);
     require(!c.tool,"escape cancels wrench");
     command(RepairTool);
-    click(c,buttonCenter(c,Category+2));
-    require(!c.tool && c.tab==Tab::Units,"toolbar click puts wrench away");
+    click(c,buttonCenter(c,Category+int(Tab::Air)));
+    require(!c.tool && c.tab==Tab::Air,"toolbar click puts wrench away");
     command(RepairTool);
     click(c,point,1);
     require(!c.tool,"right click cancels wrench");
@@ -505,35 +594,62 @@ void shopping(Client& c) {
     yard(c);
     auto& b=c.battle;
     const auto a=Role::Brawler,z=Role::Flanker;
-    click(c,buttonCenter(c,Category+int(Tab::Units)));
-    auto buy=[&](Role r,bool shift,bool ctrl){click(c,buttonCenter(c,Card+int(r)),0,shift,ctrl);};
+    click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+    auto buy=[&](Role role,int button=0,bool ctrl=false){click(c,unitButton(c,role),button,false,ctrl);};
     const int initial=b.credits[0];
-    buy(a,true,false);
-    buy(z,true,false);
-    buy(a,false,false);
+    buy(a,0,true);
+    buy(z,0,true);
+    buy(a);
     require(b.pending(a)==6 && b.pending(z)==5 && b.queue[0].size()==11,"mixed five-unit batches");
-    buy(z,false,true);
-    require(b.pending(a)==6 && b.pending(z)==4 && c.busyBuilding()->queue.back().role==a,
-            "Ctrl cancels a matching job within a mixed queue");
-    buy(a,true,true);
-    require(b.pending(a)==1 && b.pending(z)==4 && c.busyBuilding()->queue.front().role==a,
-            "Ctrl+Shift removes the newest five matching jobs");
-    buy(a,true,true);
-    buy(z,true,true);
-    require(b.queue[0].empty() && b.credits[0]==initial,"batch cancellation refunds");
+    buy(z,1);
+    require(b.pending(a)==6 && b.pending(z)==4 && busyBuilding(c)->queue.back().role==a,
+            "right-click cancels a matching job within a mixed queue");
+    buy(a,1,true);
+    require(b.pending(a)==1 && b.pending(z)==4 && busyBuilding(c)->queue.front().role==a,
+            "Ctrl + right-click removes the newest five matching jobs");
+    buy(a,1,true);
+    buy(z,1,true);
+    buy(z,1,true);
+    require(b.queue[0].empty() && b.credits[0]==initial,"cancellation stops at zero without extra refunds");
     c.profile.plans={{"First",{1,0,1,0,0}},{"Second",{1,0,1,0,0}}};
     click(c,buttonCenter(c,Category+int(Tab::Designs)));
-    auto order=[&](int i,bool shift,bool ctrl) {
-        LayoutUI ui(c);
-        auto box=ui.px(ui.planBox(i));
-        click(c,{box.x+box.w/2,box.y+box.h/2},0,shift,ctrl);
+    auto order=[&](int i,int button=0,bool ctrl=false) {
+        click(c,buttonCenter(c,Card+i),button,false,ctrl);
     };
-    order(0,true,false); order(1,false,false); order(0,false,true);
+    order(0,0,true); order(1); order(0,1);
     const auto& d=c.profile.plans.front().design;
     require(b.pending(Role::Custom,d,"First")==4 && b.pending(Role::Custom,d,"Second")==1,
             "identical parts retain distinct named order counters");
-    order(1,true,true); order(0,true,true);
-    require(b.credits[0]==initial && !c.busyBuilding(),"design refund");
+    order(1,1,true); order(0,1,true);
+    require(b.credits[0]==initial && !busyBuilding(c),"design refund");
+
+    b.credits[0]=30000;
+    click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+    for(int i=0;i<9;++i) buy(a,0,true);
+    buy(z); buy(z); buy(z);
+    buy(Role::Harvester,0,true);
+    require(b.pending(a)==45 && b.pending(z)==3 && b.pending(Role::Harvester)==2,
+            "a mixed tab at 48 accepts just two more jobs");
+    const int balance=b.credits[0];
+    c.key('Z',false,false);
+    buy(z,0,true);
+    require(b.credits[0]==balance && b.orderCount(a)==50 && c.notice=="Order limit reached",
+            "the tab cap also applies to shortcuts without charging extra");
+    click(c,buttonCenter(c,Category+int(Tab::Designs)));
+    for(int i=0;i<11;++i) order(i%2,0,true);
+    require(b.pending(Role::Custom,d,"First")==25 && b.pending(Role::Custom,d,"Second")==25,
+            "designs share their own 50 slots even on the same production line");
+    c.profile.plans[0].name="Edited";
+    order(2,1,true);
+    order(2);
+    require(b.pending(Role::Custom,d,"First")==20 && b.pending(Role::Custom,d,"Second")==25,
+            "a retired design still supports refunds but cannot be ordered");
+    c.profile.plans[0].name="First";
+    click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+    buy(Role::Harvester,1,true);
+    buy(a,0,true);
+    require(b.pending(Role::Harvester)==0 && b.pending(a)==47 && b.pending(z)==3,
+            "releasing two slots cannot disturb the other jobs");
     c.profile.plans.clear();
 }
 void garageOrders(Client& c) {
@@ -576,9 +692,12 @@ void garageOrders(Client& c) {
         auto box=ui.px(ui.planBox(i));
         click(c,{box.x+.5f*box.w,box.y+.5f*box.h});
     };
+    resetRadio(c);
     order(1);
     require(u.refitPad<0 && c.refitTarget()==&u,"incompatible blueprint stays locked");
+    require(c.radio.last()==Line::Count,"no acknowledgement for an incompatible refit");
     order(0);
+    require(c.radio.last()==Line::CrewFix || c.radio.last()==Line::BotRefit,"refit acknowledgement");
     require(u.refitPad==pad.id && u.refitName=="Refit test" && !c.refitTarget() && b.queue[0].empty(),
             "choose compatible plan without buying a new vehicle");
     c.profile.plans.clear();
@@ -610,10 +729,41 @@ void urbanOrders(Client& c) {
     };
     const auto block=point(home);
     c.pointer(block);
-    require(c.attackCursor(),"cursor targets destructible building");
+    require(!c.attackCursor(),"a neutral facade does not suggest an automatic attack");
     click(c,block,1);
-    require(u.focus==cityTargetBase+home,"direct city attack");
+    require(u.focus<0 && !u.path.empty() && c.markerTeam==0,"tank moves past a neutral house");
+    c.key('T',false,false);
+    require(c.attackCursor(),"explicit demolition cursor");
+    click(c,block);
+    require(u.focus==cityTargetBase+home,"T demolishes an empty house");
     b.stop(c.selected);
+    click(c,block,1,true);
+    require(u.focus==cityTargetBase+home,"Shift and right-click demolish an empty house");
+    b.stop(c.selected);
+    b.city[home].owner=1;
+    require(c.attackCursor(),"hostile garrison is a regular target");
+    click(c,block,1);
+    require(u.focus==cityTargetBase+home,"normal click attacks a hostile garrison");
+    b.stop(c.selected);
+    b.city[home].owner=0;
+    auto& foot=b.units[2];
+    c.selected={u.id,foot.id};
+    const int shelter=cityTargetBase+home;
+    b.garrisons[shelter].resize(1);
+    resetRadio(c);
+    click(c,c.mini(lots[home].center),1);
+    require(!u.path.empty() && !foot.path.empty() && foot.boarding<0,
+            "a minimap order near an occupied house moves the entire group");
+    require(c.radio.last()!=Line::Count && c.radio.last()!=Line::InfDoor,"minimap move uses a movement reply");
+    b.stop(c.selected);
+    b.garrisons[shelter].resize(b.seats(shelter));
+    click(c,c.mini(lots[home].center),1);
+    require(!u.path.empty() && !foot.path.empty() && foot.boarding<0,
+            "a full house cannot intercept a minimap move");
+    b.stop(c.selected);
+    b.garrisons.erase(shelter);
+    b.city[home].owner=-1;
+    c.selected={u.id};
     const auto depot=point(yard);
     c.pointer(depot);
     require(!c.attackCursor(),"capture has priority over demolition");
@@ -626,8 +776,10 @@ void urbanOrders(Client& c) {
     b.stop(c.selected);
     u.role=Role::Engineer;u.range=0;
     const auto crossing=point(ramp);
+    resetRadio(c);
     click(c,crossing,1);
     require(u.crossing==ramp,"order a bridge rebuild");
+    require(c.radio.last()==Line::TechBridge,"engineer acknowledges bridge work");
     b.autoplay={};
     u.pos=lots[ramp].center+Vec3{0,0,lots[ramp].half.z+4.f};
     u.path.clear();
@@ -636,6 +788,58 @@ void urbanOrders(Client& c) {
     b.units.front().pos=lots[yard].center+Vec3{16,0,0};
     for(int i=0;i<7*tickRate && b.city[yard].owner<0;++i) c.tick();
     require(b.city[yard].owner==0 && c.notice=="Repair depot captured","allied depot cue");
+}
+void bunkerOrders(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    bool placed=false;
+    for(int i=-4;i<=4 && !placed;++i) for(int j=-4;j<=4 && !placed;++j)
+        placed=b.build(Structure::Bunker,b.bases[0]+Vec3{10.f*i,0,10.f*j});
+    require(placed,"bunker test site");
+    auto& bunkerSite=b.buildings.back();
+    bunkerSite.progress=1;
+    auto& engineer=b.units[2];
+    auto& tank=b.units[0];
+    engineer.role=Role::Engineer;
+    engineer.range=0;
+    c.camera.center(bunkerSite.pos);
+    for(auto type:{Structure::Bunker,Structure::FieldBunker}) {
+        bunkerSite.type=type;
+        // The deployed truck has a smaller footprint and closer entrances.
+        BattleFixture::rebuildObstacles(b);
+        const auto roof=c.camera.screen(bunkerSite.pos+Vec3{0,spec(type).half.y,0});
+        const int id=bunkerSite.id;
+        c.selected={engineer.id};
+        bunkerSite.hp=bunkerSite.maxHp;
+        require(c.entryTarget(c.aim(roof,false))==id,"healthy bunkers still admit engineers");
+        c.selected={tank.id,b.units[3].id};
+        resetRadio(c);
+        click(c,roof,1);
+        require(b.units[3].boarding==id && c.radio.last()==Line::InfDoor,
+                "the boarding soldier answers instead of a selected tank");
+        b.stop(c.selected);
+        c.selected={engineer.id};
+        bunkerSite.hp*=.5f;
+        for(int count:{0,b.seats(id)}) {
+            b.garrisons[id].resize(count);
+            const auto pick=c.aim(roof,false);
+            require(c.support(pick)==Client::Support::RepairBuilding && c.entryTarget(pick)<0,
+                    "show engineer repair instead of a garrison hint");
+            click(c,roof,1);
+            require(engineer.repairId==id && engineer.boarding<0,"repair empty and full bunkers");
+            b.stop(c.selected);
+            c.selected={engineer.id,b.units[3].id};
+            require(c.entryTarget(pick)==(count? -1 : id),
+                    "mixed infantry enter when seats are free and repair when full");
+            c.selected={engineer.id};
+        }
+        c.selected={tank.id,engineer.id};
+        click(c,c.mini(bunkerSite.pos),1);
+        require(!tank.path.empty() && !engineer.path.empty() && engineer.boarding<0 && engineer.repairId<0,
+                "a minimap move past a full bunker does not consume an engineer");
+        b.stop(c.selected);
+        b.garrisons.erase(id);
+    }
 }
 void blueprintTest(Client& c) {
     namespace fs=std::filesystem;
@@ -660,22 +864,22 @@ void blueprintTest(Client& c) {
     LayoutUI ui(c);
     auto card=ui.px(ui.planBox(0));
     click(c,{card.x+12,card.y+12});
-    require(!c.busyBuilding() && c.notice=="Requires radar","saved plan is locked until radar is online");
+    require(!busyBuilding(c) && c.notice=="Requires radar","saved plan is locked until radar is online");
     auto& b=c.battle;
     Building radar{};
     radar.id=300;radar.type=Structure::Radar;radar.progress=1;radar.hp=radar.maxHp=1300;
     radar.pos=b.bases[0]+Vec3{0,0,44};
     b.buildings.push_back(radar);
     click(c,{card.x+12,card.y+12});
-    require(c.busyBuilding() && c.busyBuilding()->queue.front().design==expected.design,"produce custom blueprint");
+    require(busyBuilding(c) && busyBuilding(c)->queue.front().design==expected.design,"produce custom blueprint");
     click(c,buttonCenter(c,Edit));
     click(c,buttonCenter(c,Part+0));
     click(c,buttonCenter(c,Name));
     c.character(L'A');
     click(c,buttonCenter(c,Save));
-    require(c.profile.plans[0].design.drive==0 && c.busyBuilding()->queue.front().design==expected.design,
+    require(c.profile.plans[0].design.drive==0 && busyBuilding(c)->queue.front().design==expected.design,
         "editing keeps production snapshot");
-    require(c.profile.plans[0].name=="A" && c.busyBuilding()->queue.front().planName==expected.name,
+    require(c.profile.plans[0].name=="A" && busyBuilding(c)->queue.front().planName==expected.name,
         "renaming keeps production label");
     click(c,buttonCenter(c,Edit));
     click(c,buttonCenter(c,CopyPlan));
@@ -709,8 +913,8 @@ void blueprintTest(Client& c) {
             restored.plans[0].role()==Role::Custom,"combat and harvester plans coexist");
     const auto card2=ui.px(ui.planBox(1));
     click(c,{card2.x+12,card2.y+12});
-    require(c.busyBuilding() && c.busyBuilding()->type==Structure::Refinery &&
-            c.busyBuilding()->queue.front().design==truck,"truck plan routed to refinery");
+    require(busyBuilding(c) && busyBuilding(c)->type==Structure::Factory &&
+            busyBuilding(c)->queue.front().design==truck,"truck plan routed to factory");
     for(int i=0;i<tickRate*22;++i) c.tick();
     const auto& deployedTruck=c.battle.units.back();
     require(deployedTruck.role==Role::Harvester && deployedTruck.design==truck &&
@@ -737,7 +941,7 @@ void blueprintTest(Client& c) {
         const auto index=int(restored.plans.size())-1;
         const auto rect=ui.px(ui.planBox(index));
         click(c,{rect.x+12,rect.y+12});
-        require(!c.busyBuilding() && c.notice=="Requires radar","cannot order a locked blueprint");
+        require(!busyBuilding(c) && c.notice=="Requires radar","cannot order a locked blueprint");
     }
     // Profiles edited with a Windows text editor can have CRLF and a BOM.
     std::string full;
@@ -767,23 +971,74 @@ void blueprintTest(Client& c) {
     require(c.profile.plans[0].name=="Hero" && c.profile.plans[1].name=="Hero #5","rename avoids collisions");
     fs::remove(path);
 }
+void tabAvailability(Client& c) {
+    c.reset(Arena::Pier);
+    c.battle.credits[0]=0;
+    for(Tab tab:{Tab::Base,Tab::Defense,Tab::Designs})
+        require(c.tabAvailable(tab),"building and design tabs remain accessible");
+    constexpr struct {Structure type; Tab tab;} producers[]={
+        {Structure::Barracks,Tab::Infantry},{Structure::Factory,Tab::Vehicles},
+        {Structure::Shipyard,Tab::Naval},{Structure::Helipad,Tab::Air}
+    };
+    auto& site=c.battle.buildings.emplace_back();
+    site.type=Structure::Refinery;
+    site.hp=site.maxHp=spec(site.type).hp;
+    site.progress=1;
+    require(!c.tabAvailable(Tab::Vehicles) && !c.battle.produce(Role::Harvester),
+            "a Refinery alone cannot sell Harvesters");
+    for(auto [type,tab]:producers) {
+        site.type=type;
+        site.hp=site.maxHp=spec(type).hp;
+        site.progress=.99f;
+        require(!c.tabAvailable(tab),"a foundation cannot unlock production");
+        site.progress=1;
+        for(Tab branch:{Tab::Infantry,Tab::Vehicles,Tab::Naval,Tab::Air})
+            require(c.tabAvailable(branch)==(branch==tab),"only the matching branch lights up even without credits");
+        site.disabled=true;
+        require(!c.tabAvailable(tab),"disabled producer");
+        site.disabled=false;
+        site.team=1;
+        require(!c.tabAvailable(tab),"enemy producer");
+        site.team=0;
+        require(c.tabAvailable(tab),"capturing an operational producer unlocks its tab");
+        site.hp=0;
+        require(!c.tabAvailable(tab),"destroying the last producer dims its tab");
+    }
+}
 void commandDeck(Client& c) {
     yard(c);
-    for(auto tab:{Tab::Base,Tab::Defense,Tab::Units}) {
+    const LayoutUI bar(c);
+    const auto tools=bar.box(RepairTool);
+    float edge=bar.side;
+    for(int i=0;i<tabCount;++i) {
+        const auto button=bar.box(Category+i);
+        require(button.y==bar.box(Category).y && button.x>=edge && button.x+button.w<=bar.w &&
+                button.y>=tools.y+tools.h && button.y+button.h<=bar.box(Card).y,
+                "category icons share one row between tools and cards without overlap");
+        require(c.action(buttonCenter(c,Category+i))==Category+i,"category icon hit target");
+        edge=button.x+button.w;
+    }
+    for(auto tab:{Tab::Base,Tab::Defense,Tab::Infantry,Tab::Naval,Tab::Air,Tab::Vehicles}) {
         click(c,buttonCenter(c,Category+int(tab)));
+        require(c.tab==tab,"category button switches tabs");
+        for(Role r:tabRoles(tab)) require(productionTab(producer(r))==tab,"producer opens the correct tab");
         const LayoutUI layout(c);
         for(int i=0;i<cardCount(tab);++i) {
             const auto card=layout.box(Card+i);
             require(c.action(buttonCenter(c,Card+i))==Card+i &&
-                    card.y+card.h<layout.box(Queue).y,"card is clickable above queue");
-            require(std::abs(card.w-card.h)<4.f,"compact square purchase portraits");
+                    card.y+card.h<layout.box(Workshop).y,"card is clickable above Workshop");
+            const auto portraitHeight=card.h-(tabRoles(tab).empty()?0.f:unitCaption);
+            if(!tabRoles(tab).empty()) require(card.w==portraitSize && portraitHeight==portraitSize &&
+                layout.planBox(0).w==portraitSize && layout.planBox(0).h==portraitSize,
+                "every unit and saved design uses one portrait size");
+            require(std::abs(card.w-portraitHeight)<4.f,"compact square purchase portraits");
         }
     }
-    click(c,buttonCenter(c,Card+int(Role::Strider)));
-    require(!c.busyBuilding() && c.notice=="Requires radar","locked unit card");
+    click(c,unitButton(c,Role::Strider));
+    require(!busyBuilding(c) && c.notice=="Requires radar","locked unit card");
     for(auto role:{Role::RepairTruck,Role::FlameTank}) {
-        click(c,buttonCenter(c,Card+int(role)));
-        require(c.busyBuilding() && c.busyBuilding()->queue.back().role==role,"specialist production");
+        click(c,unitButton(c,role));
+        require(busyBuilding(c) && busyBuilding(c)->queue.back().role==role,"specialist production");
     }
     click(c,buttonCenter(c,Category+int(Tab::Defense)));
     click(c,buttonCenter(c,Card+int(Structure::FlameTurret)-baseCards));
@@ -838,10 +1093,23 @@ void serviceOrders(Client& c) {
     scout(c,enemy.pos);
     c.pointer(c.mini(enemy.pos));
     require(!c.attackCursor() && c.support(c.aim(c.cursor,true))==Client::Support::Capture,"capture over attack");
+    resetRadio(c);
     click(c,c.cursor,1);
     require(helper.repairId==enemy.id && helper.capturing && target.focus<0,"capture order");
+    require(c.radio.last()==Line::TechCapture,"engineer answers the takeover order");
+    resetRadio(c);
     click(c,c.cursor,1,true);
     require(target.focus==enemy.id,"explicit attack overrides support");
+    require(c.radio.last()!=Line::Count && c.radio.last()!=Line::TechCapture,"the armed vehicle answers forced fire");
+    helper.role=Role::Medic;
+    target.role=Role::Rifleman;
+    c.selected={c.battle.units[3].id,helper.id};
+    c.camera.center(centerOfUnit(target));
+    resetRadio(c);
+    click(c,c.camera.origin(),1);
+    const auto line=c.radio.last();
+    require(helper.repairId==target.id && (line==Line::MedAid || line==Line::MedBandage || line==Line::MedCare),
+            "a mixed squad sends the medic to an injured soldier");
 }
 void captureAndInput(Client& c) {
     yard(c);
@@ -861,8 +1129,10 @@ void captureAndInput(Client& c) {
     c.selected={b.units.front().id};
     scout(c,b.units[7].pos);
     c.camera.center(centerOfUnit(b.units[7]));
+    resetRadio(c);
     click(c,c.camera.origin(),1);
     require(c.staging && c.markerAge>=2 && c.notice=="Invalid order","ground-only attack rejected");
+    require(c.radio.last()==Line::Count,"a rejected attack has no voice acknowledgement");
     b.units.resize(2);
     int index=0;
     for(const auto& site:b.buildings) {
@@ -893,6 +1163,14 @@ void closingBlast(Client& c) {
     require(!c.showingFinalBlast() && c.action(buttonCenter(c,Restart))==Restart,"show results");
     c.update(1.f);
     require(c.battle.effects.empty(),"expire final blast");
+    blast.structure=Structure::Refinery;
+    c.battle.effects.push_back(blast);
+    require(c.showingFinalBlast(),"play the final non-HQ base explosion");
+    c.battle.effects.back().structure=Structure::Turret;
+    require(!c.showingFinalBlast(),"an unrelated defense explosion does not delay results");
+    c.battle.settings.victory=VictoryRule::Headquarters;
+    c.battle.effects.back().structure=Structure::Refinery;
+    require(!c.showingFinalBlast(),"headquarters mode ignores other building explosions");
 }
 void navalOrders(Client& c,Arena arena) {
     yard(c,arena);
@@ -910,8 +1188,8 @@ void navalOrders(Client& c,Arena arena) {
     }
     require(yard>=0 && c.battle.building(yard)->type==Structure::Shipyard,"visible opening berth");
     for(int i=0;i<tickRate*11;++i) c.tick();
-    click(c,buttonCenter(c,Category+int(Tab::Units)));
-    click(c,buttonCenter(c,Card+int(Role::Gunboat)));
+    click(c,buttonCenter(c,Category+int(Tab::Naval)));
+    click(c,unitButton(c,Role::Gunboat));
     for(int i=0;i<tickRate*10;++i) c.tick();
     const auto& boat=c.battle.units.back();
     require(boat.role==Role::Gunboat,"gunboat production card");
@@ -961,13 +1239,33 @@ void buildingTest(Client& c) {
     click(c,target);
     require(!c.staging && !c.buildingMode() && c.battle.buildings.back().type==Structure::Barracks,"build by click");
     require(length(c.battle.buildings.back().pos-snapped)<.001f,"preview matches placed foundation");
+    const int barracks=c.battle.buildings.back().id;
     for(int i=0;i<tickRate*8;++i)c.tick();
-    click(c,buttonCenter(c,Category+2));
+    click(c,buttonCenter(c,Category+int(Tab::Air)));
+    c.camera.center(snapped);
+    const auto roof=c.camera.screen(snapped+Vec3{0,spec(Structure::Barracks).half.y*2,0});
+    require(c.hitBuilding(roof,0)==barracks,"completed barracks under the pointer");
+    click(c,roof);
+    require(c.tab==Tab::Infantry,"selecting a barracks opens infantry");
     int credits=c.battle.credits[0];
-    click(c,buttonCenter(c,Card+4));
-    require(c.busyBuilding() && c.busyBuilding()->queue.front().role==Role::Rifleman,"order infantry");
-    click(c,buttonCenter(c,Queue),1);
-    require(c.battle.credits[0]==credits && !c.busyBuilding(),"cancel order refund");
+    click(c,unitButton(c,Role::Rifleman));
+    require(busyBuilding(c) && busyBuilding(c)->queue.front().role==Role::Rifleman,"order infantry");
+    click(c,unitButton(c,Role::Rifleman),1);
+    require(c.battle.credits[0]==credits && !busyBuilding(c),"cancel order refund");
+    for(Role role:infantryRoles) {
+        click(c,unitButton(c,role));
+        require(c.battle.pending(role)==1,"each infantry card orders its own role");
+    }
+    click(c,unitButton(c,Role::FlameBot),0,false,true);
+    click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
+    require(c.battle.pending(Role::FlameBot)==6,"robot batch survives tab switch");
+    click(c,buttonCenter(c,Category+int(Tab::Infantry)));
+    click(c,unitButton(c,Role::FlameBot),1,false,true);
+    for(Role role:infantryRoles) {
+        require(c.battle.pending(role)==1,"batch cancellation leaves the mixed order intact");
+        click(c,unitButton(c,role),1);
+    }
+    require(c.battle.credits[0]==credits && !busyBuilding(c),"all seven infantry orders refunded");
 }
 }
 int main() {
@@ -981,6 +1279,7 @@ int main() {
         shopping(c);
         garageOrders(c);
         urbanOrders(c);
+        bunkerOrders(c);
         commandDeck(c);
         harvesterRectangles(c);
         typeAndGroupSelection(c);
@@ -991,6 +1290,8 @@ int main() {
             navalOrders(c,Arena(i));
         }
     }
+    tabAvailability(c);
+    deploymentRadio(c);
     specialistControls(c);
     groundHistory(c);
     roofTest(c);

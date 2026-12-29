@@ -91,7 +91,7 @@ void chassis() {
         Design d{drive,hull,0,0,0,true};
         auto bp=spec(d);
         b.credits[0]=3000;
-        check(!b.produce(Role::Custom,0,d),"no bypass of refinery production");
+        check(!b.produce(Role::Custom,0,d),"a Harvester blueprint requires the Harvester role");
         check(b.produce(Role::Harvester,0,d,"Cobalt") && b.credits[0]==3000-bp.cost,"harvester order cost");
         run(b,int(bp.buildTime*tickRate));
         const auto& u=b.units.back();
@@ -284,14 +284,27 @@ void service() {
     check(!factory.rallySet && factory.rally==Vec3{},"capture clears the former owner's rally point");
     check(!b.find(id) && factory.team==0 && factory.queue.empty() && b.queue[1].empty() &&
           b.demand[0]==85 && b.demand[1]==25,"transfer ownership, queue and power");
+    check(factory.builder==1 && !victoryTarget(factory,b.settings.victory),
+          "stolen factory works without counting toward the new owner's survival");
+    for(auto& site:b.buildings) if(!site.team && site.id!=factory.id) site.incoming=site.hp;
+    b.step();
+    check(b.winner==1,"a captured factory alone cannot prevent defeat");
     b=idle();
     b.units.resize(1);
     b.units[0].role=Role::Engineer;
     b.units[0].range=0;
     b.units[0].pos=b.bases[1]+Vec3{0,0,20};
     check(b.repair({b.units[0].id},b.buildings[1].id),"capture HQ order");
+    auto headquarters=b;
+    headquarters.settings.victory=VictoryRule::Headquarters;
+    run(headquarters,5*tickRate);
+    check(headquarters.winner==0,"capturing last headquarters wins in headquarters mode");
     run(b,5*tickRate);
-    check(b.winner==0,"capturing last headquarters wins");
+    check(b.winner<0 && !b.defeated[1] && !b.buildings[1].team,
+          "capturing headquarters leaves other enemy bases active in all-bases mode");
+    for(auto& site:b.buildings) if(site.team==1) site.incoming=site.hp;
+    b.step();
+    check(b.winner==0,"clearing the remaining enemy bases wins");
 }
 
 void fire() {

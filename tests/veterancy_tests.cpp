@@ -107,7 +107,7 @@ void ranks() {
     b.step();
     check(close(b.find(501)->damageDealt,3630) && close(b.find(502)->maxHp-b.find(502)->hp,130),
           "three-star cannon deals 130 actual damage");
-    b.units.push_back(make(Role::Heavy,503,0,p+Vec3{0,0,16}));
+    b.units.push_back(make(Role::GunnerBot,503,0,p+Vec3{0,0,16}));
     b.dealDamage(503,0,hq,4000);
     b.dealDamage(502,1,503,b.find(503)->maxHp);
     b.step();
@@ -115,15 +115,23 @@ void ranks() {
 }
 
 void weapons() {
-    for(Role role:{Role::Tank,Role::Heavy}) {
+    constexpr struct {Role role; Fx effect; int cooldown; float damage,wallDamage;} shots[]={
+        {Role::Tank,Fx::Cannon,75,100.f,100.f},
+        {Role::Rifleman,Fx::Bullet,12,9.f,1.35f},
+        {Role::Rocketeer,Fx::Rocket,90,108.f,108.f},
+        {Role::GunnerBot,Fx::Bullet,15,22.f,3.3f},
+        {Role::LaserBot,Fx::Laser,36,52.f,52.f}
+    };
+    for(auto [role,effect,cooldown,damage,wallDamage]:shots) {
         auto b=setup();
         const Vec3 p=lane(b);
         b.units={make(role,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,36})};
         b.updateSight();
-        const bool heavy=role==Role::Heavy;
-        const float damage=heavy?22.f:100.f;
-        check(!canAttackAir(b.units[0]) && b.attack({501},502),"ground-only direct fire");
-        run(b,heavy?15:75);
+        check(canAttackAir(b.units[0])==(role==Role::Rocketeer) && b.attack({501},502),
+              "only the rocketeer has anti-air capability in this group");
+        b.step();
+        check(!b.effects.empty() && b.effects.front().kind==effect,"direct fire effect matches weapon");
+        run(b,cooldown-1);
         check(close(b.find(501)->damageDealt,damage),"base shot damage and cooldown");
         b.step();
         check(close(b.find(501)->damageDealt,2.f*damage),"second shot at expected tick");
@@ -142,9 +150,8 @@ void weapons() {
         b.updateSight();
         check(b.attack({501},wall.id),"attack wall");
         b.step();
-        const float effective=heavy?3.3f:100.f;
-        check(close(wall.maxHp-wall.hp,effective) && close(b.find(501)->damageDealt,effective),
-              "walls resist bullets, take full cannon damage, award only effective damage");
+        check(close(wall.maxHp-wall.hp,wallDamage) && close(b.find(501)->damageDealt,wallDamage),
+              "walls resist bullets and award only effective damage");
     }
 }
 
@@ -159,6 +166,19 @@ void areaWeapons() {
     b.step();
     check(close(b.find(501)->damageDealt,81) && close(b.find(502)->maxHp-b.find(502)->hp,39) &&
           close(b.find(503)->maxHp-b.find(503)->hp,42),"flame jet and incidental burn both credited");
+
+    b.units={make(Role::FlameBot,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,22}),
+             make(Role::Rifleman,503,1,p-Vec3{0,0,14})};
+    b.units[2].range=0;
+    b.effects.clear();
+    b.updateSight();
+    check(b.attack({501},502),"flame bot attack");
+    b.step();
+    check(!b.effects.empty() && b.effects.front().kind==Fx::Flame,"flame bot projects a fire jet");
+    run(b,23);
+    check(close(b.find(501)->damageDealt,81),"flame bot cone and cooldown");
+    b.step();
+    check(close(b.find(501)->damageDealt,162),"flame bot repeats at 24 ticks");
 
     b.units={make(Role::Artillery,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,73}),
              make(Role::Minelayer,503,1,p-Vec3{0,0,85})};

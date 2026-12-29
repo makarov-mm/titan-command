@@ -30,6 +30,11 @@ Unit member(const Battle& b,int owner,Role role) {
 }
 void rules() {
     check(!preset(1).valid() && !preset(9).valid() && !preset(4,4).valid(),"invalid rosters");
+    check(Skirmish{}.victory==VictoryRule::AllBases && preset(4).victory==VictoryRule::AllBases,
+          "skirmish defaults to all bases");
+    auto invalid=preset(2);
+    invalid.victory=VictoryRule(2);
+    check(!invalid.valid(),"unknown victory rule rejected");
     auto s=preset(8,4);
     s.colors[0]=s.colors[5];
     check(!s.valid(),"unique colors required");
@@ -110,8 +115,58 @@ void alliances() {
     b.attack({mine.id},hq.id);
     check(b.units[0].focus<0,"allied buildings protected");
 }
+void destroyBases(Battle& b,int team) {
+    for(auto& x:b.buildings) if(x.team==team && x.type<Structure::Turret) x.incoming=x.hp;
+}
+void allBases() {
+    auto b=idle(preset(2));
+    b.units.clear();
+    const auto home=b.bases[0];
+    const auto factory=site(b,0,Structure::Factory).id;
+    check(b.togglePower(factory),"switch off survivor");
+    for(auto& x:b.buildings) if(!x.team && x.id!=factory) x.incoming=x.hp;
+    b.step();
+    check(!b.defeated[0] && b.winner<0 && b.bases[0]==b.building(factory)->pos,
+          "disabled factory remains a base after HQ destruction");
+    check(!b.sell(factory),"cannot sell final qualifying site");
+    check(b.build(Structure::HQ,home),"rebuild the headquarters from a surviving base");
+    auto construction=b;
+    site(construction,0,Structure::Factory).incoming=spec(Structure::Factory).hp;
+    construction.step();
+    check(!construction.defeated[0] && construction.winner<0,"a paid foundation counts in all-bases mode");
+    run(b,23*tickRate);
+    check(b.bases[0]==home && b.sell(factory),"new HQ takes over and unlocks sale of the old anchor");
+
+    for(int i=0;i<int(Structure::Count);++i) {
+        Building x;
+        x.type=Structure(i);
+        x.hp=x.progress=1;
+        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer),
+              "only base-tab buildings qualify");
+        x.team=1;
+        check(!victoryTarget(x,VictoryRule::AllBases),"captured sites do not qualify");
+        x.team=0;
+        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer),
+              "the original builder can reclaim a site");
+    }
+    // Doors, posts and defensive structures are not fallback command centers.
+    b=idle(preset(4));
+    b.units.clear();
+    for(auto& x:b.buildings) if(x.team==2 && x.type==Structure::Factory) x.type=Structure::Bunker;
+    b.relays[1].owner=2;
+    destroyBases(b,2);
+    b.step();
+    check(b.defeated[2] && b.winner<0 && b.relays[1].owner<0 &&
+          std::none_of(b.buildings.begin(),b.buildings.end(),[](auto& x){return x.team==2;}),
+          "a bunker and held drill do not prevent elimination in a free-for-all");
+    destroyBases(b,1);
+    destroyBases(b,3);
+    b.step();
+    check(b.winner==0,"all-bases free-for-all finishes on the last hostile slot");
+}
 void knockout() {
     for(auto s:{preset(4,2),preset(4),preset(8,4)}) {
+        s.victory=VictoryRule::Headquarters;
         auto b=idle(s);
         int start=s.alliance[1]==0?s.players/2:1;
         for(int p=start;p<s.players;++p) {
@@ -125,6 +180,7 @@ void knockout() {
         check(b.winner==0,"last alliance wins");
     }
     auto b=idle();
+    b.settings.victory=VictoryRule::Headquarters;
     const auto force=b.count(0);
     const auto factory=site(b,0,Structure::Factory).pos;
     site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
@@ -146,9 +202,64 @@ void knockout() {
     auto solo=preset(4);
     solo.alliance={0,1,1,1};
     b=idle(solo);
-    site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
+    destroyBases(b,0);
     b.step();
     check(b.winner>0 && !b.allied(0,b.winner),"one against three ends with solo loss");
+}
+void shelteredSurvivors() {
+    auto b=idle();
+    int lot=0;
+    while(lot<citySiteCount && !b.seats(cityTargetBase+lot)) ++lot;
+    check(lot<citySiteCount,"civilian shelter available");
+    const auto home=onGround(b.arena,titan::coverFor(b.arena)[lot].center);
+    b.city[lot].owner=3;
+    auto& crew=b.garrisons[cityTargetBase+lot];
+    crew={member(b,3,Role::Flanker),member(b,3,Role::Marksman)};
+    for(auto& u:crew) { u.role=Role::Rifleman; u.pos=home; u.range=0; }
+
+    auto carrier=member(b,2,Role::Brawler);
+    carrier.role=Role::Carrier;
+    const auto crash=carrier.pos;
+    carrier.pos.y+=15;
+    carrier.passengers={member(b,2,Role::Flanker)};
+    auto& apc=carrier.passengers.front();
+    apc.role=Role::APC;
+    apc.passengers={member(b,2,Role::Marksman)};
+    apc.passengers.front().role=Role::Rifleman;
+    b.units={member(b,0,Role::Brawler),member(b,0,Role::Flanker),member(b,0,Role::Marksman),
+             member(b,1,Role::Brawler),carrier};
+    check(b.count(2)==3 && b.count(3)==2,"nested airlift and sheltered infantry count once");
+
+    for(auto rule:{VictoryRule::AllBases,VictoryRule::Headquarters}) {
+        auto match=b;
+        match.settings.victory=rule;
+        for(auto& site:match.buildings) if(victoryTarget(site,rule)) site.incoming=site.hp;
+        match.step();
+        check(match.winner==2,"three airlifted units plus two garrisoned soldiers beat four in the open");
+    }
+    for(bool directHit:{false,true}) {
+        auto match=b;
+        match.settings=preset(4);
+        destroyBases(match,2);
+        destroyBases(match,3);
+        if(directHit) {
+            match.units.back().incoming=carrier.hp;
+            match.city[lot].incoming=match.city[lot].hp;
+        }
+        match.step();
+        check(match.winner<0 && !match.count(2) && !match.count(3) && match.city[lot].owner<0,
+              "eliminated crews cannot reappear during evacuation");
+        int flight=0,shelter=0;
+        for(const auto& e:match.effects) if(e.kind==Fx::Wreck && e.structure==Structure::Count) {
+            if(e.team==2) {
+                ++flight;
+                check(length(e.from-(e.role==Role::Carrier?carrier.pos:crash))<.01f,
+                      "passengers fall at the crash, away from their boarding positions");
+            }
+            if(e.team==3 && e.from==home) ++shelter;
+        }
+        check(flight==3 && shelter==2,"one wreck per lost crew member, even with simultaneous damage");
+    }
 }
 void depotSuccession() {
     for(const int replacement:{-1,1,2}) {
@@ -165,7 +276,7 @@ void depotSuccession() {
             claimant.pos=BattleFixture::slot(b,titan::coverFor(b.arena)[i].center+Vec3{26,0,0});
             b.units={claimant};
         }
-        site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
+        destroyBases(b,0);
         b.step();
         check(yard.capturing==replacement,"depot releases defeated claimant immediately");
         if(replacement<0) check(yard.progress==0,"unattended depot resets");
@@ -180,7 +291,7 @@ void handoff() {
     rig.progress=.8f;
     b.units={member(b,1,Role::Brawler)};
     b.units.front().pos=rig.pos;
-    site(b,0,Structure::HQ).incoming=spec(Structure::HQ).hp;
+    destroyBases(b,0);
     b.step();
     check(b.defeated[0] && rig.capturing==1 && rig.progress>.8f,"ally holds capture through elimination");
     run(b,tickRate+1);
@@ -235,7 +346,9 @@ int main() {
     rules();
     automaticDeployment();
     alliances();
+    allBases();
     knockout();
+    shelteredSurvivors();
     handoff();
     depotSuccession();
     tools();

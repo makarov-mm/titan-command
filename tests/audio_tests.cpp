@@ -1,9 +1,12 @@
 #include "mixer.hpp"
+#include "radio.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 
 namespace {
 using namespace tc;
@@ -89,6 +92,168 @@ void channels() {
     check(m.fade==0 && !m.mix(samples.data(),512),"match fades out menu loop");
 }
 
+void radio() {
+    constexpr unsigned count=unsigned(Line::Count);
+    static_assert(count>=4);
+    // Two samples for interpolation, a negative line, short positive lines
+    // and one long silent line to isolate how speech affects other sounds.
+    std::string bytes="TCR1";
+    auto put=[&](auto v){bytes.append(reinterpret_cast<const char*>(&v),sizeof(v));};
+    put(std::uint32_t(24000));
+    put(std::uint32_t(count));
+    for(unsigned i=0;i<count;++i) put(std::uint32_t(i==0?2:i+1==count?48000:1));
+    put(std::int16_t(4096));
+    put(std::int16_t(12288));
+    put(std::int16_t(-32768));
+    for(unsigned i=2;i+1<count;++i) put(std::int16_t(22000));
+    bytes.append(48000*2,'\0');
+    auto read=[](const std::string& data) {
+        std::istringstream file(data);
+        return sound::RadioBank::read(file);
+    };
+    for(auto at:{0,4,8,12}) {
+        auto bad=bytes;
+        bad[at]^=1;
+        check(read(bad).pcm.empty(),"reject invalid bank magic, rate, count and lengths");
+    }
+    check(read("").pcm.empty() && read(bytes.substr(0,bytes.size()-2)).pcm.empty() &&
+          read(bytes+"!").pcm.empty(),"reject truncated or misaligned radio samples");
+    Mixer m;
+    check(!m.say(Line(0),true,1),"missing bank leaves speech disabled");
+    m.bank=read(bytes);
+    m.effects=m.ui=m.ambience=m.music=0;
+    check(!m.say(Line::Count,true,1) && m.say(Line(0),false,1),"radio independent of effects");
+    check(!m.say(Line(0),true,1) && !m.say(Line(1),false,1),"discard duplicates and ambient chatter");
+    check(m.say(Line(1),true,2) && m.say(Line(2),true,3),"replace pending acknowledgement");
+    std::vector<float> out(sound::rate/5);
+    check(m.mix(out.data(),4) && out[0]>0 && out[0]<out[2] && out[2]<out[4] && out[4]==out[6],
+          "interpolate the current clip only");
+    for(int i=0;i<8;i+=2) check(out[i]==out[i+1],"radio centered");
+    check(m.mix(out.data(),sound::rate/10) && std::all_of(out.begin(),out.end(),[](float v){return v==0;}),
+          "short gap between replies");
+    check(m.mix(out.data(),2) && out[0]>0 && !m.mix(out.data(),512),"only the most recent order follows");
+    m.radio={};
+    m.effects=1;
+    check(m.play(Cue::Explosion,0,1,1),"effect before ducking");
+    auto dry=m;
+    check(m.say(Line(count-1),false,1) && !m.say(Line(0),true,1),"expire orders that would play too late");
+    std::array<float,2048> baseline{};
+    check(m.mix(out.data(),1024) && dry.mix(baseline.data(),1024),"mix speech over combat");
+    float quiet=0,loud=0;
+    for(int i=1200;i<2048;++i) { quiet+=std::abs(out[i]); loud+=std::abs(baseline[i]); }
+    check(quiet>0 && quiet<.9f*loud,"smooth reduction of combat noise under speech");
+    m.effects=0;
+    m.radio={};
+    for(int bus=0;bus<5;++bus) {
+        auto test=m;
+        check(test.say(Line(0),true,0) && test.say(Line(1),true,0),"prepare active and pending reply");
+        if(bus==0) test.mute(true);
+        if(bus==1) test.master=0;
+        if(bus==2) test.speech=0;
+        if(bus==3) test.onTitle=true;
+        if(bus==4) test.disconnect(0);
+        check(!test.mix(out.data(),512) && !test.say(Line(0),true,999),"silence stops radio");
+        test.onTitle=false;
+        test.master=test.speech=1;
+        test.mute(false);
+        check(!test.mix(out.data(),512) && test.say(Line(0),true,1000),"recover without stale replies");
+    }
+}
+
+void dispatch() {
+    Radio r;
+    Unit u;
+    u.id=12;
+    u.hp=u.maxHp=400;
+    u.role=Role::Rifleman;
+    check(r.reply(u,Call::Select,0)==Line::InfHere,"initial selection");
+    for(int i=1;i<=3;++i)
+        check(r.reply(u,Call::Select,.15f*i)==Line::Count,"rapid click suppression");
+    check(r.reply(u,Call::Select,.65f)==Line::InfMore,"one impatient reply");
+    for(int i=0;i<8;++i)
+        check(r.reply(u,Call::Select,1.9f+.12f*i)!=Line::InfMore,"no joke spam");
+    auto march=r.reply(u,Call::Move,3);
+    check(march!=Line::Count && r.reply(u,Call::Move,3.05f)==Line::Count &&
+          r.reply(u,Call::Move,4)!=march,"debounced and varied movement responses");
+    check(r.reply(u,Call::Ready,4.1f)==Line::Count,"production cannot drown orders");
+    u.role=Role::LaserBot;
+    check(r.reply(u,Call::Select,6)==Line::BotLaser && r.reply(u,Call::Attack,7)==Line::BotAttack,
+          "robot infantry uses its own voice");
+    u.role=Role::Custom;
+    u.design.drive=2;
+    check(r.reply(u,Call::Service,8)==Line::BotFix,"walking blueprint uses robot channel");
+    u.design.drive=1;
+    check(r.reply(u,Call::Service,9)==Line::CrewFix,"tracked blueprint uses vehicle crew");
+    u.role=Role::Submarine;
+    check(r.reply(u,Call::Attack,10)==Line::CrewTorpedo,"naval weapon call");
+    u.role=Role::Medic;
+    check(r.reply(u,Call::Heal,11)==Line::MedAid,"medical help");
+    u.team=1;
+    check(r.reply(u,Call::Select,13)==Line::Count,"never voice an enemy");
+
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units={u};
+    auto& pilot=b.units.front();
+    pilot.role=Role::Carrier;
+    pilot.rescueTarget=42;
+    auto poll=[&](int seconds) {
+        b.ticks=seconds*tickRate;
+        return r.observe(b,float(seconds));
+    };
+    check(poll(20)==Line::Count,"enemy rescue stays private");
+    pilot.team=0;
+    check(poll(22)==Line::AirSOS && poll(25)==Line::Count,"one call per rescue flight");
+    pilot.passengers.emplace_back();
+    pilot.repairPad=b.buildings.front().id;
+    pilot.pos=b.buildings.front().pos+Vec3{13,27,0};
+    check(poll(27)==Line::AirLift && poll(31)==Line::Count,"sling pickup");
+    check(poll(33)==Line::AirWait,"a sustained hover near the pad reports a hold");
+    pilot.passengers.clear();
+    pilot.repairPad=pilot.rescueTarget=-1;
+    check(poll(36)==Line::AirDown && poll(39)==Line::Count,"vehicle delivered");
+    pilot.role=Role::Harvester;
+    pilot.hurt=1;
+    pilot.hp=75;
+    check(poll(42)==Line::TechHelp && poll(61)==Line::Count,"damage threshold only once");
+    pilot.richCargo=pilot.cargo=1;
+    check(poll(65)==Line::TechRich,"first rich ore");
+    pilot.cargo=cargoCapacity;
+    check(poll(95)==Line::TechFull && poll(128)==Line::Count,"one report per full load");
+    pilot.role=Role::Bomber;
+    pilot.bombs=3;
+    poll(130);
+    pilot.bombs=2;
+    check(poll(133)==Line::AirBomb,"bomb release");
+    pilot.bombs=0;
+    poll(134);
+    pilot.bombs=3;
+    poll(150);
+    pilot.bombs=0;
+    check(poll(152)==Line::AirReload,"return to rearm on the next sortie");
+    b.autoplay[0]=true;
+    pilot.role=Role::Carrier;
+    pilot.passengers.emplace_back();
+    check(poll(170)==Line::Count,"autopilot silence");
+}
+
+void packagedRadio(const char* path) {
+    std::ifstream file(path,std::ios::binary);
+    Mixer m;
+    m.bank=sound::RadioBank::read(file);
+    check(!m.bank.pcm.empty(),"packaged German speech bank");
+    std::array<float,1024> out{};
+    for(unsigned id=0;id<unsigned(Line::Count);++id) {
+        m.radio={};
+        check(m.say(Line(id),true,0),"packaged radio line");
+        float peak=0;
+        while(m.mix(out.data(),512))
+            for(float v:out) peak=std::max(peak,std::abs(v));
+        check(peak>.01f && peak<1,"audible, limited radio line");
+    }
+}
+
 void recovery() {
     Mixer mixer;
     std::array<float,1024> samples{};
@@ -109,9 +274,12 @@ void recovery() {
 }
 } // namespace
 
-int main() {
+int main(int argc,char** argv) {
     voiceLimit();
     channels();
+    radio();
+    dispatch();
+    if(argc>1) packagedRadio(argv[1]);
     recovery();
-    std::puts("Audio priority, stereo mixing, device loss and retry timing passed.");
+    std::puts("Audio priority, speech, stereo mixing, device loss and retry timing passed.");
 }

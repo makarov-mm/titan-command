@@ -199,7 +199,8 @@ void machinery(const Fixture& f) {
         f.validate(frame);
         return frame.draws;
     };
-    for(auto role:{Role::Brawler,Role::Harvester,Role::Gunboat,Role::Helicopter,Role::RepairTruck}) {
+    for(auto role:{Role::Brawler,Role::Harvester,Role::Gunboat,Role::Helicopter,Role::RepairTruck,
+                   Role::GunnerBot,Role::FlameBot,Role::LaserBot}) {
         auto machine=sample(role,0);
         machine.maxHp=800;
         machine.hp=399;
@@ -265,10 +266,28 @@ void machinery(const Fixture& f) {
               "Quad aircraft lost a rotor");
         auto tank=sample(Role::FlameTank,team);
         const auto flame=show(tank);
-        const Vec3 direction{std::sin(tank.yaw)*std::cos(tank.pitch),std::sin(tank.pitch),
-                            -std::cos(tank.yaw)*std::cos(tank.pitch)};
-        check(length(transformPoint(flame.back().model,{0,0,-6.8f})-centerOfUnit(tank)-direction*6.8f)<.001f,
+        const auto aim=[](const Unit& u) {
+            return Vec3{std::sin(u.yaw)*std::cos(u.pitch),std::sin(u.pitch),-std::cos(u.yaw)*std::cos(u.pitch)};
+        };
+        check(length(transformPoint(flame.back().model,{0,0,-6.8f})-centerOfUnit(tank)-aim(tank)*6.8f)<.001f,
               "Flame jet detached from nozzle");
+        for(auto role:{Role::GunnerBot,Role::FlameBot,Role::LaserBot}) {
+            auto bot=sample(role,team);
+            bot.velocity={};bot.recoil=0;
+            const auto links=show(bot);
+            check(links.size()==6,"Robot needs a torso, weapon and four leg segments");
+            const auto& gun=links[1];
+            const auto direction=aim(bot);
+            const auto muzzle=bot.pos+art::up*2.8f+direction*2.4f;
+            float reach=-1;
+            for(uint32_t j=0;j<gun.mesh.indexCount;++j) {
+                const auto ix=f.world.mesh.indices[gun.mesh.firstIndex+j];
+                const auto p=transformPoint(gun.model,f.world.mesh.vertices[ix].position);
+                reach=std::max(reach,dot(p-muzzle,direction));
+            }
+            check(std::abs(reach)<.02f && length(transformPoint(gun.model,{0,0,-2.4f})-muzzle)<.001f,
+                  "Robot weapon and projectile origin disagree");
+        }
     }
 }
 
@@ -299,7 +318,22 @@ void debris(const Fixture& f) {
             wreck.age=.6f;
             const auto burst=at(wreck);
             const auto frozen=at(wreck);
-            if (wreck.role>=Role::Rifleman && wreck.role<=Role::Engineer) continue;
+            if (humanInfantry(wreck.role)) continue;
+            if (robotInfantry(wreck.role)) {
+                check(!wreck.fallenSoldier() && burst.size()==drillCount*2+6,
+                      "Robot did not split into mechanical parts");
+                wreck.age=3.f;
+                const auto settled=at(wreck);
+                check(settled.size()==burst.size(),"Robot parts vanished before settling");
+                wreck.age=wreck.restLifetime()-.5f;
+                const auto fading=at(wreck);
+                check(fading.size()==settled.size(),"Robot parts disappeared before fading");
+                for(size_t j=drillCount*2;j<settled.size();j++)
+                    check(fading[j].params.y<0 && length(fading[j].model.col[3].xyz()-
+                          settled[j].model.col[3].xyz())<.001f,"Fading parts must remain still");
+                wreck.age=wreck.restLifetime();
+                check(at(wreck).size()==drillCount*2,"Expired robot still visible");
+            }
             check(burst.size()>drillCount*2+1 && frozen.size()==burst.size() && initial.size()==burst.size(),
                   "Missing vehicle debris");
             for(size_t j=drillCount*2;j<burst.size();j++)
@@ -371,6 +405,43 @@ void structures(const Fixture& f) {
         }
         check(ore.size()==3 && ore[0]<ore[1] && ore[1]<ore[2],
               "Mineral cell does not visibly deplete");
+    }
+}
+
+void bunkers(const Fixture& f) {
+    const auto limits=[&](const Draw& draw) {
+        Aabb bounds;
+        const auto& mesh=f.world.mesh;
+        for(unsigned j=0;j<draw.mesh.indexCount;++j) {
+            const auto v=mesh.indices[draw.mesh.firstIndex+j];
+            bounds.add(transformPoint(draw.model,mesh.vertices[v].position));
+        }
+        return bounds;
+    };
+    for(auto type:{Structure::Bunker,Structure::FieldBunker}) {
+        Frame site;
+        f.models.preview(site,type,{},true);
+        f.validate(site);
+        const float h=.5f*buildCell*footprint(type);
+        for(const auto& part:site.draws) {
+            const auto box=limits(part);
+            check(box.lo.x>=-h && box.hi.x<=h && box.lo.z>=-h && box.hi.z<=h,
+                  "Bunker projects into the neighboring cell");
+            check(box.hi.y<=2*spec(type).half.y,"Bunker roof above collision volume");
+        }
+        if(type!=Structure::FieldBunker) continue;
+        auto u=sample(Role::BunkerTruck,0);
+        u.pos={};
+        u.baseYaw=0;
+        Frame truck;
+        f.models.drawUnit(truck,f.world,u,Arena::Pier,0);
+        f.validate(truck);
+        const auto& packed=truck.draws.back();
+        check(site.draws.size()==2 && site.draws.back().mesh.firstIndex==packed.mesh.firstIndex &&
+              painted(f.world.mesh,packed.mesh),"Field bunker lost its painted truck module");
+        const auto box=limits(packed);
+        check(std::abs(box.lo.y-4.03f)<.1f && box.lo.z>=-1.2f && box.hi.z<4.4f,
+              "Folded firing cell misses the truck bed");
     }
 }
 
@@ -502,6 +573,7 @@ int main() try {
     Fixture f;
     liveries(f);
     structures(f);
+    bunkers(f);
     defenses(f);
     machinery(f);
     cutter(f);

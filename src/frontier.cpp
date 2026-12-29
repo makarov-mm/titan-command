@@ -14,20 +14,20 @@ bool inService(const Unit& u) {
 
 const char* Battle::deployIssue(int id) const {
     const auto* u=find(id);
-    if(!u || u->hp<=0 || u->team || u->role!=Role::Crawler || inService(*u))
+    if(!u || u->hp<=0 || u->team || deploymentType(u->role)==Structure::Count || inService(*u))
         return "Invalid order";
-    // The vehicle paid for this site at the factory. Check the same 3x3
-    // footprint, exits, city plots and resources as a normal headquarters.
-    return canPlace(Structure::HQ,u->pos,u->team,true,id);
+    // Factory cost covers the site, but it still needs a clear footprint.
+    return canPlace(deploymentType(u->role),u->pos,u->team,true,id);
 }
 
-const char* Battle::deployHQ(int id) {
+const char* Battle::deployVehicle(int id) {
     if(const auto* issue=deployIssue(id)) return issue;
     const auto* crawler=find(id);
     const Vec3 p=crawler->pos;
+    const auto type=deploymentType(crawler->role);
     const float health=crawler->hp/crawler->maxHp;
     std::erase_if(units,[id](const Unit& u){return u.id==id;});
-    place(Structure::HQ,0,p,true);
+    place(type,0,p,true);
     buildings.back().hp*=health; // Deployment does not repair battle damage.
     buildGraph();
     refresh();

@@ -77,6 +77,7 @@ bool Battle::embark(const std::vector<int>& ids,int transportId) {
 void Battle::updateBoarding() {
     bool changed=false;
     for(auto& u:units) if(u.boarding>=0 && u.hp>0) {
+        if(seats(u.boarding)>0) continue;
         const auto* transport=find(u.boarding);
         if(!transport || transport->onPad || transport->team!=u.team ||
            passengerCount(*transport)>=transportCapacity(transport->role)) {

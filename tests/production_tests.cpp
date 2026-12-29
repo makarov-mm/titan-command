@@ -17,13 +17,13 @@ Battle yard() {
     b.credits[0]=3000;
     return b;
 }
-int add(Battle& b,Structure type) {
+int add(Battle& b,Structure type,int team=0) {
     if(type==Structure::Shipyard) {
-        const auto sites=b.berths();
-        if(!sites.empty() && b.build(type,sites.front())) return b.buildings.back().id;
+        const auto sites=b.berths(team);
+        if(!sites.empty() && b.build(type,sites.front(),team)) return b.buildings.back().id;
     } else for(int r=0;r<=10;r++)for(int x=-r;x<=r;x++)for(int z=-r;z<=r;z++) {
         if(std::max(std::abs(x),std::abs(z))!=r) continue;
-        if(b.build(type,b.bases[0]+Vec3{x*10.f,0,z*10.f})) return b.buildings.back().id;
+        if(b.build(type,b.bases[team]+Vec3{x*10.f,0,z*10.f},team)) return b.buildings.back().id;
     }
     std::fprintf(stderr,"Cannot place %s\n",spec(type).name);
     std::exit(1);
@@ -60,7 +60,7 @@ void parallel(Role role) {
     int second=add(b,plant);
     run(b,int(spec(plant).buildTime*tickRate));
     const int baseline=b.count(0);
-    check(baseline==(role==Role::Harvester?1:0),"only a refinery grants a vehicle");
+    check(baseline==0,"purchased units require explicit orders");
     check(b.produce(role) && b.produce(role),"pair accepted");
     run(b,tickRate);
     auto a=b.building(first),c=b.building(second);
@@ -83,6 +83,70 @@ void reroute() {
           b.building(second)->queue.size()==1 && b.building(second)->queue.front().role==Role::Rifleman,
           "new line takes waiting order without resetting the first");
     check(b.cancelOrder(Role::Rifleman) && !b.cancelOrder(Role::Rifleman),"single refund for reassigned order");
+}
+void plantChanges() {
+    auto b=yard();
+    const int first=b.buildings[3].id;
+    const int second=add(b,Structure::Factory);
+    run(b,13*tickRate);
+    for(auto role:{Role::Tank,Role::Flanker,Role::Harvester,Role::Brawler,Role::Tank,Role::Flanker})
+        check(b.produce(role),"prepaid mixed batch");
+    const int paid=b.credits[0];
+    run(b,2*tickRate);
+    auto& a=b.building(first)->queue;
+    auto& c=b.building(second)->queue;
+    check(a.size()==3 && c.size()==3 && a.front().role==Role::Tank && c.front().role==Role::Flanker,
+          "whole backlog splits across commissioned lines");
+    const float tank=a.front().progress,flanker=c.front().progress;
+    check(tank>0 && flanker>0 && b.togglePower(first) && a.empty() && c.size()==6,
+          "power loss moves even active work");
+    float furthest=0;
+    check(b.pending(Role::Tank,{},{},&furthest)==2 && furthest==tank &&
+          c.front().progress==flanker,"both jobs retain progress");
+    check(b.togglePower(second) && b.togglePower(first) && a.size()==6 && c.empty() &&
+          b.togglePower(second) && a.size()==3 && c.size()==3,"suspend and restore both lines");
+    check(b.credits[0]==paid && b.queue[0].size()==6,"no duplicate jobs or payments");
+    auto lost=b;
+    lost.buildings[3].incoming=lost.buildings[3].maxHp;
+    lost.step();
+    check(!lost.building(first) && lost.building(second)->queue.size()==6 &&
+          lost.pending(Role::Tank)==2 && lost.credits[0]==paid,"battle loss moves orders without refund");
+    check(b.saleValue(first)==spec(Structure::Factory).cost/2 && b.sell(first) &&
+          b.credits[0]==paid+spec(Structure::Factory).cost/2 &&
+          b.building(second)->queue.size()==6,"selling a line transfers paid jobs");
+    check(b.cancelOrder(Role::Tank) && b.pending(Role::Tank,{},{},&furthest)==1 &&
+          furthest==tank,"cancel newest matching copy after reordering");
+    check(b.sell(second) && b.queue[0].empty() && b.credits[0]==3000,
+          "selling final line refunds each outstanding order once");
+}
+void capture() {
+    auto b=yard();
+    const int original=b.buildings[6].id;
+    const int backup=add(b,Structure::Factory,1);
+    run(b,14*tickRate);
+    auto& engineer=b.units.emplace_back();
+    engineer.id=1000;
+    engineer.role=Role::Engineer;
+    engineer.hp=engineer.maxHp=spec(Role::Engineer).hp;
+    engineer.pos=b.building(original)->pos+Vec3{0,0,20};
+    check(b.produce(Role::FlameTank,1) && b.produce(Role::Tank) && b.produce(Role::Harvester) &&
+          b.repair({engineer.id},original),"capture with paid jobs on both sides");
+    run(b,5*tickRate);
+    const auto& lost=b.building(backup)->queue;
+    const auto& gained=b.building(original)->queue;
+    check(lost.size()==1 && lost.front().role==Role::FlameTank && lost.front().progress>.45f &&
+          gained.size()==1 && gained.front().role==Role::Harvester && b.pending(Role::FlameTank)==0,
+          "captured line takes our backlog while the opponent retains their unfinished work");
+}
+void harvesterSource() {
+    auto b=yard();
+    const int factory=b.buildings[3].id;
+    const Design truck{3,1,0,0,0,true};
+    check(b.togglePower(factory) && !b.produce(Role::Harvester) &&
+          !b.produce(Role::Harvester,0,truck,"Skimmer"),"Refinery cannot sell trucks");
+    check(b.togglePower(factory) && b.produce(Role::Harvester) &&
+          b.produce(Role::Harvester,0,truck,"Skimmer") &&
+          b.building(factory)->queue.size()==2,"both stock and saved trucks use the Factory");
 }
 void upgrades() {
     auto b=yard();
@@ -115,6 +179,9 @@ int main() {
     for(auto r:{Role::Rifleman,Role::APC,Role::Dropship,Role::LandingCraft,Role::Submarine,Role::Harvester})
         parallel(r);
     reroute();
+    plantChanges();
+    capture();
+    harvesterSource();
     upgrades();
     std::puts("Parallel production, transfers, lab gating and storage passed.");
 }

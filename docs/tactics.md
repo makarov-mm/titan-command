@@ -32,6 +32,8 @@ Bring Rocketeers or vehicles with roof rockets to the ring. A machine gun or fla
 
 ## Twelve automated duels
 
+These historical results use the original difficulty names. Choose Normal, Hard and Very Hard today for the former Easy, Normal and Hard decision schedules.
+
 The 2026-12-27 runs used the 0.11.0 Release simulation with the new building health and Refinery deliveries. Each pair used the same map, southern AI and northern play style. Only the northern difficulty changed. Both players used the standard starting roster and economy. The southern commander was slot 0 with autopilot enabled. Each run allowed up to 1,800 simulated seconds at 60 ticks per second. Every duel ended in a headquarters victory.
 
 | Sector | South | North | Winner | Game seconds | Post used for repair |

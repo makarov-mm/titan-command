@@ -40,7 +40,7 @@ void walls() {
     require(!p.issue && p.count==7 && p.cost==245 && p.cells[6].z==first.z &&
         p.cells[6].x==first.x+70,"cardinal projection and maximum length");
     auto balance=b.credits[0];
-    b.units.push_back(soldier(Role::Heavy,101,p.cells[4]));
+    b.units.push_back(soldier(Role::GunnerBot,101,p.cells[4]));
     const auto blocked=b.wallPlan(anchor,end);
     require(blocked.blocked[4] && !blocked.blocked[0] && !blocked.blocked[6],"only occupied segment marked");
     require(b.extendWall(anchor,end)<0 && b.credits[0]==balance && b.buildings.size()==3,
@@ -91,12 +91,13 @@ void deploy() {
 void medical() {
     auto b=field();
     auto p=b.bases[0]+Vec3{0,0,-40};
-    b.units={soldier(Role::Medic,100,p),soldier(Role::Heavy,101,p+Vec3{5,0,0}),
+    b.units={soldier(Role::Medic,100,p),soldier(Role::Rocketeer,101,p+Vec3{5,0,0}),
              soldier(Role::Tank,102,p+Vec3{-8,0,0}),soldier(Role::Rifleman,103,p+Vec3{0,0,-5},1)};
     for(auto& u:b.units) u.hp-=150;
     require(!b.repair({100},102) && !b.repair({100},103),"no vehicle or enemy treatment");
     advance(b,72);
-    require(b.find(101)->hp>575 && b.find(100)->hp==140 && b.find(103)->hp==160,
+    require(b.find(101)->hp>b.find(101)->maxHp-105 && b.find(100)->hp==b.find(100)->maxHp-150 &&
+            b.find(103)->hp==b.find(103)->maxHp-150,
             "triage heals nearby friendly infantry only");
     b.units[1].pos=p+Vec3{32,0,0};
     advance(b,18);
@@ -104,6 +105,23 @@ void medical() {
     require(b.repair({100},101),"ordered treatment accepts wounded infantry");
     advance(b,420);
     require(b.find(101)->hp==b.find(101)->maxHp,"explicit pursuit and treatment");
+    for(Role role:{Role::GunnerBot,Role::FlameBot,Role::LaserBot}) {
+        b.units={soldier(Role::Medic,100,p),soldier(role,101,p+Vec3{5,0,0}),
+                 soldier(Role::Engineer,102,p+Vec3{5,0,-5}),soldier(Role::RepairTruck,103,p+Vec3{10,0,0})};
+        auto& bot=b.units[1];
+        bot.hp-=150;
+        require(!b.repair({100},101),"medics cannot heal bots");
+        advance(b,72);
+        require(b.find(101)->hp==b.find(101)->maxHp-150,"automatic triage ignores bots");
+        require(b.repair({102},101) && b.repair({103},101),"field repairs accepted by bots");
+        advance(b,3*tickRate);
+        require(b.find(101)->hp==b.find(101)->maxHp,"engineer and truck repair bots");
+        b.units[1].incoming=10000;
+        b.step();
+        require(!b.find(101) && std::any_of(b.effects.begin(),b.effects.end(),[&](const Effect& e){
+            return e.kind==Fx::Wreck && e.role==role && !e.fallenSoldier();
+        }),"bot destruction leaves mechanical wreckage");
+    }
 }
 void explosives() {
     auto b=field();

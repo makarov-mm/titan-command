@@ -1,5 +1,6 @@
 #pragma once
 #include "water.hpp"
+#include "core/random.hpp"
 
 namespace titan {
 // Sector plans use the same metre coordinates as the simulation. The sign of
@@ -111,12 +112,12 @@ inline Layout makeLayout(Arena arena) {
         seed=1664525u*seed+1013904223u;
         return a+int((seed>>8)%unsigned(1+b-a));
     };
-    auto place=[&](Cover c) {
+    auto fits=[&](const Cover& c,std::size_t lot) {
         auto overlaps=[&](Vec3 p,float w,float d){
             return std::abs(c.center.x-p.x)<c.half.x+w &&
                    std::abs(c.center.z-p.z)<c.half.z+d;
         };
-        if(touchesRoad(arena,c.center,c.half) || n==out.size() || std::abs(c.center.x)+c.half.x>kLimit-13 ||
+        if(touchesRoad(arena,c.center,c.half) || std::abs(c.center.x)+c.half.x>kLimit-13 ||
            std::abs(c.center.z)+c.half.z>kLimit-13) return false;
         if(detail::shoreDistance(coast,c.center.x,c.center.z)>-length(Vec2{c.half.x,c.half.z})-7) return false;
         for(auto p:yards) if(overlaps(p,76,80)) return false;
@@ -129,7 +130,11 @@ inline Layout makeLayout(Arena arena) {
         if(arena==Arena::Pier && overlaps({360,0,-205},15,148)) return false;
         if(arena==Arena::Pier && n && overlaps({-20,0,49},52,46)) return false;
         for(std::size_t i=0;i<n;++i)
-            if(overlaps(out[i].center,out[i].half.x+15,out[i].half.z+15)) return false;
+            if(i!=lot && overlaps(out[i].center,out[i].half.x+15,out[i].half.z+15)) return false;
+        return true;
+    };
+    auto place=[&](Cover c) {
+        if(n==out.size() || !fits(c,n)) return false;
         out[n++]=c;
         return true;
     };
@@ -193,6 +198,36 @@ inline Layout makeLayout(Arena arena) {
         }
     }
     if(n!=out.size()) throw std::runtime_error("Incomplete sector layout");
+    // Fit housing rows to the available frontage after reserving every lot.
+    // This leaves the same streets, lot centres and landmark positions on
+    // each map. A row can turn the corner or shorten to retain a clear alley.
+    for(std::size_t i=0;i<n;++i) {
+        auto& lot=out[i];
+        if(lot.kind!=CoverKind::Tenement) continue;
+        Rng plan(hash32(int(i),int(arena),2953));
+        auto height=[&](int floors) {lot.center.y=lot.half.y=floors*2.f;};
+        if(plan.chance(.21f)) {
+            lot.half.x=std::min(lot.half.x,12.f);
+            lot.half.z=std::min(lot.half.z,12.f);
+            height(8+plan.index(3));
+            continue;
+        }
+        if(!plan.chance(.62f)) continue;
+        const int axis=plan.index(2)*2;
+        const float span=25.f+plan.index(6),depth=8.f+plan.index(3);
+        for(float length=span;length>=20;--length) {
+            auto row=lot;
+            row.half[axis]=length;
+            row.half[2-axis]=depth;
+            if(!fits(row,i)) {
+                std::swap(row.half.x,row.half.z);
+                if(!fits(row,i)) continue;
+            }
+            lot=row;
+            height(3+plan.index(3));
+            break;
+        }
+    }
     return out;
 }
 

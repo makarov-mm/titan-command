@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.hpp"
+#include "radio.hpp"
 #include "battle.hpp"
 #include "hud.hpp"
 #include "models.hpp"
@@ -10,7 +11,7 @@
 
 namespace tc {
 enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings };
-enum class Tab { Base, Defense, Units, Designs };
+enum class Tab { Base, Defense, Designs, Infantry, Vehicles, Naval, Air, Count };
 struct Client {
     Battle battle;
     std::unique_ptr<Exhibition> exhibition;
@@ -24,6 +25,9 @@ struct Client {
     Hud hud;
     Frame frame;
     Audio audio;
+    Radio radio;
+    void speak(std::span<const int> ids,Call call);
+    void speak(const Unit& unit,Call call);
     Renderer* renderer{};
     Profile profile;
     Plan draft;
@@ -60,7 +64,7 @@ struct Client {
     float markerAge = 2, noticeTime{}, fps{};
     std::string notice;
     bool dragging{}, panning{}, mapping{}, muted{}, hideUI{}, reportFPS{}, attackMode{}, staging=true;
-    bool quit{}, screenshot{}, targeting{};
+    bool quit{}, screenshot{}, targeting{}, harvesting{};
     int markerTeam{}, hoverId{-1};
 
     void reset(Arena arena,bool demo=false,Skirmish options={});
@@ -102,6 +106,7 @@ struct Client {
     int refitting=-1, refitPad=-1;
     const Unit* refitTarget() const;
     void chooseRefit(int pad=-1);
+    bool tabAvailable(Tab category) const;
     void orderCard(int i,bool batch=false,bool cancel=false);
     int toolTarget() const;
     int hitCity(Vec2 p) const;
@@ -113,8 +118,12 @@ struct Client {
     Aim aim(Vec2 p,bool map) const;
     Support support(const Aim& target) const;
     const Mineral* oreAt(Vec3 point) const;
+    Vec3 movePoint(Vec2 p,bool map,Vec3 destination) const;
+    const Mineral* harvestTarget(const Aim& pick) const;
     bool canCommand() const;
     bool attackCursor() const;
+    int entryTarget(const Aim& pick) const;
+    bool exitShelter();
     const Building* rallyProducer() const;
     void order(Vec2 p,bool engage,bool ctrl=false);
     void keepHarvestersSeparate();
@@ -138,6 +147,6 @@ struct Client {
     void removePlan();
     void chooseLanguage(Language value);
     std::string_view t(std::string_view key) const { return tr(key,profile.language); }
-    const Building* busyBuilding() const;
+
 };
 } // namespace tc

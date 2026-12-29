@@ -4,6 +4,7 @@
 #endif
 #include "layout_ui.hpp"
 #include "arena/arena.hpp"
+#include "arena/district.hpp"
 #include "world/materials.hpp"
 #include "mech/locomotion.hpp"
 #include <unordered_set>
@@ -53,6 +54,8 @@ void daylight(Uniforms& scene,const Camera& cam,bool studio) {
 }
 void Client::reset(Arena arena,bool demo,Skirmish options) {
     mainBackground=canContinue=false;
+    radio={};
+    audio.clearRadio();
     audio.menu(false);
     exhibition.reset();
     menuTrails.clear();
@@ -193,12 +196,14 @@ void Client::tick() {
     for(int i=0;i<drillCount;++i) owners[i]=battle.relays[i].owner;
     // Compare only allied ownership and Engineer jobs. Events in unseen
     // hostile districts must not reveal changes behind the fog.
-    std::array<bool,citySiteCount> held{},rebuilding{};
+    std::array<bool,citySiteCount> held{},rebuilding{},localCrew{};
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=battle.city[i];
         if(site.depot) held[i]=battle.allied(0,site.owner);
-        if(site.bridge && site.worker>=0) if(auto u=battle.find(site.worker))
+        if(site.bridge && site.worker>=0) if(auto u=battle.find(site.worker)) {
             rebuilding[i]=battle.allied(0,u->team);
+            localCrew[i]=u->team==0;
+        }
     }
     // Check each pending takeover after damage and ownership changes. An
     // Engineer who finishes this tick may no longer be present afterwards.
@@ -210,6 +215,13 @@ void Client::tick() {
         captures.push_back(u.repairId);
     for(const auto& b:battle.buildings) if(!b.team && b.progress>=1) ++before;
     stepWorld();
+    const bool localRadio=!battle.autoplay[0] && !battle.defeated[0] && battle.winner<0 &&
+                          panel==Panel::None && !mainBackground;
+    auto report=[&](Line line,Report event) {
+        if(localRadio) if(auto tx=radio.report(line,event,clock);tx!=Line::Count) audio.say(tx,false);
+    };
+    if(localRadio && battle.ticks%6==0)
+        if(auto tx=radio.observe(battle,clock);tx!=Line::Count) audio.say(tx,false);
     if(impactGuard<=0 && !battle.autoplay[0] && battle.winner<0) {
         for(const auto& site:battle.buildings) if(!site.team && site.type==Structure::HQ) baseHealth-=site.hp;
         if(baseHealth>.1f) { audio.play(Cue::Warning); impactGuard=11.f; }
@@ -225,10 +237,12 @@ void Client::tick() {
             return site && !site->team;
         })) {
             audio.play(Cue::Captured);
+            report(Line::TechTake,Report::Objective);
             commandMessage("Building captured");
         } else if(after>before) {audio.play(Cue::Ready);commandMessage("Construction complete");}
     }
-    if(auto site=battle.building(selectedBuilding);!site || site->team) selectedBuilding=-1;
+    if(auto site=battle.building(selectedBuilding);(!site || site->team) &&
+       !(battle.occupants(selectedBuilding) && battle.shelterOwner(selectedBuilding)==0)) selectedBuilding=-1;
     std::erase_if(selected,[&](int id){return !battle.find(id);});
     for(auto& group:groups) std::erase_if(group,[&](int id){return !battle.find(id);});
     for(auto& e:battle.effects) if(e.age==0) {
@@ -245,6 +259,14 @@ void Client::tick() {
         switch(e.kind) {
             case Fx::Refit: case Fx::Spawn:
                 if(!e.team && !battle.autoplay[0]) {
+                    if(localRadio && e.kind==Fx::Spawn && e.role!=Role::Carrier) {
+                        Unit recruit;
+                        recruit.role=e.role;
+                        recruit.design=e.design;
+                        speak(recruit,Call::Ready);
+                    }
+                    if(e.kind==Fx::Refit)
+                        report(e.design.drive==2?Line::BotReady:Line::CrewRefit,Report::Production);
                     audio.play(Cue::Ready);
                     commandMessage(e.kind==Fx::Refit?"Refit complete":"Reinforcement deployed");
                 }
@@ -271,6 +293,7 @@ void Client::tick() {
         }
         if(rebuilding[i] && site.open && titan::coverFor(battle.arena)[i].kind==titan::CoverKind::WestApproach) {
             audio.play(Cue::Ready);
+            if(localCrew[i]) report(Line::TechDone,Report::Objective);
             commandMessage("Crossing open");
         }
     }
@@ -278,9 +301,11 @@ void Client::tick() {
         const bool heldNow=battle.allied(0,battle.relays[i].owner);
         if(heldNow==battle.allied(0,owners[i])) continue;
         audio.play(heldNow?Cue::Captured:Cue::Invalid);
+        if(battle.relays[i].owner==0) report(Line::InfWin,Report::Objective);
         commandMessage(heldNow?"Drill captured":"Drill lost");
     }
     if(battle.winner>=0) {
+        audio.clearRadio();
         panel=Panel::Result;
         hideUI=false;
         audio.play(battle.allied(0,battle.winner)?Cue::Victory:Cue::Defeat);
@@ -288,8 +313,10 @@ void Client::tick() {
 }
 bool Client::showingFinalBlast() const {
     return panel==Panel::Result && battle.winner>=0 &&
-        std::any_of(battle.effects.begin(),battle.effects.end(),[](const Effect& fx) {
-            return fx.kind==Fx::Wreck && fx.structure==Structure::HQ && fx.age<1.65f;
+        std::any_of(battle.effects.begin(),battle.effects.end(),[this](const Effect& fx) {
+            if(fx.kind!=Fx::Wreck || fx.age>=1.65f) return false;
+            return battle.settings.victory==VictoryRule::Headquarters ?
+                fx.structure==Structure::HQ : fx.structure<Structure::Turret;
         });
 }
 void Client::soundscape(float seconds) {
@@ -397,8 +424,10 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
     }
     const auto pool=[&](const Effect& e) {
         if(!e.fallenSoldier() || !visible.intersects(e.from,6.f) || !active.canSee(0,e.from)) return;
-        const float stain=smoothstep(.15f,.72f,e.age)*(1-smoothstep(3.9f,e.restLifetime(),e.age));
-        if(stain>.01f) insert({e.from.x,e.from.z,-301.85f,stain},3.f,3.f);
+        // A visible stain starts on impact, then spreads as the body falls.
+        const float radius=lerp(1.55f,2.45f,smoothstep(0.f,.55f,e.age));
+        const float stain=1-smoothstep(3.9f,e.restLifetime(),e.age);
+        if(stain>.01f) insert({e.from.x,e.from.z,-300.f-radius,stain},radius*1.62f,radius*1.62f);
     };
     for(const auto& e:active.effects) pool(e);
     for(const auto& e:active.remains) pool(e);
@@ -461,6 +490,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
 void Client::compose() {
     hoverId=!tool && action(cursor)==None?hit(cursor,-1):-1;
     targeting=attackCursor();
+    harvesting=false;
     frame.draws.clear();
     frame.overlay.clear();
     frame.sprites.clear();
@@ -629,20 +659,16 @@ int Client::hitCity(Vec2 p) const {
         const auto& site=battle.city[i];
         if(!site.bridge && site.hp<=0) continue;
         const auto& box=terrain[i];
-        if(!battle.canSee(0,box.center)) continue;
+        if(!battle.cityVisible(0,i)) continue;
         auto half=box.half;
         const auto foot=onGround(battle.arena,box.center);
-        half.y=site.open?1.f:std::max(2.f,half.y-foot.y*.5f)*(1-.24f*site.stage());
+        half.y=site.open?1.f:std::max(2.f,damagedPlot(battle.arena,box,site.stage(),site.depot).half.y-foot.y*.5f);
         const float top=boxHeight(ray,foot+Vec3{0,half.y,0},half);
         if(top>depth) {id=i;depth=top;}
     }
     return id;
 }
-const Building* Client::busyBuilding() const {
-    if(auto b=battle.building(selectedBuilding);b && !b->queue.empty()) return b;
-    for(auto& b:battle.buildings) if(!b.team && !b.queue.empty()) return &b;
-    return nullptr;
-}
+
 int Client::action(Vec2 p) const {
     LayoutUI l(*this);
     p=p/l.s;
@@ -651,7 +677,7 @@ int Client::action(Vec2 p) const {
         for(int i=1;i<setup.players;++i)
             for(int id:{SkillChoice+i,StyleChoice+i}) if(l.box(id).contains(p)) return id;
         for(int i=0;i<arenaCount;i++) if(l.box(Change+i).contains(p)) return Change+i;
-        for(int a:{StartMatch,CancelMatch,Fewer,More}) if(l.box(a).contains(p)) return a;
+        for(int a:{StartMatch,CancelMatch,Fewer,More,VictoryBases,VictoryHQ}) if(l.box(a).contains(p)) return a;
         for(int i=0;i<formationCount;i++) if(l.box(Preset+i).contains(p)) return Preset+i;
         for(int i=0;i<2*setup.players;i++) if(l.box(TeamChoice+i).contains(p)) return TeamChoice+i;
         for(int i=0;i<maxPlayers*setup.players;i++) if(l.box(Swatch+i).contains(p)) return Swatch+i;
@@ -675,7 +701,7 @@ int Client::action(Vec2 p) const {
     }
     if(hideUI) return None;
     if(l.box(Mini).contains(p)) return onMap(p*l.s)?Mini:Block;
-    for(int a:{Home,ChooseMap,Languages,Help,Pause,Workshop,Queue,RepairTool,SellTool,PowerTool})
+    for(int a:{Home,ChooseMap,Languages,Help,Pause,Workshop,RepairTool,SellTool,PowerTool})
         if(l.box(a).contains(p)) return a;
     for(int a:{Disembark,SiegeMode,MineDrop,DeployHQ}) if(l.box(a).contains(p) && l.context(*this,a)) return a;
     if(l.showSetup && l.box(SetupGame).contains(p)) return SetupGame;
@@ -688,14 +714,17 @@ int Client::action(Vec2 p) const {
             if(l.selectionBox(i,int(entries.size())).contains(p)) return SelectedType+entries[i].kind;
     }
     for(int i=0;i<drillCount;i++) if(l.box(DrillGo+i).contains(p)) return DrillGo+i;
-    for(int i=0;i<4;i++) if(l.box(Category+i).contains(p)) return Category+i;
+    for(int i=0;i<tabCount;i++) if(l.box(Category+i).contains(p)) return Category+i;
     if(tab==Tab::Designs) {
         if(l.box(Refit).contains(p)) return Refit;
         if(l.box(PrevPage).contains(p)) return PrevPage;
         if(l.box(NextPage).contains(p)) return NextPage;
-        for(int i=0;i<plansPerPage && page*plansPerPage+i<int(profile.plans.size());++i) {
-            if(l.planBox(i).contains(p)) return Card+i;
-            if(l.box(Edit+i).contains(p)) return Edit+i;
+        if(p.x>=l.side && p.y>=catalogTop+40) {
+            const DesignCards plans(*this);
+            for(int i=0;i<plansPerPage && plans.page*plansPerPage+i<plans.size();++i) {
+                if(l.planBox(i).contains(p)) return Card+i;
+                if(l.box(Edit+i).contains(p)) return plans.page*plansPerPage+i<int(plans.saved.size())?Edit+i:Card+i;
+            }
         }
     } else for(int i=0;i<cardCount(tab);i++) if(l.box(Card+i).contains(p)) return Card+i;
     if(p.x>=l.side) return Block;
@@ -714,8 +743,8 @@ void Client::produce(Role role,Design design,std::string planName,int quantity,b
             if(!battle.cancelOrder(role,design,planName)) break;
         } else if(!battle.produce(role,0,design,planName)) break;
     }
-    if(!changed || (!cancel && changed<quantity)) {
-        auto issue=cancel?nullptr:battle.canProduce(role,0,design);
+    if(!cancel && changed<quantity) {
+        auto issue=battle.canProduce(role,0,design,planName);
         commandMessage(issue?issue:"Invalid order",true);
     }
     if(!changed) return;
@@ -752,15 +781,24 @@ void Client::chooseRefit(int pad) {
     }
     commandMessage(profile.plans.empty()?"No saved designs":"Choose a compatible design");
 }
+bool Client::tabAvailable(Tab category) const {
+    // Construction and the blueprint library are always browsable. For units
+    // use the same prerequisites as the padlocks, independent of credits.
+    if(category==Tab::Base || category==Tab::Defense || category==Tab::Designs) return true;
+    const auto roles=tabRoles(category);
+    return std::any_of(roles.begin(),roles.end(),[&](Role role){return !battle.techIssue(role);});
+}
 void Client::orderCard(int i,bool batch,bool cancel) {
     if(battle.autoplay[0]) {commandMessage("Press Tab to take command");return;}
-    if(tab==Tab::Units) {
-        produce(Role(i),{}, {},batch?5:1,cancel);
+    if(tab!=Tab::Designs) {
+        const auto roles=tabRoles(tab);
+        if(i>=0 && i<int(roles.size())) produce(roles[i],{}, {},batch?5:1,cancel);
         return;
     }
-    const int id=page*plansPerPage+i;
-    if(id<0 || id>=int(profile.plans.size())) return;
-    const auto& plan=profile.plans[id];
+    const DesignCards plans(*this);
+    const int id=plans.page*plansPerPage+i;
+    if(id<0 || id>=plans.size() || (!cancel && id>=int(plans.saved.size()))) return;
+    const auto& plan=plans[id];
     if(const auto* u=refitTarget();u && !cancel) {
         if(auto issue=battle.refit(u->id,plan.design,plan.name,refitPad)) {
             commandMessage(issue,true);
@@ -768,6 +806,7 @@ void Client::orderCard(int i,bool batch,bool cancel) {
         }
         staging=false;
         commandMessage("Refit ordered");
+        speak(*u,Call::Refit);
         audio.play(Cue::Order);
         refitting=refitPad=-1;
         return;
@@ -775,6 +814,10 @@ void Client::orderCard(int i,bool batch,bool cancel) {
     produce(plan.role(),plan.design,plan.name,batch?5:1,cancel);
 }
 void Client::focusSquad() {
+    if(selectedBuilding>=cityTargetBase && battle.occupants(selectedBuilding)) {
+        camera.center(coverFor(battle.arena)[selectedBuilding-cityTargetBase].center);
+        return;
+    }
     if(auto b=battle.building(selectedBuilding)) {camera.center(b->pos);return;}
     Vec3 sum{};
     int n=0;
@@ -788,6 +831,7 @@ void Client::selectAll() {
         if(!u.team && u.role!=Role::Carrier && u.role!=Role::Harvester) selected.push_back(u.id);
     if(selected.empty()) for(const auto& u:battle.units)
         if(!u.team && u.role==Role::Harvester) selected.push_back(u.id);
+    if(!selected.empty()) speak(selected,Call::Select);
     audio.play(Cue::Select);
 }
 void Client::prepareSetup() {
@@ -805,6 +849,8 @@ bool Client::activate(int a) {
     if(a>=FrontBattle || panel==Panel::Main || panel==Panel::Settings) return frontActivate(a);
     if(panel==Panel::Maps) {
         if(a>=Change && a<Change+arenaCount) arenaChoice=Arena(a-Change);
+        else if(a==VictoryBases) setup.victory=VictoryRule::AllBases;
+        else if(a==VictoryHQ) setup.victory=VictoryRule::Headquarters;
         else if(a>=Preset && a<Preset+formationCount) {
             auto match=formation(a-Preset);
             setup.players=match.players;
@@ -826,7 +872,7 @@ bool Client::activate(int a) {
         return true;
     }
     const bool buildingTool=a>=RepairTool && a<=PowerTool;
-    if((buildingTool || a==AttackMove || a==Stop || a==Queue || (a>=Card && a<Card+cardCount(tab))) && battle.autoplay[0]) {
+    if((buildingTool || a==AttackMove || a==Stop || (a>=Card && a<Card+cardCount(tab))) && battle.autoplay[0]) {
         commandMessage("Press Tab to take command");
         return true;
     }
@@ -834,14 +880,22 @@ bool Client::activate(int a) {
         const auto* u=LayoutUI(*this).context(*this,a);
         if(!u) return true;
         const int id=u->id;
-        if(const auto* issue=a==DeployHQ?battle.deployHQ(id):battle.layMines(selected)) {
-            commandMessage(issue,true);
-            return true;
-        }
         if(a==DeployHQ) {
+            // Deployment erases the truck from the active unit list.
+            Unit driver;
+            driver.id=id;
+            driver.role=u->role;
+            driver.design=u->design;
+            driver.hp=u->hp;
+            driver.maxHp=u->maxHp;
+            if(const auto* issue=battle.deployVehicle(id)) {commandMessage(issue,true);return true;}
+            speak(driver,Call::Deploy);
             std::erase(selected,id);
             selectedBuilding=battle.buildings.back().id;
             for(auto& group:groups) std::erase(group,id);
+        } else {
+            if(const auto* issue=battle.layMines(selected)) {commandMessage(issue,true);return true;}
+            if(const auto* layer=battle.find(battle.mines.back().source)) speak(*layer,Call::Mine);
         }
         staging=attackMode=false;
         placing=Structure::Count;
@@ -852,8 +906,29 @@ bool Client::activate(int a) {
     }
     if(a==Disembark || a==SiegeMode) {
         if(battle.autoplay[0]) {commandMessage("Press Tab to take command");return true;}
-        if(!LayoutUI(*this).context(*this,a)) return true;
-        const bool ok=a==SiegeMode?battle.toggleSiege(selected):battle.unload(selected);
+        const auto* unit=LayoutUI(*this).context(*this,a);
+        if(!unit) return true;
+        bool ok=false;
+        if(a==SiegeMode) {
+            ok=battle.toggleSiege(selected);
+            if(ok) speak(*unit,unit->deploying?Call::Deploy:Call::Pack);
+        } else if(selected.empty()) {
+            ok=exitShelter();
+            if(ok) speak(selected,Call::Unload);
+        } else {
+            // A blocked landing craft may be part of a successful group
+            // order. Only a transport that actually unloaded should reply.
+            std::vector<std::pair<int,int>> loaded;
+            for(int id:selected) if(auto* ship=battle.find(id);ship && passengerCount(*ship))
+                loaded.emplace_back(id,passengerCount(*ship));
+            ok=battle.unload(selected);
+            if(ok) for(auto [id,before]:loaded) {
+                if(auto* ship=battle.find(id);ship && passengerCount(*ship)<before) {
+                    speak(*ship,Call::Unload);
+                    break;
+                }
+            }
+        }
         if(ok) {
             staging=false;
             attackMode=false;
@@ -884,6 +959,7 @@ bool Client::activate(int a) {
     else if(a>=Group && a<Group+10) key('0'+a-Group,false,false);
     else if(a>=SelectedType) {
         selectType(a-SelectedType,false);
+        if(!selected.empty()) speak(selected,Call::Select);
         audio.play(Cue::Select);
     }
     else if(a>=Part && a<Part+partsAvailable(draft.design)) {
@@ -892,15 +968,18 @@ bool Client::activate(int a) {
         audio.play(Cue::Select);
     }
     else if(a>=DrillGo && a<DrillGo+drillCount) camera.center(battle.relays[a-DrillGo].pos);
-    else if(a>=Category && a<Category+4) {
+    else if(a>=Category && a<Category+tabCount) {
         refitting=refitPad=-1;
         tab=Tab(a-Category);
         attackMode=false;
         placing=Structure::Count;
-    } else if(a>=Edit && a<Edit+plansPerPage) openWorkshop(page*plansPerPage+a-Edit);
+    } else if(a>=Edit && a<Edit+plansPerPage) {
+        const int index=DesignCards(*this).page*plansPerPage+a-Edit;
+        if(index<int(profile.plans.size())) openWorkshop(index);
+    }
     else if(a>=Card && a<Card+cardCount(tab)) {
         int i=a-Card;
-        if(tab==Tab::Units || tab==Tab::Designs) orderCard(i);
+        if(!tabRoles(tab).empty() || tab==Tab::Designs) orderCard(i);
         else {
             auto type=Structure(i+(tab==Tab::Defense?baseCards:0));
             if(auto msg=battle.techIssue(type)) {commandMessage(msg,true);return true;}
@@ -943,7 +1022,10 @@ bool Client::activate(int a) {
         case AttackMove:placing=Structure::Count;attackMode=!attackMode;break;
         case Stop:
             if(rallyProducer() && battle.clearRally(selectedBuilding)) commandMessage("Rally point cleared");
-            else battle.stop(selected);
+            else if(!selected.empty()) {
+                battle.stop(selected);
+                speak(selected,Call::Stop);
+            }
             attackMode=false;
             audio.play(Cue::Order);
             break;
@@ -964,15 +1046,12 @@ bool Client::activate(int a) {
         case CopyPlan:savePlan(true);break;
         case DeletePlan:removePlan();break;
         case Back:panel=mainBackground?Panel::Main:Panel::None;typing=false;break;
-        case PrevPage:page=std::max(0,page-1);break;
-        case NextPage:if((page+1)*plansPerPage<int(profile.plans.size())) ++page;break;
-        case Queue:
-            if(auto b=busyBuilding()) {
-                camera.center(b->pos);
-                selected.clear();
-                selectedBuilding=b->id;
-            }
+        case PrevPage:case NextPage: {
+            const DesignCards plans(*this);
+            page=std::clamp(plans.page+(a==PrevPage?-1:1),0,std::max(0,plans.size()-1)/plansPerPage);
             break;
+        }
+
         default:return false;
     }
     return true;
@@ -1003,18 +1082,21 @@ Client::Aim Client::aim(Vec2 p,bool map) const {
     };
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=battle.city[i];
-        if(!(site.depot && site.hp>0) && !(site.bridge && !site.open)) continue;
+        if(!((site.depot || site.owner>=0) && site.hp>0) && !(site.bridge && !site.open)) continue;
+        // A friendly shelter under a minimap click is terrain, not a boarding order.
+        if(!site.depot && !site.bridge && battle.allied(0,site.owner)) continue;
         const auto& box=coverFor(battle.arena)[i];
         auto point=box.center;
         if(site.bridge && box.kind==CoverKind::WestApproach && i+1<citySiteCount)
             point=lerp(point,coverFor(battle.arena)[i+1].center,.5f);
-        if(battle.canSee(0,box.center)) consider(point,site.depot?6.f:4.f,-1,-1,i);
+        if(battle.cityVisible(0,i)) consider(point,site.depot?6.f:4.f,-1,-1,i);
     }
     for(const auto& r:battle.relays) if(battle.explored(0,r.pos)) consider(r.pos,9.f);
     for(const auto& field:battle.fields) if(field.amount && battle.canSee(0,field.pos)) consider(field.pos,2.f);
     for(const auto& b:battle.buildings) {
         const bool hq=b.type==Structure::HQ;
         const bool enemy=!battle.allied(0,b.team);
+        if(!enemy && bunker(b.type)) continue;
         if(enemy && (!battle.canSee(0,b.pos) || (!hq && !battle.radar[0] && !battle.defeated[0]))) continue;
         consider(b.pos,hq?6.f:3.f,enemy?b.id:-1,b.team?-1:b.id);
     }
@@ -1037,7 +1119,7 @@ Client::Support Client::support(const Aim& target) const {
     for(int id:selected) if(auto u=battle.find(id)) {
         if(vehicle && canService(*u,*vehicle)) return Support::RepairUnit;
         if(site && u->role==Role::Engineer && site->progress>=1) {
-            if(site->team) return battle.allied(0,site->team)?Support::None:Support::Capture;
+            if(site->team) return battle.allied(0,site->team) || battle.occupants(site->id)?Support::None:Support::Capture;
             if(site->hp<site->maxHp) return Support::RepairBuilding;
         }
     }
@@ -1052,6 +1134,22 @@ const Mineral* Client::oreAt(Vec3 p) const {
     }
     return nullptr;
 }
+Vec3 Client::movePoint(Vec2 p,bool map,Vec3 destination) const {
+    if(!map) for(const auto& r:battle.relays) {
+        if(!battle.explored(0,r.pos)) continue;
+        auto label=camera.screen(r.pos+relayLabel)-Vec2{0,13*scale()};
+        if(length(p-label)<20*scale()) destination=r.pos;
+    }
+    destination.x=std::clamp(destination.x,-kLimit+6.f,kLimit-6.f);
+    destination.z=std::clamp(destination.z,-kLimit+6.f,kLimit-6.f);
+    return onGround(battle.arena,destination);
+}
+const Mineral* Client::harvestTarget(const Aim& pick) const {
+    if(pick.enemy>=0 || pick.friendly>=0 || pick.city>=0 || battle.winner>=0) return nullptr;
+    for(int id:selected) if(auto u=battle.find(id);u && !u->team && u->role==Role::Harvester)
+        return oreAt(movePoint(cursor,onMap(cursor),pick.point));
+    return nullptr;
+}
 bool Client::canCommand() const {
     if(selected.empty() || battle.autoplay[0] || tool || buildingMode() || panel!=Panel::None ||
        dragging || panning || mapping || cursor.x<0 || cursor.y<0 ||
@@ -1059,12 +1157,34 @@ bool Client::canCommand() const {
     const int button=action(cursor);
     return button==None || button==Mini;
 }
+int Client::entryTarget(const Aim& pick) const {
+    const int id=pick.city>=0?cityTargetBase+pick.city:pick.friendly;
+    if(id<0 || !battle.seats(id) || battle.shelterOwner(id)>0) return -1;
+    // Keep repair and garrison hints in sync with the right-click action.
+    // An empty seat is useful for a squad, but a lone engineer should repair.
+    const bool repair=pick.friendly>=0 && support(pick)==Support::RepairBuilding;
+    if(repair && battle.occupants(id)>=battle.seats(id)) return -1;
+    for(int soldier:selected) if(auto* u=battle.find(soldier);u && !u->team && infantry(u->role) &&
+                                 (!repair || u->role!=Role::Engineer)) return id;
+    return -1;
+}
+bool Client::exitShelter() {
+    const auto it=battle.garrisons.find(selectedBuilding);
+    if(it==battle.garrisons.end() || battle.shelterOwner(selectedBuilding)!=0) return false;
+    std::vector<int> crew;
+    for(auto& u:it->second) crew.push_back(u.id);
+    if(!battle.evacuate(selectedBuilding)) return false;
+    selectedBuilding=-1;
+    std::erase_if(crew,[&](int id){return !battle.find(id);});
+    selected=std::move(crew);
+    return true;
+}
 bool Client::attackCursor() const {
     if(!canCommand()) return false;
     const auto pick=aim(cursor,onMap(cursor));
     if(pick.city>=0) {
         const auto& site=battle.city[pick.city];
-        if(site.bridge || (site.depot && (!attackMode || battle.allied(0,site.owner)))) return false;
+        if(site.bridge || battle.allied(0,site.owner) || (!attackMode && (site.depot || site.owner<0))) return false;
     } else if(pick.enemy<0 || (!attackMode && support(pick)==Support::Capture)) return false;
     const auto* enemy=battle.find(pick.enemy);
     const bool airborne=enemy && mobility(*enemy)==Mobility::Air;
@@ -1076,7 +1196,7 @@ bool Client::attackCursor() const {
 const Building* Client::rallyProducer() const {
     if(!selected.empty() || battle.autoplay[0] || battle.defeated[0]) return nullptr;
     const auto* site=battle.building(selectedBuilding);
-    return site && !site->team && canRally(site->type)?site:nullptr;
+    return site && !site->team && canRally(*site)?site:nullptr;
 }
 void Client::order(Vec2 p,bool engage,bool ctrl) {
     attackMode=false;
@@ -1100,8 +1220,49 @@ void Client::order(Vec2 p,bool engage,bool ctrl) {
         audio.play(Cue::Order);
         return;
     }
+    if(selected.empty() && battle.occupants(selectedBuilding)) {
+        const int from=selectedBuilding;
+        if(!exitShelter()) {commandMessage("No landing space",true);return;}
+        staging=false;
+        speak(selected,Call::Unload);
+        audio.play(Cue::Select);
+        if(!map && (hitBuilding(p,0)==from || (from>=cityTargetBase && hitCity(p)==from-cityTargetBase))) return;
+        const auto dest=map?mapPosition(p):camera.pick(p,battle.arena);
+        if(const auto* issue=battle.move(selected,dest,engage)) {commandMessage(issue,true);return;}
+        marker=dest;markerAge=0;markerTeam=0;
+        return;
+    }
     if(selected.empty()) {commandMessage("Select a unit first",true);return;}
-    const auto pick=aim(p,map);
+    // Mixed selections can include bystanders. Resolve the speaker from
+    // the accepted simulation order so a helper speaks for its own work.
+    const auto responder=[&](auto accepts)->const Unit* {
+        for(int id:selected) if(auto* u=battle.find(id);u && !u->team && accepts(*u)) return u;
+        return nullptr;
+    };
+    const auto attackReply=[&](int target) {
+        if(auto* u=responder([&](const Unit& v){return v.focus==target || v.returnTarget==target;}))
+            speak(*u,Call::Attack);
+    };
+    auto pick=aim(p,map);
+    if(!engage && !map) if(int id=entryTarget(pick);id>=0) {
+        if(!battle.enter(selected,id)) {
+            commandMessage(battle.occupants(id)>=battle.seats(id)?"Garrison full":"Cannot board",true);
+            return;
+        }
+        if(auto* u=responder([&](const Unit& v){return v.boarding==id;})) speak(*u,Call::Garrison);
+        staging=false;
+        marker=pick.city>=0?pick.point:battle.building(id)->pos;
+        markerAge=0;markerTeam=0;
+        audio.play(Cue::Order);
+        return;
+    }
+    // With no boarding order, crossing a neutral or friendly facade must
+    // behave like a ground click. Only an explicit attack demolishes a home.
+    if(!engage && pick.city>=0) {
+        const auto& site=battle.city[pick.city];
+        if(!site.bridge && !site.depot && (site.owner<0 || battle.allied(0,site.owner)))
+            pick={map?mapPosition(p):camera.pick(p,battle.arena)};
+    }
     auto destination=pick.point;
     const bool hostile=pick.enemy>=0;
     if(!engage && !map) if(const auto* transport=battle.find(hit(p,0));
@@ -1110,6 +1271,7 @@ void Client::order(Vec2 p,bool engage,bool ctrl) {
            return u && infantry(u->role) && !includes(selected,transport->id);
        })) {
         if(!battle.embark(selected,transport->id)) {commandMessage("Cannot board",true);return;}
+        if(auto* u=responder([&](const Unit& v){return v.boarding==transport->id;})) speak(*u,Call::Board);
         staging=false;
         marker=transport->pos;markerAge=0;markerTeam=0;
         audio.play(Cue::Select);
@@ -1126,6 +1288,8 @@ void Client::order(Vec2 p,bool engage,bool ctrl) {
             const auto* v=battle.find(id);return v && unitSize(*v)>2 && v->hp<v->maxHp;
         })) {
             if(const auto* why=battle.queueRepair(selected,pad->id)) {commandMessage(why,true);return;}
+            if(auto* vehicle=responder([&](const Unit& v){return v.repairPad==pad->id;}))
+                speak(*vehicle,Call::Service);
             staging=false;
             marker=pad->pos;markerAge=0;markerTeam=0;
             commandMessage("Repair queue");
@@ -1140,10 +1304,16 @@ void Client::order(Vec2 p,bool engage,bool ctrl) {
         const auto& site=battle.city[pick.city];
         if(site.depot && !engage) {
             if(auto issue=battle.approachDepot(selected,pick.city)) {commandMessage(issue,true);return;}
-        } else if(!battle.cityOrder(selected,pick.city)) {
+            if(auto* u=responder([](const Unit& v){
+                return mobility(v)!=Mobility::Air && mobility(v)!=Mobility::Water && !v.path.empty();
+            })) speak(*u,Call::Move);
+        } else if(!(engage && !site.bridge?battle.attack(selected,cityTargetBase+pick.city):
+                    battle.cityOrder(selected,pick.city))) {
             commandMessage(site.bridge?"Rebuild crossing":"Invalid order",true);
             return;
-        }
+        } else if(site.bridge) {
+            if(auto* u=responder([](const Unit& v){return v.crossing>=0;})) speak(*u,Call::Rebuild);
+        } else attackReply(cityTargetBase+pick.city);
         destination=onGround(battle.arena,destination);
     } else if(task!=Support::None) {
         const int id=hostile?pick.enemy:pick.friendly;
@@ -1151,30 +1321,33 @@ void Client::order(Vec2 p,bool engage,bool ctrl) {
             commandMessage("No route",true);
             return;
         }
+        if(auto* helper=responder([&](const Unit& v){return v.repairId==id;}))
+            speak(*helper,helper->capturing?Call::Capture:helper->role==Role::Medic?Call::Heal:Call::Repair);
         if(auto site=battle.building(id)) destination=site->pos;
     } else if(hostile) {
         if(!battle.attack(selected,pick.enemy)) {
             commandMessage("Invalid order",true);
             return;
         }
+        attackReply(pick.enemy);
         if(auto u=battle.find(pick.enemy)) destination=centerOfUnit(*u);
     } else {
-        if(!map) for(const auto& r:battle.relays) {
-            if(!battle.explored(0,r.pos)) continue;
-            auto label=camera.screen(r.pos+relayLabel)-Vec2{0,13*scale()};
-            if(length(p-label)<20*scale()) destination=r.pos;
-        }
-        destination.x=std::clamp(destination.x,-kLimit+6.f,kLimit-6.f);
-        destination.z=std::clamp(destination.z,-kLimit+6.f,kLimit-6.f);
-        destination=onGround(battle.arena,destination);
+        destination=movePoint(p,map,destination);
         bool assigned=false;
         if(auto field=oreAt(destination)) {
             assigned=battle.harvest(selected,field->pos);
             if(assigned) destination=field->pos;
         }
-        if(!assigned) if(auto reason=battle.move(selected,destination,engage)) {
-            commandMessage(reason,true);
-            return;
+        if(assigned) {
+            if(auto* u=responder([](const Unit& v){return v.role==Role::Harvester;})) speak(*u,Call::Gather);
+        } else {
+            if(auto reason=battle.move(selected,destination,engage)) {
+                commandMessage(reason,true);
+                return;
+            }
+            if(auto* u=responder([&](const Unit& v){
+                return v.nextScan==battle.ticks && !v.path.empty() && v.attackMove==engage;
+            })) speak(*u,engage?Call::AttackMove:Call::Move);
         }
     }
     staging=false;
@@ -1196,7 +1369,7 @@ void Client::pointer(Vec2 p) {
 }
 int Client::toolTarget() const {
     // Match the highlighted target even when it overlaps a factory exit.
-    if(tool==RepairTool) if(auto u=battle.find(hit(cursor,0));u && !infantry(u->role))
+    if(tool==RepairTool) if(auto u=battle.find(hit(cursor,0));u && !humanInfantry(u->role))
         return u->id;
     return hitBuilding(cursor,-1);
 }
@@ -1207,6 +1380,7 @@ const char* Client::toolIssue(int id) const {
     if(!site || site->team) return tool==RepairTool?"Choose a building or vehicle":"Choose your building";
     if(site->progress<1) return "Under construction";
     if(tool==RepairTool && !site->repairing && site->hp>=site->maxHp) return "Full health";
+    if(tool==SellTool && battle.occupants(id)) return "Unload first";
     if(tool==SellTool && !battle.saleValue(id)) return "Keep one headquarters";
     if(tool==PowerTool && spec(site->type).power>=0) return "No power demand";
     return nullptr;
@@ -1237,19 +1411,16 @@ void Client::press(int button,bool shift,bool ctrl) {
         noticeTime=0;
         return;
     }
-    if(panel==Panel::None && button==0 && a>=Card && a<Card+cardCount(tab) &&
-       (tab==Tab::Units || tab==Tab::Designs) && (shift || ctrl)) {
+    if(panel==Panel::None && (button==1 || (button==0 && ctrl)) && a>=Card && a<Card+cardCount(tab) &&
+       (!tabRoles(tab).empty() || tab==Tab::Designs)) {
         tool=None;
-        orderCard(a-Card,shift,ctrl);
+        orderCard(a-Card,ctrl,button==1);
         return;
     }
     if(button==0 && a>=Group && a<Group+10 && shift) {key('0'+a-Group,false,true);return;}
     if(button==0 && activate(a)) return;
     if(panel!=Panel::None) return;
-    if(a==Queue && button==1 && !battle.autoplay[0]) {
-        if(auto b=busyBuilding();b && battle.cancel(b->id)) commandMessage("Order canceled");
-        return;
-    }
+
     if(a!=None && a!=Mini) return;
     if(button==2) {
         dragHeight=camera.pick(cursor,battle.arena).y;
@@ -1264,13 +1435,15 @@ void Client::press(int button,bool shift,bool ctrl) {
         if(operation==RepairTool) tool=None;
         if(issue) {commandMessage(issue,true);return;}
         if(auto unit=battle.find(id);operation==RepairTool && unit) {
-            if(auto error=battle.sendToRepair(id)) {
+            const char* error=robotInfantry(unit->role)?"Repaired by Engineers and repair trucks":battle.sendToRepair(id);
+            if(error) {
                 // In the absence of a reachable site, dispatch one idle field crew.
                 const Unit* helper=nullptr;
                 for(auto& u:battle.units) if(canService(u,*unit) && u.repairId<0 && u.crossing<0 && u.path.empty() &&
                     (!helper || length(u.pos-unit->pos)<length(helper->pos-unit->pos))) helper=&u;
                 if(!helper || !battle.repair({helper->id},id)) {commandMessage(error,true);return;}
-            }
+                speak(*helper,Call::Repair);
+            } else speak(*unit,Call::Service);
         } else {
             const bool ok=operation==RepairTool?battle.toggleRepair(id):
                 operation==SellTool?battle.sell(id):battle.togglePower(id);
@@ -1363,8 +1536,11 @@ void Client::release(int button,bool shift) {
     if(!button && dragging && panel==Panel::None) {
         if(!shift) selected.clear();
         selectedBuilding=-1;
-        if(length(cursor-origin)<6*scale()) {
-            int id=hit(cursor,0);
+        const bool click=length(cursor-origin)<6*scale();
+        const int id=click?hit(cursor,0):-1;
+        const auto retained=selected.size();
+        const int first=retained?selected.front():-1;
+        if(click) {
             if(id>=0) {
 #ifdef __APPLE__
                 using namespace std::chrono;
@@ -1390,32 +1566,42 @@ void Client::release(int button,bool shift) {
                 lastUnit=-1;
                 selectedBuilding=hitBuilding(cursor,0);
                 if(auto b=battle.building(selectedBuilding)) {
-                    if(b->type==Structure::HQ) tab=Tab::Base;
-                    else if(canRally(b->type)) tab=Tab::Units;
+                    if(b->type==Structure::HQ || productionTab(b->type)!=Tab::Base) tab=productionTab(b->type);
+                } else if(const int i=hitCity(cursor);i>=0 && !battle.city[i].owner && battle.occupants(cityTargetBase+i)) {
+                    selectedBuilding=cityTargetBase+i;
                 }
             }
         } else {
             lastUnit=-1;
-            // Rank only the new rectangle. Shift keeps deliberate additions
-            // such as a Medic escorting a group of infantry.
-            const auto retained=selected.size();
-            int best=0;
+            // Infantry specialists stay with a fighting squad. Preserve a
+            // support-only selection when there are no weapons in the box.
+            bool armed=false;
             for(const auto& u:battle.units) {
                 if(u.team || u.role==Role::Carrier) continue;
                 const auto center=centerOfUnit(u);
                 if(camera.clipW(center)<Camera::minW) continue;
                 const auto p=camera.screen(center);
                 if((p.x-origin.x)*(p.x-cursor.x)>0 || (p.y-origin.y)*(p.y-cursor.y)>0) continue;
-                const int priority=u.role==Role::Harvester?1:u.range>0?3:2;
-                if(priority<best) continue;
-                if(priority>best) {
-                    selected.resize(retained);
-                    best=priority;
-                }
+                armed|=u.range>0;
                 if(!retained || !includes(selected,u.id)) selected.push_back(u.id);
+            }
+            if(armed) {
+                const auto auxiliary=[&](int candidate) {
+                    const auto* u=battle.find(candidate);
+                    return u && u->range<=0 && !infantry(u->role);
+                };
+                selected.erase(std::remove_if(selected.begin()+retained,selected.end(),auxiliary),selected.end());
             }
         }
         keepHarvestersSeparate();
+        if(click) {
+            if(id>=0 && includes(selected,id)) speak(*battle.find(id),Call::Select);
+        } else if(!selected.empty()) {
+            // Shift adds only the new recruits. Replacing a convoy with
+            // soldiers also removes the old prefix during filtering.
+            const auto start=selected.front()==first?retained:0;
+            if(selected.size()>start) speak(std::span<const int>(selected).subspan(start),Call::Select);
+        }
         if(!selected.empty() || selectedBuilding>=0) audio.play(Cue::Select);
     }
     cancelDrag();
@@ -1481,6 +1667,7 @@ void Client::key(int k,bool ctrl,bool shift) {
             selectedBuilding=-1;
             for(auto id:group) if(!includes(selected,id)) selected.push_back(id);
             keepHarvestersSeparate();
+            if(!selected.empty()) speak(selected,Call::Select);
         }
         audio.play(Cue::Select);
         return;
@@ -1517,7 +1704,7 @@ void Client::key(int k,bool ctrl,bool shift) {
         }
         staging=false;
         if(!battle.autoplay[0]) {selectAll();commandMessage("Manual control");}
-        else {selected.clear();selectedBuilding=-1;}
+        else {selected.clear();selectedBuilding=-1;audio.clearRadio();}
     }
 }
 

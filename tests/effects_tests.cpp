@@ -23,6 +23,47 @@ void check(bool value,const char* why) {
     if(!value) throw std::runtime_error(why);
 }
 
+void harvestCursor(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    BattleFixture::develop(b);
+    b.autoplay={};
+    const auto truck=std::find_if(b.units.begin(),b.units.end(),[](const Unit& u){
+        return u.team==0 && u.role==Role::Harvester;
+    });
+    check(truck!=b.units.end(),"harvest cursor needs a Harvester");
+    c.hud.vertices=&c.frame.overlay;
+    auto mining=[&] {
+        c.frame.overlay.clear();
+        c.harvesting=false;
+        c.drawHud();
+        return c.harvesting;
+    };
+    for(auto& ore:b.fields) {
+        if(!b.canSee(0,ore.pos) || ore.amount<=0) continue;
+        c.camera.center(ore.pos);
+        c.pointer(c.camera.screen(ore.pos));
+        if(c.action(c.cursor) || c.aim(c.cursor,false).city>=0) continue;
+        c.selected={b.units.front().id};
+        check(!mining(),"combat unit showed harvest cursor");
+        c.selected={truck->id};
+        check(mining(),"no cursor over a visible mineral cell");
+        ore.rich=true;
+        check(mining(),"no cursor over a rich mineral cell");
+        c.order(c.cursor,false,false);
+        check(truck->gathering && truck->field==int(&ore-b.fields.data()),"cursor and order targeted different cells");
+        c.pointer(c.mini(ore.pos));
+        check(mining(),"minimap did not use the harvest cursor");
+        c.pointer(c.camera.screen(ore.pos));
+        ore.amount=0;
+        check(!mining(),"stale harvest cursor over an empty cell");
+        return;
+    }
+    check(false,"no visible ore for harvest cursor");
+}
+
+bool bloodMark(Vec4 v) { return v.z< -300.f && v.z> -400.f && v.w>0; }
+
 void casualties(Client& c) {
     c.reset(Arena::Pier);
     auto& b=c.battle;
@@ -38,7 +79,12 @@ void casualties(Client& c) {
     infantry.incoming=infantry.maxHp*2;
     infantry.pos+=Vec3{1.5f,0,-2.62f};
     b.units={tank,infantry};
-    for(int i=0;i<tickRate;++i) c.stepWorld();
+    c.stepWorld();
+    c.groundMarks(b,c.camera,false);
+    check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,
+                      c.frame.ground.begin()+int(c.frame.ground.front().z),bloodMark),
+          "human death should stain the ground immediately");
+    for(int i=1;i<tickRate;++i) c.stepWorld();
     check(b.units.size()==1 && b.remains.size()==1 && b.remains.front().fallenSoldier(),
           "fallen infantry did not outlive the impact");
     check(b.scars.empty(),"infantry death left a crater");
@@ -47,7 +93,7 @@ void casualties(Client& c) {
     check(!c.trails.empty() && c.trails.back().blood>0,"tread passing over infantry left no stain");
     c.groundMarks(b,c.camera,false);
     const auto end=c.frame.ground.begin()+int(c.frame.ground.front().z);
-    check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,end,[](Vec4 v){return v.z< -300;}),
+    check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,end,bloodMark),
           "missing ground pool");
     check(std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,end,[](Vec4 v){return v.z>172;}),
           "missing stained tread");
@@ -71,6 +117,25 @@ void casualties(Client& c) {
     c.stepWorld();
     check(std::any_of(b.scars.begin(),b.scars.end(),[](const Scar& s){return s.foundation && s.halfX==15;}),
           "3x3 construction site left no foundation");
+}
+
+void botDebris(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    b.autoplay={};
+    auto& bot=b.units[2];
+    bot.role=Role::LaserBot;
+    bot.incoming=bot.maxHp*2;
+    c.camera.center(bot.pos);
+    for(int i=0;i<3*tickRate;++i) c.stepWorld();
+    check(b.remains.size()==1 && b.remains.front().role==Role::LaserBot &&
+          !b.remains.front().fallenSoldier(),"bot lost its mechanical debris");
+    c.groundMarks(b,c.camera,false);
+    check(std::none_of(c.frame.ground.begin()+groundTiles*groundTiles,
+                       c.frame.ground.begin()+int(c.frame.ground.front().z),bloodMark),
+          "robot left a human blood pool");
+    for(int i=0;i<3*tickRate;++i) c.stepWorld();
+    check(b.remains.empty(),"expired robot debris retained");
 }
 
 void boundedHistory(Client& c) {
@@ -213,7 +278,9 @@ int main() {
 #endif
     try {
         auto client=std::make_unique<tc::Client>();
+        harvestCursor(*client);
         casualties(*client);
+        botDebris(*client);
         boundedHistory(*client);
 #ifdef _WIN32
         if(argc>1) {

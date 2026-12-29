@@ -2,9 +2,51 @@
 
 Every sector contains four pairs of broken road approaches and two neutral Repair depots. Scouts reveal the sites and their current condition. Both banks of a crossing share progress. A destroyed apartment or depot leaves a traversable rubble lot.
 
+## Hold a building
+
+Long apartment rows face either axis of the street grid. Towers rise up to ten stories above the road. Move the pointer over a civilian building to check its health and seats.
+
+1. Select any mix of the seven infantry types and **right-click** a house. The nearest troops approach first. Units without seats stay outside. Vehicles keep their current orders.
+2. The first soldier through the door claims the building. Both sides see the owner's flag and occupancy when they have sight of the building. The minimap shows a diamond in the owner's color.
+3. Armed occupants fire automatically from the side facing their target. They keep their weapons, cooldowns, ranks and usual range. Rocketeers can cover the street against aircraft. Medics and Engineers can shelter inside but have no weapons.
+4. Select the building and press **U** or click **Evacuate**. Right-clicking a destination with the building selected sends the squad there. A house becomes neutral when its last occupant leaves.
+
+Use the main view to board a shelter. On the minimap, right-clicking a vacant or friendly house or a friendly bunker sends the entire group to that area. In the main view, a vehicle group can move past an empty house with a regular right-click.
+
+A visible wall is enough to identify a residential building and target its garrison, even if a jammer hides the center. Units behind the building remain subject to normal sight checks. A clear firing lane is still required.
+
+Enemy fire hits the building. Neither splash damage nor an Engineer can remove a garrison from an intact shelter. On collapse, each survivor loses 15% of current health and emerges on nearby dry ground. The impact cannot kill a survivor.
+
+| Shelter | Capacity | How to obtain it |
+|---|---:|---|
+| Civilian building | 4–8 on the six current maps | Occupy a vacant residential or office building. Capacity depends on the original floor count and footprint. |
+| Field bunker | 6 | Buy a **Bunker truck** at a Factory. Drive to a clear land cell and press **J**. The truck converts permanently and keeps its remaining health percentage. |
+| Bunker | 10 | Place a 2 × 2 **Bunker** from Defense within 54 m of an eligible completed building. A drill alone cannot anchor it. |
+
+To repair a damaged bunker, select only Engineers and right-click it. The repair consumes one Engineer. With infantry of other types selected too, entry takes priority while there is room. At full capacity, a selected Engineer can still repair the bunker. The repair wrench works at any occupancy.
+
+An empty bunker has no weapon. It stays yours when evacuated. Unload the crew before selling it. A Field bunker cannot extend construction range. The full-sized Bunker can.
+
+![A permanent bunker and a deployed truck defend a coastal base](../preview/Bunkers.png)
+
+### Housing by sector
+
+![Long apartment rows, compact buildings and towers on Wind Cape](../preview/WindDistrict.png)
+
+Counts exclude the two Repair depots on each map. Long rows follow either world axis. Towers reach eight to ten stories.
+
+| Sector | Compact | Rows along X | Rows along Z | Towers | Total |
+|---|---:|---:|---:|---:|---:|
+| Pier 07 | 18 | 12 | 8 | 17 | 55 |
+| Red Canyon | 8 | 9 | 5 | 8 | 30 |
+| Polar Station | 20 | 16 | 8 | 16 | 60 |
+| Jungle Ruins | 15 | 6 | 8 | 7 | 36 |
+| Wind Cape | 15 | 50 | 10 | 16 | 91 |
+| Sahara | 14 | 11 | 5 | 6 | 36 |
+
 ## Clear a line of fire
 
-Select armed units and **right-click a visible apartment block** to focus fire on it. The health bar appears when the building takes damage. Artillery shells and dropped bombs also damage nearby masonry. If the firing lane is blocked by another structure, approach from a different angle or use indirect fire.
+Select armed units and use **T** then **left-click**, or **Shift + right-click**, to demolish a neutral or hostile building. A regular right-click attacks a hostile garrison. The health bar appears when the building takes damage. Artillery shells and dropped bombs also damage nearby masonry. If the firing lane is blocked by another structure, approach from a different angle or use indirect fire.
 
 | Remaining health | Result |
 |---|---|
@@ -56,4 +98,5 @@ If the enemy controls the route, select armed units, press **T** and click a vis
 - [Street geometry](../titan/arena/city.inc) builds the original block, damaged variants and debris. [Floor heights](../titan/arena/district.hpp) are shared with ballistics. The renderer uses the last visible stage until the site is scouted again.
 - [Movement](../src/navigation.cpp) removes opened plots from obstacle buckets and rebuilds route connectivity. Demolishing multiple buildings on one tick requires a single city graph refresh.
 - [Depot control](../src/skirmish.cpp) handles contest, recapture and repairs. [Visual effects](../src/effects.cpp) and [debris](../src/models.cpp) use the simulation clock.
+- [Garrisons](../src/garrison.cpp) reserve seats, resolve entry, aim at visible targets and find separate landing positions after a collapse. [Command tests](../tests/new_orders_tests.cpp) cover entry and exit with the mouse, deployment and the evacuation shortcut.
 - [City tests](../tests/city_tests.cpp) cover all six sectors, direct fire, blast damage, missing upper floors, blocked and restored routes, interrupted repairs and match resets.

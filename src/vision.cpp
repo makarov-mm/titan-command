@@ -54,6 +54,12 @@ void Battle::updateSight() {
         disk(current,site.pos,radius,friends[site.team]);
         if(active)disk(close,site.pos,38,friends[site.team]);
     }
+    for(const auto& [id,crew]:garrisons) {
+        const auto box=shelterBox(id);
+        const auto mask=friends[crew.front().team];
+        disk(current,box.center,110.f,mask);
+        if(active) disk(close,box.center,68.f,mask);
+    }
     std::vector<Unit*> submarines;
     for(auto& u:units) if(u.hp>0){
         if(u.role==Role::Submarine) {
@@ -123,6 +129,22 @@ void Battle::updateSight() {
 bool Battle::canSee(int team,Vec3 p) const {
     // Model fixtures have no deployed sector or sight grid.
     return sight.empty() || (team>=0 && team<settings.players && (sight[indexOf(p)]&(1<<team)));
+}
+// A garrison can fire from any facade. A sensor that reaches a wall can
+// identify the building without revealing the ground or units behind it.
+bool Battle::cityVisible(int team,int index) const {
+    if(index<0 || index>=citySiteCount || team<0 || team>=settings.players) return false;
+    const auto& box=titan::coverFor(arena)[index];
+    if(canSee(team,box.center)) return true;
+    if(box.kind!=titan::CoverKind::Tenement || city[index].depot) return false;
+    const int left=cell(box.center.x-box.half.x),right=cell(box.center.x+box.half.x);
+    const int top=cell(box.center.z-box.half.z),bottom=cell(box.center.z+box.half.z);
+    const int mask=1<<team;
+    for(int x=left;x<=right;++x)
+        if((sight[top*N+x]|sight[bottom*N+x])&mask) return true;
+    for(int z=top+1;z<bottom;++z)
+        if((sight[z*N+left]|sight[z*N+right])&mask) return true;
+    return false;
 }
 bool Battle::canSeeUnit(int team,const Unit& u) const {
     if(u.hp<=0 || team<0 || team>=settings.players) return false;

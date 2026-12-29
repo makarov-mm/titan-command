@@ -1,5 +1,6 @@
 #pragma once
 
+#include "radio_lines.hpp"
 #include <memory>
 #include <filesystem>
 
@@ -15,7 +16,10 @@ public:
     ~Audio();
     void play(Cue cue, float pan = 0, float volume = 1);
     void mute(bool value);
-    void levels(int master,int effects,int ui,int ambience,int music);
+    void levels(int master,int effects,int ui,int ambience,int music,int voices=85);
+    void radioBank(const std::filesystem::path& path);
+    void say(Line line,bool order=true);
+    void clearRadio();
     void theme(const std::filesystem::path& path);
     void menu(bool show);
 

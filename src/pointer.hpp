@@ -137,15 +137,11 @@ inline void drawPointer(Client& c) {
     const auto outline=rgb(0x04111b);
     const auto v=[&](float x,float y){return p+Vec2{x,y}*s;};
     if(c.panel==Panel::None && c.tool==RepairTool) {
-        for(int pass=0;pass<2;pass++) {
-            const Ink ink=pass?rgb(0x73ffe1):outline;
-            h.line(v(-16,16),v(-1,1),(pass?5.f:8.f)*s,ink);
-            h.circle(v(-16,16),(pass?4.f:5.5f)*s,ink);
-            h.circle(p,(pass?7.f:9.f)*s,ink);
-        }
-        h.circle(v(-16,16),1.8f*s,outline);
-        h.line(p,v(7,-7),6*s,outline);
+        h.wrench(p,s,rgb(0x73ffe1));
+    } else if(c.panel==Panel::None && c.harvesting) {
+        // The HUD draws the collector jaws around this exact pickup point.
         h.circle(p,3*s,outline);
+        h.circle(p,1.5f*s,white);
     } else if(c.panel==Panel::None && c.targeting) {
         h.ring(p,9*s,4*s,outline);
         h.ring(p,9*s,2*s,red);

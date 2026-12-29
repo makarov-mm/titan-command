@@ -10,10 +10,17 @@ struct BlockLevels {
 };
 inline BlockLevels blockLevels(Arena arena,const Cover& c,int damage) {
     const float ground=groundHeight(arena,c.center),podium=.75f+ground;
-    const int original=std::clamp(int((2*c.half.y-ground)/3.96f),2,7);
+    const int original=std::clamp(int((2*c.half.y-ground)/3.96f),2,10);
     const float rise=(2*c.half.y-podium)/original;
     const int floors=damage==2?std::max(1,original/3):damage==1?std::max(1,original-1):original;
     return {podium,rise,podium+rise*floors,floors};
+}
+// Use the original structure for every damage stage and for depot eligibility.
+enum class CityForm { Compact, Row, Tower };
+inline CityForm cityForm(Arena arena,const Cover& c) {
+    if(blockLevels(arena,c,0).floors>=8) return CityForm::Tower;
+    if(std::max(c.half.x,c.half.z)>=2*std::min(c.half.x,c.half.z)) return CityForm::Row;
+    return CityForm::Compact;
 }
 inline Cover damagedPlot(Arena arena,Cover c,int damage,bool depot) {
     if(damage==0 || damage>=3) return c;

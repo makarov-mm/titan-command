@@ -15,15 +15,26 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <mutex>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
 
 namespace tc {
 namespace sound {
+static std::uint64_t nowMs() {
+#ifdef __APPLE__
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+#else
+    return GetTickCount64();
+#endif
+}
+
 struct Profile {
     float seconds, level;
     unsigned gapMs;
@@ -172,6 +183,92 @@ bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now) {
     return true;
 }
 
+RadioBank RadioBank::read(std::istream& file) {
+    // TCR1, rate, count, one length in samples per line, then mono s16le.
+    static_assert(std::endian::native==std::endian::little);
+    constexpr unsigned count=unsigned(Line::Count);
+    constexpr unsigned headerSize=12+4*count;
+    const std::streamoff bytes=file.seekg(0,std::ios::end).tellg();
+    if(bytes<=headerSize || bytes>64*1024*1024 || bytes%2) return {};
+    file.seekg(0);
+    char magic[4];
+    std::array<std::uint32_t,2+count> header{};
+    if(!file.read(magic,4) || std::string_view(magic,4)!="TCR1" ||
+       !file.read(reinterpret_cast<char*>(header.data()),sizeof(header)) ||
+       header[0]!=rate/2 || header[1]!=count) return {};
+    const auto samples=unsigned((bytes-headerSize)/2);
+    RadioBank result;
+    for(unsigned i=0;i<count;++i) {
+        const auto n=header[i+2];
+        if(!n || n>samples-result.offsets[i]) return {};
+        result.offsets[i+1]=result.offsets[i]+n;
+    }
+    if(result.offsets.back()!=samples) return {};
+    result.pcm.resize(samples);
+    if(!file.read(reinterpret_cast<char*>(result.pcm.data()),bytes-headerSize)) return {};
+    return result;
+}
+
+static constexpr unsigned radioGap=rate/10;
+bool Mixer::say(Line line,bool order,std::uint64_t now) {
+    if(muted || onTitle || !master || !speech || now<retryAfter ||
+       unsigned(line)>=unsigned(Line::Count) || bank.pcm.empty()) return false;
+    if(radio.current==Line::Count && !radio.gap) {
+        radio.current=line;
+        return true;
+    }
+    // Finish the phrase already on air. Only the latest explicit command
+    // may follow it, and only if it can start within 1.25 seconds.
+    if(!order) return false;
+    radio.pending=Line::Count;
+    if(radio.current==line) return false;
+    if(radio.current!=Line::Count) {
+        const auto id=unsigned(radio.current);
+        const auto remaining=2*(bank.offsets[id+1]-bank.offsets[id])-radio.frame;
+        if(remaining+radioGap>rate*5/4) return false;
+    }
+    radio.pending=line;
+    return true;
+}
+
+bool Mixer::mixRadio(float* stereo,unsigned frames) {
+    if(muted || onTitle || !master || !speech) {
+        radio={};
+        return false;
+    }
+    bool active=radio.pending!=Line::Count;
+    for(unsigned i=0;i<frames;++i) {
+        float sample=0;
+        if(radio.current!=Line::Count) {
+            active=true;
+            const auto id=unsigned(radio.current);
+            const auto at=bank.offsets[id]+radio.frame/2;
+            const auto end=bank.offsets[id+1];
+            // Interpolate 24 kHz to 48 kHz without reading across a boundary.
+            sample=bank.pcm[at];
+            if((radio.frame&1) && at+1<end) sample=.5f*(sample+bank.pcm[at+1]);
+            if(++radio.frame==2*(end-bank.offsets[id])) {
+                radio.current=Line::Count;
+                radio.frame=0;
+                radio.gap=radioGap;
+            }
+            radio.duck=std::min(1.f,radio.duck+80.f/rate);
+        } else {
+            if(radio.gap && !--radio.gap) radio.current=std::exchange(radio.pending,Line::Count);
+            if(!radio.duck) {
+                if(radio.current==Line::Count && !radio.gap) break;
+                continue;
+            }
+            radio.duck=std::max(0.f,radio.duck-6.f/rate);
+        }
+        const float bed=1.f-.35f*speech*radio.duck;
+        const float center=sample*(speech*master/32768.f);
+        stereo[2*i]=stereo[2*i]*bed+center;
+        stereo[2*i+1]=stereo[2*i+1]*bed+center;
+    }
+    return active;
+}
+
 bool Mixer::mix(float* stereo,unsigned frames) {
     std::fill_n(stereo,2*frames,0.f);
     bool active=false;
@@ -187,6 +284,7 @@ bool Mixer::mix(float* stereo,unsigned frames) {
             stereo[2*i+1]+=s*v.right;
         }
     }
+    if(mixRadio(stereo,frames)) active=true;
     // The title loop has a separate stereo bus. Leaving the front end
     // releases it over one second, preserving the playhead for Resume.
     if(muted || master<=0 || music<=0) fade=0;
@@ -209,13 +307,14 @@ bool Mixer::mix(float* stereo,unsigned frames) {
 
 void Mixer::disconnect(std::uint64_t now) {
     voices={};
+    radio={};
     nextTime={};
     retryAfter=now+1000;
 }
 
 void Mixer::mute(bool value) {
     muted=value;
-    if (value) { voices={}; fade=0; }
+    if (value) { voices={}; radio={}; fade=0; }
 }
 } // namespace sound
 
@@ -255,7 +354,13 @@ struct Audio::Impl {
             // The output device went away. The next cue opens a new queue.
             std::lock_guard lock(self.mutex);
             self.lost=true;
+            self.mixer.disconnect(sound::nowMs());
         }
+    }
+    void abortOutput() {
+        close();
+        std::lock_guard lock(mutex);
+        mixer.disconnect(sound::nowMs());
     }
     // Called on the game thread. Silent captures and tests never open a device.
     void startOutput() {
@@ -272,16 +377,19 @@ struct Audio::Impl {
         }
         AudioStreamBasicDescription fmt{sound::rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,
                                         8,1,8,2,32,0};
-        if(AudioQueueNewOutput(&fmt,fill,this,nullptr,nullptr,0,&queue)) return;
+        if(AudioQueueNewOutput(&fmt,fill,this,nullptr,nullptr,0,&queue)) {
+            abortOutput();
+            return;
+        }
         for(unsigned i=0;i<buffers;++i) {
             AudioQueueBufferRef buffer{};
             if(AudioQueueAllocateBuffer(queue,frames*8,&buffer)) {
-                close();
+                abortOutput();
                 return;
             }
             fill(this,queue,buffer);
         }
-        if(AudioQueueStart(queue,nullptr)) close();
+        if(AudioQueueStart(queue,nullptr)) abortOutput();
     }
 };
 #else
@@ -401,19 +509,39 @@ Audio::~Audio() = default;
 
 void Audio::play(Cue cue,float pan,float volume) {
     auto& m=*impl_;
-#ifdef __APPLE__
-    using namespace std::chrono;
-    const auto now=duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+#ifndef __APPLE__
+    if(!m.worker.joinable()) return;
+#endif
     {
         std::lock_guard lock(m.mutex);
-        if(!m.mixer.play(cue,pan,volume,now)) return;
+        if(!m.mixer.play(cue,pan,volume,sound::nowMs())) return;
     }
     m.startOutput();
-#else
-    if (!m.worker.joinable()) return;
-    std::lock_guard lock(m.mutex);
-    if (m.mixer.play(cue,pan,volume,GetTickCount64())) SetEvent(m.wake.get());
+}
+
+void Audio::radioBank(const std::filesystem::path& path) {
+    std::ifstream file(path,std::ios::binary);
+    auto bank=sound::RadioBank::read(file);
+    std::lock_guard lock(impl_->mutex);
+    impl_->mixer.radio={};
+    std::swap(impl_->mixer.bank,bank);
+}
+
+void Audio::say(Line line,bool order) {
+    auto& m=*impl_;
+#ifndef __APPLE__
+    if(!m.worker.joinable()) return;
 #endif
+    {
+        std::lock_guard lock(m.mutex);
+        if(!m.mixer.say(line,order,sound::nowMs())) return;
+    }
+    m.startOutput();
+}
+
+void Audio::clearRadio() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->mixer.radio={};
 }
 
 void Audio::theme(const std::filesystem::path& path) {
@@ -434,16 +562,19 @@ void Audio::menu(bool show) {
     std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.onTitle=show;
+    if(show) m.radio={};
     const bool start=show && !m.muted && m.master && m.music && !m.track.empty();
     lock.unlock();
     if(start) impl_->startOutput();
 }
 
-void Audio::levels(int master,int effects,int ui,int ambience,int music) {
+void Audio::levels(int master,int effects,int ui,int ambience,int music,int voices) {
     const auto level=[](int v){return std::clamp(v,0,100)*.01f;};
     std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
+    m.speech=level(voices);
+    if(!m.master || !m.speech) m.radio={};
     if(!m.master || !m.music) m.fade=0;
     const bool start=m.onTitle && !m.muted && m.master && m.music;
     lock.unlock();

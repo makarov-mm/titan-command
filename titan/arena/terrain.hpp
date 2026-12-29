@@ -97,6 +97,20 @@ struct Terrain {
                 grid[j][i]*=smoothstep(0.f,20.f,outside);
             }
         }
+        // Cut a level terrace under each city block. Long rows can straddle
+        // an entire dune. Blend back to the hillside inside the street verge
+        // so a ground-floor shop or the roof of a ruin never meets the slope.
+        for(const auto& c:cover) if(c.kind==CoverKind::Tenement) {
+            const float floor=height(c.center);
+            constexpr float transition=11.f;
+            const auto [left,right]=bounds(c.center.x,c.half.x+transition);
+            const auto [top,bottom]=bounds(c.center.z,c.half.z+transition);
+            for(int j=top;j<=bottom;++j) for(int i=left;i<=right;++i) {
+                const float dx=std::abs(i*step-kLimit-c.center.x)-c.half.x;
+                const float dz=std::abs(j*step-kLimit-c.center.z)-c.half.z;
+                grid[j][i]=lerp(floor,grid[j][i],smoothstep(2.f,transition,std::max(dx,dz)));
+            }
+        }
         for (const auto& row:grid) peak=std::max(peak,*std::max_element(row.begin(),row.end()));
         // Extend masonry into the hillside. A single level roof stays aligned
         // with its collision box even when opposite walls meet different grades.

@@ -5,6 +5,7 @@
 namespace tc {
 bool Skirmish::valid() const {
     if (players<2 || players>maxPlayers) return false;
+    if (victory!=VictoryRule::AllBases && victory!=VictoryRule::Headquarters) return false;
     bool hostile=false;
     std::array<bool,maxPlayers> used{};
     for (int i=0;i<players;++i) {
@@ -33,10 +34,16 @@ bool matches(const Job& job,Role role,Design design,std::string_view name) {
     return (name.empty() && role!=Role::Custom) || job.design==design;
 }
 }
-int Battle::pending(Role role,Design d,std::string_view name) const {
+int Battle::pending(Role role,Design d,std::string_view name,float* furthest) const {
     int jobs=0;
-    for(const auto& site:buildings) if(!site.team)
-        for(const auto& job:site.queue) jobs+=matches(job,role,d,name);
+    float progress=0;
+    for(const auto& site:buildings) if(!site.team) {
+        for(const auto& job:site.queue) if(matches(job,role,d,name)) {
+            ++jobs;
+            progress=std::max(progress,job.progress);
+        }
+    }
+    if(furthest) *furthest=progress;
     return jobs;
 }
 bool Battle::cancelOrder(Role role,Design d,std::string_view name) {
@@ -44,17 +51,15 @@ bool Battle::cancelOrder(Role role,Design d,std::string_view name) {
     Building* producer=nullptr;
     int newest=-1;
     std::size_t index{};
-    // Independent producers can each own a copy of the same order. Prefer
-    // the most recently paid copy rather than resetting an older job.
+    // A transferred job can predate the job ahead of it. Check payment
+    // sequence across all copies, independent of their current line or slot.
     for(auto& site:buildings) if(!site.team) {
-        for(std::size_t i=site.queue.size();i>0;--i) {
-            const auto& job=site.queue[i-1];
-            if(job.sequence<=newest) break;
-            if(!matches(job,role,d,name)) continue;
+        for(std::size_t i=0;i<site.queue.size();++i) {
+            const auto& job=site.queue[i];
+            if(job.sequence<=newest || !matches(job,role,d,name)) continue;
             newest=job.sequence;
             producer=&site;
-            index=i-1;
-            break;
+            index=i;
         }
     }
     if(!producer) return false;
@@ -63,6 +68,76 @@ bool Battle::cancelOrder(Role role,Design d,std::string_view name) {
     jobs.erase(jobs.begin()+index);
     refresh();
     return true;
+}
+
+namespace {
+// Resume work already paid for and started before drawing from the backlog.
+bool earlierJob(const Job& a,const Job& b) {
+    if((a.progress>0)!=(b.progress>0)) return a.progress>0;
+    return a.sequence<b.sequence;
+}
+}
+
+const Building* Battle::alternateLine(const Building& site) const {
+    if(site.queue.empty()) return nullptr;
+    for(const auto& other:buildings)
+        if(other.id!=site.id && other.type==site.type && other.team==site.team &&
+           other.hp>0 && other.progress==1) return &other;
+    return nullptr;
+}
+
+void Battle::retireLine(Building& site) {
+    // Park work on a surviving line before erasing the building or changing
+    // its owner. The next refresh distributes it across enabled peers.
+    if(auto* other=alternateLine(site)) {
+        auto& jobs=buildings[other-buildings.data()].queue;
+        const int keep=!jobs.empty() && jobs.front().progress>0;
+        for(auto& job:site.queue) jobs.push_back(std::move(job));
+        std::sort(jobs.begin()+keep,jobs.end(),earlierJob);
+    }
+    site.queue.clear();
+}
+
+void Battle::balanceLines() {
+    // Refresh only runs when an order or building changes. Skip families
+    // without work and leave balanced queues and their rally assignments alone.
+    std::array<std::array<bool,int(Structure::Count)>,maxPlayers> checked{};
+    std::vector<Building*> lines;
+    std::vector<Job> waiting;
+    for(auto& source:buildings) {
+        if(source.queue.empty() || checked[source.team][int(source.type)]) continue;
+        checked[source.team][int(source.type)]=true;
+        lines.clear();
+        bool suspended=false;
+        for(auto& site:buildings) {
+            if(site.type!=source.type || site.team!=source.team || site.progress<1 || site.hp<=0) continue;
+            if(site.disabled) suspended|=!site.queue.empty();
+            else lines.push_back(&site);
+        }
+        if(lines.empty()) continue; // All switched off. Retain the orders in place.
+        if(!suspended) {
+            auto [fewest,most]=std::minmax_element(lines.begin(),lines.end(),[](auto* a,auto* b){
+                return a->queue.size()<b->queue.size();
+            });
+            if((*most)->queue.size()<=(*fewest)->queue.size()+1) continue;
+        }
+        waiting.clear();
+        for(auto& site:buildings) {
+            if(site.type!=source.type || site.team!=source.team) continue;
+            auto& jobs=site.queue;
+            const std::size_t keep=!site.disabled && !jobs.empty() && jobs.front().progress>0;
+            while(jobs.size()>keep) {
+                waiting.push_back(std::move(jobs.back()));
+                jobs.pop_back();
+            }
+        }
+        std::sort(waiting.begin(),waiting.end(),earlierJob);
+        auto job=waiting.begin();
+        for(auto* line:lines) if(line->queue.empty() && job!=waiting.end())
+            line->queue.push_back(std::move(*job++));
+        for(std::size_t i=0;job!=waiting.end();++i)
+            lines[i%lines.size()]->queue.push_back(std::move(*job++));
+    }
 }
 
 void Battle::updateDepots() {
@@ -142,16 +217,19 @@ bool Battle::togglePower(int id) {
 
 int Battle::saleValue(int id) const {
     const auto* site=building(id);
-    if(winner>=0 || !site || site->team!=0 || site->progress<1) return 0;
+    if(winner>=0 || !site || site->team!=0 || site->progress<1 || occupants(id)) return 0;
     if (site->type==Structure::HQ &&
         std::none_of(buildings.begin(),buildings.end(),[&](const Building& other){
             return other.id!=id && !other.team && other.type==Structure::HQ &&
                    other.progress==1 && other.hp>0;
         })) return 0;
+    if (victoryTarget(*site,settings.victory) &&
+        std::none_of(buildings.begin(),buildings.end(),[&](const Building& other){
+            return other.id!=id && !other.team && victoryTarget(other,settings.victory);
+        })) return 0;
     int amount=std::max(1,int(spec(site->type).cost*.5f*site->hp/site->maxHp));
-    for (const auto& job:site->queue) {
+    if(!alternateLine(*site)) for(const auto& job:site->queue)
         amount+=orderType(job.role,job.design).cost;
-    }
     return amount;
 }
 
@@ -159,9 +237,11 @@ bool Battle::sell(int id) {
     const int amount=saleValue(id);
     if (!amount) return false;
     credits[0]+=amount;
-    const bool pad=building(id)->type==Structure::Repair;
+    const auto* sold=building(id);
+    const bool pad=sold->type==Structure::Repair;
+    retireLine(buildings[sold-buildings.data()]);
     std::erase_if(buildings,[&](const Building& site){return site.id==id;});
-    updateHeadquarters();
+    updateVictory();
     buildGraph();
     // The foundation must already be gone when we lower a vehicle, even
     // when the simulation is stopped in staging.
@@ -180,12 +260,9 @@ bool Battle::sell(int id) {
     return true;
 }
 
-void Battle::updateHeadquarters() {
+void Battle::updateVictory() {
     std::array<bool,maxPlayers> alive{};
-    for (const auto& b:buildings) if (b.type==Structure::HQ && b.progress==1) {
-        if (!alive[b.team]) bases[b.team]=b.pos;
-        alive[b.team]=true;
-    }
+    for (const auto& b:buildings) if (victoryTarget(b,settings.victory)) alive[b.team]=true;
 
     int survivor=-1;
     bool opposed=false;
@@ -193,11 +270,11 @@ void Battle::updateHeadquarters() {
         if (survivor<0) survivor=p;
         else if (!allied(p,survivor)) opposed=true;
     }
-    // A simultaneous loss of all HQs is decided by the total surviving
+    // A simultaneous loss of all objectives is decided by the total surviving
     // strength of each alliance. A tie favors the lowest active slot.
     if (survivor<0) {
         std::array<int,maxPlayers> strength{};
-        for (const Unit& u:units) ++strength[settings.alliance[u.team]];
+        for (int p=0;p<settings.players;++p) strength[settings.alliance[p]]+=count(p);
         for (int p=0;p<settings.players;++p) if (!defeated[p] &&
             (survivor<0 || strength[settings.alliance[p]]>strength[settings.alliance[survivor]]))
             survivor=p;
@@ -228,6 +305,12 @@ void Battle::updateHeadquarters() {
             if(city[i].depot) relinquish(city[i],lots[i].center,depotRadius);
         // Leave the final battlefield visible while the victory camera runs.
         if (winner>=0) continue;
+        std::erase_if(garrisons,[&](const auto& entry) {
+            if(entry.second.front().team!=p) return false;
+            for(const auto& u:entry.second) wreck(u);
+            if(entry.first>=cityTargetBase) city[entry.first-cityTargetBase].owner=-1;
+            return true;
+        });
         for(const auto& u:units) if(u.team==p) wreck(u);
         for(const auto& b:buildings) if(b.team==p) wreck(b);
         std::erase_if(units,[&](const Unit& u){return u.team==p;});

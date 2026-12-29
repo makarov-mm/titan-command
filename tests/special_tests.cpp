@@ -107,6 +107,39 @@ void coastalGuns() {
     run(b,5);
     check(gun.target==-1,"gun releases lock when the submarine dives");
 }
+void coastalMissiles() {
+    Battle b;
+    clear(b);
+    for(int team:{0,1}) {
+        bool placed=false;
+        for(float x:{-35.f,35.f,0.f}) for(float z:{0.f,30.f,-30.f})
+            if(!placed) placed=b.build(Structure::Radar,b.bases[team]+Vec3{x,0,z},team);
+        check(placed,"radar site for both fleets");
+    }
+    run(b,8*tickRate);
+    auto& rig=b.relays.back();
+    rig.owner=0;
+    b.updateSight();
+    bool placed=false;
+    for(float z:{0.f,12.f,-12.f,25.f,-25.f}) for(float x:{22.f,17.f,11.f})
+        if(!placed) placed=b.build(Structure::Missile,rig.pos+Vec3{x,0,z});
+    check(placed,"coastal battery site");
+    run(b,11*tickRate);
+    auto& battery=b.buildings.back();
+    check(!b.radar[0] && b.radar[1],"building the battery leaves only the fleet with powered radar");
+    // At 45 degrees the gap between the battery center and the nearest
+    // corner is largest. The ship is 85.91 m from that corner.
+    const auto water=battery.pos+Vec3{64.75f,0,-64.75f};
+    check(b.passable(water,Mobility::Water),"outer missile patrol lane");
+    auto ship=make(Role::Corvette,500,1,water);
+    ship.role=Role::Gunboat; // Deployed Corvettes use a gunboat with a missile deck.
+    b.units={ship};
+    b.updateSight();
+    run(b,tickRate); // Allow the ship to turn its launcher before firing.
+    check(battery.hp==battery.maxHp-178,"corvette can strike the nearest corner");
+    check(battery.target==ship.id && b.units[0].hp==ship.hp-210,
+          "coastal battery returns fire at maximum corvette standoff");
+}
 void dropshipOverWater() {
     for(bool returns:{true,false}) {
         Battle b;
@@ -180,11 +213,14 @@ void capacity() {
     clear(b);
     const Vec3 p=lane(b);
     b.units.push_back(make(Role::APC,300,0,p));
-    for(int i=1;i<=7;++i) b.units.push_back(make(Role::Rifleman,300+i,0,p+Vec3{0,0,6}));
+    for(int i=1;i<=infantryCount;++i)
+        b.units.push_back(make(infantryRoles[infantryCount-i],300+i,0,p+Vec3{0,0,6}));
     check(b.embark({301,302,303,304,305,306},300) && !b.embark({307},300),"seat reservations");
     b.step();
     check(passengerCount(*b.find(300))==6 && b.find(307),"capacity enforcement");
     check(b.unload({300}) && b.units.size()==8,"all seats empty after unload");
+    for(int i=1;i<=infantryCount;++i)
+        check(b.find(300+i) && b.find(300+i)->role==infantryRoles[infantryCount-i],"retain passenger roles");
 }
 void siege() {
     Battle b;
@@ -228,6 +264,7 @@ int main() {
     dropshipOverWater();
     cloak();
     coastalGuns();
+    coastalMissiles();
     capacity();
     for(const auto role:{Role::APC,Role::Dropship,Role::LandingCraft}) transport(role);
     siege();

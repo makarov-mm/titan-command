@@ -188,10 +188,8 @@ void commanders() {
     check(!s.valid(),"reject bad tactic");
     // Both commanders must commission an income source and pay for a
     // factory before specializing. Allow several complete delivery cycles.
-    auto fortress=automated(Tactic::Fortress,Difficulty::Normal,48);
-    auto economy=automated(Tactic::Economy,Difficulty::Normal,55);
-    auto hard=automated(Tactic::Rush,Difficulty::Hard,14);
-    auto easy=automated(Tactic::Rush,Difficulty::Easy,14);
+    auto fortress=automated(Tactic::Fortress,Difficulty::Hard,48);
+    auto economy=automated(Tactic::Economy,Difficulty::Hard,55);
     auto built=[](const Battle& b,Structure type) {
         return std::any_of(b.buildings.begin(),b.buildings.end(),[&](const Building& x){
             return x.team==1 && x.type==type && x.progress==1.f;
@@ -208,26 +206,184 @@ void commanders() {
     auto assault=[](const Battle& b){
         return std::count_if(b.units.begin(),b.units.end(),[](const Unit& u){return u.team==1 && u.lane==-2;});
     };
-    check(assault(hard)>=5 && !assault(easy),"rush timing depends on difficulty");
+    // The existing policies keep their timings, rounded to the next decision tick.
+    for(auto [level,seconds]:{std::pair{Difficulty::VeryHard,8},std::pair{Difficulty::Hard,18},
+                              std::pair{Difficulty::Normal,56}}) {
+        auto b=automated(Tactic::Rush,level,seconds-1);
+        check(!assault(b),"no early rush");
+        run(b,tickRate);
+        check(assault(b)>=5,"rush timing depends on difficulty");
+    }
+    auto easy=automated(Tactic::Rush,Difficulty::Easy,239);
+    check(built(easy,Structure::Barracks) && easy.count(1)==7 && easy.queue[1].empty(),
+          "easy guard holds at six plus one harvester");
+    for(const auto& u:easy.units) if(u.team && u.role!=Role::Harvester)
+        check(u.lane==-1 && length(u.pos-easy.bases[1])<105,"easy leaves the map to the player");
+    check(std::none_of(easy.relays.begin(),easy.relays.end(),[](const auto& rig){return rig.owner>=0;}),
+          "easy leaves drills uncontested");
+    run(easy,tickRate);
+    check(assault(easy)==2,"even an easy rush sends just two units after four minutes");
+    run(easy,60*tickRate);
+    check(assault(easy)<=2,"no immediate follow-up wave");
 }
 
-void recoverIncome() {
+void beginnerOpening() {
+    // A beginner can win with one batch of tanks and a single attack-move.
+    // No extra credits, automatic player decisions or individual target picks.
+    Battle b;
+    auto options=preset(2);
+    options.difficulty[1]=Difficulty::Easy;
+    b.reset(Arena::Pier,options);
+    const auto home=b.bases[0];
+    const float shore=titan::coasts[int(b.arena)].side;
+    check(b.build(Structure::Refinery,home+Vec3{-40*shore,0,0}) &&
+          b.build(Structure::Power,home+Vec3{5*shore,0,home.z<0?-35.f:35.f}) &&
+          b.build(Structure::Factory,home+Vec3{40*shore,0,0}),"basic opening");
+    run(b,65*tickRate);
+    for(int i=0;i<4;++i) check(b.produce(Role::Tank),"affordable line tanks");
+    run(b,60*tickRate);
+    std::vector<int> army;
+    for(const auto& u:b.units) if(!u.team && u.range>0) army.push_back(u.id);
+    check(army.size()==9 && !b.move(army,startPoint(b.arena,2,1),true),"one attack-move");
+    run(b,240*tickRate);
+    check(b.winner==0,"a basic tank attack beats one Easy commander");
+}
+
+void expandProduction() {
+    Battle b;
+    developed(b);
+    b.settings.difficulty[0]=Difficulty::Hard;
+    b.autoplay={};
+    check(b.produce(Role::Tank) && b.produce(Role::Flanker),"busy vehicle line");
+    b.credits[0]=b.capacity[0];
+    b.autoplay[0]=true;
+    b.step();
+    check(std::count_if(b.buildings.begin(),b.buildings.end(),[](const Building& site){
+        return site.team==0 && site.type==Structure::Factory;
+    })==2 && b.credits[0]==b.capacity[0]-spec(Structure::Factory).cost,
+          "a commander with spare power and income expands a busy factory");
+}
+
+void recoverIncome(Difficulty level,int budget) {
     Battle b;
     developed(b);
     b.autoplay={};
-    // A conventional factory plus truck costs more than the reserve.
-    // The refinery order is still affordable and includes a replacement.
+    b.settings.difficulty[1]=level;
     for(auto& site:b.buildings)
         if(site.team==1 && site.type==Structure::Factory) site.incoming=site.hp;
     for(auto& unit:b.units)
         if(unit.team==1 && unit.role==Role::Harvester) unit.incoming=unit.hp;
     b.step();
-    b.credits[1]=spec(Structure::Factory).cost;
+    b.credits[1]=budget;
     b.autoplay[1]=true;
-    run(b,30*tickRate);
-    check(std::any_of(b.units.begin(),b.units.end(),[](const Unit& u) {
+    run(b,38*tickRate);
+    check(std::count_if(b.units.begin(),b.units.end(),[](const Unit& u) {
         return u.team==1 && u.role==Role::Harvester;
-    }),"restart mining after losing both truck and factory");
+    })==1,"restart mining after losing both truck and factory");
+    if(level==Difficulty::Easy && budget>=spec(Structure::Factory).cost+spec(Role::Harvester).cost)
+        check(std::any_of(b.buildings.begin(),b.buildings.end(),[](const Building& x){
+            return x.team==1 && x.type==Structure::Factory && x.progress==1;
+        }),"Easy replaces its Factory when it can also afford a truck");
+}
+
+void factoryInProgress() {
+    for(auto level:{Difficulty::Normal,Difficulty::Hard,Difficulty::VeryHard}) {
+        Battle b;
+        developed(b);
+        b.settings.difficulty[1]=level;
+        b.settings.tactic[1]=Tactic::Economy;
+        for(auto& site:b.buildings) if(site.team==1 && site.type==Structure::Factory)
+            site.progress=.5f;
+        b.step();
+        check(std::any_of(b.buildings.begin(),b.buildings.end(),[](const Building& x){
+            return x.team==1 && x.type==Structure::Silo;
+        }),"an unfinished Factory does not stall unrelated expansion");
+        check(b.queue[1].empty(),"the Refinery cannot train extra harvesters");
+    }
+}
+
+void chooseShelter() {
+    // At this Wind Cape junction both rows face the attacker. The first
+    // entrance is within boarding distance, the second is a short walk.
+    Battle b;
+    b.reset(Arena::Wind);
+    b.settings.tactic[1]=Tactic::Fortress;
+    b.credits[1]=0;
+    auto guard=b.units.back(),foe=b.units.front();
+    guard.pos=onGround(b.arena,{-274,0,322});
+    foe.pos=onGround(b.arena,{-274,0,331});
+    foe.range=0;
+    guard.hp*=.5f;
+    guard.target=foe.id;
+    b.units={foe,guard};
+    b.updateSight();
+    const int first=b.cityAt({-300,0,308}),second=b.cityAt({-238,0,316});
+    check(first>=0 && second>=0 && first!=second,"two homes near a wounded sentry");
+    const int close=cityTargetBase+first,farther=cityTargetBase+second;
+    auto open=b;
+    open.step();
+    check(open.occupants(close)==1 && !open.find(guard.id),"prefer the nearest available shelter");
+    for(bool reserved:{false,true}) {
+        auto match=b;
+        if(!reserved) match.city[first].owner=1;
+        for(int i=0;i<match.seats(close);++i) {
+            auto other=guard;
+            other.id=1000+i;
+            other.target=-1;
+            other.range=0;
+            if(reserved) {
+                other.boarding=close;
+                other.pos=foe.pos;
+                match.units.push_back(other);
+            } else match.garrisons[close].push_back(other);
+        }
+        match.step();
+        const auto* sentry=match.find(guard.id);
+        check(sentry && sentry->boarding==farther,"skip a full or fully reserved house");
+    }
+}
+void releaseIdleGuards() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.settings.tactic[1]=Tactic::Fortress;
+    b.credits[1]=0;
+    int house=-1;
+    Vec3 door{},street{};
+    const auto& lots=titan::coverFor(b.arena);
+    for(int i=0;i<citySiteCount && house<0;++i) {
+        const auto& box=lots[i];
+        if(!b.seats(cityTargetBase+i) || std::abs(box.center.z)>300) continue;
+        for(auto axis:{Vec3{1,0,0},Vec3{-1,0,0},Vec3{0,0,1},Vec3{0,0,-1}}) {
+            const auto face=box.center+axis*std::abs(dot(box.half,axis));
+            door=onGround(b.arena,face+axis*6);
+            street=onGround(b.arena,face+axis*50);
+            if(b.traversable(door,street)) {house=cityTargetBase+i;break;}
+        }
+    }
+    check(house>=0,"an open street next to a house");
+    auto guard=b.units.back(),intruder=b.units.front();
+    check(guard.team==1 && guard.role==Role::Rifleman,"starting infantry");
+    guard.pos=door;
+    intruder.pos=street;
+    intruder.range=1; // Visible patrol outside mutual weapon reach.
+    b.units={intruder,guard};
+    b.updateSight();
+    check(b.enter({guard.id},house,1),"AI crew approaches the door");
+    b.step();
+    check(b.occupants(house)==1,"guard enters the house");
+    run(b,20*tickRate);
+    check(b.occupants(house)==1,"visible threat keeps the AI in cover");
+    b.units.clear();
+    b.updateSight();
+    auto manual=b;
+    manual.autoplay={};
+    run(b,10*tickRate);
+    check(b.occupants(house)==1,"hold the building through a short lull");
+    run(b,10*tickRate);
+    check(!b.occupants(house) && b.shelterOwner(house)<0 && b.find(guard.id) &&
+          b.find(guard.id)->hp==guard.hp,"AI guard leaves a quiet street without collapse damage");
+    run(manual,20*tickRate);
+    check(manual.occupants(house)==1,"manual garrisons stay put until ordered out");
 }
 }
 
@@ -237,6 +393,13 @@ int main() {
     refitOrders();
     depots();
     commanders();
-    recoverIncome();
+    beginnerOpening();
+    expandProduction();
+    recoverIncome(Difficulty::Normal,spec(Structure::Factory).cost);
+    recoverIncome(Difficulty::Easy,spec(Structure::Factory).cost);
+    recoverIncome(Difficulty::Easy,spec(Structure::Factory).cost+spec(Role::Harvester).cost);
+    factoryInProgress();
+    chooseShelter();
+    releaseIdleGuards();
     std::puts("Production orders, refits, field depots and AI policies passed.");
 }

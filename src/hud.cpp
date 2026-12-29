@@ -660,16 +660,46 @@ void Stencil::roleIcon(int role) {
         stroke({19,22},{36,5},6);
         break;
     case int(Role::Tank):
-        bar(3,25,36,9);bar(9,15,19,8);bar(25,16,15,4);break;
+        // Side profile with a stepped turret, muzzle brake and running gear.
+        bar(12,6,7,3);
+        plate({{6,18},{10,11},{22,11},{26,18}});
+        bar(22,12,16,3);bar(37,10,4,6);
+        plate({{1,26},{5,20},{32,20},{39,26}});
+        for(float x:{7.f,15.f,23.f,31.f}) dot({x,31},3.4f);
+        break;
     case int(Role::Medic):
         bar(15,4,12,34);bar(4,15,34,12);break;
-    case int(Role::Heavy):
-        plate({{3,16},{11,7},{31,7},{39,16},{39,21},{3,21}});
-        bar(7,24,28,5);bar(13,31,16,6);break;
+    case int(Role::GunnerBot):
+    case int(Role::FlameBot):
+    case int(Role::LaserBot):
+        // Shared sensor head above the weapon's silhouette.
+        plate({{4,13},{8,6},{20,6},{24,13}});
+        plate({{6,16},{22,16},{19,22},{9,22}});
+        plate({{2,37},{2,29},{8,25},{16,25},{11,37}});
+        if(role==int(Role::GunnerBot)) {
+            stroke({16,37},{27,22},7);
+            for(float x:{0.f,6.f,12.f}) stroke({19+x,23},{28+x,11},3);
+        } else if(role==int(Role::FlameBot)) {
+            stroke({17,37},{26,27},7);
+            plate({{24,20},{32,7},{34,18},{31,25},{25,25}});
+            plate({{32,24},{40,15},{40,23},{35,27},{30,26}});
+        } else {
+            stroke({17,37},{27,26},7);
+            stroke({26,27},{40,13},3);
+            stroke({23,21},{30,14},3);
+            stroke({32,30},{39,23},3);
+        }
+        break;
     case int(Role::Minelayer):
         loop({21,22},12,5);bar(18,3,6,6);bar(2,19,6,6);bar(34,19,6,6);bar(17,18,8,8);break;
     case int(Role::Crawler):
         bar(3,29,36,8);bar(5,16,11,11);bar(19,10,17,17);bar(24,4,7,5);break;
+    case int(Role::BunkerTruck):
+        plate({{2,22},{7,15},{14,15},{14,28},{2,28}});
+        plate({{16,14},{20,8},{36,8},{40,14}});
+        bar(18,18,20,10);bar(26,14,4,4);
+        for(float x:{8.f,22.f,33.f}) dot({x,34},4);
+        break;
     case int(Role::Custom): // Editable blueprint
         bar(4,3,28,3);
         bar(4,6,3,33);
@@ -685,6 +715,14 @@ void Stencil::roleIcon(int role) {
 
 void Stencil::buildingIcon(int index) {
     switch(Structure(index)) {
+        case Structure::Bunker:
+        case Structure::FieldBunker:
+            plate({{3,17},{8,10},{34,10},{39,17}});
+            bar(6,17,4,5);bar(19,17,4,5);bar(32,17,4,5);
+            plate({{1,35},{5,22},{37,22},{41,35}});
+            if(index==int(Structure::Bunker)) bar(14,5,14,4);
+            else {bar(6,36,7,3);bar(29,36,7,3);}
+            return;
         case Structure::Wall:
             for(float y:{6.f,26.f}) {bar(2,y,18,8);bar(22,y,18,8);}
             bar(2,16,8,8);bar(12,16,18,8);bar(32,16,8,8);return;
@@ -801,6 +839,20 @@ void Stencil::buildingIcon(int index) {
     }
 }
 } // namespace
+
+void Hud::wrench(Vec2 head,float scale,Ink ink) {
+    const auto outline=rgb(0x04111b);
+    const auto end=head+Vec2{-16,16}*scale;
+    for(int pass=0;pass<2;pass++) {
+        const auto color=pass?ink:outline;
+        line(end,head+Vec2{-1,1}*scale,(pass?5.f:8.f)*scale,color);
+        circle(end,(pass?4.f:5.5f)*scale,color);
+        circle(head,(pass?7.f:9.f)*scale,color);
+    }
+    circle(end,1.8f*scale,outline);
+    line(head,head+Vec2{7,-7}*scale,6*scale,outline);
+    circle(head,3*scale,outline);
+}
 
 void Hud::roleIcon(int role, Vec2 center, float size, Ink ink) {
     if (size > 0) Stencil{*this,center,size/42,ink}.roleIcon(role);

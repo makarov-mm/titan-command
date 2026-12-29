@@ -21,7 +21,7 @@ inline constexpr const char* graphicsNames[]={"Automatic","DX11","DX11 Lite","Vu
 #endif
 inline constexpr int graphicsCount=int(std::size(graphicsNames));
 struct Preferences {
-    int master=80, effects=85, interfaceLevel=75, ambience=55, music=60;
+    int master=80, effects=85, voices=85, interfaceLevel=75, ambience=55, music=60;
     int panSpeed=100;
     int graphics=0, mouseSpeed=150;
 #ifdef __APPLE__

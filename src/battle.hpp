@@ -4,6 +4,7 @@
 #include "modules.hpp"
 #include <array>
 #include <deque>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,8 +19,9 @@ inline constexpr int drillCount = 5, maxPlayers = 8;
 
 // A team field on a unit is its owning player slot. Alliances never merge
 // ownership, treasuries, command authority or color choices.
-enum class Difficulty { Easy, Normal, Hard, Count };
+enum class Difficulty { Easy, Normal, Hard, VeryHard, Count };
 enum class Tactic { Balanced, Fortress, Economy, Rush, Count };
+enum class VictoryRule { AllBases, Headquarters };
 inline constexpr float depotRadius=30.f, depotServiceRadius=36.f;
 struct Skirmish {
     int players{2};
@@ -30,6 +32,7 @@ struct Skirmish {
         return values;
     }();
     std::array<Tactic,maxPlayers> tactic{};
+    VictoryRule victory{VictoryRule::AllBases};
     bool valid() const;
 };
 Skirmish preset(int players,int teamSize=1);
@@ -50,8 +53,12 @@ Weather weatherAt(Arena arena,int ticks);
 enum class Mobility { Land, Water, Hover, Air };
 enum class Structure { HQ, Power, Refinery, Barracks, Factory, Silo, Radar, Repair,
                        Shipyard, Helipad, Tech, Reactor, Jammer,
-                       Turret, Cannon, Missile, FlameTurret, Wall, Count };
+                       Turret, Cannon, Missile, FlameTurret, Wall, Bunker, FieldBunker, Count };
+constexpr bool bunker(Structure type) {
+    return type==Structure::Bunker || type==Structure::FieldBunker;
+}
 constexpr int footprint(Structure type) {
+    if(type==Structure::Bunker) return 2;
     if (type==Structure::HQ || type==Structure::Refinery || type==Structure::Factory ||
         type==Structure::Reactor || type==Structure::Tech) return 3;
     return type==Structure::Silo || type>=Structure::Turret ? 1 : 2;
@@ -64,12 +71,25 @@ inline Vec3 snapBuild(Structure type, Vec3 p) {
 enum class Role { Brawler, Flanker, Marksman, Artillery, Rifleman, Rocketeer, Engineer,
                   Harvester, Gunboat, Helicopter, RepairTruck, FlameTank,
                   Corvette, Bomber, Strider, Carrier, APC, Dropship, LandingCraft,
-                  Submarine, Bastion, Tank, Medic, Heavy, Minelayer, Crawler, Custom };
+                  Submarine, Bastion, Tank, Medic, GunnerBot, Minelayer, Crawler, FlameBot, LaserBot, BunkerTruck, Custom };
+constexpr Structure deploymentType(Role role) {
+    return role==Role::Crawler?Structure::HQ:role==Role::BunkerTruck?Structure::FieldBunker:Structure::Count;
+}
+inline constexpr std::array infantryRoles{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,
+                                          Role::GunnerBot,Role::FlameBot,Role::LaserBot};
+inline constexpr int infantryCount=int(infantryRoles.size());
+constexpr bool robotInfantry(Role role) {
+    return role==Role::GunnerBot || role==Role::FlameBot || role==Role::LaserBot;
+}
+constexpr bool humanInfantry(Role role) {
+    return (role>=Role::Rifleman && role<=Role::Engineer) || role==Role::Medic;
+}
 constexpr bool infantry(Role role) {
-    return (role>=Role::Rifleman && role<=Role::Engineer) || role==Role::Medic || role==Role::Heavy;
+    return humanInfantry(role) || robotInfantry(role);
 }
 constexpr int soldierIndex(Role role) {
-    return role==Role::Medic ? 3 : role==Role::Heavy ? 4 : int(role)-int(Role::Rifleman);
+    for(int i=0;i<infantryCount;++i) if(infantryRoles[i]==role) return i;
+    return -1;
 }
 struct Design {
     int drive{}, hull{}, left{}, right{}, roof{};
@@ -106,6 +126,7 @@ inline bool isVehicle(Role role) {
     return role<=Role::Artillery || role==Role::Custom || role==Role::Strider;
 }
 Blueprint orderType(Role role,Design design);
+inline constexpr int orderLimit=50;
 struct Job {
     Role role{};
     Design design{};
@@ -125,7 +146,16 @@ struct Building {
     bool harvesterPending{}; // Included with a new Refinery, separate from paid orders.
     Vec3 rally{};
     bool rallySet{}, rallyBlocked{};
+    int builder{team}; // Stays with the site across engineer takeovers.
 };
+inline bool canRally(const Building& site) {
+    return canRally(site.type) && (site.type!=Structure::Refinery || site.harvesterPending);
+}
+inline bool victoryTarget(const Building& b,VictoryRule rule) {
+    if(b.hp<=0) return false;
+    if(rule==VictoryRule::Headquarters) return b.type==Structure::HQ && b.progress==1;
+    return b.type<Structure::Turret && b.builder==b.team;
+}
 inline constexpr Vec3 gemColors[]={{.24f,.075f,.52f},{.045f,.23f,.64f},{.03f,.42f,.36f}};
 struct Mine {
     Vec3 pos{};
@@ -212,7 +242,7 @@ constexpr int transportCapacity(Role role) {
 }
 inline int passengerCount(const Unit& u) {return int(u.passengers.size());}
 inline float damageWear(const Unit& u) {
-    if(u.hp<=0 || u.hp>=.5f*u.maxHp || infantry(u.role)) return 0;
+    if(u.hp<=0 || u.hp>=.5f*u.maxHp || humanInfantry(u.role)) return 0;
     return .24f+.76f*(1.f-2.f*u.hp/u.maxHp);
 }
 inline bool mobileJammer(const Unit& u) {
@@ -259,7 +289,7 @@ struct Effect {
     int shooter{-1};
     float shotPower{1.f};
     bool fallenSoldier() const {
-        return kind==Fx::Wreck && structure==Structure::Count && infantry(role);
+        return kind==Fx::Wreck && structure==Structure::Count && humanInfantry(role);
     }
     float restLifetime() const { return fallenSoldier()?6.2f:5.4f; }
     Vec3 trajectory(float t) const {
@@ -281,6 +311,7 @@ inline constexpr size_t scarBudget=1536, remainsBudget=128;
 struct CitySite {
     float hp{},maxHp{},progress{},incoming{};
     int worker{-1},owner{-1},capturing{-1};
+    int lastThreat{}; // Time of entry, local contact or combat, in simulation ticks.
     bool bridge{},open{},depot{},contested{};
     // Remember visible changes until a scout returns.
     unsigned char knownStage{};
@@ -310,6 +341,17 @@ public:
     }
     int cityAt(Vec3 point) const;
     bool cityOrder(const std::vector<int>& ids,int index);
+    // Both civilian plots and built defenses use their combat target ID.
+    // Only the shelter participates in world queries while the crew is inside.
+    std::map<int,std::vector<Unit>> garrisons;
+    int seats(int id) const;
+    int occupants(int id) const {
+        const auto it=garrisons.find(id);
+        return it==garrisons.end()?0:int(it->second.size());
+    }
+    int shelterOwner(int id) const;
+    bool enter(const std::vector<int>& ids,int id,int team=0);
+    bool evacuate(int id);
     std::vector<Effect> effects;
     std::vector<Effect> remains;
     std::vector<Scar> scars;
@@ -341,6 +383,7 @@ public:
     // Last observed local values for displaying scouted deposits on the radar.
     std::vector<int> knownOre;
     bool canSee(int team,Vec3 p) const;
+    bool cityVisible(int team,int index) const;
     bool canSeeUnit(int team,const Unit& u) const;
     bool explored(int team,Vec3 p) const;
     float fog(int team,Vec3 p) const;
@@ -363,7 +406,11 @@ public:
     bool embark(const std::vector<int>& ids,int transportId);
     bool unload(const std::vector<int>& ids);
     const char* deployIssue(int id) const;
-    const char* deployHQ(int id);
+    const char* deployVehicle(int id);
+    const char* deployHQ(int id) {
+        const auto* u=find(id);
+        return u && u->role==Role::Crawler?deployVehicle(id):"Invalid order";
+    }
     const char* layMines(const std::vector<int>& ids);
     WallPlan wallPlan(int anchor,Vec3 until) const;
     int extendWall(int anchor,Vec3 until);
@@ -377,9 +424,10 @@ public:
     const char* techIssue(Role role,int team=0,Design design={}) const;
     const char* setRally(int buildingId,Vec3 point);
     bool clearRally(int buildingId);
-    const char* canProduce(Role role, int team = 0, Design design = {}) const;
+    const char* canProduce(Role role,int team=0,Design design={},std::string_view planName={}) const;
+    int orderCount(Role role,int team=0,bool saved=false) const;
     bool cancel(int buildingId);
-    int pending(Role role,Design d={},std::string_view name={}) const;
+    int pending(Role role,Design d={},std::string_view name={},float* furthest=nullptr) const;
     bool cancelOrder(Role role,Design d={},std::string_view name={});
     const char* canRefit(int unitId, Design d,int pad=-1) const;
     const char* refit(int unitId, Design d,std::string name,int pad=-1);
@@ -448,6 +496,11 @@ private:
 
     void initCity();
     void updateCity();
+    titan::Cover shelterBox(int id) const;
+    void updateGarrisons();
+    void redeployGarrisons(int team);
+    void defendShelters();
+    bool releaseCrew(int id,const titan::Cover& box,bool collapse);
     void blastCity(Vec3 point,float radius,float damage,int team,int source,int origin);
     bool cityHostile(int team,int id) const;
     Vec3 cityAim(int index,Vec3 from) const;
@@ -480,7 +533,7 @@ private:
     struct Hit {int source,team,target;float damage;};
     std::vector<Hit> damageClaims;
     void creditDamage();
-    void fire(Unit& u,Vec3 hit,int targetId,float distance);
+    void fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter=-1,Vec3 port={});
     void lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId);
     void updateEffects();
     void recordImpacts();
@@ -488,6 +541,9 @@ private:
     void objectives();
     void economy();
     void refresh();
+    const Building* alternateLine(const Building& site) const;
+    void retireLine(Building& site);
+    void balanceLines();
     void launchHarvesters();
     void gather(Unit& u);
     void seedMinerals();
@@ -497,7 +553,7 @@ private:
     bool finishService(Unit& u);
     void wreck(const Unit& u);
     void wreck(const Building& b);
-    void updateHeadquarters();
+    void updateVictory();
     void ignite(int team,int source,int target,Vec3 from,Vec3 to,const Unit* shooter=nullptr);
     void guard(Building& b);
 };

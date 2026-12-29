@@ -336,7 +336,7 @@ void run(const Options& opts,const fs::path& root) {
         if(window->locked) drawPointer(c);
         else if(window->focused && c.cursor.x>=0) {
             if(c.panel==Panel::None && c.tool==RepairTool) [repairCursor() set];
-            else [(c.panel==Panel::None && c.targeting?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
+            else [(c.panel==Panel::None && (c.targeting || c.harvesting)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
         }
         auto result=screenshots.draw(c,renderer,root);
         if(result==DrawResult::Skipped) {

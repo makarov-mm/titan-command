@@ -26,7 +26,7 @@ bool down(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
 HCURSOR gameCursor(const Client& c) {
     static HCURSOR wrench=LoadCursorW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(102));
     if(c.panel==Panel::None && c.tool==RepairTool && wrench) return wrench;
-    return LoadCursorW(nullptr,c.panel==Panel::None && c.targeting?IDC_CROSS:IDC_ARROW);
+    return LoadCursorW(nullptr,c.panel==Panel::None && (c.targeting || c.harvesting)?IDC_CROSS:IDC_ARROW);
 }
 struct DisplayMode {
     bool fullscreen=false,refresh=false;

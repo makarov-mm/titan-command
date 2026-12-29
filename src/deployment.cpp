@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "arena/district.hpp"
 #include <algorithm>
 #include <bitset>
 #include <cmath>
@@ -110,6 +111,8 @@ void Battle::initDepots() {
             const auto& lot=lots[i];
             if(lot.kind!=titan::CoverKind::Tenement || city[i].depot) continue;
             const auto size=std::max(lot.half.x,lot.half.z);
+            // A service hall cannot fill a high-rise or a whole row of flats.
+            if(titan::cityForm(arena,lot)!=titan::CityForm::Compact) continue;
             const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
             if(distance<score) { score=distance; best=i; }
         }

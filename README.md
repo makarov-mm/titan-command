@@ -2,17 +2,19 @@
 
 **0.13.1 · Windows x64 · macOS · C++20 · Metal · Vulkan · Direct3D 11 / 12 · OpenGL**
 
-Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS for one local commander and up to seven computer players. The last alliance with a completed Headquarters wins. Everyone uses the same catalog. Income and production capacity determine army size.
+Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS for one local commander and up to seven computer players. The last alliance in play wins. By default, each commander must keep at least one base building they built. Everyone uses the same catalog. Income and production capacity determine army size.
 
 [Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [AI playtests](docs/tactics.md) · [Audit follow-up](docs/verification.md#audit-follow-up)
 
-**New in 0.13.1.** Drag a box around a mining convoy to select its Harvesters together. A mixed box prioritizes combat units. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
+**City fighting.** Send infantry into a high-rise or a row of apartments to defend a street. A roof flag shows who holds the building. A Factory can send a Bunker truck to an exposed road. For the base perimeter, choose the heavier Bunker on the Defense tab. [Garrison orders](docs/city.md#hold-a-building)
+
+**Selection and rally points.** Drag a box around a mining convoy to select its Harvesters together. Medics and Engineers join mixed combat groups while the Harvesters keep mining. Select a production building and right-click the ground or minimap to [set its rally point](#rally-points).
 
 **Battlefield lighting.** Sunlight, skylight and up to sixteen local lights now combine in linear color. Explosions, burning wrecks and welding crews light up nearby walls. Smoke passes behind buildings, and cracks in concrete, ore crystals and wet surfaces catch the light. [How a frame is drawn](docs/engineering.md#lighting-and-water)
 
-**Traffic and combat.** Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. Direct-fire units check each muzzle for cover. A mech can fire with one arm while the other is blocked. If every weapon is blocked during a focused attack, the unit looks for another firing position. [Movement and combat rules](docs/simulation.md#routes-and-combat)
+**Traffic and combat.** On Hard and Very Hard, computer commanders can build a second Factory when orders pile up and they have enough income and power. Harvesters sharing a Refinery can clear a blocked unloading lane. Ground units can back out of narrow passages, and computer commanders leave room for units to exit their factories. Direct-fire units check each muzzle for cover. A mech can fire with one arm while the other is blocked. If every weapon is blocked during a focused attack, the unit looks for another firing position. [Movement and combat rules](docs/simulation.md#routes-and-combat)
 
-Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Train Medics and Heavy infantry, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
+Every commander opens with a Headquarters, two Line tanks and three Riflemen. Protect experienced units to earn up to three stars. Field mixed squads of soldiers and combat robots, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
 ![Titan Command main menu](preview/Title.png)
 
@@ -28,17 +30,26 @@ The main menu runs its own skirmish. Two columns approach from opposite corners,
 
 **Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, unit voices, interface, ambience and menu music levels are independent. The original theme fades out on deployment. The battlefield mix follows the camera, with panned engines, rotors, extraction, welding, weapons, impacts and collapsing masonry. **M** mutes the game.
+
+**Unit voices.** Six characters speak [135 original German radio lines](docs/radio.md). A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). The voices play offline in German with any interface language.
 
 **Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, other settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
-Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. You can also set any player count from two through eight and choose teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
+Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. You can also set any player count from two through eight and choose teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Choose a **Victory condition**, then select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
+
+| Victory condition | When a commander is eliminated |
+| --- | --- |
+| **All bases** (default) | They lose their last original Base building, including HQs deployed from crawlers. Construction sites count. Defenses, garrisons, captured buildings, drills and depots do not count. |
+| **Headquarters only** | The commander loses control of their last completed HQ. A second completed HQ protects them, including one taken by an Engineer. |
+
+Both rules apply separately to each commander, even on a team. If every side loses its last objective on the same tick, the alliance with the most surviving units wins. Troops in shelters and passengers in transports count individually. An exact tie goes to the alliance with the lowest active player number. **Restart** keeps the chosen rule.
 
 From pause, **Main menu** keeps the current match in memory. **Resume** returns to the same battle. Deploying a new match or closing the game ends the previous one.
 
 | [Match setup](preview/Setup.png) | [Settings](preview/Settings.png) |
 |---|---|
-| ![Per-player teams, difficulty, tactics and colors](preview/Setup.png) | ![Display, controls and five volume controls](preview/Settings.png) |
+| ![Victory condition, teams, difficulty, tactics and colors](preview/Setup.png) | ![Display, controls and six audio levels](preview/Settings.png) |
 
 ## GPU compatibility
 
@@ -105,7 +116,7 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 
 ## Computer commanders
 
-**Easy**, **Normal** and **Hard** commanders reassess the battle every four, two and one seconds respectively. All use the same starting forces, credits and combat rules. Hard commanders also react to threats near home and send damaged vehicles for service.
+**Easy** gives a new commander time to learn. The opponent leaves drills alone and sends at most two attackers every two minutes. Its first raid starts after four to seven minutes, depending on tactics. **Normal** is the default. Normal, Hard and Very Hard use the previous Easy, Normal and Hard schedules. The four settings give orders every eight, four, two and one seconds respectively. All players start with the same forces, credits and combat rules.
 
 | Tactics | Opening |
 |---|---|
@@ -127,15 +138,16 @@ See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for exa
 
 ## Veterans and field construction
 
-A unit earns a star after dealing **500**, **1,500** and **3,000** damage to enemy units and structures. Each star adds 10% of its base health and weapon damage. Hover over the unit for progress. A three-star **Veteran** has a 30% bonus. Medics treat nearby wounded infantry, including Heavy infantry. Right-click a wounded soldier to send a Medic after them.
+A unit earns a star after dealing **500**, **1,500** and **3,000** damage to enemy units and structures. Each star adds 10% of its base health and weapon damage. Hover over the unit for progress. A three-star **Veteran** has a 30% bonus. Medics treat nearby wounded soldiers. To follow a wounded soldier, select a Medic and right-click the patient. An Engineer or Repair truck can follow and repair a damaged bot the same way.
 
 * **J** turns the selected HQ crawler into a completed Headquarters on a free 3 × 3 site. The Factory charges for the whole conversion up front.
+* **J** also deploys a Bunker truck on one clear cell. Deployment is permanent. Right-click a house or friendly bunker in the main view to send infantry inside. Use the minimap to move the whole group past a shelter. Vehicles can drive past an empty house without attacking it. To demolish it, use **T** then **left-click**, or **Shift + right-click**. Select the shelter and press **U** to evacuate, or right-click a destination to send the squad there.
 * **N** drops a pressure mine beneath each ready Minelayer. The charge arms after two seconds. A new charge takes six seconds.
 * Select **Defense → Wall** and place one cell. Move the pointer along either grid axis to preview up to seven more cells and their combined price. Click to build, or right-click to finish. A destroyed segment opens a gap immediately.
 
 | [Line tank with three stars](preview/Veteran.png) | [Wall placement](preview/Wall.png) |
 |---|---|
-| ![Veteran, medic and heavy infantry](preview/Veteran.png) | ![Translucent wall preview and total cost](preview/Wall.png) |
+| ![Veteran tank, soldiers and robot infantry](preview/Veteran.png) | ![Translucent wall preview and total cost](preview/Wall.png) |
 
 ### Weather on Wind Cape
 
@@ -149,31 +161,52 @@ The same view shows snow settling, a thaw and dry pavement later in the match. S
 
 Building names and construction percentages appear directly above the site. A black outline keeps the letters readable on snow, water and dark terrain. Unit status, repairs, capture progress and mineral counts use the same style. The bars below the labels still show health or progress.
 
-The sidebar uses pictures rendered from the game models. Hover over a square for its name, build time, statistics and any missing requirement. A gray padlock means a building or technology is missing. A red price means you need more credits. Click **Repair** above the tabs. The cursor becomes a wrench until the next click. Click a damaged building to toggle paid repairs or a damaged vehicle to send it for service. If no suitable repair site is reachable, an idle Engineer or repair truck can come to the vehicle. Right-click or **Esc** cancels targeting. **Sell** and **Power** manage existing buildings.
+The sidebar uses pictures rendered from the game models. Hover over a square for its name, build time, statistics and any missing requirement. A gray padlock means a building or technology is missing. A red price means you need more credits. Click **Repair** above the tabs. The cursor becomes a wrench until the next click. Click a damaged building to toggle paid repairs (a wrench appears above the building) or a damaged vehicle to send it for service. If no suitable repair site is reachable, an idle Engineer or repair truck can come to the vehicle. Right-click or **Esc** cancels targeting. **Sell** and **Power** manage existing buildings.
+
+### Production tabs
+
+The sidebar has one row of seven icons. From left to right, they open **Base**, **Defense**, **Designs**, **Infantry**, **Vehicles**, **Naval** and **Air**. Hover over an icon to see its name and production buildings. Selecting a production building opens its tab. Switching tabs leaves all queues running.
+
+A unit icon lights up when at least one standard unit has all its prerequisites. A Factory unlocks Vehicles, including all paid Harvester orders. Gray icons still open for inspection. Low funds turn prices red without disabling the tab.
+
+| Tab | Production building | Available units |
+|---|---|---|
+| **Infantry** | Barracks | Rifleman, Rocketeer, Engineer, Medic, Gunner bot, Flame bot and Laser bot |
+| **Vehicles** | Factory | Tanks, walkers, land transports, support vehicles and Harvesters |
+| **Naval** | Shipyard | Gunboat, Corvette, Submarine and Landing craft |
+| **Air** | Helipad | Warden, Bomber, Dropship and Carrier |
+
+The first row of the **Infantry** tab shows the four human specialists. The second row shows the three bots. Use the Gunner bot to screen a squad, the Flame bot to clear a tight street and the Laser bot to fire from behind the front line. Bring a Rocketeer for air defense. A Missile battery covers 92 m, or 100 m with Radar, enough to return fire against a Corvette at maximum range. All seven types take one seat in a troop transport. See the [infantry stats](docs/field-guide.md#infantry).
+
+Infantry have more health for their price. For 120 credits you can field two Rocketeers with a combined 1,140 HP and 144 damage per second, or a Brawler with 1,500 HP and about 115 damage per second. Soldiers leave a brief bloodstain when killed. Destroyed bots leave metal debris.
+
+![Barracks orders and the Laser bot on Pier 07](preview/Barracks.png)
 
 ### Rally points
 
-Select an owned Barracks, Factory, Refinery, Helipad or Shipyard and **right-click the battlefield or minimap**. A gold flag marks the destination. Each building has its own point. Right-click somewhere else to move the flag. **B** or right-clicking the selected building clears it.
+Select your Barracks, Factory, Helipad or Shipyard and **right-click the battlefield or minimap**. A gold flag marks the destination. Each building has its own point. Right-click somewhere else to move the flag. **B** or right-clicking the selected building clears it.
 
-Keep the gate clear. Completed Factory orders wait in the queue if there is no nearby exit. New units travel to the current flag of the building that finishes the order. Units already in the field keep their orders. Choose dry land for ground production and open water for ships. Aircraft can gather over either. Both included and purchased Harvesters visit the flag and then start mining. Automatic rescue Carriers stay in reserve.
+Keep the gate clear. Completed Factory orders wait in the queue if there is no nearby exit. New units travel to the current flag of the building that finishes the order. Units already in the field keep their orders. Choose dry land for ground production and open water for ships. Aircraft can gather over either. A Refinery accepts a rally point only until its included Harvester leaves the bay. The flag disappears at launch. Purchased Harvesters use the Factory flag. Both start mining after reaching their destination. With a Harvester selected, hover over minerals on the ground or minimap to see the [collection cursor](preview/HarvestOrder.png). Automatic rescue Carriers stay in reserve.
 
 ![A Factory sends a new Line tank to the gold flag on Pier 07](preview/Rally.png)
 
 ### Mixed production queues
 
-Each operational Barracks, Factory, Shipyard, Helipad and Refinery can run one order at a time. Two Barracks can train two infantry at once. Idle compatible producers can take the oldest waiting job from a busy line. The sidebar splits the production meter into one segment per busy line.
+Each active Barracks, Factory, Shipyard or Helipad works on one order at a time. Completing a second Factory automatically splits the work. Switching off, selling or losing a line moves its orders to the remaining compatible buildings and preserves progress. With all lines switched off, work waits. Selling the last line refunds the remaining orders. Losing it in combat or to capture forfeits them.
 
-Click any **Units** or **Designs** portrait to order one. **Shift + click** orders up to five. Alternate cards to mix different types. Each badge includes work in progress across compatible producers. **Ctrl + click** refunds the newest matching job. **Ctrl + Shift + click** cancels up to five matching orders. Other orders keep their position.
+**Left-click** a unit or design to order one. **Right-click** the same card to cancel its newest matching order for a full refund. Hold **Ctrl** with either button for up to five. Each tab allows **50 outstanding orders**, including work in progress. This limit applies to the whole tab across all producers and pages. Fielded units have no cap.
 
-![Wet streets and the expanded production catalog on Pier 07](preview/Industry.png)
+Every unit portrait has the same size. Its badge counts matching orders, and the strip along its lower edge tracks the most advanced one. Hover over the tab icon to check total orders. If you edit or delete a blueprint with work pending, its old card remains available for refunds under **Designs**.
 
-Drag around one or more Harvesters to select them together. If the box includes combat units, only those combat units are selected. If it contains only support units and Harvesters, the support units take priority. Automatic Carriers never affect the result.
+![Robots defend the base while the Barracks and Factory work in parallel on Pier 07](preview/Industry.png)
+
+Drag around Harvesters to select them together. A combat selection includes Medics and Engineers. Other support vehicles can be added with Shift. In mixed groups the Harvesters keep mining. Rescue Carriers stay under automatic control.
 
 ![Three Harvesters selected together by a rectangle](preview/Harvesters.png)
 
 Double-click a unit to select other units of its type in the current view. Harvesters across every drive and hull form one type. Aircraft and ships match by mission module. Click a selection portrait at the bottom to isolate its type. **Ctrl + 0–9** stores a group, and its portrait shows how many members survive. Press its number or click its portrait to recall it. Repeat to center. **F1** shows the command list.
 
-![The units tab, four numbered groups and selection counts below the battle](preview/Groups.png)
+![The Vehicles tab, four numbered groups and selection counts below the battle](preview/Groups.png)
 
 ## Workshop
 
@@ -184,7 +217,7 @@ Press **F4** to design a unit. You can start from a selected machine, rotate the
 | Family | Variants | Producer | Parts |
 |---|---:|---|---|
 | Combat | 96 | Factory | Wheels, tracks, legs or hover, light or heavy hull, two independent side weapons, rockets, howitzer or jammer on the roof |
-| Harvester | 8 | Refinery | All four drives and both hulls, with a collection drum and cargo bed |
+| Harvester | 8 | Factory | All four drives and both hulls, with a collection drum and cargo bed |
 | Naval | 6 | Shipyard | Light or heavy deck with cannon, missiles or jammer |
 | Air | 6 | Helipad | Four or six fans with a rotary gun, laser or three bombs |
 
@@ -211,7 +244,7 @@ Press **F4** to design a unit. You can start from a selected machine, rotate the
 | Radar | Technology center, Missile battery, Marksman, Artillery, second laser, howitzer, heavy deck, naval missiles and air laser |
 | Radar and Technology center | Reactor, Jammer, Strider, Bastion, heavy airframe, bombs and mobile jammer modules |
 
-Each unit also needs its production facility. You can save a plan before its parts unlock. Losing the last required building locks the whole plan and pauses affected construction and production. Restoring access resumes paid work. Finished units stay in service.
+Each unit also needs its production facility. You can save a plan before its parts unlock. Losing a technology prerequisite locks the whole plan and pauses dependent jobs until it returns. If the producer itself is lost, the [queue transfer rules](#mixed-production-queues) apply. Finished units stay in service.
 
 The **Reactor** costs 760 credits, occupies 3 × 3 cells and supplies 410 power. The **Strider** is a slow four-legged assault mech with two lasers, a howitzer and 3,100 HP. Its 24-second production time gives opponents a chance to disrupt the Factory.
 
@@ -247,7 +280,9 @@ Watch the ground for paired tire marks, track impressions and alternating footpr
 
 Every map has two neutral **Repair depots**. Right-click one with ground forces or hovercraft and hold the 30 m ring uncontested for five seconds to capture it. Halt wounded vehicles within 36 m. The depot restores 70 HP per second to one allied vehicle at a time for free. Enemy troops inside the ring interrupt repairs and can take over. **T** then click a hostile or neutral depot to demolish it permanently.
 
-Right-click an apartment block with armed units to cut a lane through cover. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. A hidden submarine cannot interrupt the work. The reopened road stays usable by both sides.
+![Two occupied apartment rows and an office tower exchanging fire on Pier 07](preview/District.png)
+
+Streets now run between compact housing, long residential wings in both directions and towers up to ten stories high. Infantry fire through windows at their usual range. Destroying their cover scatters them and costs them 15% of their remaining health. To cut a lane through an empty block with infantry, press **T** and click the building. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. A hidden submarine cannot interrupt the work. The reopened road stays usable by both sides.
 
 | [Forward repairs](preview/Depot.png) | [Rebuilding a junction](preview/Crossing.png) |
 |---|---|
@@ -270,12 +305,12 @@ Right-click an apartment block with armed units to cut a lane through cover. As 
 | B / G or Ctrl + A / F | Stop, select the army, or center the selection. The army shortcut selects Harvesters only if no other controllable units remain. |
 | Ctrl + 0–9 / 0–9 | Save or recall a group. Recall again to center it. |
 | Z / X / C / V | Queue Brawler, Flanker, Marksman or Artillery. |
-| Shift + click / Ctrl + click a unit or plan | Order up to five or cancel the latest matching order. Hold both to cancel up to five. |
-| Left-click / right-click the production queue | Jump to its producer or cancel its newest order for a refund. |
+| Left-click / right-click a unit or design card | Order one / cancel the newest matching order. |
+| Ctrl + left-click / Ctrl + right-click a card | Add or cancel up to five orders within the 50-order tab limit. |
 | Right-click during placement or tool use | Cancel the pending action. |
 | WASD, arrows, screen edge or middle drag | Pan. Shift speeds up keyboard and edge movement. Middle drag holds the terrain point under the cursor. |
 | Q / E | Rotate the battlefield by a quarter turn. |
-| H / click a drill letter above the battlefield | Jump to your starting headquarters or a drill. |
+| H / click a drill letter above the battlefield | Jump to your main surviving base or a drill. |
 | Left drag / right-click on the minimap | Move the camera or issue an order. |
 | Space / Esc | Start or pause, cancel a pending action or close a panel. |
 | R while paused or after a result | Restart the current sector. |
@@ -338,11 +373,14 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 .\run.bat --arena canyon --teams 11112222 --maps
 .\run.bat --arena polar --demo
 .\run.bat --shipyard
-.\run.bat --demo --ticks 3900 --turn 1 --focus 339 464 --units
+.\run.bat --demo --ticks 3900 --turn 1 --focus 339 464 --vehicles
+.\run.bat --arena pier --infantry --lang ru
 .\run.bat --lang uk --workshop
 ```
 
 `--players N` creates a free-for-all. Each digit of `--teams` sets a slot’s team from 1 to 8. `--colors` accepts one unique digit per active slot in palette order. Specify the roster before its colors.
+
+Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
 `tests.bat` builds Release and runs 25 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 25 graphics checks for a total of 50. See the [verification results](docs/verification.md#windows-hardware-checks) for the tested configurations.
 

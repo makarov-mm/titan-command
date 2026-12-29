@@ -243,7 +243,7 @@ The test laptop reported Windows build 26300, an NVIDIA GeForce RTX 4060 Laptop 
 The following runs used the executable extracted from the universal ZIP. Add one of the flags in the first column to this command.
 
 ```powershell
-.\TitanCommand.exe --arena pier --demo --ticks 600 --units --width 3440 --height 1440 --benchmark 90
+.\TitanCommand.exe --arena pier --demo --ticks 600 --vehicles --width 3440 --height 1440 --benchmark 90
 ```
 
 | RTX 4060 Laptop, native scene | FPS | ms/frame | Peak process working set (MiB) |
@@ -262,7 +262,7 @@ In a separate [DX11 test](dx11.md) at the same output dimensions with the standa
 The [README comparison](../README.md#compare-the-renderers) uses the same fixed camera and simulation tick on every backend. Add a renderer switch to each of the following commands. Use the first command for the coastal base and the second for the Workshop.
 
 ```powershell
-.\TitanCommand.exe --arena jungle --teams 11112222 --demo --ticks 5750 --units --width 3440 --height 1440 --capture Coast.png
+.\TitanCommand.exe --arena jungle --teams 11112222 --demo --ticks 5750 --naval --width 3440 --height 1440 --capture Coast.png
 .\TitanCommand.exe --workshop --width 3440 --height 1440 --capture Workshop.png
 ```
 

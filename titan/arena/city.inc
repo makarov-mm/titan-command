@@ -17,7 +17,162 @@ void rubblePile(Yard& b,Rng& rng,Vec3 center,Vec2 spread,float scale,int count) 
     b.transform=base;
 }
 
+// Residential rows and high-rises use separate wings. The main wing always
+// reaches the ballistic roof. Shorter wings can collapse to the podium and
+// expose the fire wall between units, without changing the street footprint.
+void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) {
+    Rng plan(hash32(id,int(arena),8703));
+    const bool across=c.half.x>=c.half.z;
+    const auto base=yaw({c.center.x,0,c.center.z},(across?0.f:.5f)*pi+plan.index(2)*pi);
+    const float x=std::max(c.half.x,c.half.z)-.93f,z=std::min(c.half.x,c.half.z)-1.04f;
+    const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
+    const bool office=tower && plan.chance(.58f),brick=!tower && plan.chance(.46f);
+    const Vec3 stone=arena==Arena::Polar?Vec3{.63f,.67f,.69f}:Vec3{.63f,.58f,.47f};
+    const Vec3 wall=(brick?Vec3{.46f,.19f,.113f}:lerp(stone,steel,plan.range(.04f,.59f)))*(1-.18f*damage);
+    const Vec3 accents[]{navy,{.45f,.148f,.061f},{.08f,.28f,.26f},{.57f,.36f,.118f}};
+    const Vec3 trim=accents[plan.index(4)];
+    const Vec3 roofing=(arena==Arena::Polar?frost*.62f:steel*.38f)*(1-.23f*damage);
+    b.transform=base;
+    b.paint(steel*.66f,M::FacadeConcrete);
+    b.box({0,podium*.5f,0},{x+.93f,podium*.5f,z+1.04f});
+
+    auto wing=[&](int section,float left,float rightEdge,float depth,int levels) {
+        const auto origin=base*Mat4::translation({(left+rightEdge)*.5f,0,0});
+        const float width=(rightEdge-left)*.5f;
+        const float roof=section==1?top:podium+rise*levels;
+        Rng rng(hash32(id,section,5791));
+        const auto coat=section==1?wall:wall*(section==0?.79f:1.12f);
+        const bool breached=damage && (section==2 || damage==2);
+        b.transform=origin;
+        if(levels) {
+            b.paint(coat,brick?M::FacadeBrick:M::FacadeConcrete);
+            b.box({0,(podium+roof)*.5f,0},{width,(roof-podium)*.5f,depth});
+            b.paint(roofing,M::Concrete);
+            b.box({0,roof-.18f,0},{width-.025f,.2f,depth+.26f});
+        }
+        for(int side=0;side<4 && levels;++side) {
+            // End walls shared with another wing are left as solid masonry.
+            if(side==1 && section!=2) continue;
+            if(side==3 && (section==2 || (!tower && section==1))) continue;
+            const float length=side%2?depth:width;
+            const int panels=std::max(2,int(std::round(2*length/(office?3.2f:4.15f))));
+            const float pitch=(2*length-.6f)/panels;
+            b.transform=origin*yaw({},side*pi*.5f)*Mat4::translation({0,podium,side%2?width:depth});
+            const float height=rise*levels;
+            b.paint(stone*.68f,M::FacadeConcrete);
+            b.box({0,height-.21f,.19f},{length,.23f,.22f});
+            if(!damage) {
+                b.paint(steel,M::GalvanizedSteel);
+                b.box({0,height+.17f,.07f},{length,.16f,.12f});
+            }
+            // Narrow mullions carry uninterrupted vertical reflections on the
+            // office blocks. Elsewhere the solid bays support projecting loggias.
+            if(office) {
+                for(int i=0;i<=panels;++i) {
+                    const float u=(i-.5f*panels)*pitch;
+                    b.paint(i%2?steel:stone,M::GalvanizedSteel);
+                    b.box({u,height*.5f,.14f},{.108f,height*.5f,.16f});
+                }
+            }
+            for(int k=0;k<levels;++k) {
+                const float y=k*rise;
+                const bool arcade=k==0 && !(side%2);
+                if(arcade || office || (brick && k%2==1)) {
+                    b.paint(arcade?trim:brick?stone*.62f:navy,M::PaintedMetal);
+                    b.box({0,y+rise-.6f,.22f},{length-.06f,.15f,arcade?.75f:.13f});
+                }
+                for(int i=0;i<panels;++i) {
+                    const float u=(i+.5f-.5f*panels)*pitch;
+                    const bool balcony=!office && !brick && side%2==0 && k>0 && (i+section)%3==0;
+                    const bool door=arcade && i==panels/2;
+                    const bool shattered=damage && rng.chance((k==levels-1?.45f:.12f)*damage);
+                    const float w=pitch*(office?.49f:brick?.31f:.37f);
+                    const float sill=door?.08f:balcony?.28f:office?.22f:.91f;
+                    const float h=(rise-sill-.75f)*.5f;
+                    b.paint(ink,M::DarkMetal);
+                    b.rect({u,y+sill+h,.035f},w+.085f,h+.092f);
+                    if(shattered) {
+                        b.paint(steel*.63f);
+                        b.beam({u-w,y+sill,.08f},{u+w,y+sill+h*1.5f,.5f},.069f,.08f);
+                        continue;
+                    }
+                    b.use(rng.chance(.13f)?M::DarkMetal:M::WindowGlass);
+                    b.rect({u,y+sill+h,.06f},w,h);
+                    b.paint(office?steel:stone*.58f);
+                    b.rect({u,y+sill+h,.095f},.064f,h);
+                    if(brick) b.rect({u,y+sill+.78f*h,.095f},w,.049f);
+                    if(balcony) {
+                        b.paint(stone*.75f,M::Concrete);
+                        b.box({u,y+.04f,.49f},{w+.31f,.095f,.5f});
+                        b.paint(trim);
+                        b.box({u,y+.56f,.92f},{w+.31f,.44f,.055f});
+                        b.paint(enamel);
+                        b.rect({u,y+1.f,.99f},w+.3f,.048f);
+                    }
+                }
+            }
+        }
+        b.transform=origin*Mat4::translation({0,roof,0});
+        if(breached) {
+            rubblePile(b,rng,{}, {width*.85f,depth*.83f},1.26f,32);
+            for(float sign:sides) {
+                b.paint(stone*.62f,M::FacadeConcrete);
+                const Vec3 pillar{width*.56f,0,sign*depth*.74f};
+                b.box(pillar+up*.84f,{.31f,.85f,.31f});
+                b.beam(pillar+up*1.64f,pillar+Vec3{-width*.83f,.4f,.3f},.21f,.31f);
+                b.paint(rust*.57f,M::GalvanizedSteel);
+                for(float s:sides)
+                    b.beam(pillar+Vec3{0,1.56f,.16f*s},pillar+Vec3{.44f*s,2.31f,.3f*s},.065f,.07f);
+            }
+            return;
+        }
+        // Ductwork, louvred fan banks and a lift overrun break up the roofs
+        // visible from the tactical camera. No separate render pass is needed.
+        b.paint(steel*.76f,M::GalvanizedSteel);
+        b.box({0,.34f,0},{.46f,.31f,depth*.72f});
+        for(float sign:sides) {
+            b.paint(stone*.68f,M::Concrete);
+            b.box({0,.5f,sign*depth*.57f},{1.34f,.51f,1.27f});
+            b.paint(ink);
+            b.box({0,1.03f,sign*depth*.57f},{1.15f,.065f,1.09f});
+            b.paint(steel);
+            for(int k=-2;k<=2;++k)
+                b.box({0,1.13f,sign*depth*.57f+k*.39f},{1.12f,.044f,.058f});
+        }
+        if(section!=1 || damage) return;
+        b.paint(wall,M::FacadeConcrete);
+        b.box({0,1.03f,0},{width*.47f,1.03f,2.2f});
+        b.paint(trim);
+        b.box({0,2.14f,0},{width*.48f,.13f,2.31f});
+        if(tower) {
+            b.paint(steel,M::GalvanizedSteel);
+            b.cylinder({0,2.22f,0},{0,5.92f,0},.17f,.09f,6);
+            b.use(M::SignalRed);
+            b.box({0,5.96f,0},{.16f,.21f,.16f});
+        } else if(brick) {
+            b.paint(rust*.75f,M::FacadeBrick);
+            for(float sign:sides) b.box({sign*width*.74f,1.21f,0},{.46f,1.23f,.63f});
+        }
+    };
+    if(tower) {
+        const float shoulder=x*plan.range(.22f,.43f);
+        wing(1,-x,shoulder,z,floors);
+        wing(2,shoulder,x,z-.91f,std::max(0,floors-2-damage));
+    } else {
+        const float a=-x*plan.range(.26f,.49f),d=x*plan.range(.21f,.44f);
+        wing(0,-x,a,z-1.05f,std::max(1,floors-plan.index(2)));
+        wing(1,a,d,z,floors);
+        wing(2,d,x,z-.71f,std::max(0,floors-1-damage));
+    }
+    b.transform=base;
+}
+
 void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
+    const auto form=cityForm(arena,c);
+    if(form!=CityForm::Compact) {
+        cityWings(b,arena,c,id,damage,form==CityForm::Tower);
+        return;
+    }
     Rng rng(hash32(id,int(arena),14827));
     const int spin=rng.index(4);
     const Vec3 h=spin%2?Vec3{c.half.z,c.half.y,c.half.x}:c.half;

@@ -145,7 +145,10 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             if(!std::isfinite(x) || !std::isfinite(z)) throw std::runtime_error("Invalid map coordinates.");
             options.focus=Vec3{x,0,z};
         }
-        else if(arg==L"--units") options.tab=Tab::Units;
+        else if(arg==L"--infantry") options.tab=Tab::Infantry;
+        else if(arg==L"--vehicles" || arg==L"--units") options.tab=Tab::Vehicles;
+        else if(arg==L"--naval") options.tab=Tab::Naval;
+        else if(arg==L"--air") options.tab=Tab::Air;
         else if(arg==L"--defense") options.tab=Tab::Defense;
         else if(arg==L"--designs") options.tab=Tab::Designs;
         else if(arg==L"--lang") {
@@ -181,7 +184,10 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     opts.applyOverrides(c.profile);
     c.audio.mute(offscreen || opts.smoke);
     c.applyPreferences();
-    if(!offscreen && !opts.smoke) c.audio.theme(root/"assets"/"command.pcm");
+    if(!offscreen && !opts.smoke) {
+        c.audio.theme(root/"assets"/"command.pcm");
+        c.audio.radioBank(root/"assets"/"radio-de.pcm");
+    }
     c.camera.width=float(opts.width);
     c.camera.height=float(opts.height);
     gpuLog("Building arena and models");

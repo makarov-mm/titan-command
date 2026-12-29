@@ -613,12 +613,146 @@ void interferenceTower(Kit& b,Kit& spin) {
     spin.turntable(hazard,13.87f,16.14f,.31f,.17f);
 }
 
+// A battered wall with cut corners leaves room for the four diagonal braces.
+// Both rings wind clockwise as seen from the ground.
+void casemate(Kit& b,Color finish,float base,float top,float bottomWidth,float topWidth) {
+    const auto ring=[](float y,float w) {
+        const float k=.67f*w;
+        return std::vector<Vec3>{{-k,y,-w},{-w,y,-k},{-w,y,k},{-k,y,w},
+                                 {k,y,w},{w,y,k},{w,y,-k},{k,y,-w}};
+    };
+    b.color=finish;
+    b.loft({ring(base,bottomWidth),ring(top,topWidth)},true,true,.35f);
+}
+
+void bunkerSite(Kit& base,Kit& cabin,bool field) {
+    const auto [hull,stripe,lamp]=base.paint;
+    const auto concrete=tinted(Material::Concrete,{.44f,.42f,.37f});
+    const auto armor=field?steel:concrete;
+    const float w=field?3.91f:7.65f;
+    const float slit=field?3.25f:4.65f, lip=field?.42f:.61f;
+    const float deck=field?4.66f:6.64f;
+
+    // The small firing cell rides on the truck in transit. Its landing frame,
+    // jacks and stair remain separate so only the cell travels on the bed.
+    casemate(base,navy,.28f,.86f,w*1.12f,w*1.09f);
+    casemate(base,armor,.85f,field?1.55f:2.26f,w*1.1f,w*1.045f);
+    casemate(cabin,armor,field?1.54f:2.25f,slit-lip,w*1.047f,w*.96f);
+    casemate(cabin,black,slit-lip-.01f,slit+lip+.01f,w*.89f,w*.89f);
+    casemate(cabin,navy,slit+lip,slit+lip+.23f,w,w*1.02f);
+    casemate(cabin,armor,slit+lip+.22f,deck,w*1.024f,w*.91f);
+    for(int face=0;face<4;++face) {
+        const auto side=ry(face*pi*.5f);
+        cabin.at(side,[&]{
+            for(float s:sides) {
+                // Twin recessed ports with an armored divider and a drip rail.
+                cabin.plate(steel,{s*w*.57f,slit,w*.906f},{w*.109f,lip+.04f,w*.06f},.12f);
+                cabin.plate(steel,{s*w*.26f,slit-lip,w*.95f},{w*.21f,.09f,.21f});
+                cabin.plate(lamp,{s*w*.26f,slit+lip-.12f,w*.891f},{w*.097f,.053f,.045f});
+            }
+            cabin.plate(steel,{0,slit,w*.91f},{w*.045f,lip+.03f,w*.047f},.08f);
+            cabin.plate(hull,{0,deck-.41f,w*.966f},{w*.55f,.34f,.23f},.12f);
+            cabin.plate(stripe,{w*.37f,deck-.4f,w*.97f+.21f},{w*.08f,.28f,.05f});
+            if(face!=0) for(float s:sides) {
+                // Removable ablative plates follow the slope of each wall.
+                cabin.at(T({s*w*.287f,field?2.16f:3.1f,w*1.013f})*rx(-.32f),[&]{
+                    const float height=field?.48f:.72f;
+                    cabin.plate(navy,{},{.246f*w,height,.09f},.068f);
+                    cabin.plate(field?hull:concrete,{0,0,.087f},{.228f*w,height*.77f,.074f},.05f);
+                    for(float end:sides) cabin.plate(steel,{w*.19f*end,0,.17f},{.085f,height*.62f,.046f});
+                });
+            }
+        });
+        base.at(side*ry(pi*.25f),[&]{
+            const float edge=1.18f*w;
+            if(field) {
+                const Vec3 foot{0,.32f,edge+.28f};
+                base.stack(black,foot,.37f,.73f,.71f,8);
+                base.stack(silver,foot+up*.37f,1.03f,.25f,.25f);
+                base.stack(hazard,foot+up*1.3f,1.09f,.43f,.43f,8);
+                base.stack(navy,foot+up*2.39f,.23f,.47f,.44f,8);
+                base.plate(hull,{0,2.52f,edge-.05f},{.62f,.34f,.54f},.16f);
+            } else {
+                // Sloped, steel-capped concrete buttresses on the permanent site.
+                base.at(T({0,2.66f,edge+.26f})*rx(-.24f),[&]{
+                    base.plate(concrete,{},{1.45f,2.55f,.95f},.2f);
+                    base.plate(hull,{0,.15f,.93f},{.91f,1.83f,.12f},.09f);
+                    base.plate(stripe,{0,.84f,1.06f},{.86f,.29f,.07f});
+                    for(float s:sides) base.plate(steel,{s*1.21f,0,.94f},{.13f,2.29f,.15f});
+                });
+            }
+        });
+    }
+
+    // Recessed blast door with split leaves, a sill and a light over the lintel.
+    const float threshold=field?4.19f:8.28f, door=field?1.12f:1.75f;
+    base.plate(black,{0,door+.34f,threshold},{door,door,.24f},.16f);
+    for(float s:sides) {
+        base.plate(navy,{s*door*.414f,door+.34f,threshold+.24f},{door*.375f,door*.83f,.08f});
+        for(int i=-1;i<=1;++i)
+            base.plate(steel,{s*door*.4f,door*(1+i*.506f)+.34f,threshold+.32f},
+                       {door*.28f,door*.204f,.07f},.052f);
+        base.plate(hazard,{s*door*.77f,door+.34f,threshold+.33f},{.061f,door*.7f,.06f});
+    }
+    base.plate(lamp,{0,door*2+.25f,threshold+.26f},{door*.59f,.087f,.08f});
+    base.plate(steel,{0,.4f,threshold+.43f},{door,.105f,field?.32f:.9f},.09f);
+
+    // A raised, painted roof, armored access hatch and two recessed air filters.
+    casemate(cabin,navy,deck-.01f,deck+.11f,w*.84f,w*.84f);
+    casemate(cabin,hull,deck+.1f,deck+.26f,w*.808f,w*.762f);
+    if(!field) {
+        // A recessed ventilation gallery and an offset observation cupola
+        // give the two-cell fort a distinct silhouette from overhead.
+        cabin.at(T(up*(deck+.26f)),[&]{
+            const Vec3 hatch{-1.57f,0,.46f};
+            cabin.stack(navy,hatch,.29f,3.54f,3.37f,10);
+            cabin.stack(steel,hatch+up*.29f,.19f,3.38f,2.93f,10);
+            cabin.stack(hull,hatch+up*.48f,.1f,2.88f,2.7f,10);
+            for(float s:sides) {
+                for(int i=0;i<2;++i) cabin.at(T(hatch+Vec3{s*.78f,.603f,i*1.26f-.5f})*ry(s*.55f),[&]{
+                    cabin.plate(stripe,{},{.91f,.037f,.31f});
+                });
+                cabin.plate(steel,{-.54f,.24f,s*4.74f},{3.43f,.28f,.45f},.18f);
+                for(float end:sides)
+                    cabin.plate(stripe,{-.54f+end*2.83f,.53f,s*4.74f},{.24f,.05f,.34f});
+            }
+            cabin.plate(navy,{3.68f,.12f,0},{1.47f,.19f,3.99f},.12f);
+            for(float s:sides) {
+                const Vec3 vent{3.69f,.32f,s*1.89f};
+                cabin.plate(black,vent,{1.14f,.061f,1.66f});
+                for(int i=-3;i<=3;++i)
+                    cabin.plate(steel,vent+Vec3{0,.13f,.46f*i},{1.08f,.087f,.087f});
+                cabin.pipe(silver,{3.69f+s*1.34f,.36f,-3.3f},{3.69f+s*1.34f,.36f,3.3f},.132f);
+            }
+        });
+        return;
+    }
+    cabin.at(T(up*(deck+.26f))*Mat4::scale({w,.72f,w}),[&]{
+        const Vec3 cover{0,0,.11f};
+        cabin.stack(navy,cover,.27f,.366f,.345f,12);
+        cabin.stack(steel,cover+up*.27f,.18f,.31f,.29f,12);
+        cabin.stack(hull,cover+up*.45f,.12f,.25f,.25f,12);
+        for(float s:sides) {
+            cabin.plate(stripe,{s*.545f,.02f,0},{.071f,.04f,.59f});
+            cabin.plate(black,{s*.216f,.032f,-.5f},{.18f,.062f,.129f});
+            for(int j=-2;j<=2;j++)
+                cabin.plate(steel,{s*.216f+j*.067f,.103f,-.5f},{.015f,.05f,.115f});
+            // The same white chevron identifies the packed and deployed module.
+            cabin.at(T({s*.084f,.59f,.12f})*ry(s*.55f),[&]{
+                cabin.plate(stripe,{},{.103f,.04f,.046f});
+            });
+        }
+    });
+}
+
 Assembly structure(WorldData& world, int team, Structure type) {
     Kit b(team),moving(team);
     if(type==Structure::HQ) return {headquarters(world,team),{}};
     if(type!=Structure::Shipyard) hardstand(b,type);
     if (type<Structure::Turret && type!=Structure::Shipyard) footing(b,spec(type).half);
     switch (type) {
+        case Structure::Bunker: bunkerSite(b,b,false); break;
+        case Structure::FieldBunker: bunkerSite(b,moving,true); break;
         case Structure::Wall: {
             const auto concrete=tinted(Material::Concrete,{.34f,.36f,.38f});
             b.plate(concrete,{0,1.07f,0},{4.97f,1.04f,4.97f},.36f);

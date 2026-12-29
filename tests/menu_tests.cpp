@@ -1,6 +1,7 @@
 #include "keys.hpp"
 #include "launch.hpp"
 #include "pointer.hpp"
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -120,6 +121,28 @@ void pointerMotion(Client& c) {
     c.camera.sidebar=0;
     c.pointer({-1,-1});
 }
+void voiceProfiles() {
+    Scratch scratch;
+    Profile saved;
+    const auto load=[&](const char* record) {
+        std::ofstream out(scratch.file,std::ios::binary);
+        out<<"TITAN-COMMAND 1\r\nfr\r\noptions 74 31 62 45 100 1 0 57 0 150 1\r\n"
+           <<record<<"2 1 1 0 0 \"Ranger\"\r\n";
+        out.close();
+        require(bool(out),"write old preferences");
+        saved.read(scratch.file);
+        require(saved.language==Language::French && saved.prefs.effects==31 && saved.prefs.music==57 &&
+                saved.plans.size()==1 && saved.plans.front().name=="Ranger","keep existing language, levels and plans");
+    };
+    load("");
+    require(saved.prefs.voices==85,"existing profiles start with German voices enabled");
+    load("voices -23\r\n");
+    require(saved.prefs.voices==0,"voice profile floor");
+    load("voices 148\r\n");
+    require(saved.prefs.voices==100,"voice profile ceiling");
+    load("voices invalid\r\n");
+    require(saved.prefs.voices==85,"malformed voice level defaults safely");
+}
 void settings(Client& c) {
     click(c,FrontSettings);
     require(c.panel==Panel::Settings && c.focusMenu==0,"open settings");
@@ -141,6 +164,7 @@ void settings(Client& c) {
     adjusted.fps=true;
     adjusted.master+=10;
     adjusted.effects+=10;
+    adjusted.voices+=10;
     adjusted.interfaceLevel+=10;
     adjusted.ambience+=10;
     adjusted.music+=10;
@@ -194,6 +218,12 @@ void settings(Client& c) {
     require(c.profile.prefs.mouseSpeed==300,"mouse speed ceiling");
     for(int i=0;i<28;i++) click(c,OptionLeft+int(OptMouse));
     require(c.profile.prefs.mouseSpeed==50,"mouse speed floor");
+    for(int i=0;i<10;++i) click(c,OptionLeft+int(OptVoices));
+    saved.read(c.profile.file);
+    require(saved.prefs.voices==0 && saved.prefs.effects==defaults.effects &&
+            saved.prefs.interfaceLevel==defaults.interfaceLevel,"mute voices independently");
+    for(int i=0;i<11;++i) click(c,OptionRight+int(OptVoices));
+    require(c.profile.prefs.voices==100,"voice level ceiling");
     click(c,OptionLeft+int(OptFPS));
     click(c,OptionLeft+int(OptBattle));
     click(c,OptionsReset);
@@ -245,10 +275,12 @@ void play(int width,int height) {
     }
     require(c.setup.players==maxPlayers,"eight slots");
     auto expected=c.setup;
+    constexpr int levels=int(Difficulty::Count);
     for(int i=1;i<maxPlayers;++i) {
-        for(int n=0;n<i%3+1;++n) click(c,SkillChoice+i);
+        require(expected.difficulty[i]==Difficulty::Normal,"default difficulty");
+        for(int n=0;n<i%levels+1;++n) click(c,SkillChoice+i);
         for(int n=0;n<i%4+1;++n) click(c,StyleChoice+i);
-        expected.difficulty[i]=Difficulty((int(Difficulty::Normal)+i%3+1)%3);
+        expected.difficulty[i]=Difficulty((int(Difficulty::Normal)+i%levels+1)%levels);
         expected.tactic[i]=Tactic((i%4+1)%4);
         require(c.setup.difficulty==expected.difficulty && c.setup.tactic==expected.tactic,"individual AI settings");
     }
@@ -283,6 +315,7 @@ int main() try {
     resources();
 #endif
     screenshotFallback();
+    voiceProfiles();
     play(960,540);
     play(1920,1080);
     play(3440,1369);

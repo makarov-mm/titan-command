@@ -69,8 +69,17 @@ void Profile::read(const fs::path& path) {
     while(readLine()) {
         if(line.size()>256) continue;
         std::istringstream input(line);
+        // The options record ends with different renderer fields on each OS.
+        // A separate line avoids treating the voice level as a graphics option.
+        if(line.starts_with("voices ")) {
+            std::string tag;
+            int level;
+            if(input>>tag>>level) prefs.voices=std::clamp(level,0,100);
+            continue;
+        }
         if(line.starts_with("options ")) {
             Preferences q;
+            q.voices=prefs.voices;
             std::string tag;
             if(input>>tag>>q.master>>q.effects>>q.interfaceLevel>>q.ambience>>q.panSpeed>>q.fullscreen>>q.fps) {
                 int music;
@@ -131,6 +140,7 @@ bool Profile::write() const {
 #else
        <<int(prefs.rt)<<'\n';
 #endif
+    out<<"voices "<<prefs.voices<<'\n';
     for(auto& p:plans) {
         const auto& d=p.design;
         out<<d.drive<<' '<<d.hull<<' '<<d.left<<' '<<d.right<<' '<<d.roof<<' '<<std::quoted(p.name)
