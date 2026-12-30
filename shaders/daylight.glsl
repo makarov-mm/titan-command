@@ -93,7 +93,7 @@ vec4 reflectionMaterial(vec4 tint,float ao,vec4 params) {
     if(m==40 || m==42) tint.rgb*=.6;
     // Rays can also hit the terrain excluded by the planar pass.
     if(m==16 && params.x==0.) tint.rgb=skyBounce*.65;
-    return vec4(tint.rgb*ao,signal?1.:0.);
+    return vec4(tint.rgb*ao,signal?1.0f:0.0f);
 }
 // One reversed-depth comparison at the ray hit with the main pass's bias.
 vec3 reflectionShadowUV(vec3 p,vec3 normal) {

@@ -305,7 +305,7 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 | Sandbag bunker | 130 | 0 | 5 s | 2,100 | Crew | Caravan. Sandbag firing position for five infantry. |
 | Field bunker | Included with truck | 0 | Immediate | 2,600 | Crew | All factions. Holds five infantry. Deploy a Bunker truck on open land. |
 | Wall | 36 | 0 | 3 s | 1,800 | — | Standard and Union. Blocks vehicles and low shots. Takes 15% damage from machine guns and full cannon damage. |
-| Wire wall | 18 | 0 | 2 s | 900 | — | Caravan. A lighter barrier topped with braided barbed wire. Same blocking and damage rules. |
+| Wire wall | 18 | 0 | 2 s | 900 | — | Caravan. A lighter barrier topped with braided barbed wire. The solid lower 2.6 m stops shots. Elevated fire can pass through the coils. |
 | Flame turret | 190 | −15 | 8 s | 1,450 | 32 m | Emits a jet every 0.25 s. Each hit deals 80 to infantry and 39 to other targets. The widening stream also hits exposed enemies along its path. |
 
 **Coastal defense.** As Standard, place a Missile battery where it has a clear shot across the water. It can return fire even when a Corvette with Radar attacks from its maximum range of 86 m. Your own powered Radar extends the battery's reach to 100 m.
@@ -314,7 +314,7 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 
 ### Wall placement
 
-Choose **Defense → Wall** or **Wire wall** for Caravan. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 252 credits for Standard or Union and 126 for Caravan. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns pale blue. Click to place all segments together, then continue from the new end or turn a corner. **Esc** or right-click ends placement.
+Choose **Defense → Wall** or **Wire wall** for Caravan. Click one valid cell or click an existing owned segment to set an anchor. Move along a row or column. A translucent line shows up to seven new segments. A full seven-cell extension costs 252 credits for Standard or Union and 126 for Caravan. Green means the whole order is legal. A blocked cell turns red and the rest of a rejected line turns pale blue. Click to place all segments together, then continue from the new end or turn a corner. An unfinished anchor only allows new cells within normal construction range. Finish the anchor before extending beyond that range. Each cell still needs vision. **Esc** or right-click ends placement.
 
 Each cell takes damage independently. The top section drops as health falls below 66% and again below 33%. A destroyed cell becomes a vehicle-width opening. Walls cannot extend the construction radius of other buildings or scout through fog.
 
@@ -352,7 +352,7 @@ At 48 orders, Ctrl + left-click adds at most two more. If a card has three order
 |---|---|---:|---:|---:|---:|---:|---|
 | Rifleman | Barracks | 35 | 3 s | 410 | 10 m/s | 36 m | Deals 9 damage every 0.2 s (45 DPS). A low-cost drill guard. |
 | Rocketeer | Barracks | 60 | 4 s | 570 | 9 m/s | 58 m | Standard and Union. Fires a 108-damage rocket every 1.5 s (72 DPS). The only infantry unit that can shoot down aircraft. |
-| Grenadier | Barracks | 40 | 3 s | 450 | 10 m/s | 50 m | Caravan. Throws an arcing grenade every 2 s. The blast hits surface targets for up to 125 damage within 10 m. |
+| Grenadier | Barracks | 40 | 3 s | 450 | 10 m/s | 50 m | Caravan. Throws an arcing grenade every 2 s. Tall buildings and cliffs can block the arc. The blast hits surface targets for up to 125 damage within 10 m. |
 | Engineer | Barracks | 60 | 5 s | 510 | 10 m/s | — | Repairs bots and vehicles at 35 HP/s. Restores a building in 3 s or captures it in 5 s. |
 | Medic | Barracks | 55 | 4 s | 470 | 10 m/s | — | Heals one other human soldier at 48 HP/s within 7.8 m. |
 | Gunner bot | Barracks | 85 | 6 s | 900 | 7 m/s | 55 m | Union. Sustained machine gun fire deals 22 damage every 0.25 s (88 DPS). Use its armor to screen other troops. |
@@ -365,7 +365,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 
 | Unit | Producer | Cost | Time | HP | Speed | Range | Employment |
 |---|---|---:|---:|---:|---:|---:|---|
-| Kestrel | Factory | 210 | 14 s | 870 | 22 m/s | 107 m | Standard scout. Requires a Signal station. Marks one target for allied artillery. Twin rotary guns reach 40 m. |
+| Kestrel | Factory | 210 | 14 s | 870 | 22 m/s | 107 m | Standard scout. Requires a Signal station. Marks one target for allied artillery, including an enemy-occupied house. Twin rotary guns reach 40 m. |
 | Rampart | Factory | 480 | 32 s | 3,100 | 7.02 m/s | 103 m | Union walker. Requires a Walker forge. **R** increases range to 135 m after 2.5 seconds and reduces incoming weapon damage. |
 | Wayfarer | Factory | 330 | 22 s | 1,950 | 12.48 m/s | 40 m | Caravan workshop. Requires a Reclamation yard. **R** deploys the crane for automatic repairs and salvage. |
 | Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 damage every 65 ticks (about 1.08 s). Union has 1,400 HP and 12.5 m/s. Caravan has 1,125 HP and 16 m/s. |
@@ -501,7 +501,9 @@ Use **T** and click a neutral or enemy building to order demolition. A collapsin
 2. Select that single vehicle and Ctrl + right-click a completed Repair pad. Alternatively, open **Designs** and select **Refit** to use an available pad automatically.
 3. Pick a compatible saved design. In refit mode the card shows the conversion price. The vehicle travels to the pad, waits its turn and spends **six seconds** fitting the new equipment. It keeps its identity, command groups, chassis speed and health.
 
-The price is 20 credits for labor plus the cost of each changed mount. A rotary gun costs 10, a laser 25, rockets 30, a howitzer 65 and a jammer 100. For example, replacing one rotary gun with a laser costs 45 credits. Losing power or a technology pauses work. While a prerequisite is missing, other vehicles can use the bay. A repair already in progress finishes before the refit resumes. **B** cancels the refit and refunds the payment. Losing the pad also refunds the job if the vehicle survives. A refit preserves existing damage. Order repairs separately.
+A field refit starts within 18 m of a stationary Caravan Repair truck. The truck reserves the job and tolerates separation up to 21 m during the refit. Moving the truck cancels the job.
+
+The price is 20 credits for labor plus the cost of each changed mount. A rotary gun costs 10, a laser 25, rockets 30, a howitzer 65 and a jammer 100. A Target designator costs 65, a Heavy mortar 145 and a Recovery crane 115. For example, replacing one rotary gun with a laser costs 45 credits. Losing power or a technology pauses work. While a prerequisite is missing, other vehicles can use the bay. A repair already in progress finishes before the refit resumes. **B** cancels the refit and refunds the payment. Losing the pad also refunds the job if the vehicle survives. A refit preserves existing damage. Order repairs separately.
 
 ## Terrain and speed
 
@@ -577,7 +579,7 @@ Four shared drives, two hulls, two choices per side weapon and three roof module
 
 - A **heavy hull** adds 40 credits and 400 HP, and multiplies speed by 0.78. A light hull keeps the drive's base values.
 - Each **rotary gun** deals six damage every eight ticks. Each **laser** costs 20 extra and deals 20 damage every 25 ticks. Fitting zero, one or two lasers gives both side weapons a range of 40, 48 or 69 m respectively. A powered Radar adds 8 m. Range against buildings is measured to the nearest wall.
-- **Rockets** fire four rounds of 31 damage every five seconds. A **howitzer** costs 65 extra and fires every six seconds at up to 94 m. Its longer reach leaves the side weapon ranges unchanged. A shell that hits terrain or a roof bursts there immediately. Its blast deals up to 180 damage within an 18 m radius. Height and cover matter, so an airburst can miss ground units directly underneath.
+- **Rockets** fire four rounds of 31 damage every five seconds. A **howitzer** costs 65 extra and fires every six seconds at up to 94 m. Its longer reach leaves the side weapon ranges unchanged. A shell that hits terrain or a roof bursts there immediately. Surface splash does not hit aircraft overhead. Its blast deals up to 180 damage within an 18 m radius. Height and cover matter, so an airburst can miss ground units directly underneath.
 - A roof **Jammer** adds 100 credits. It projects a 94 m blackout and leaves both side weapons available. A light tracked jammer with two rotary guns costs 195 credits and takes 13 seconds to build.
 - Standard's **Target designator** adds 65 credits. Marking extends to 107 m. Allied artillery leads a moving target and gains 15% shell damage. The beam itself deals no damage.
 - Union's **Heavy mortar** adds 145 credits. It fires every four seconds, reaches 103 m and delivers up to 324 damage in an 18 m blast before modifiers.

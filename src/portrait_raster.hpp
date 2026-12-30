@@ -32,7 +32,10 @@ struct Sheet {
     std::vector<Point> vertices;
     std::vector<float> depth;
     std::vector<Vec3> pixels;
-    const Response develop;
+    inline static const Response develop{};
+    // Reuse a transformed vertex only inside one draw (one model matrix).
+    struct Entry { unsigned index; size_t at; };
+    std::array<Entry,256> cache;
     // Spiral of depth taps around a sample for its ambient shade.
     struct Tap { int x,y,offset; float near_,span,far_,fade; } taps[12];
 
@@ -100,9 +103,18 @@ struct Sheet {
         const Vec3 light=normalize(eye*.42f-xAxis*.75f+Vec3{0,.80f,0});
         Aabb bounds;
         vertices.clear();
+        cache.fill({0,0});
         for(const auto& item:frame.draws) {
+            const size_t start=vertices.size();
             for(unsigned k=0;k<item.mesh.indexCount;++k) {
-                const auto& v=world.mesh.vertices[world.mesh.indices[item.mesh.firstIndex+k]];
+                const auto index=world.mesh.indices[item.mesh.firstIndex+k];
+                auto& entry=cache[index%cache.size()];
+                if(entry.at>start && entry.index==index) {
+                    vertices.push_back(vertices[entry.at-1]);
+                    continue;
+                }
+                entry={index,vertices.size()+1};
+                const auto& v=world.mesh.vertices[index];
                 const auto p=transformPoint(item.model,v.position);
                 const auto n=surfaceNormal(item.model,unpackNormal(v));
                 const Vec3 q{dot(xAxis,p),dot(yAxis,p),dot(eye,p)};

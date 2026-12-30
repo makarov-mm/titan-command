@@ -16,6 +16,10 @@ cbuffer ViewData : register(b0) { View scene; };
 #else
 layout(set=0,binding=0,std140) uniform ViewData { View scene; };
 #endif
+vec3 unitOrUp(vec3 v) {
+    float squared=dot(v,v);
+    return squared>1.e-16?v/sqrt(max(squared,1.e-16)):vec3(0.,1.,0.);
+}
 // Transform a normal by the columns of the model matrix. Cofactors avoid an
 // inverse on thin geometry. The sign handles mirrored parts.
 vec3 surfaceNormal(vec3 x,vec3 y,vec3 z,vec3 normal) {
@@ -33,7 +37,7 @@ vec4 livery(vec4 color,vec4 params) {
         Paint paint=scene.paint[clamp(int(params.z),0,7)];
         if(role==32) tint=vec4(paint.hull.rgb,40.);
         if(role==33) tint=vec4(paint.stripe.rgb,41.);
-        if(role==34) tint=vec4(paint.lamp.rgb,params.x==1.?17.:15.);
+        if(role==34) tint=vec4(paint.lamp.rgb,params.x==1.?17.0f:15.0f);
         if(role==35) tint=vec4(paint.hull.rgb,42.);
         if(role==36) tint=vec4(paint.lamp.rgb,21.);
     }

@@ -97,8 +97,8 @@ inline std::string base64(const std::string& bytes) {
 template<int side>
 std::string capture(const WorldData& world,const Frame& frame,bool building) {
     if(frame.draws.empty()) throw std::runtime_error("Missing portrait geometry");
-    portraits::Sheet<side> sheet;
-    std::vector<uint32_t> pixels(side*side);
+    thread_local portraits::Sheet<side> sheet;
+    thread_local std::vector<uint32_t> pixels(side*side);
     sheet.render(pixels.data(),side,world,frame,building,false);
     std::vector<unsigned char> rgb;
     rgb.reserve(pixels.size()*3);

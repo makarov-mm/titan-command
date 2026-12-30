@@ -50,6 +50,8 @@ The eight-order combat production cycle varies by tactic. Rush requests a Flame 
 
 When placing a building, the AI searches outward from the requested cell. It first tries to leave a lane between foundations. On crowded plots it can reduce the spacing while keeping Barracks and Factory exits clear. If a planned vehicle is unlocked but too expensive, the commander keeps the order in its production cycle and saves for it. Aircraft can escort a column, but they do not count toward the force holding a drill.
 
+AI commanders keep newly claimed neutral production sites offline when starting them would overload the grid. They include those sites in the power budget. When the enemy start is visible and no armed defenders are in sight, nearby raiders can switch to a visible outbuilding between waves.
+
 From Normal upwards, a visible armed aircraft within 120 m of home can draw the two nearest eligible local missile teams. Boarding, repair and refit orders are protected. An exposed commander tries a Rocketeer, Marksman or Flanker if the queue and economic reserves allow it. Visible missile defenses favor artillery over an air purchase. A commander short of bomber funds can continue buying ground forces. On Hard and Very Hard, a surviving Shipyard can also order a Submarine under the same reinforcement rule as other naval units.
 
 ## Sector layout
@@ -144,7 +146,7 @@ An Engineer needs 180 uninterrupted ticks to restore a completed building or 300
 
 ### Ground vehicle refits
 
-`Battle::refit` requires a standard combat vehicle or custom rig, a compatible saved land design and an accessible enabled Repair pad. The Strider uses a fixed armament. Matching drive and hull are required. The simulation snapshots the new weapons and plan name, assigns a route and charges the player at dispatch. See [field service](field-guide.md#refitting-weapons) for prices. Each pad processes one arrived order at a time. Fitting takes 360 ticks within 20 m of the pad center. Disabled power, insufficient power or a missing component prerequisite pauses work.
+`Battle::refit` requires a standard combat vehicle or custom rig, a compatible saved land design and an accessible enabled Repair pad or a stationary Caravan Repair truck. A truck accepts one job within 18 m, suspends healing and fits the new kit in 540 ticks. A separation over 21 m cancels the job. The Strider uses a fixed armament. Matching drive and hull are required. The simulation snapshots the new weapons and plan name, assigns a route and charges the player at dispatch. See [field service](field-guide.md#refitting-weapons) for prices. Each pad processes one arrived order at a time. Fitting takes 360 ticks within 20 m of the pad center. Disabled power, insufficient power or a missing component prerequisite pauses work.
 
 An order to move, attack or stop cancels the refit and refunds the fee. Loss of the pad also refunds a surviving vehicle. Destruction of the vehicle loses the payment. During refitting, the pad suspends normal healing for that vehicle. Completion changes the weapon kit and range, sets the role to Custom and preserves the ID, damage, maximum health, speed, cooldowns and group assignments.
 
@@ -172,7 +174,7 @@ A focused attack on a target across the shore searches for a reachable firing po
 
 Move allows fire on the march. Attack-move pauses to fight. Focus follows a specific unit or attacks a building. Stop cancels pursuit and parks Harvesters. The [Titan rig](../titan/mech/rig.cpp) supplies muzzle transforms. [Gunboat geometry](../src/gunboat.hpp) supplies the stabilized muzzle position, including hull pitch, roll, aim and recoil.
 
-Aircraft targeting uses the same eligibility check for explicit orders, AI orders, target retention and automatic acquisition. Rocketeers, ships with missiles, Gatling guns or flak, gun and laser aircraft, and vehicles carrying roof rockets can select aircraft. A vehicle attacking a drone holds its side weapons and fires the roof rack alone. Bombers and vehicles with a jammer or howitzer have no anti-air weapon. Area damage still uses the blast distance.
+Aircraft targeting uses the same eligibility check for explicit orders, AI orders, target retention and automatic acquisition. Rocketeers, ships with missiles, Gatling guns or flak, gun and laser aircraft, and vehicles carrying roof rockets can select aircraft. A vehicle attacking a drone holds its side weapons and fires the roof rack alone. Bombers and vehicles with a jammer or howitzer have no anti-air weapon. Ground blasts do not splash passing aircraft. Shells and bombs can still damage an aircraft if they detonate inside its hull.
 
 Most direct fire resolves immediately. A Standard battery instead commits damage to a guided missile and checks the target again at impact. Target selection and route searches test the aimed pose, including barrel elevation, side arms, roof mounts and boat motion. A direct shot requires a clear view from the hull and an unobstructed path from hull to muzzle and from muzzle to target. An open gun keeps the unit in place while it reloads. If all firing lines are blocked during a focused attack, mobile units seek a different angle. At release, each ready weapon checks its actual muzzle. A deployed Bastion and a roof howitzer check the launch segment before following the shell arc.
 

@@ -27,11 +27,12 @@ class MetalRays {
     id<MTLDevice> device;
     std::unordered_map<uint64_t,Part> parts;
     NSMutableArray<Accel>* visible=[NSMutableArray array];
-    Accel top;
+    // The frame fence protects all resources overwritten by the next build.
+    // Immutable mesh hierarchies remain shared between in-flight frames.
     struct Dynamic {
-        Buffer instances,materials,mask;
+        Buffer instances,materials,mask,scratch;
+        Accel top;
     } dynamic[metalFrames];
-    Buffer scratch;
     NSUInteger capacity{};
     unsigned frame{};
     // Empty light-space cells cannot have a sun blocker. The wider mask
@@ -81,7 +82,7 @@ public:
         if(f.draws.empty() || !vertices || !indices) return false;
         reserve(f.draws.size());
         slot=index;
-        auto& [instances,materials,mask]=dynamic[slot];
+        auto& [instances,materials,mask,scratch,top]=dynamic[slot];
         if(!mask) mask=allocate(side*side*sizeof(uint32_t),MTLResourceStorageModeShared);
         std::memset(mask.contents,0,mask.length);
         const float lightScale=length(light.row(0).xyz());
@@ -169,7 +170,7 @@ public:
         for(Accel part in visible)
             [encoder useResource:part usage:MTLResourceUsageRead];
         [encoder setBuffer:dynamic[slot].mask offset:0 atIndex:9];
-        [encoder setAccelerationStructure:top atBufferIndex:5];
+        [encoder setAccelerationStructure:dynamic[slot].top atBufferIndex:5];
         [encoder setBuffer:dynamic[slot].materials offset:0 atIndex:6];
         [encoder setBuffer:vertices offset:0 atIndex:7];
         [encoder setBuffer:indices offset:0 atIndex:8];

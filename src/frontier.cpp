@@ -5,7 +5,7 @@
 namespace tc {
 namespace {
 float planar(Vec3 a,Vec3 b) {
-    return std::hypot(a.x-b.x,a.z-b.z);
+    return titan::syncmath::hypot(a.x-b.x,a.z-b.z);
 }
 bool inService(const Unit& u) {
     return u.onPad || u.leavingPad || u.repairPad>=0 || u.refitPad>=0;
@@ -78,7 +78,7 @@ WallPlan Battle::wallPlan(int anchor,Vec3 until) const {
         for(int i=1;i<=int(plan.cells.size()) && i*buildCell<=std::abs(delta);++i) {
             const Vec3 next=b->pos+step*float(i);
             plan.cells[plan.count++]=next;
-            if(const auto* issue=canPlace(type,next,0,true,-1)) {
+            if(const auto* issue=canPlace(type,next,0,b->progress>=1,-1)) {
                 if(!plan.issue) plan.issue=issue;
                 plan.blocked[i-1]=true;
             }
@@ -92,7 +92,7 @@ WallPlan Battle::wallPlan(int anchor,Vec3 until) const {
 
 int Battle::extendWall(int anchor,Vec3 until) {
     // Revalidate all segments before charging or changing navigation. The
-    // player can chain from either a finished segment or one under construction.
+    // anchor must be finished to extend beyond the normal construction radius.
     auto plan=wallPlan(anchor,until);
     if(plan.issue) return -1;
     credits[0]-=plan.cost;

@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "obstacle_grid.hpp"
 #include "arena/district.hpp"
 #include <algorithm>
 #include <bit>
@@ -12,8 +13,8 @@ namespace tc {
 namespace {
 constexpr float spacing=buildCell/3.f, limit=titan::kLimit, boatRadius=5.8f;
 constexpr int side=int(2*limit/spacing+.5f)+1, nodeCount=side*side;
-constexpr float binSize=32;
-constexpr int binCount=int(2*limit/binSize)+1;
+using obstacle_grid::bin;
+using obstacle_grid::binCount;
 constexpr float tau=2*titan::kPi<float>;
 using Links=std::array<unsigned char,3>;
 // Clockwise, starting east. Opposite headings differ by four.
@@ -21,12 +22,11 @@ constexpr int strides[]={1,1+side,side,side-1,-1,-1-side,-side,1-side};
 static_assert((side-1)*spacing==2*limit && spacing<unitRadius);
 constexpr unsigned char bit(Mobility m) {return static_cast<unsigned char>(1<<int(m));}
 float radius(Mobility m) {return m==Mobility::Water?boatRadius:unitRadius;}
-int bin(float x) {return std::clamp(int((x+limit)/binSize),0,binCount-1);}
 int axis(float x) {return std::clamp(int((x+limit)/spacing+.5f),0,side-1);}
 Vec3 cell(int i) {return {spacing*(i%side)-limit,0,spacing*(i/side)-limit};}
 float distance2(Vec3 a,Vec3 b) {return titan::sq(a.x-b.x)+titan::sq(a.z-b.z);}
 float distanceXZ(Vec3 a,Vec3 b) {return std::sqrt(distance2(a,b));}
-Vec3 direction(float angle) {return {std::sin(angle),0,-std::cos(angle)};}
+Vec3 direction(float angle) {return {titan::syncmath::sin(angle),0,-titan::syncmath::cos(angle)};}
 Vec3 point(Arena arena,Vec3 p,Mobility mode) {
     return mode==Mobility::Air?Vec3{p.x,24,p.z}:onGround(arena,p);
 }
@@ -111,6 +111,26 @@ Mobility mobility(const Unit& u) {
     return Mobility::Land;
 }
 
+bool Battle::sheltered(Vec3 p) const {
+    if(movementBins.empty()) return false;
+    const size_t firstBuilding=obstacles.size()-buildings.size();
+    const auto cliffEnd=citySiteCount+titan::cliffsFor(arena).size();
+    for(size_t id:movementBins[bin(p.z)*binCount+bin(p.x)]) {
+        if(id>=firstBuilding) {
+            const auto& site=buildings[id-firstBuilding];
+            const auto half=spec(site.type).half;
+            if(std::abs(p.x-site.pos.x)<half.x && std::abs(p.z-site.pos.z)<half.z) return true;
+        } else if(id<cliffEnd) {
+            const auto& box=obstacles[id];
+            const auto d=p-box.center;
+            if(id<citySiteCount) {
+                if(coverActive(int(id)) && std::abs(d.x)<box.half.x && std::abs(d.z)<box.half.z) return true;
+            } else if(std::abs(d.x)<=box.half.x && std::abs(d.z)<=box.half.z) return true;
+        }
+    }
+    return false;
+}
+
 bool Battle::passable(Vec3 p,Mobility m) const {
     const float r=radius(m);
     if(!inBounds(p,r,sectorLimit(settings.compact))) return false;
@@ -132,32 +152,19 @@ bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
     if(m==Mobility::Air) return true;
     if(!surfaceOK(arena,a,m) || !surfaceOK(arena,b,m)) return false;
 
-    // Traverse the spatial bins touched by the center line. Each bin
-    // includes the maximum hull margin, including along diagonal seams.
     const Vec3 delta=b-a;
     const float ax=std::abs(delta.x),az=std::abs(delta.z);
-    const int sx=delta.x>0?1:-1, sz=delta.z>0?1:-1;
-    int x=bin(a.x),z=bin(a.z);
-    const int tx=bin(b.x),tz=bin(b.z);
-    float toX=std::abs((x+(sx>0))*binSize-limit-a.x);
-    float toZ=std::abs((z+(sz>0))*binSize-limit-a.z);
-    while(!movementBins.empty()) {
-        for(int id:movementBins[z*binCount+x]) {
-            const auto& box=obstacles[id];
-            const float dx=a.x-box.center.x,dz=a.z-box.center.z;
-            const float w=box.half.x+r,h=box.half.z+r;
-            // Use the original endpoints for the two box axes. Reconstructing
-            // the end from the midpoint can round a grazing hull inside a
-            // wall even though passable() rejects that exact destination.
-            const float bx=b.x-box.center.x,bz=b.z-box.center.z;
-            if((dx>w && bx>w) || (dx<-w && bx<-w) || (dz>h && bz>h) || (dz<-h && bz<-h)) continue;
-            if((std::abs(bx)<=w && std::abs(bz)<=h) || (std::abs(dx)<=w && std::abs(dz)<=h)) return false;
-            if(std::abs(dx*delta.z-dz*delta.x)<=w*az+h*ax) return false;
-        }
-        if(x==tx && z==tz) break;
-        if(x!=tx && (z==tz || toX*az<=toZ*ax)) {x+=sx;toX+=binSize;}
-        else {z+=sz;toZ+=binSize;}
-    }
+    const bool clear=obstacle_grid::clear(movementBins,a,b,[&](int id) {
+        const auto& box=obstacles[id];
+        const float dx=a.x-box.center.x,dz=a.z-box.center.z;
+        const float w=box.half.x+r,h=box.half.z+r;
+        // Test original endpoints to keep grazing hulls consistent with passable().
+        const float bx=b.x-box.center.x,bz=b.z-box.center.z;
+        if((dx>w && bx>w) || (dx<-w && bx<-w) || (dz>h && bz>h) || (dz<-h && bz<-h)) return false;
+        return (std::abs(bx)<=w && std::abs(bz)<=h) || (std::abs(dx)<=w && std::abs(dz)<=h) ||
+               std::abs(dx*delta.z-dz*delta.x)<=w*az+h*ax;
+    });
+    if(!clear) return false;
     return m==Mobility::Hover || titan::clearsShore(arena,a,b,m==Mobility::Water?1.f:-1.f,r);
 }
 
@@ -429,7 +436,7 @@ std::vector<Vec3> Battle::firingPosition(const Unit& u,Vec3 hit,int target,float
         if(distance2(p,u.pos)<.25f) continue;
         trial.pos=p;
         const Vec3 aim=target>=cityTargetBase?cityAim(target-cityTargetBase,p):hit;
-        const float gap=std::hypot(std::max(0.f,std::abs(p.x-aim.x)-half.x),
+        const float gap=titan::syncmath::hypot(std::max(0.f,std::abs(p.x-aim.x)-half.x),
                                    std::max(0.f,std::abs(p.z-aim.z)-half.z));
         if(!fireLines(trial,aim,target,gap,true).any()) continue;
         auto path=route(u.pos,p,m);

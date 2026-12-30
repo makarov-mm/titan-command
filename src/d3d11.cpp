@@ -66,7 +66,7 @@ class D3D11 final:public Backend {
     ComPtr<ID3D11VertexShader> sceneVS,spriteVS,hudVS,shadowVS,postVS;
     ComPtr<ID3D11PixelShader> scenePS,spritePS,hudPS,resamplePS,ambientPS,bloomPS,finishPS;
     ComPtr<ID3D11InputLayout> worldLayout,spriteLayout,hudLayout;
-    ComPtr<ID3D11RasterizerState> raster;
+    ComPtr<ID3D11RasterizerState> raster,shadowRaster;
     ComPtr<ID3D11DepthStencilState> reversed,tested;
     ComPtr<ID3D11BlendState> alphaBlend,effectBlend,lightBlend;
     ComPtr<ID3D11SamplerState> filter,compare;
@@ -324,6 +324,9 @@ void D3D11::pipelines() {
     rs.DepthClipEnable=TRUE;
     rs.MultisampleEnable=samples>1;
     check(device->CreateRasterizerState(&rs,&raster),"create rasterizer");
+    rs.DepthBias=-1;
+    rs.SlopeScaledDepthBias=-1.8f;
+    check(device->CreateRasterizerState(&rs,&shadowRaster),"create shadow rasterizer");
     D3D11_DEPTH_STENCIL_DESC depthTest{};
     depthTest.DepthEnable=TRUE;
     depthTest.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ALL;
@@ -454,6 +457,7 @@ void D3D11::modelPass(const Frame& f,bool cast) {
         constexpr float background[]{0,0,0,0};
         context->ClearRenderTargetView(scene.Get(),background);
     }
+    if(f.draws.empty() || !vertices || !attributes || !indices) return;
     context->VSSetShader(cast?shadowVS.Get():sceneVS.Get(),nullptr,0);
     context->PSSetShader(cast?nullptr:scenePS.Get(),nullptr,0);
     // 11.1 supports offsets in blocks of sixteen float4 constants. A full
@@ -574,7 +578,6 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     context->PSSetShaderResources(0,4,inputs);
     ID3D11SamplerState* samplers[]{filter.Get(),compare.Get()};
     context->PSSetSamplers(0,2,samplers);
-    context->RSSetState(raster.Get());
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context->VSSetConstantBuffers(0,1,globals.GetAddressOf());
     context->PSSetConstantBuffers(0,1,globals.GetAddressOf());
@@ -585,7 +588,11 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     constexpr UINT strides[]{streamStride,streamStride},starts[]{0,0},hudSize=sizeof(OverlayVertex),zero=0;
     ID3D11Buffer* streams[]{vertices.Get(),attributes.Get()};
     context->IASetVertexBuffers(0,2,streams,strides,starts);
-    if(shadow && !f.draws.empty()) modelPass(f,true);
+    if(shadow && !f.draws.empty()) {
+        context->RSSetState(shadowRaster.Get());
+        modelPass(f,true);
+    }
+    context->RSSetState(raster.Get());
     modelPass(f,false);
     effects(f);
     const auto& scene=layers[post::Scene];

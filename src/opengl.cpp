@@ -58,7 +58,7 @@ struct GL final:Backend {
     HWND window{};
     HGLRC context{};
 #endif
-    bool hidden{};
+    bool hidden{},geometryReady{};
     enum {Meshes,Overlay,Effects,Empty,LayoutCount};
     enum {ShadowTarget,MirrorTarget,SceneTarget,TargetCount};
     GLuint vaos[LayoutCount]{},buffers[6]{};
@@ -73,7 +73,29 @@ struct GL final:Backend {
     Program shadow,reflection,scene,sprite,ambient,bloom,finish,hud;
     ~GL() override {
 #ifdef __APPLE__
-        if(context && NSOpenGLContext.currentContext==context) [NSOpenGLContext clearCurrentContext];
+        auto previous=NSOpenGLContext.currentContext;
+        if(context) {
+            [context makeCurrentContext];
+            if(NSOpenGLContext.currentContext==context) {
+                glUseProgram(0);
+                for(auto program:{shadow,reflection,scene,sprite,ambient,bloom,finish,hud})
+                    if(program.id) glDeleteProgram(program.id);
+                glDeleteFramebuffers(TargetCount,targets);
+                glDeleteFramebuffers(post::ImageCount,postTargets);
+                glDeleteFramebuffers(1,&resolved);
+                glDeleteFramebuffers(1,&interfaceTarget);
+                if(samples>1) glDeleteRenderbuffers(2,multi);
+                glDeleteRenderbuffers(1,&interfaceBuffer);
+                glDeleteVertexArrays(LayoutCount,vaos);
+                glDeleteBuffers(6,buffers);
+                glDeleteTextures(6,maps);
+                glDeleteTextures(post::ImageCount,postMaps);
+                glDeleteTextures(1,&grid);
+                if(previous && previous!=context) [previous makeCurrentContext];
+                else [NSOpenGLContext clearCurrentContext];
+            }
+        }
+        glView.openGLContext=nil;
         [glView removeFromSuperview];
         [context clearDrawable];
     }
@@ -164,7 +186,12 @@ struct GL final:Backend {
     void sceneTarget() {
         // Release both large attachments before allocating their replacements.
         BindFramebuffer(fb,targets[2]);
-        if(samples>1)DeleteRenderbuffers(2,multi);
+        if(samples>1) {
+            DeleteRenderbuffers(2,multi);
+            BindFramebuffer(fb,interfaceTarget);
+            DeleteRenderbuffers(1,&interfaceBuffer);
+            interfaceBuffer=0;
+        }
         else if(supported && w>0 && glIsTexture(maps[2])) {
             // Release the single-sample depth storage before retrying MSAA.
             glDeleteTextures(1,&maps[2]);
@@ -209,6 +236,7 @@ struct GL final:Backend {
         // Slanted edges of the interface need coverage samples of their own.
         if(samples>1) {
             BindFramebuffer(fb,interfaceTarget);
+            GenRenderbuffers(1,&interfaceBuffer);
             BindRenderbuffer(renderbuffer,interfaceBuffer);
             RenderbufferStorageMultisample(renderbuffer,samples,GL_RGBA8,w,h);
             FramebufferRenderbuffer(fb,colour,renderbuffer,interfaceBuffer);
@@ -283,7 +311,7 @@ struct GL final:Backend {
         hud=program("HUD",glsl::hud_vert,glsl::hud_frag);
         GenVertexArrays(LayoutCount,vaos);GenBuffers(6,buffers);GenFramebuffers(TargetCount,targets);glGenTextures(6,maps);
         GenFramebuffers(post::ImageCount,postTargets);glGenTextures(post::ImageCount,postMaps);
-        GenFramebuffers(1,&interfaceTarget);GenRenderbuffers(1,&interfaceBuffer);
+        GenFramebuffers(1,&interfaceTarget);
         if(!r.lite)supported=sampleMask(rgba16f)&sampleMask(depth32)&sampleMask(GL_RGBA8);
         if(supported) {
             GenFramebuffers(1,&resolved);
@@ -310,13 +338,14 @@ struct GL final:Backend {
         BindBuffer(array,buffers[0]);BufferData(array,mesh.vertices.size()*sizeof(titan::Vertex),mesh.vertices.data(),0x88e4);
         BindBuffer(element,buffers[1]);BufferData(element,mesh.indices.size()*4,mesh.indices.data(),0x88e4);
         checked("geometry upload");
+        geometryReady=true;
     }
     void objects(const Frame& f,Program prog,int pass,int x,int y) {
         BindFramebuffer(fb,targets[pass]);
         glViewport(0,0,x,y);
         if(pass)glClearColor(0,0,0,0);
         glClear(pass?GL_DEPTH_BUFFER_BIT|GL_COLOR_BUFFER_BIT:GL_DEPTH_BUFFER_BIT);
-        if(pass==1 && f.ground.empty())return;
+        if(!geometryReady || (pass==1 && f.ground.empty()))return;
         UseProgram(prog.id);BindVertexArray(vaos[Meshes]);
         for(const auto& d:f.draws) {
             if(pass!=2 && !d.shadow)continue;

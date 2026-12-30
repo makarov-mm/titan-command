@@ -64,6 +64,23 @@ void harvestCursor(Client& c) {
 
 bool bloodMark(Vec4 v) { return v.z< -300.f && v.z> -400.f && v.w>0; }
 
+void flameVisibility(Client& c) {
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    b.updateSight();
+    const auto target=b.bases[0],source=b.bases[1];
+    check(b.canSee(0,target) && !b.canSee(0,source),"flame sight fixture");
+    c.camera.focus=target;
+    b.effects={{Fx::Flame,source,target,1,0,1}};
+    Uniforms scene{};
+    illuminate(scene,c.camera,b);
+    const auto p=scene.lamps[0].place;
+    check(scene.limits.x==1 && p.w==27 && b.canSee(0,{p.x,p.y,p.z}),"flame revealed its hidden source");
+    b.effects={{Fx::Explosion,source,source,-1,0,1}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==0,"hidden neutral explosion lit the scene");
+}
+
 void casualties(Client& c) {
     c.reset(Arena::Pier);
     auto& b=c.battle;
@@ -279,6 +296,7 @@ int main() {
     try {
         auto client=std::make_unique<tc::Client>();
         harvestCursor(*client);
+        flameVisibility(*client);
         casualties(*client);
         botDebris(*client);
         boundedHistory(*client);

@@ -210,32 +210,32 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
     updateSight();
 }
 
-bool SectorMap::depot(int index) const {
-    // Use the same immutable pair of lots in the editor and every match.
-    static const auto pairs=[] {
-        std::array<std::array<int,2>,titan::arenaCount> result{};
-        for(int a=0;a<titan::arenaCount;++a) {
-            const auto location=Arena(a);
-            const auto& lots=titan::coverFor(location);
-            auto& pair=result[a];
-            pair.fill(-1);
-            for(int j=0;j<2;++j) {
-                const float sign=j?1.f:-1.f;
-                const Vec3 ideal{sign*175*titan::coasts[a].side,0,sign*45};
-                float score=1.e6f;
-                for(int i=0;i<citySiteCount;++i) {
-                    const auto& lot=lots[i];
-                    if(i==pair[0] || lot.kind!=titan::CoverKind::Tenement ||
-                       titan::cityForm(location,lot)!=titan::CityForm::Compact) continue;
-                    const float size=std::max(lot.half.x,lot.half.z);
-                    const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
-                    if(distance<score) { score=distance; pair[j]=i; }
-                }
-            }
+namespace {
+// Depot selection depends on the local terrain. Do not initialize all
+// twelve terrain meshes just to select two lots on the current map.
+std::array<int,2> depotPair(Arena location) {
+    const auto& lots=titan::coverFor(location);
+    std::array<int,2> pair;
+    pair.fill(-1);
+    for(int j=0;j<2;++j) {
+        const float sign=j?1.f:-1.f;
+        const Vec3 ideal{sign*175*titan::coasts[int(location)].side,0,sign*45};
+        float score=1.e6f;
+        for(int i=0;i<citySiteCount;++i) {
+            const auto& lot=lots[i];
+            if(i==pair[0] || lot.kind!=titan::CoverKind::Tenement ||
+               titan::cityForm(location,lot)!=titan::CityForm::Compact) continue;
+            const float size=std::max(lot.half.x,lot.half.z);
+            const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
+            if(distance<score) { score=distance; pair[j]=i; }
         }
-        return result;
-    }();
-    const auto& pair=pairs[int(arena)];
+    }
+    return pair;
+}
+}
+
+bool SectorMap::depot(int index) const {
+    const auto& pair=titan::arenaData<depotPair>(arena);
     return index>=0 && (index==pair[0] || index==pair[1]);
 }
 
@@ -262,7 +262,7 @@ void Battle::seedMinerals(const SectorMap& map) {
         std::vector<std::pair<float,int>> offsets;
         for(int z=-6;z<=6;++z) for(int x=-6;x<=6;++x) {
             const int key=(z+6)*13+x+6;
-            const float edge=std::sin(key*17.f+deposit*93.f)*2.6f;
+            const float edge=titan::syncmath::sin(key*17.f+deposit*93.f)*2.6f;
             offsets.emplace_back(1.05f*x*x+z*z+edge,key);
         }
         std::sort(offsets.begin(),offsets.end());

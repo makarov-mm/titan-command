@@ -64,6 +64,7 @@ inline constexpr Vec3 relayLabel{0,15,0};
 inline constexpr float relayRadius = 18.f, unitRadius = 4.35f, buildRadius = 54.f;
 enum class Surface { Road, Soil, Mud, Water };
 Surface surfaceAt(Arena arena, Vec3 point, float saturation=0);
+Surface landSurface(Arena arena, Vec3 point, float saturation=0);
 struct Weather {
     // World-space wind and its integral keep airborne material moving
     // continuously across gusts. Snow and water describe the surface.
@@ -177,6 +178,7 @@ struct Design {
     bool operator==(const Design&) const = default;
 };
 // Drives 4..6 and roof mounts 3..5 are independent, faction-specific parts.
+inline constexpr int roofCost[]{0,65,100,65,145,115};
 constexpr Design signature(Doctrine d) {
     if(d==Doctrine::Union) return {5,1,0,0,4};
     if(d==Doctrine::Caravan) return {6,1,0,0,5};
@@ -465,8 +467,11 @@ struct StreetSite {
     float hp{},incoming{};
     bool knownGone{};
 };
+class Battle;
+namespace network_detail { unsigned signature(const Battle&); }
 class Battle {
     friend class Duel;
+    friend unsigned network_detail::signature(const Battle&);
 public:
     Arena arena{Arena::Pier};
     Weather weather{};
@@ -568,6 +573,7 @@ public:
     bool setStance(const std::vector<int>& ids,Stance value);
     bool embark(const std::vector<int>& ids,int transportId);
     bool unload(const std::vector<int>& ids);
+    bool unloadFor(int owner,const std::vector<int>& ids);
     const char* deployIssue(int id) const;
     const char* deployVehicle(int id);
     const char* deployHQ(int id) {
@@ -615,6 +621,7 @@ public:
     int count(int team) const;
     const Unit* find(int id) const;
     const Building* building(int id) const;
+    bool sheltered(Vec3 p) const;
     bool passable(Vec3 p, Mobility m=Mobility::Land) const;
     bool traversable(Vec3 a, Vec3 b, Mobility m=Mobility::Land) const;
     std::vector<Vec3> berths(int team=0) const;
@@ -709,6 +716,7 @@ private:
     void unjam(Unit& u);
     void updateBoarding();
     std::vector<Vec3> boardingRoute(const Unit& infantry,const Unit& transport) const;
+    void positionSurveyor(Unit& u);
     bool updateSiege(Unit& u);
     void fieldService(Unit& u);
     void reclaim(const Unit& wreck);
@@ -718,6 +726,7 @@ private:
     std::vector<Hit> damageClaims;
     void creditDamage();
     void fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter=-1,Vec3 port={});
+    bool grenadePath(Vec3 from,Vec3 hit,int source,int target) const;
     void lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter=-1);
     void updateEffects();
     void recordImpacts();

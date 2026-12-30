@@ -49,7 +49,7 @@ inline float gradientNoise(float x, float y, std::uint32_t seed = 0) {
     const float tx = x - fx, ty = y - fy;
     const auto corner = [&](int cx, int cy) {
         const float a = unitFloat(hash32(ix + cx, iy + cy, seed)) * 2.0f * kPi<float>;
-        return std::cos(a) * (tx - float(cx)) + std::sin(a) * (ty - float(cy));
+        return titan::syncmath::cos(a) * (tx - float(cx)) + titan::syncmath::sin(a) * (ty - float(cy));
     };
     const float u = tx * tx * tx * (tx * (tx * 6 - 15) + 10), v = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
     return lerp(lerp(corner(0, 0), corner(1, 0), u), lerp(corner(0, 1), corner(1, 1), u), v) * 1.414f;

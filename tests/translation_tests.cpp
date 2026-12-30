@@ -266,6 +266,17 @@ void checkText() {
     check(atlas.pixels.front() == 0xffffffffu, "Solid texel");
     std::vector<OverlayVertex> vertices;
     hud.vertices = &vertices;
+    hud.text(10,20,18,"Штаб · Étage",white);
+    const auto face=vertices;
+    vertices.clear();
+    hud.outlinedText(10,20,18,"Штаб · Étage",white,true,2.f);
+    check(!face.empty() && vertices.size()==9*face.size(),"Outlined text layers");
+    for(size_t i=0;i<face.size();++i) {
+        const auto& v=vertices[8*face.size()+i];
+        check(v.position==face[i].position && v.uv==face[i].uv && v.color==white &&
+              vertices[i].color==rgb(0),"Outlined label face changed");
+    }
+    vertices.clear();
     const auto checkIcon = [&](std::string_view key) {
         for (int i = 0; i < int(Language::Count); ++i) {
             const auto card = tr(key,Language(i));

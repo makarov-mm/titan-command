@@ -15,7 +15,7 @@ class NetOrders;
 // Seat numbers always refer to the original roster, even after a host change.
 class Duel {
 public:
-    static constexpr std::uint8_t protocolVersion=18;
+    static constexpr std::uint8_t protocolVersion=20;
     static constexpr unsigned short defaultPort=34127;
     Transport wire; // Guest uplink, or the host's connection to seat 1.
     bool guest{},ready{},peerLeft{};
@@ -83,7 +83,7 @@ private:
         int target=-1, agreed{};
         unsigned hash{};
         bool offered{};
-        Clock::time_point retry{},deadline{},rotate{};
+        Clock::time_point retry{},deadline{},reduceAt{},rotate{};
     } migration;
     std::array<Endpoint,maxPlayers> endpoints{};
     int leader{},loopbackSeats{};

@@ -115,8 +115,10 @@ bool Client::lobbyAction(int a) {
     if(a==LobbyPort) {portFocused=replacePort=true;return true;}
     if(!hosting && !joining) return true;
     const auto roster=browser && hosting?networkRoster():Roster{setup,3};
-    if(hosting && (!roster.valid() || !charts.chosenFile.empty())) {
-        commandMessage(!charts.chosenFile.empty()?"Select a stock map to host.":
+    const bool custom=hosting && (!charts.chosenFile.empty() ||
+        charts.choice!=stockMap(arenaChoice,roster.rules.compact));
+    if(hosting && (!roster.valid() || custom)) {
+        commandMessage(custom?"Select a stock map to host.":
             roster.humans<=1?"Reserve a seat for another player.":"Choose at least two teams.",true);
         return true;
     }

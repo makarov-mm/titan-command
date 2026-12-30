@@ -2,6 +2,7 @@
 #include "developed.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <memory>
 #include <cstdlib>
 
 namespace {
@@ -59,6 +60,17 @@ void houses(Arena map) {
     check(b.find(101)->boarding<0 && b.enter({101},id),"cancel and resume");
     advance(b,7*tickRate);
     check(b.occupants(id)==1 && !b.find(101) && b.shelterOwner(id)==0,"claim by reaching the door");
+    {
+        auto scout=soldier(199,Role::Custom,door,1);
+        scout.design=signature(Doctrine::Standard);
+        scout.range=spec(scout.design).range;
+        scout.target=id;
+        scout.ready[2]=b.ticks+1;
+        b.units.push_back(scout);
+        b.updateSight();
+        check(b.designated(1,id),"designator can mark a hostile garrison");
+        b.units.pop_back();
+    }
     b.units.push_back(soldier(201,Role::Engineer,outside,1));
     b.updateSight();
     check(!b.enter({201},id,1),"enemies cannot board an occupied house");
@@ -115,6 +127,14 @@ void claimWorks(Arena map) {
         b.step();
         check(!yard.heldTicks && yard.active,"opposition interrupts capture");
         b.units.pop_back();
+        if(i==0) {
+            auto ai=std::make_unique<Battle>(b);
+            ai->autoplay[0]=true;
+            ai->power[0]=ai->demand[0];
+            for(int t=0;t<claimTicks;++t) ai->updateWorks();
+            check(!ai->works[0].active && ai->buildings.back().disabled && !ai->lowPower(0),
+                  "an incidental AI claim does not overload the grid");
+        }
         advance(b,claimTicks);
         const auto& claimed=b.buildings.back();
         check(!yard.active && claimed.builder==-1 && claimed.type==worksType(i) && claimed.team==0 &&
@@ -310,6 +330,15 @@ void exercise(Arena map) {
     b.effects.push_back({Fx::Shell,box.center,box.center,0,0,.01f});
     b.step();
     check(target.hp==target.maxHp-180,"indirect fire damages tenements");
+    // Give only seat 1 sight of the demolition, regardless of map spawn.
+    std::fill(b.sight.begin(),b.sight.end(),2);
+    check(!b.canSee(0,box.center) && b.canSee(1,box.center),"remote demolition fixture");
+    target.incoming=target.hp;
+    BattleFixture::settleCityDamage(b);
+    b.updateSight();
+    check(std::any_of(b.effects.begin(),b.effects.end(),[](const auto& e) {
+        return e.kind==Fx::Explosion && e.phase==3 && e.team==-1;
+    }),"host visibility suppressed a remote collapse");
 
     const auto west=lots[ramp].center, east=lots[ramp+1].center;
     const auto a=onGround(map,west-Vec3{23,0,0}), d=onGround(map,east+Vec3{23,0,0});

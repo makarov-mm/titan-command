@@ -112,7 +112,11 @@ Every pixel defines a ray through the focus plane. Building selection intersects
 
 ### Ground geometry and materials
 
-The five outdoor sectors use physical heightfields. Pier 07 keeps a level industrial quay. [Terrain](../titan/arena/terrain.hpp) divides each 1,200 m square into 300 × 300 cells with two triangles per 4 m cell. The mesh, foot placement, cursor picking and projectile sweeps use the same heights. Generation smooths the grid, levels the eight construction yards and tapers the terrain to a flat bank. Building skirts extend below the center height to meet the downhill side of a foundation. The signed distance to the shoreline uses a separate 1 m grid.
+[Water depth](../titan/water.hpp) uses a 1,201 × 1,201 grid per landscape. The first request for a landscape builds its grid. The [map previews](../src/hud.cpp) interpolate the same shoreline nodes directly so opening the menu does not allocate twelve grids. The layout generator checks finished building footprints against cliff positions before assigning elevations.
+
+Navigation and gunfire share a [32 m obstacle grid](../src/obstacle_grid.hpp). The grid selects candidates along a segment. Movement checks the vehicle footprint, while gunfire checks solid parts of buildings, excludes the shooter and target, and tests the terrain separately. Rain and snow look up nearby roofs in the same grid.
+
+Eleven landscapes use physical heightfields. Pier 07 keeps a level industrial quay. [Terrain](../titan/arena/terrain.hpp) divides each 1,200 m square into 300 × 300 cells with two triangles per 4 m cell. The mesh, foot placement, cursor picking and projectile sweeps use the same heights. Generation smooths the grid, levels the eight construction yards and tapers the terrain to a flat bank. Building skirts extend below the center height to meet the downhill side of a foundation. The signed distance to the shoreline uses a separate 1 m grid.
 
 [Ground shading](../shaders/ground.glsl) adds finer detail in world coordinates so adjacent chunks meet cleanly. The `relief` function returns a noise value and its two analytic derivatives. The material combines those slopes with the mesh normal for bump lighting. `resolved` fades each octave out before it gets smaller than a pixel, and the finest two are skipped entirely at that point. These small surface features affect shading only.
 
@@ -169,6 +173,8 @@ All paths use the same camera, sight data, selection logic and output-size HUD. 
 Ray tracing defaults to on for eligible Vulkan and Direct3D 12 devices. Lite, OpenGL, Direct3D 11 and WARP use raster lighting. Check `TitanCommand.log` after the first frame for the actual mode. Vulkan requires acceleration structures, ray queries and buffer device addresses. DX12 requires DXR Tier 1.1 and Shader Model 6.5. Both can run the standard lighting path if the optional features are unavailable.
 
 Each ray backend builds acceleration structures from the submitted meshes and current object transforms. The scene shader traces sunlight and short occlusion rays, then samples reflected geometry for water, wet ground and shiny metal. Both paths use the same packed vertex colors and player livery as their raster passes. The [DX12 notes](dx12.md#inline-ray-tracing) cover cache lifetime, per-frame instance data and failure handling.
+
+[Metal](../src/mac/rays.hpp) keeps one top-level acceleration structure and scratch buffer per in-flight frame. Each frame waits for its own previous submission before it writes those resources. Static mesh acceleration structures are shared. Fully unexplored pixels skip the lighting calculations, and planar reflections use the fog at each reflected object.
 
 ### Lighting and water
 
@@ -241,6 +247,8 @@ One channel plays [German speech](radio.md) from the in-memory bank. The mixer i
 Each playlist loops with three-second equal-power crossfades. The two playlists fade between each other over one second and retain their positions. Pausing keeps the mission playlist playing. **Settings → Music** controls both, with mission music at 65% of the menu gain. Missing tracks are skipped independently.
 
 ### Output
+
+On macOS the [AudioQueue callback](../src/audio.cpp) holds the mixer lock through enqueue so a buffer returning from idle cannot overtake the previous block. Playlist mixing computes equal-power gains only during transitions. Accelerate applies the same hyperbolic tangent limiter to a block of stereo samples at once.
 
 On Windows, [audio output](../src/audio.cpp) uses an event-driven shared-mode WASAPI stream. The worker opens the default render endpoint on demand and releases it after about one second of silence. Windows handles sample-rate and channel conversion. On an endpoint error or timeout, the worker releases the stream, clears pending voices and waits one second before accepting new cues. A later cue can reopen the default endpoint. Automated captures and smoke tests mute audio.
 
@@ -402,4 +410,4 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 
 ## Limitations
 
-Windows uses Win32, GDI, WIC and WASAPI. macOS uses Cocoa, Metal or OpenGL, Core Text and AudioToolbox. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Metal, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. Weather evolves with the simulation tick. Wind, cloud cover and precipitation affect the scene. Effect sprites are tested against the depth of opaque geometry but not sorted among each other. Sky visibility only knows the surfaces on the screen. Movement and direct-fire checks use the 3D terrain and obstacles.
+Windows uses Win32, GDI, WIC and WASAPI. macOS uses Cocoa, Metal or OpenGL, Core Text, AudioToolbox and Accelerate. The simulation and model builders are independent of these APIs. Ray queries only see submitted casters. With raster lighting, Metal, Vulkan and OpenGL use one horizontal reflection plane while Direct3D approximates the sky in water. Weather evolves with the simulation tick. Wind, cloud cover and precipitation affect the scene. Effect sprites are tested against the depth of opaque geometry but not sorted among each other. Sky visibility only knows the surfaces on the screen. Movement and direct-fire checks use the 3D terrain and obstacles.

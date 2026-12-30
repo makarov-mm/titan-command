@@ -209,9 +209,7 @@ struct Window {
             if(focused) {
                 held.fill(false);
                 buttons=0;
-                c.cancelDrag();
-                c.closeChat();
-                if(!c.networked && c.panel==Panel::None && c.playing() && !c.battle.autoplay[0]) c.panel=Panel::Pause;
+                c.loseFocus();
             }
         } else if(fullscreen) {
             lock(c);

@@ -3845,6 +3845,8 @@ static int start_decoder(vorb *f)
          }
       }
 
+      // Titan Command: empty books cannot supply a symbol or a sparse sentinel.
+      if (!c->entries || (c->sparse && !total)) return error(f, VORBIS_invalid_setup);
       if (c->sparse && total >= c->entries >> 2) {
          // convert sparse items to non-sparse!
          if (c->entries > (int) f->setup_temp_memory_required)

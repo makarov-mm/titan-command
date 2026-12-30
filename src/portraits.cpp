@@ -6,6 +6,8 @@
 #include <cmath>
 #include <system_error>
 #include <thread>
+#include <exception>
+#include <mutex>
 
 namespace tc {
 namespace {
@@ -43,7 +45,7 @@ void bakePortraits(Atlas& atlas) {
     models.build(world);
     // The cards are independent of each other and only read the meshes.
     std::atomic<int> next{};
-    const auto work=[&] {
+    const auto render=[&] {
         portraits::Sheet<tile> sheet;
         Frame frame;
         for(int id=next++;id<count;id=next++) {
@@ -83,13 +85,24 @@ void bakePortraits(Atlas& atlas) {
                          id<presets,id<presets && !factionSite(Structure(id)));
         }
     };
-    std::vector<std::thread> crew;
+    std::exception_ptr failure;
+    std::mutex guard;
+    const auto work=[&] {
+        try { render(); }
+        catch(...) {
+            next=count;
+            std::lock_guard lock(guard);
+            if(!failure) failure=std::current_exception();
+        }
+    };
+    std::vector<std::jthread> crew;
     const unsigned limit=std::clamp(std::thread::hardware_concurrency(),1u,8u);
     try {
         while(crew.size()+1<limit) crew.emplace_back(work);
     } catch(const std::system_error&) { /* Fewer hands take a little longer. */ }
     work();
     for(auto& worker:crew) worker.join();
+    if(failure) std::rethrow_exception(failure);
 }
 void Hud::portrait(Rect r,Role role,Design design,bool locked) {show(*this,r,portraitId(role,design),locked);}
 void Hud::portrait(Rect r,Structure type,bool locked) {show(*this,r,int(type),locked);}

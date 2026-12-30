@@ -51,6 +51,11 @@ void factionOrders() {
         b.settings.doctrine[0]=side;
         b.credits[0]=3000;
         const auto kit=signature(side);
+        Unit bare;
+        bare.design=kit;
+        bare.design.roof=0;
+        check(spec(bare.design).cost+refitCost(bare,kit)==spec(kit).cost+20,
+              "signature roof costs its factory price plus labor");
         const auto type=factionBuilding(side);
         const auto other=Doctrine((int(side)+1)%3);
         check(!b.techIssue(type) && b.techIssue(factionBuilding(other)) && b.partIssue(kit),
@@ -163,6 +168,67 @@ void factionField() {
     check(open,"clear ground for field tests");
     {
         auto game=b;
+        Unit grenadier,victim;
+        grenadier.role=Role::Grenadier;
+        grenadier.pos=onGround(game.arena,p);
+        grenadier.id=700;
+        victim.id=701;
+        victim.team=1;
+        victim.role=Role::Rifleman;
+        victim.pos=onGround(game.arena,p+Vec3{0,0,40});
+        game.units={grenadier,victim};
+        Building obstacle;
+        obstacle.pos=onGround(game.arena,p+Vec3{0,0,20});
+        obstacle.id=702;
+        obstacle.progress=1;
+        obstacle.hp=1000;
+        obstacle.type=Structure::Reactor;
+        game.buildings.push_back(obstacle);
+        BattleFixture::rebuildObstacles(game);
+        check(!BattleFixture::firingLine(game,grenadier,victim),"tall cover blocks a grenade");
+        game.buildings.back().type=Structure::Wall;
+        BattleFixture::rebuildObstacles(game);
+        check(BattleFixture::firingLine(game,grenadier,victim),"grenades clear low walls");
+        const auto port=grenadier.pos+Vec3{0,4.25f,10};
+        check(!game.visible(port,centerOfUnit(victim)),"concrete stops a low bunker shot");
+        game.buildings.back().type=Structure::WireWall;
+        BattleFixture::rebuildObstacles(game);
+        check(game.visible(port,centerOfUnit(victim)),"a bunker can shoot over the wire");
+    }
+    {
+        auto game=b;
+        game.autoplay[0]=true;
+        Unit scout;
+        scout.role=Role::Surveyor;
+        for(const auto& site:game.buildings) if(!site.team && site.type==Structure::Factory)
+            scout.pos=site.pos+Vec3{0,0,site.yaw>1?21.f:-21.f};
+        BattleFixture::siegeTick(game,scout);
+        check(!scout.deploying && !scout.path.empty(),"Surveyor moves out of the launch lane");
+        scout.pos=scout.path.back();
+        scout.path.clear();
+        BattleFixture::siegeTick(game,scout);
+        check(scout.deploying,"Surveyor deploys after clearing the factory");
+        Unit crane,patient;
+        crane.role=Role::Custom;
+        crane.design=signature(Doctrine::Caravan);
+        crane.id=24;
+        crane.pos=p;
+        patient.id=25;
+        patient.role=Role::Tank;
+        patient.hp=500;
+        patient.maxHp=1000;
+        patient.pos=p+Vec3{0,0,12};
+        patient.path={p+Vec3{0,0,50}};
+        game.units={patient};
+        game.ticks=0;
+        BattleFixture::siegeTick(game,crane);
+        check(!crane.deploying,"moving vehicles do not stop the crane");
+        game.units.front().path.clear();
+        BattleFixture::siegeTick(game,crane);
+        check(crane.deploying,"stationary vehicles call the crane");
+    }
+    {
+        auto game=b;
         game.settings.doctrine[0]=Doctrine::Caravan;
         const auto& flak=spec(Role::FlakBoat);
         const auto heavy=spec(Design{1,0,4,0,0,false,1});
@@ -187,6 +253,24 @@ void factionField() {
         game.units[1].incoming=0;
         BattleFixture::impact(game,game.units[1].pos+Vec3{0,.4f,0},Role::Grenadier);
         check(std::abs(game.units[1].incoming-120.f)<.01f,"grenade falloff at ground impact");
+        auto& flyer=game.units[1];
+        flyer.incoming=0;
+        flyer.role=Role::Helicopter;
+        flyer.pos.y=24;
+        for(auto role:{Role::Artillery,Role::Helicopter})
+            BattleFixture::impact(game,flyer.pos-Vec3{0,6,0},role);
+        check(!flyer.incoming,"rooftop blasts do not hit passing aircraft");
+        game.effects.clear();
+        Effect guided{Fx::Rocket,p,p,0,0,1,Role::Rocketeer,Structure::Missile};
+        guided.shooter=flyer.id;
+        game.effects.push_back(guided);
+        auto away=flyer;
+        game.units.pop_back();
+        BattleFixture::effectsTick(game);
+        check(game.effects.front().shooter<0,"missile loses a boarded target");
+        game.units.push_back(away);
+        BattleFixture::effectsTick(game);
+        check(game.effects.front().shooter<0,"missile cannot reacquire after unloading");
     }
     auto rig=[&](Doctrine side,Vec3 at,int owner=0) {
         Unit u;
@@ -279,6 +363,11 @@ void factionField() {
     run(b,100);
     check(b.designated(0,501) && !b.designated(1,501) && b.units[1].hp==b.units[1].maxHp,
           "distant laser marks without free weapon damage");
+    b.units[0].ready[2]=b.ticks;
+    check(b.designated(0,501),"earlier guns keep the mark on the renewal tick");
+    --b.units[0].ready[2];
+    check(!b.designated(0,501),"stale designation expires");
+    b.units[0].ready[2]=b.ticks+1;
     b.units[1].velocity={8,0,0};
     BattleFixture::spotterShot(b);
     check(b.effects.back().kind==Fx::Shell && b.effects.back().shotPower>1 &&

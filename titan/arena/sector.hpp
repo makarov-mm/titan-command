@@ -306,12 +306,15 @@ inline Layout makeLayout(Arena arena) {
             break;
         }
     }
+    // Validate finished footprints. A provisional parcel can extend into a
+    // ridge before the frontage pass shortens or turns the building.
+    for(const auto& lot:out)
+        if(touchesCliff(arena,lot.center,lot.half))
+            throw std::runtime_error("Sector building intersects a cliff");
     return out;
 }
 
-inline const auto layouts=[] {
-    std::array<Layout,arenaCount> result;
-    for(int i=0;i<arenaCount;++i) result[i]=makeLayout(Arena(i));
-    return result;
-}();
+inline const Layout& layoutFor(Arena arena) {
+    return arenaData<makeLayout>(arena);
+}
 } // namespace titan

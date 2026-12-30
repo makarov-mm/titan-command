@@ -39,7 +39,7 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
     float primer=smoothstep(.67,.79,abrasion)*detail;
     float steel=smoothstep(.79,.90,abrasion)*detail;
     float rust=smoothstep(.64,.88,.51*runoff+.29*age+.2*grain.x+.10*rim)*(1.-facing.y);
-    f.base=mix(f.base,vec3(.17,.064,.021),rust*(sea?.68:.43));
+    f.base=mix(f.base,vec3(.17,.064,.021),rust*(sea?.68f:.43f));
     if(enamel) f.base=mix(f.base,vec3(.062,.065,.060),primer*.72);
     f.base=mix(f.base,vec3(.36,.34,.30),steel*.83);
     f.metal=mix(f.metal,.87,steel);
@@ -51,7 +51,7 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
     float height=spot.y-.25*axle;
     float mud=(1.-smoothstep(.22,2.95,height+2.35*(grit-.43)))*(.37+.29*wet);
     float salt=.45*band(spot.y-.47+.43*(grit-.5),.17);
-    float cover=sea?salt:axle==255.?0.:mud;
+    float cover=sea?salt:axle==255.?0.0f:mud;
     vec3 soil=sea?vec3(.32,.33,.31):localClay(arena)*mix(1.47,.56,wet);
     f.base=mix(f.base,soil*(.52+.96*age),cover);
     f.rough=mix(f.rough,.82-.36*wet,cover);
@@ -90,14 +90,14 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         float top=smoothstep(.25,.80,abs(f.normal.y));
         if(m==40) f.base=mix(mix(primer,tint.rgb*.85,.62),tint.rgb,top);
         if(m==42) f.base=primer*1.15;
-        f.rough=m==41?.42:.50;
-        f.metal=m==42?.35:.08;
+        f.rough=m==41?.42f:.50f;
+        f.metal=m==42?.35f:.08f;
     }
     if(kind==1) {
         if(m==1 || m==2 || m==3 || m==16) {
             f.base=m==1?vec3(.020,.020,.021):vec3(.034,.036,.040);
-            f.rough=m==1?.88:.58;
-            f.metal=m==1?0.:.55;
+            f.rough=m==1?.88f:.58f;
+            f.metal=m==1?0.0f:.55f;
         }
         if(m==4) {f.base*=.50; f.rough=.46; f.metal=.60;}
         if(m==7) {f.base*=.80; f.rough=.36; f.metal=.88;}
@@ -158,22 +158,22 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         vec3 wear=relief(faceUV(local,facing)*.34);
         vec3 pores=relief(faceUV(local,facing)*1.32);
         f.base*=.80+.28*wear.x+.16*(pores.x-.5)+.10*(broad-.5);
-        f.normal=embossed(f.normal,faceSlope(wear.yz*(.070*.34)+pores.yz*(.031*1.32),facing)*(m==0?1.5:.6));
+        f.normal=embossed(f.normal,faceSlope(wear.yz*(.070*.34)+pores.yz*(.031*1.32),facing)*(m==0?1.5f:.6f));
         f.rough=clamp(f.rough+.25*(wear.x-.5),.2,.95);
     } else if(kind==3 && params.w>=4. && (m<=4 || coat)) {
         vehicleFinish(f,params.w,arena,coat || m==3);
     } else if(m<=3 || coat) f.base*=.86+.28*broad;
     // Buildings and cranes. The fraction of params.w is hull damage.
     if((kind==3 || kind==4) && abs(params.w)>.5 && params.w<4. && (m<=3 || coat))
-        cladding(f,m==2?2:m==0?0:3,params.w>1.5?.6:1.);
+        cladding(f,m==2?2:m==0?0:3,params.w>1.5?.6f:1.0f);
     if(kind==5 && (m==3 || m==15)) {
         // Minerals are glassy. A clear facet returns light from inside the
         // prism, most of all at the tip and at a grazing angle.
         bool rock=m==3 && max(tint.r,max(tint.g,tint.b))<.115;
         float graze=1.-clamp(abs(dot(f.normal,toEye)),0.,1.);
-        f.rough=rock?.85:.12;
+        f.rough=rock?.85f:.12f;
         f.metal=0.;
-        f.glow=rock?V3(0.):tint.rgb*(m==15?.30+.8*graze:.06+.40*graze*graze);
+        f.glow=rock?V3(0.):tint.rgb*(m==15?.30f+.8*graze:.06f+.40*graze*graze);
     }
     if(kind==3 && params.w<0.) {
         // Powered-down buildings retain some paint, with cold windows and unlit lamps.
@@ -213,7 +213,7 @@ void weather(inout Finish f,vec4 params,vec3 geometric,int m) {
     // geometry. Leave team paint legible and avoid covering the water.
     if(m!=16 && kind!=2 && kind<=3 && scene.weather.z>.04) {
         float flake=smoothstep(.09,.92,scene.weather.z+.59*(f.grain-.51));
-        float cap=flake*smoothstep(.71,.985,geometric.y)*(kind==0?.80:.42);
+        float cap=flake*smoothstep(.71,.985,geometric.y)*(kind==0?.80f:.42f);
         f.base=mix(f.base,vec3(.74,.79,.86),cap);
         f.rough=mix(f.rough,.75,cap);
         f.metal*=1.-cap;

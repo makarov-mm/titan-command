@@ -2,6 +2,58 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## R7 performance and faction tests on macOS · protocol 20
+
+### Performance on Apple M5
+
+We compared Release builds immediately before and after the performance changes. The table gives medians of three fresh processes per build (A/B, B/A, A/B). Each reset set up Industrial Wasteland for eight Hard AI players across all three factions and four tactics. Simulation time covers six minutes of game time at 60 ticks per second. The audio test mixed two synthetic stereo test signals in blocks of 512 frames, including transitions and output limiting, without opening the audio device. Peak resident memory covers the test process without a renderer.
+
+| Measurement | Before | After | Change |
+|---|---:|---:|---:|
+| Reset and initialize (ms) | 485.530 | 45.400 | -90.6% |
+| 21,600 simulation ticks (ms) | 2936.550 | 2488.160 | -15.3% |
+| 99th percentile tick (ms) | 0.604 | 0.599 | -0.8% |
+| Longest tick per run (ms) | 12.629 | 12.511 | -0.9% |
+| 20,000 stereo mixer blocks (ms) | 102.950 | 35.820 | -65.2% |
+| Peak process memory (MiB) | 86.406 | 21.938 | -74.6% |
+
+The same eight-player scenario ran for six simulated minutes on each of the 12 full-size maps. All 43,212 turn fingerprints, including tick zero on each map, matched the previous build. This covers the fields checked by the network protocol.
+
+### Metal presentation
+
+The packaged game ran with balanced ray tracing, adaptive resolution and 4× MSAA. The following windows start at different times in an eight-player demo on Industrial Wasteland. Only the display timestamps count toward the presentation rate.
+
+| Starting tick | Output | Display intervals | FPS | 99th percentile | Over 20 ms |
+|---:|---|---:|---:|---:|---:|
+| 14,400 | 3372 × 1914 | 894 | 60.00 | 16.67 ms | 0 |
+| 36,000 | 1920 × 1080 | 444 | 60.00 | 16.67 ms | 0 |
+
+The earlier build also reached 60 FPS in the first scene at 3372 × 1918. The window size was constrained by the desktop. Two longer attempts at tick 36,000 returned only 1,007 intervals for 3,600 frames and 486 for 900 frames. These samples cannot establish a full-match minimum. A separate 1920 × 1080 Metal capture at tick 460 on each build differed in four pixels by at most one 8-bit channel value. The packaged OpenGL renderer also produced a frame.
+
+### Faction results
+
+The Release simulation ran 360 Hard AI duels in 180 mirrored pairs on the 12 full-size maps. Each matchup switched starts with its tactics unchanged. The 288 same-tactic games covered all four tactics. The other 72 rotated the ordered pairs of different tactics. Games used daylight, dynamic weather, normal starting credits and All Bases victory. The 83 games still running after 25 minutes were replayed with a 45-minute limit.
+
+Each cell gives wins / losses / unfinished games and the win rate among decided games. Each faction played 240 games.
+
+| Faction | 25 minutes | 45 minutes |
+|---|---:|---:|
+| Standard | 95 / 89 / 56 (51.6%) | 131 / 109 / 0 (54.6%) |
+| Union | 82 / 103 / 55 (44.3%) | 112 / 128 / 0 (46.7%) |
+| Caravan | 100 / 85 / 55 (54.1%) | 117 / 123 / 0 (48.8%) |
+
+| Matchup | First faction wins | Second faction wins | Unfinished at 45 minutes |
+|---|---:|---:|---:|
+| Standard vs Union | 67 | 53 | 0 |
+| Standard vs Caravan | 64 | 56 | 0 |
+| Union vs Caravan | 59 | 61 | 0 |
+
+The first start won 192 games and the second won 168. All 360 games finished. Results describe these AI matchups and do not establish equal strength in human matches.
+
+Caravan won 33 of its 48 games when both commanders rushed and 16 of 48 when both focused on the economy. Union won 16 of 48 games when both rushed. These are small, tactic-specific samples. The performance pass kept unit prices and combat stats unchanged.
+
+All 81 macOS Release tests passed. The Windows shaders were checked with glslang for 14 Vulkan variants and four raster HLSL variants. Native Windows and DirectX ray tracing were outside this run.
+
 ## Starting positions on macOS · protocol 18
 
 We compared the default duel starts on all 14 stock maps with the protocol 17 sample below. Each row uses the same 54 Hard AI scenarios before and after the change. Every cell counts southern wins / northern wins / games still running after 45 minutes. The 24 mirrors use each faction and tactic with both assignments of player numbers. The other 30 games exchange the opposing factions and tactics between starts. We used some of the mirror games to choose layouts. These deterministic results describe this schedule. Human games may play out differently.

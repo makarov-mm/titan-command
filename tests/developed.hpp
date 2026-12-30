@@ -7,6 +7,12 @@ namespace tc {
 // mining and combined forces in isolation. The game has no alternate start.
 struct BattleFixture {
     static void rebuildObstacles(Battle& b) { b.buildGraph(); }
+    // Reference broad phase for comparing line tests against a full scan.
+    static void allObstacles(Battle& b) {
+        std::vector<int> all;
+        for(int i=0;i<int(b.obstacles.size());++i) all.push_back(i);
+        for(auto& bin:b.movementBins) bin=all;
+    }
     static void settleCityDamage(Battle& b) { b.updateCity(); }
     static void spotterShot(Battle& b) {
         const auto& v=b.units[1];
@@ -31,6 +37,11 @@ struct BattleFixture {
         return distance;
     }
     static Vec3 slot(const Battle& b,Vec3 wanted) { return b.slot(wanted,{}); }
+    static void siegeTick(Battle& b,Unit& u) { b.updateSiege(u); }
+    static bool firingLine(const Battle& b,const Unit& u,const Unit& enemy) {
+        return b.fireLines(u,centerOfUnit(enemy),enemy.id,length(u.pos-enemy.pos),true).any();
+    }
+    static void effectsTick(Battle& b) { b.updateEffects(); }
     static void impact(Battle& b,Vec3 point,Role role) {
         b.effects.push_back({Fx::Shell,point,point,0,0,.001f,role});
         b.updateEffects();

@@ -14,13 +14,13 @@ void survey(vec4 tint,vec4 params,vec4 n) {
     int kind=int(params.x+.5);
     int arena=int(scene.sun.w+.5);
     vec2 p=spot.xz;
-    geometric=normalize(n.xyz);
-    toEye=normalize(scene.eye.xyz+(scene.lens.xyz-spot)*scene.lens.w);
+    geometric=unitOrUp(n.xyz);
+    toEye=unitOrUp(scene.eye.xyz+(scene.lens.xyz-spot)*scene.lens.w);
     setDaylight(arena);
     liquid=false;
     if((m==254 && kind==0) || kind==2) {
         float broad=.45*noise(p*.065)+.3*noise(p*.27)+.25*noise(p*1.25);
-        pool=channel(p,kind==2?48.:32.*n.w,arena,broad);
+        pool=channel(p,kind==2?48.0f:32.0f*n.w,arena,broad);
         liquid=!pool.shore;
         skin.base=pool.bank;
         skin.glow=V3(0.);
@@ -56,7 +56,7 @@ vec3 showroom(vec2 p,float visible) {
     float r=length(p);
     vec2 cell=abs(fract(p*.5)-V2(.5));
     float v=band(.5-max(cell.x,cell.y),.002);
-    float a=ATAN2(p.x,p.y);
+    float a=polarAngle(p);
     vec3 studio=mix(vec3(.050,.056,.062),vec3(.006,.008,.011),smoothstep(3.,24.,r));
     studio*=(1.+.5*v)*(.35+1.1*visible)*(.6+.4*smoothstep(0.,6.,r));
     return studio+vec3(.55,.26,.05)*(band(r-8.,.028)+.42*band(r-8.28,.018)
@@ -71,7 +71,7 @@ vec3 seaRadiance(Light l,int kind) {
 #else
     vec3 image=planarMirror(pool.tilt*2.15,sheen);
 #endif
-    vec3 result=shadeWater(pool,l,skin.normal,image,1.)*(kind==2?1.:mix(.7,1.,skin.ao))+skin.glow;
+    vec3 result=shadeWater(pool,l,skin.normal,image,1.)*(kind==2?1.0f:mix(.7,1.,skin.ao))+skin.glow;
     if(kind==0) {
         // The playing square ends at the line of buoys.
         float rim=max(abs(p.x),abs(p.y));
@@ -85,7 +85,7 @@ vec3 solidRadiance(Light l,vec4 params,int m,int kind) {
     weather(skin,params,geometric,m);
 #ifdef TC_RAYS
     if(kind!=7) {
-        l.access=raySky(spot,geometric,kind==1?2.45:5.7);
+        l.access=raySky(spot,geometric,kind==1?2.45f:5.7f);
         skin.ao*=mix(.71,1.,l.access);
     }
 #endif
@@ -149,7 +149,7 @@ vec3 radiate(vec4 tint,vec4 params,float fog) {
         // Let the background geometry disappear into the same horizon on
         // ultrawide displays and at the corners of the battlefield.
         float horizon=smoothstep(scene.grid.x+45.,scene.grid.x+534.,border);
-        result=mix(result,vec3(.0022,.0050,.0085),kind==7?1.:horizon);
+        result=mix(result,vec3(.0022,.0050,.0085),kind==7?1.0f:horizon);
         result=obscure(result,p,fog);
     }
     return result;

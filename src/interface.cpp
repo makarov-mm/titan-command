@@ -62,11 +62,7 @@ struct HudPaint : LayoutUI {
         const float x=(r.x+std::max(0.f,r.w-width)*align)*s;
         const float y=(r.y+(r.h-size)*.5f)*s;
         const float radius=std::clamp(size*s*.078f,1.f,2.5f);
-        constexpr float d=.707107f;
-        constexpr Vec2 offsets[]={{1,0},{d,d},{0,1},{-d,d},{-1,0},{-d,-d},{0,-1},{d,-d}};
-        for(auto delta:offsets)
-            g.text(x+delta.x*radius,y+delta.y*radius,size*s,value,rgb(0x000000),0,bold);
-        g.text(x,y,size*s,value,color,0,bold);
+        g.outlinedText(x,y,size*s,value,color,bold,radius);
     }
     void stroke(Vec2 a,Vec2 b,float width,Ink color){g.line(a*s,b*s,width*s,color);}
     void bolt(Vec2 p,Ink color) {
@@ -623,6 +619,7 @@ void selection(Client& c,HudPaint& ui) {
     auto& hud=c.hud;
     const float s=ui.s, mid=ui.mid;
     const int hover=c.action(c.cursor);
+    const auto& activeSelection=c.selectionIndex();
     // Restrict the sight and fire checks to actual designator targets.
     std::vector<int> locks;
     for(const auto& u:c.battle.units) if(u.role==Role::Custom && u.design.roof==3 &&
@@ -656,7 +653,7 @@ void selection(Client& c,HudPaint& ui) {
     }
     for(auto& u:c.battle.units) {
         if(!c.battle.allied(0,u.team) && !c.battle.canSeeUnit(0,u)) continue;
-        bool chosen=std::find(c.selected.begin(),c.selected.end(),u.id)!=c.selected.end();
+        const bool chosen=std::binary_search(activeSelection.begin(),activeSelection.end(),u.id);
         if(chosen && !u.path.empty()) {
             Vec3 previous=u.pos;
             for(auto& point:u.path) {
@@ -2214,10 +2211,11 @@ void Client::drawPanel() {
             for(int col=0;col<4;++col) ui.fit({bx+48+69.f*col,y-143,67,26},15,t(labels[col]),dim);
             for(int seat=0;seat<battle.settings.players;++seat) {
                 const float row=y-105+seat*42.f;
-                const auto& score=battle.stats[seat];
+                const int slot=seat==0?reportSeat:seat==reportSeat?0:seat;
+                const auto& score=battle.stats[slot];
                 const int totals[]={score.built,score.kills,score.lost,score.income};
-                ui.rect({bx+10,row,313,36},seat?faint:active);
-                ui.fit({bx+11,row,35,36},17,two(seat+1),ui.team(seat));
+                ui.rect({bx+10,row,313,36},slot?faint:active);
+                ui.fit({bx+11,row,35,36},17,two(seat+1),ui.team(slot));
                 for(int col=0;col<4;++col) ui.fit({bx+48+69.f*col,row,67,36},16,std::to_string(totals[col]),white);
             }
             ui.fit({x-215,y-44,430,33},19,std::string(t("Victory condition"))+"  /  "+

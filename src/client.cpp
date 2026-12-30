@@ -7,11 +7,9 @@
 #include "arena/district.hpp"
 #include "world/materials.hpp"
 #include "mech/locomotion.hpp"
-#include <unordered_set>
 
 namespace tc {
 void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle,const WorldData& world);
-void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle);
 namespace {
 bool includes(const std::vector<int>& ids, int id) { return std::find(ids.begin(),ids.end(),id)!=ids.end(); }
 // Group vehicles by their job, not by chassis, paint or blueprint name.
@@ -97,6 +95,7 @@ void Client::loadWorld(Arena arena) {
     world.mesh={};
 }
 void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chosen) {
+    reportSeat=0;
     if(archive.recording) recordFrame(true);
     mainBackground=canContinue=false;
     gameSpeed=1;
@@ -419,6 +418,7 @@ void Client::tick() {
         commandMessage(heldNow?"Drill captured":"Drill lost");
     }
     if(battle.winner>=0) {
+        reportSeat=networked?duel->seat:battle.guestLayout;
         if(networked) duel->finish();
         networked=false;
         if(archive.recording) recordFrame(true);
@@ -590,6 +590,8 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
     // both the color temperature (warm 100, cool 200) and footprint.
     for(const auto& lamp:world.lights) {
         const float radius=lamp.radius*.44f;
+        // The pool lies on the ground, below the elevated bulb.
+        if(!visible.intersects(onGround(active.arena,lamp.position),radius)) continue;
         const float kind=lamp.color.x>lamp.color.z?100.f:200.f;
         insert({lamp.position.x,lamp.position.z,0.f,kind+radius},radius,radius);
     }
@@ -647,13 +649,13 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
             insert({point.x,point.z,radius,blocked?-2.f:low?-3.f:-1.f},radius+12,radius+12);
         }
     }
-    std::unordered_set<int> chosen(selected.begin(),selected.end());
+    const auto& chosen=selectionIndex();
     for(auto& u:active.units) {
         if(!active.canSeeUnit(0,u)) continue;
-        if(!title && !hideUI && panel==Panel::None && selected.size()==1 && chosen.contains(u.id) && mobileJammer(u))
+        if(!title && !hideUI && panel==Panel::None && selected.size()==1 && std::binary_search(chosen.begin(),chosen.end(),u.id) && mobileJammer(u))
             insert({u.pos.x,u.pos.z,mobileJammerRadius,-1.f},mobileJammerRadius+12,mobileJammerRadius+12);
         float r=unitSize(u)+.85f;
-        insert({u.pos.x,u.pos.z,r,!title && !hideUI && chosen.contains(u.id)?float(1+u.team):0.f},r*2,r*2);
+        insert({u.pos.x,u.pos.z,r,!title && !hideUI && std::binary_search(chosen.begin(),chosen.end(),u.id)?float(1+u.team):0.f},r*2,r*2);
         if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover) && lengthSq(u.velocity)>1.f)
             insert({u.pos.x,u.pos.z,0.f,wrapAngle(u.baseYaw)+(u.design.drive==3?12.f:0.f)},22.f,22.f);
     }
@@ -1876,11 +1878,18 @@ void Client::press(int button,bool shift,bool ctrl) {
     dragging=true;
     origin=cursor;
 }
+const std::vector<int>& Client::selectionIndex() const {
+    if(std::is_sorted(selected.begin(),selected.end())) return selected;
+    orderedSelection=selected;
+    std::sort(orderedSelection.begin(),orderedSelection.end());
+    return orderedSelection;
+}
+
 std::vector<Client::Selection> Client::composition() const {
     std::vector<Selection> result;
     if(selected.empty()) return result;
-    const std::unordered_set<int> chosen(selected.begin(),selected.end());
-    for(const auto& u:battle.units) if(!u.team && chosen.contains(u.id)) {
+    const auto& chosen=selectionIndex();
+    for(const auto& u:battle.units) if(!u.team && std::binary_search(chosen.begin(),chosen.end(),u.id)) {
         const int kind=unitClass(u);
         auto it=std::find_if(result.begin(),result.end(),[&](const Selection& entry){return entry.kind==kind;});
         if(it==result.end()) {
@@ -1996,6 +2005,14 @@ void Client::release(int button,bool shift) {
     }
     cancelDrag();
 }
+void Client::loseFocus() {
+    cancelDrag();
+    closeChat();
+    if(networked) return;
+    if(archive.playing) archive.paused=true;
+    else if(playing() && !battle.autoplay[0]) panel=Panel::Pause;
+}
+
 void Client::cancelDrag() { panning=mapping=dragging=spinning=false; bunkerPress=-1; }
 void Client::chatKey(int k) {
     if(!chatting) {

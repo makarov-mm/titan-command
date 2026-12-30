@@ -17,7 +17,7 @@ unsigned signature(const Battle& b) {
     unsigned n=2166136261u;
     auto add=[&](unsigned x){n=(n^x)*16777619u;};
     auto real=[&](float f){add(std::bit_cast<unsigned>(f));};
-    add(b.ticks);add(b.winner);
+    add(b.ticks);add(b.winner);add(b.nextId);add(b.nextOrder);
     if(!b.ticks) {
         add(unsigned(b.arena));add(b.night);add(unsigned(b.settings.victory));add(b.settings.players);
         add(b.settings.compact);
@@ -25,6 +25,7 @@ unsigned signature(const Battle& b) {
     }
     for(int p=0;p<b.settings.players;++p) {
         add(b.credits[p]);add(b.power[p]);add(b.demand[p]);add(b.defeated[p]);add(b.autoplay[p]);
+        add(b.reserveCarriers[p]);add(b.fundedPads[p]);add(b.replacementAt[p]);
         if(!b.ticks) {
             add(b.settings.alliance[p]);add(b.settings.colors[p]);add(unsigned(b.settings.doctrine[p]));
             add(unsigned(b.settings.tactic[p]));add(unsigned(b.settings.difficulty[p]));
@@ -32,27 +33,47 @@ unsigned signature(const Battle& b) {
         }
     }
     const auto addDesign=[&](Design d) {
-        add(d.drive);add(d.hull);add(d.left);add(d.right);add(d.roof);
+        add(d.drive);add(d.hull);add(d.left);add(d.right);add(d.roof);add(d.platform);add(d.harvester);
     };
+    const auto point=[&](Vec3 p){real(p.x);real(p.y);real(p.z);};
+    add(unsigned(b.buildings.size()));
     for(const auto& site:b.buildings) {
         add(site.id);add(site.team);add(unsigned(site.type));
         real(site.pos.x);real(site.pos.z);real(site.hp);real(site.progress);
+        add(site.builder);add(site.disabled);add(site.repairing);add(site.rallySet);
+        if(site.rallySet) point(site.rally);
+        add(site.target);add(site.nextScan);real(site.reload);add(site.harvesterPending);
+        add(unsigned(site.queue.size()));
         for(const auto& job:site.queue) {add(unsigned(job.role));real(job.progress);addDesign(job.design);}
     }
     const auto unit=[&](auto& self,const Unit& u)->void {
         add(u.id);add(u.team);add(unsigned(u.role));real(u.pos.x);real(u.pos.z);
         addDesign(u.design);real(u.deployment);add(u.deploying);add(u.rearmTicks);
-        real(u.hp);add(u.cargo);add(u.target);add(u.focus);add(unsigned(u.stance));
+        real(u.hp);real(u.maxHp);real(u.damageDealt);add(u.cargo);add(u.target);add(u.focus);add(unsigned(u.stance));
+        add(u.bombs);add(u.returnTarget);add(u.recall);add(u.attackMove);
+        for(int ready:u.ready) add(ready);
+        add(u.repairId);add(u.repairPad);add(u.refitPad);add(u.refitTicks);add(u.refitPaid);
+        if(u.refitPad>=0) addDesign(u.refitDesign);
+        add(u.boarding);add(u.rescueTarget);add(u.serviceTicks);add(u.stars);
+        add(u.nextPath);add(u.nextScan);add(u.lane);add(u.patrolling);add(u.pursuing);
+        if(u.patrolling) {point(u.patrolStart);point(u.patrolEnd);}
+        if(u.pursuing) point(u.post);
+        add(unsigned(u.path.size()));
+        for(auto p:u.path) point(p);
+        add(unsigned(u.orders.size()));
+        for(const auto& order:u.orders) {point(order.point);add(order.target);add(order.engage);}
         add(unsigned(u.passengers.size()));
         for(const auto& child:u.passengers) self(self,child);
     };
+    add(unsigned(b.units.size()));
     for(const auto& u:b.units) unit(unit,u);
     for(const auto& [id,crew]:b.garrisons) {
         add(id);add(unsigned(crew.size()));
         for(const auto& u:crew) unit(unit,u);
     }
-    for(const auto& e:b.effects) if(e.kind==Fx::Rocket && e.structure==Structure::Missile) {
-        add(e.shooter);real(e.age);real(e.shotPower);
+    for(const auto& e:b.effects) if(e.kind==Fx::Shell || (e.kind==Fx::Rocket && e.structure==Structure::Missile)) {
+        add(unsigned(e.kind));add(unsigned(e.role));add(e.team);add(e.shooter);
+        point(e.from);point(e.to);real(e.arc);real(e.age);real(e.duration);real(e.shotPower);
     }
     for(const auto& mine:b.mines) {
         add(mine.team);add(mine.source);add(mine.armedAt);real(mine.pos.x);real(mine.pos.z);real(mine.power);
@@ -79,6 +100,7 @@ bool sendNow(Transport& t,const Bytes& data) {
 void handOver(Battle& b,int slot) {
     if(b.defeated[slot]) return;
     b.autoplay[slot]=true;
+    for(auto& site:b.buildings) if(site.team==slot) site.rallySet=site.rallyBlocked=false;
     for(auto& u:b.units) if(u.team==slot) {
         u.clearOrders();
         u.stance=Stance::Defensive;
@@ -427,7 +449,7 @@ void Duel::disconnect(Client& c,const char* why) {
 NetOrders Duel::orders(Battle& b) {
     // Roll back the local preview before stepping the shared simulation.
     if(!preview) preview=std::make_unique<Battle>(b);
-    return NetOrders(b,&pending);
+    return NetOrders(b,&pending,preview.get());
 }
 
 int Duel::secondsLeft() const {
@@ -545,8 +567,9 @@ void Duel::acceptReconnect(Client& c) {
     const bool vote=data.size()>=3 && data[0]==Vote;
     const bool resume=data.size()==14 && data[0]==ResumeLink;
     const int i=vote?data[2]:resume?data[1]:0;
-    if(!i || i==seat || i>=settings.players || !has(joined,i) ||
-       (!recovering() && heldBy<0 && remotes[i].submitted)) {
+    // A replacement may arrive after Input but before a slower seat submits.
+    // Keep that Input and acknowledge without requesting a duplicate.
+    if(!i || i==seat || i>=settings.players || !has(joined,i)) {
         candidate.close();return;
     }
     if(vote) {

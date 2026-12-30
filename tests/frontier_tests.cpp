@@ -51,7 +51,10 @@ void walls() {
     b.credits[0]=balance;
     int tail=b.extendWall(anchor,end);
     require(tail>anchor && b.credits[0]==balance-p.cost && b.buildings.size()==10,"atomic extension");
+    const auto remote=p.cells[6]+Vec3{10,0,0};
+    require(b.extendWall(tail,remote)<0,"unfinished wall cannot chain outside the base radius");
     advance(b,3*tickRate);
+    require(!b.wallPlan(tail,remote).issue,"finished wall enables the next extension");
     auto point=p.cells[3];
     for(const auto& q:b.buildings) if(q.type==Structure::Wall)
         require(q.hp==q.maxHp && q.progress==1,"independent segments finish together");

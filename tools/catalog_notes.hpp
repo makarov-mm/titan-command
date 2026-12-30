@@ -84,11 +84,11 @@ inline Notes notes(Structure site) {
         return {"Sweeps a widening cone four times a second. Each burst deals 80 damage to an infantry target and 42 to others in the jet.",
                 "Четыре раза в секунду бьёт расширяющейся струёй огня. Залп наносит 80 урона пехоте и 42 остальным целям в струе."};
     case Structure::Wall:
-        return {"Extend a wall by up to seven cells in a straight line. Machine guns deal only 15% of their usual damage.",
-                "Стену можно продолжить по прямой на семь клеток за раз. Пулемёты наносят ей лишь 15% обычного урона."};
+        return {"Extend a wall by up to seven cells. Finish the anchor before building beyond base or drill range. Machine guns deal only 15% of their usual damage.",
+                "Стену можно продлить на семь клеток. Вне радиуса базы или буровой дождитесь завершения опорной секции. Пулемёты наносят ей лишь 15% обычного урона."};
     case Structure::WireWall:
-        return {"A light barrier topped with coils of barbed wire. Each section costs half as much as a regular wall and has half its HP.",
-                "Лёгкое заграждение с витками колючей проволоки. Секция вдвое дешевле обычной стены и вдвое менее прочная."};
+        return {"A light barrier. Shots above 2.6 m pass through the wire. Each section costs half as much as a regular wall and has half its HP.",
+                "Лёгкое заграждение. Выстрелы выше 2,6 м проходят через проволоку. Секция вдвое дешевле обычной стены и вдвое менее прочная."};
     case Structure::Bunker:
         return {"Shelters five infantry who fire their own weapons. Place it within your base perimeter to cover a narrow approach.",
                 "Вмещает пять пехотинцев. Гарнизон ведёт огонь из своего оружия. Стройте у базы, чтобы прикрыть узкий проход."};
@@ -137,8 +137,8 @@ inline Notes notes(Role role) {
         return {"Fires a rocket for 108 damage every 1.5 seconds. Place a few behind the front line to cover it against aircraft.",
                 "Выпускает ракету с уроном 108 раз в 1,5 секунды. Несколько ракетчиков во второй линии прикроют войска от авиации."};
     case Role::Grenadier:
-        return {"Throws a grenade at a ground target every two seconds. The blast deals up to 125 damage in a 10 m radius.",
-                "Раз в две секунды бросает гранату по наземной цели. Взрыв наносит до 125 урона в радиусе 10 м."};
+        return {"Throws a grenade every two seconds if the arc clears nearby cover. The blast deals up to 125 damage in a 10 m radius.",
+                "Раз в две секунды бросает гранату, если траектория свободна. Взрыв наносит до 125 урона в радиусе 10 м."};
     case Role::Engineer:
         return {"Repairs machines at 35 HP/s and rebuilds bridges. A three-second building repair or five-second capture consumes the Engineer.",
                 "Чинит технику со скоростью 35 ОЗ/с и восстанавливает мосты. После ремонта здания за три секунды или захвата за пять инженер исчезает."};
@@ -155,8 +155,8 @@ inline Notes notes(Role role) {
         return {"A conventional helicopter with a main and tail rotor. Matches the Warden's flight performance, armor and gun.",
                 "Обычный вертолёт с несущим и хвостовым винтами. По лётным характеристикам, броне и вооружению совпадает со «Стражем»."};
     case Role::RepairTruck:
-        return {"Repairs machines at 110 HP/s. A stationary Caravan truck can also refit a nearby vehicle in nine seconds.",
-                "Восстанавливает технику со скоростью 110 ОЗ/с. Машина Каравана на стоянке может за девять секунд перевооружить соседнюю технику."};
+        return {"Repairs machines at 110 HP/s. A stationary Caravan truck reserves nine seconds for a refit starting within 18 m.",
+                "Восстанавливает технику со скоростью 110 ОЗ/с. Машина Каравана на стоянке может за девять секунд перевооружить технику в пределах 18 м. В это время ремонт приостановлен."};
     case Role::FlameTank:
         return {"Sprays fire four times a second. Attack along a line of infantry to catch several soldiers in one burst.",
                 "Бьёт струёй огня четыре раза в секунду. Заходите с фланга, чтобы одним залпом накрыть сразу нескольких бойцов."};

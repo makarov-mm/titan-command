@@ -378,6 +378,10 @@ void Dx12::buildPipelines() {
         p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;
         p.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;
         p.RasterizerState.DepthClipEnable=TRUE;
+        if(pass==Shadow) {
+            p.RasterizerState.DepthBias=-1;
+            p.RasterizerState.SlopeScaledDepthBias=-1.8f;
+        }
         auto& b=p.BlendState.RenderTarget[0];
         b.BlendEnable=pass==HudPass || light || gas;
         b.SrcBlend=light || gas?D3D12_BLEND_ONE:D3D12_BLEND_SRC_ALPHA;

@@ -1,6 +1,8 @@
 // Trowbridge-Reitz lobe with the joint Smith term in its linear form.
 float highlight(vec3 N,vec3 V,vec3 L,float rough) {
-    vec3 H=normalize(L+V);
+    vec3 H=L+V;
+    if(dot(H,H)<=1.e-16) return 0.;
+    H=unitOrUp(H);
     float a=max(.045,rough*rough), a2=a*a;
     float nh=max(0.,dot(N,H)), nl=max(.0001,dot(N,L)), nv=max(.05,dot(N,V));
     float d=nh*nh*(a2-1.)+1.;

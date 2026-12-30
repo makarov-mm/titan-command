@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -30,7 +31,7 @@ std::vector<unsigned char> readFile(const std::filesystem::path& path,unsigned m
     std::ifstream file(path,std::ios::binary|std::ios::ate);
     const std::streamoff bytes=file.tellg();
     // Allow room for codec headers, metadata and padding.
-    if(bytes<=0 || bytes>maxSamples*2+1024*1024) return {};
+    if(bytes<=0 || bytes>std::int64_t(maxSamples)*2+1024*1024) return {};
     std::vector<unsigned char> data(static_cast<std::size_t>(bytes));
     file.seekg(0);
     if(!file.read(reinterpret_cast<char*>(data.data()),bytes)) return {};

@@ -5,7 +5,7 @@
 namespace tc {
 namespace {
 float planarDistance(Vec3 a,Vec3 b) {
-    return std::hypot(a.x-b.x,a.z-b.z);
+    return titan::syncmath::hypot(a.x-b.x,a.z-b.z);
 }
 }
 
@@ -66,6 +66,7 @@ void Battle::initWorks() {
 
 void Battle::updateWorks() {
     bool changed=false;
+    auto reserved=demand;
     for(int i=0;i<2;++i) {
         auto& yard=works[i];
         if(!yard.active) continue;
@@ -92,6 +93,11 @@ void Battle::updateWorks() {
         yard.claimant=-1;
         place(worksType(i),claimant,yard.pos,true);
         buildings.back().builder=-1;
+        // A passing column can complete a claim without an explicit AI order.
+        const int load=-spec(worksType(i)).power;
+        if(autoplay[claimant] && power[claimant]<reserved[claimant]+load)
+            buildings.back().disabled=true;
+        else reserved[claimant]+=load;
         changed=true;
     }
     if(changed) {

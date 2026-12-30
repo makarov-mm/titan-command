@@ -70,7 +70,7 @@ void openings(Arena arena) {
     idle(b,arena);
     check(b.count(0)==7 && b.count(1)==7 && b.fields.size()==24*40,"developed yard assets");
     check(titan::kLimit==600 && length(b.bases[1]-b.bases[0])>900,"large battlefield and base separation");
-    check(titan::layouts[int(arena)].size()==144,"cover across all sectors");
+    check(titan::layoutFor(arena).size()==144,"cover across all sectors");
     for(const auto& f:b.fields)
         check(b.passable(f.pos,Mobility::Land),"all mineral fields have a dry collection point");
     check(b.relays.size()==5 && b.relays.back().pos.x-b.relays.front().pos.x>600,"inland and coastal drills");

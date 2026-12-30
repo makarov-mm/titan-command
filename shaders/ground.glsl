@@ -102,7 +102,7 @@ void hardstand(inout Surface s,vec2 p,vec3 grain,vec3 fine,float mottling,bool p
 #endif
     // Recast slabs are paler, older ones have darkened with rubber and oil.
     s.albedo=pier?vec3(.238,.234,.224):vec3(.208,.212,.196);
-    s.albedo*=.90+.14*slab+(slab>.90?.10:0.)-(slab<.08?.10:0.);
+    s.albedo*=.90+.14*slab+(slab>.90?.10f:0.0f)-(slab<.08?.10f:0.0f);
     s.albedo*=.80+.42*grade;
     // Broad weathering ignores the joints and ties the yard together.
     float grime=smoothstep(.40,.86,.46*noise(p*.017)+.32*noise(p*.047+V2(3.1))+.22*grain.x);
@@ -176,7 +176,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
             s.albedo=mix(s.albedo*(1.-.66*rubble.y),vec3(.077,.081,.090),rubble.x);
             s.slope+=.77*rubble.zw;
         }
-        s.paved=arena==8?.43:.88;
+        s.paved=arena==8?.43f:.88f;
         s.slope+=.061*grain.yz;
     } else if(arena==7) {
         // Broken ribbons of fallen leaves over olive grass and shaded humus.
@@ -208,7 +208,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
                   mix(vec3(.41,.234,.058),vec3(.52,.377,.118),wide.x);
         crop*=(.80+.42*grain.x+.15*furrow-.25*lane)*(.70+.56*broad);
         s.albedo=mix(vec3(.095,.114,.039)*(.74+.55*fine.x),crop,margin);
-        s.slope=.20*grain.yz+.13*fine.yz+margin*vec2(rotated?0.:1.,rotated?1.:0.)*
+        s.slope=.20*grain.yz+.13*fine.yz+margin*vec2(rotated?0.0f:1.0f,rotated?1.0f:0.0f)*
                 (.26*cos(phase)*resolved(1.46));
         s.rough=.94;
     } else if(arena==11) {
@@ -296,7 +296,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
     if(arena==1 || arena==5 || arena==3) {
         // Loose stones and their contact shadows.
         vec2 bent=p+2.2*V2(wide.x)+1.1*vec2(grain.x,-grain.x);
-        float amount=arena==1?.34:arena==5?.09:.10;
+        float amount=arena==1?.34f:arena==5?.09f:.10f;
         vec4 big=fragments(bent,3.4,amount*(.4+1.2*mottling),.66);
         vec4 small=fragments(bent*vec2(1.,-1.)+V2(13.),1.25,.55*amount*close,.26);
         vec3 stone=arena==1?vec3(.335,.180,.108):arena==5?vec3(.430,.318,.205):vec3(.150,.150,.128);
@@ -304,8 +304,8 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         s.albedo=mix(s.albedo,stone*(.80+.45*fine.x),max(big.x,.85*small.x));
         s.slope+=.95*big.zw+.7*small.zw;
     }
-    s.slope+=fromWind(fine.yz)*(arena==2?.035:.075);
-    s.albedo*=1.+(arena==2?.05:.10)*(fine.x-.5)+(arena==2?.05:.13)*(grit.x-.5);
+    s.slope+=fromWind(fine.yz)*(arena==2?.035f:.075f);
+    s.albedo*=1.+(arena==2?.05f:.10f)*(fine.x-.5)+(arena==2?.05f:.13f)*(grit.x-.5);
 }
 
 // Keep hard road edges in sync with surfaceAt. Shallow roadside aggregate,
@@ -358,7 +358,7 @@ void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     // Polished wheel paths, resurfaced strips and black arcs at junctions.
     float worn=1.-smoothstep(.17,1.15,track+aggregate.x*.16);
     float patchy=hash(floor(vec2(along*.053,step(0.,x)+7.*float(vertical))));
-    tar*=patchy>.72?.72:1.;
+    tar*=patchy>.72?.72f:1.0f;
     tar=mix(tar,vec3(.092,.090,.086),.35*worn);
     vec2 arc=abs(offset)-V2(16.);
     float bend=abs(abs(length(arc)-12.)-1.46);

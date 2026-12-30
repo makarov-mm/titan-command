@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "obstacle_grid.hpp"
 #include "battery.hpp"
 #include "gunboat.hpp"
 #include "mech/rig.hpp"
@@ -14,12 +15,14 @@ namespace tc {
 namespace {
 constexpr float dt = 1.f / tickRate;
 constexpr float backupRate=.35f;
+constexpr float grenadeArc=23.f;
+constexpr int arcSteps=24;
 constexpr float tau = 2.f * titan::kPi<float>;
 constexpr Vec3 up{0,1,0};
 Vec3 flat(Vec3 v) { return {v.x,0,v.z}; }
 float range(Vec3 a, Vec3 b) { return length(flat(b-a)); }
-float heading(Vec3 v) { return std::atan2(v.x,-v.z); }
-Vec3 forward(float a) { return {std::sin(a),0,-std::cos(a)}; }
+float heading(Vec3 v) { return titan::syncmath::atan2(v.x,-v.z); }
+Vec3 forward(float a) { return {titan::syncmath::sin(a),0,-titan::syncmath::cos(a)}; }
 Vec3 productionExit(const Building& b) {
     const float gap=footprint(b.type)*buildCell*.5f+6.f;
     return b.pos+Vec3{0,0,b.yaw>tau*.25f?gap:-gap};
@@ -263,8 +266,7 @@ Blueprint spec(Design d) {
         return type;
     }
     const int lasers=d.left+d.right;
-    constexpr int mountCost[]{0,65,100,65,145,115};
-    const int cost=80+chassisCost[d.drive]+40*d.hull+20*lasers+mountCost[d.roof];
+    const int cost=80+chassisCost[d.drive]+40*d.hull+20*lasers+roofCost[d.roof];
     const bool mortar=d.roof==1 || d.roof==4;
     titan::Loadout kit{baseDrive(d.drive)==2 ? d.hull : 2,d.left,d.right,mortar?1:0};
     const auto name=!factionPreset(d)?"Custom":d.drive==4?"Kestrel":d.drive==5?"Rampart":"Wayfarer";
@@ -352,22 +354,25 @@ bool Battle::clearFire(Vec3 a,Vec3 b,int source,int target) const {
     // intersection. Pad the bounds to retain grazing shots at map scale.
     const Vec3 mid=(a+b)*.5f;
     const float spanX=.5f*std::abs(a.x-b.x)+.001f,spanZ=.5f*std::abs(a.z-b.z)+.001f;
-    for (size_t i=0;i<obstacles.size();++i) {
-        if (i>=countStatic) {
-            const int id=buildings[i-countStatic].id;
-            if (id==source || id==target) continue;
-            // Paved aprons obstruct navigation, but only the superstructure stops a shot.
-            const auto& bld=buildings[i-countStatic];
-            if (intersects(a,b,{center(bld),spec(bld.type).half},0)) return false;
-            continue;
+    const bool clear=obstacle_grid::clear(movementBins,a,b,[&](size_t i) {
+        auto box=obstacles[i];
+        if(i>=countStatic) {
+            const auto& site=buildings[i-countStatic];
+            if(site.id==source || site.id==target) return false;
+            // Paved aprons obstruct navigation. Only solid walls stop shots.
+            box={center(site),spec(site.type).half};
+            if(site.type==Structure::WireWall) {
+                box.half.y=1.3f;
+                box.center.y=site.pos.y+box.half.y;
+            }
         }
-        const auto& box=obstacles[i];
         if(std::abs(mid.x-box.center.x)>spanX+box.half.x ||
-           std::abs(mid.z-box.center.z)>spanZ+box.half.z) continue;
-        if (i<citySiteCount && (target==cityTargetBase+int(i) || source==cityTargetBase+int(i) ||
-                               !coverActive(int(i)))) continue;
-        if (intersects(a,b,obstacles[i],0)) return false;
-    }
+           std::abs(mid.z-box.center.z)>spanZ+box.half.z) return false;
+        if(i<citySiteCount && (target==cityTargetBase+int(i) || source==cityTargetBase+int(i) ||
+                              !coverActive(int(i)))) return false;
+        return intersects(a,b,box,0);
+    });
+    if(!clear) return false;
     return terrainClear(arena,a,b);
 }
 bool Battle::formation(std::vector<Unit*> squad,Vec3 dest,bool engage,Formation shape,March command) {
@@ -895,6 +900,26 @@ bool Battle::launch(Building& b,Job& job) {
     return true;
 }
 
+void Battle::positionSurveyor(Unit& u) {
+    // Stay mobile in a factory launch lane, even if the first route is blocked.
+    for(const auto& site:buildings) {
+        if(site.team!=u.team || site.type!=Structure::Factory || site.hp<=0) continue;
+        const auto exit=productionExit(site);
+        if(range(exit,u.pos)>=18.f) continue;
+        u.deploying=false;
+        if(ticks<u.retry) return;
+        u.retry=ticks+tickRate;
+        for(float angle:{0.f,1.57f,-1.57f,.78f,-.78f}) {
+            const auto dest=slot(exit+forward(site.yaw+angle)*30.f,{});
+            if(range(dest,exit)<20.f) continue;
+            u.path=route(u.pos,dest);
+            if(!u.path.empty()) return;
+        }
+        return;
+    }
+    u.deploying=true;
+}
+
 void Battle::economy() {
     bool changed=false;
     for (auto& b:buildings) {
@@ -1048,6 +1073,12 @@ bool Battle::recoverHQ(int team) {
 }
 
 void Battle::think(int team) {
+    // Retry an inherited transport when its ramp is clear. Never discard
+    // passengers at a blocked landing or while still crossing the water.
+    std::vector<int> loaded;
+    for(const auto& u:units) if(u.team==team && transportCapacity(u.role) &&
+        !u.passengers.empty() && u.path.empty()) loaded.push_back(u.id);
+    if(!loaded.empty()) unloadFor(team,loaded);
     redeployGarrisons(team);
     // All styles spend mined credits, observe the same fog, and use the same
     // weapons. Difficulty changes reaction time, support and order planning.
@@ -1066,8 +1097,16 @@ void Battle::think(int team) {
     for (const auto& b:buildings) if (b.team==team && b.harvesterPending) ++trucks;
     // A human may have left production and unloading suspended before
     // handing over command. The AI balances demand by building generators.
+    const auto restartLoad=[&](Structure type) {
+        // A disabled Union factory also stops supplying its backup power.
+        return -spec(type).power+(type==Structure::Factory && settings.doctrine[team]==Doctrine::Union?45:0);
+    };
     bool restored=false;
+    int spare=power[team]-demand[team];
     for (auto& site:buildings) if (site.team==team && site.disabled) {
+        const int load=restartLoad(site.type);
+        if(site.builder<0 && spare<load) continue;
+        spare-=load;
         site.disabled=false;
         restored=true;
     }
@@ -1242,8 +1281,11 @@ void Battle::think(int team) {
         // Plan against the net supply after current construction finishes.
         // Gameplay still uses actual power until the generators come online.
         int reserve=power[team]-demand[team];
-        for (const auto& b:buildings)
-            if (b.team==team && b.progress<1) reserve+=spec(b.type).power;
+        for (const auto& b:buildings) if(b.team==team) {
+            if(b.progress<1) reserve+=spec(b.type).power;
+            // Budget for captured production lines currently waiting for power.
+            else if(b.builder<0 && b.disabled) reserve-=restartLoad(b.type);
+        }
         const auto battery=defenseFor(settings.doctrine[team]);
         Structure order=Structure::Count;
         // After a raid a blocked factory plot must not strand the AI
@@ -1378,6 +1420,13 @@ void Battle::think(int team) {
         const float gap=range(bases[team],v.pos);
         if(gap<perimeter) {threat=&v; perimeter=gap;}
     }
+    // When the start is visibly cleared and no defenders remain in
+    // sight, finish the outlying structures before returning to drills.
+    const bool clearOutposts=targetBase && targetBase->type!=Structure::HQ && targetBase->team==victim &&
+        ticks>=firstRaid(team) && canSee(team,startingPoint(victim)) &&
+        std::none_of(units.begin(),units.end(),[&](const Unit& other) {
+            return !allied(team,other.team) && other.range>0 && canSeeUnit(team,other);
+        });
     int column=0;
     for (auto& u:units) {
         if (u.team!=team || u.range==0 || u.recall || u.returnTarget>=0 || u.refitPad>=0 || u.repairPad>=0) continue;
@@ -1514,7 +1563,8 @@ void Battle::think(int team) {
                 }
             }
         }
-        if (raid && (rush || column%5!=0)) {
+        const bool press=clearOutposts && u.lane<0 && u.focus<0 && range(u.pos,targetBase->pos)<2*buildRadius;
+        if (press || (raid && (rush || column%5!=0))) {
             if(!targetBase) {
                 if(u.lane!=-2 || u.path.empty()) {
                     formation({&u},objective,true);
@@ -1575,12 +1625,16 @@ bool Battle::designated(int team,int target) const {
     const auto* site=v?nullptr:building(target);
     if(v) {
         if(allied(team,v->team) || air(*v) || !canSeeUnit(team,*v)) return false;
-    } else if(!site || site->hp<=0 || allied(team,site->team) || !canSee(team,site->pos)) return false;
-    const auto at=v?centerOfUnit(*v):center(*site);
+    } else if(site) {
+        if(site->hp<=0 || allied(team,site->team) || !canSee(team,site->pos)) return false;
+    } else if(target<cityTargetBase || target>=cityTargetBase+citySiteCount ||
+              city[target-cityTargetBase].owner<0 || !cityContact(team,target)) return false;
     for(const auto& u:units) {
         if(u.role!=Role::Custom || u.design.roof!=3 || !allied(team,u.team) || u.target!=target ||
-           u.hp<=0 || u.onPad || u.refitPad>=0 || u.ready[2]<=ticks) continue;
-        if((v?range(u.pos,at):distanceTo(u.pos,*site))<=unitRange(u) &&
+           u.hp<=0 || u.onPad || u.refitPad>=0 || !u.ready[2] || u.ready[2]<ticks) continue;
+        // A gun processed before the spotter still sees the mark on its renewal tick.
+        const auto at=v?centerOfUnit(*v):site?center(*site):cityAim(target-cityTargetBase,u.pos);
+        if((site?distanceTo(u.pos,*site):range(u.pos,at))<=unitRange(u) &&
            clearFire(centerOfUnit(u),at,u.id,target)) return true;
     }
     return false;
@@ -1811,8 +1865,8 @@ void Battle::advance(Unit& u) {
         const Vec3 aim=hit-centerOfUnit(u);
         const float span=length(flat(aim));
         turn(u.yaw,heading(aim),4.4f);
-        turn(u.pitch,std::atan2(aim.y,span),2.f);
-        if (u.kit.secondary) turn(u.elevation,std::atan2(100.f,span),2.f);
+        turn(u.pitch,titan::syncmath::atan2(aim.y,span),2.f);
+        if (u.kit.secondary) turn(u.elevation,titan::syncmath::atan2(100.f,span),2.f);
         if (std::abs(titan::wrapAngle(heading(aim)-u.yaw))<.12f) {
             fire(u,hit,u.target,distance);
         }
@@ -2069,7 +2123,7 @@ void Battle::guard(Building& b) {
     auto aim=[&](Vec3 hit) {
         b.yaw=heading(hit-b.pos);
         const float span=std::max(.01f,range(hit,b.pos)+pivot.z);
-        b.pitch=std::clamp(std::atan2(hit.y-origin.y,span),-.45f,1.3f);
+        b.pitch=std::clamp(titan::syncmath::atan2(hit.y-origin.y,span),-.45f,1.3f);
     };
     // Keep tracking while reloading. Validate range and sight again on
     // every firing tick, even when the previous scan is still fresh.
@@ -2191,12 +2245,12 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         const auto aim=hit-origin;
         const float span=length(flat(aim));
         yaw=heading(aim);
-        pitch=std::atan2(aim.y,span);
-        if(u.kit.secondary) elevation=std::atan2(100.f,span);
+        pitch=titan::syncmath::atan2(aim.y,span);
+        if(u.kit.secondary) elevation=titan::syncmath::atan2(100.f,span);
     }
     if(!isVehicle(u.role)) {
         // Follow the elevated barrel rather than projecting it into the slope.
-        const auto axis=forward(yaw)*std::cos(pitch)+up*std::sin(pitch);
+        const auto axis=forward(yaw)*titan::syncmath::cos(pitch)+up*titan::syncmath::sin(pitch);
         switch(u.role) {
         case Role::Tank: test(0,u.pos+up*3.65f+axis*5.85f); break;
         case Role::GunnerBot:
@@ -2204,7 +2258,10 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         case Role::LaserBot: test(0,u.pos+up*2.8f+axis*2.4f); break;
         case Role::Submarine: test(0,origin+axis*4.8f); break;
         case Role::FlameTank: test(0,origin+axis*6.8f); break;
-        case Role::Grenadier: test(0,origin+up*.9f,true);break;
+        case Role::Grenadier:
+            test(0,origin+up*.9f,true);
+            if(lines.clear[0]) lines.clear[0]=grenadePath(lines.muzzle[0],hit,u.id,target);
+            break;
         case Role::AtlasLauncher:
             if(predict || (u.deployment>=1 && u.rearmTicks==0))
                 test(0,u.pos+up*14.7f-forward(u.baseYaw)*4.7f,true);
@@ -2390,13 +2447,27 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     u.heavyRecoil=1;
 }
 
+// Match the launcher's impact point and collision sampling before a
+// grenadier stops moving or commits to firing from a window.
+bool Battle::grenadePath(Vec3 from,Vec3 hit,int source,int target) const {
+    if(const auto* v=find(target)) hit=v->pos+up*.4f;
+    Effect shell{Fx::Shell,from,hit,0,0,1,Role::Grenadier};
+    shell.arc=grenadeArc;
+    for(int i=1;i<=arcSteps;++i) {
+        const auto p=shell.trajectory(float(i)/arcSteps);
+        if(!clearFire(from,p,source,target)) return false;
+        from=p;
+    }
+    return true;
+}
+
 void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
     const int source=shelter>=0?shelter:u.id;
     const bool grenade=u.role==Role::Grenadier,atlas=u.role==Role::AtlasLauncher;
     const float duration=grenade?.45f+range(u.pos,hit)/95.f:atlas?1.6f+range(u.pos,hit)/140.f:.8f+range(u.pos,hit)/105.f;
     Effect shell{Fx::Shell,muzzle,hit,u.team,0,duration,u.role};
     shell.shooter=u.id;
-    if(grenade) shell.arc=23.f;
+    if(grenade) shell.arc=grenadeArc;
     if(atlas) shell.arc=198.f;
     const bool marked=!grenade && designated(u.team,targetId);
     shell.shotPower=firepower(u)*(heavyMortar(*this,u)?1.8f:1.f)*(marked?1.15f:1.f);
@@ -2413,13 +2484,13 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
         }
     }
     Vec3 prev=shell.from;
-    for(int i=1;i<=24;++i) {
-        const float t=float(i)/24.f;
+    for(int i=1;i<=arcSteps;++i) {
+        const float t=float(i)/arcSteps;
         const Vec3 p=shell.trajectory(t);
         if(!clearFire(prev,p,source,targetId)) {
             // Find the last clear point. Restricting the parabola to
             // [0, fraction] scales its quadratic term by fraction².
-            float fraction=float(i-1)/24.f,blocked=t;
+            float fraction=float(i-1)/arcSteps,blocked=t;
             for(int j=0;j<8;++j) {
                 const float probe=(fraction+blocked)*.5f;
                 if(clearFire(prev,shell.trajectory(probe),source,targetId)) fraction=probe;
@@ -2441,9 +2512,13 @@ void Battle::updateEffects() {
         if(e.kind==Fx::Rocket && e.structure==Structure::Missile) {
             // Only steer while the contact remains observable. Hidden subs
             // and abandoned targets cannot be hit by following a stale ID.
-            if(auto* v=find(e.shooter)) {
-                if(!canSeeUnit(e.team,*v)) e.shooter=-1;
+            if(const auto* v=find(e.shooter)) {
+                if(v->hp<=0 || !canSeeUnit(e.team,*v)) e.shooter=-1;
                 else e.to=centerOfUnit(*v);
+            } else if(e.shooter>=0 && e.shooter<cityTargetBase && !building(e.shooter)) {
+                // A passenger is absent from the battlefield. Never reacquire
+                // its ID on unloading. Buildings and city lots are fixed targets.
+                e.shooter=-1;
             }
             if(e.age>=e.duration) {
                 if(e.shooter>=0) dealDamage(-1,e.team,e.shooter,e.shotPower);
@@ -2464,7 +2539,10 @@ void Battle::updateEffects() {
         const float radius=grenade?10.f:atlas?22.f:bomb?14.f:18.f;
         const float damage=e.shotPower*(grenade?125.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
         for (Unit& v:units) if (!allied(v.team,e.team)) {
-            if(((grenade || atlas) && air(v)) || (v.role==Role::Submarine && !canSeeUnit(e.team,v))) continue;
+            // Surface splash cannot reach a passing aircraft. Preserve a
+            // direct airburst inside its hull for shells and bombs.
+            if(air(v) && (grenade || atlas || length(centerOfUnit(v)-e.to)>unitSize(v))) continue;
+            if(v.role==Role::Submarine && !canSeeUnit(e.team,v)) continue;
             const float dist=length(v.pos-e.to);
             if (dist<radius && clearFire(e.to,centerOfUnit(v),origin,v.id))
                 dealDamage(e.shooter,e.team,v.id,damage*(1-dist/radius));
@@ -2474,7 +2552,7 @@ void Battle::updateEffects() {
             // including the roof when an airburst is above its footprint.
             const auto half=spec(b.type).half;
             const float vertical=std::max(0.f,std::abs(e.to.y-center(b).y)-half.y);
-            const float dist=std::hypot(distanceTo(e.to,b),vertical);
+            const float dist=titan::syncmath::hypot(distanceTo(e.to,b),vertical);
             if (dist<radius && clearFire(e.to,center(b),origin,b.id))
                 dealDamage(e.shooter,e.team,b.id,damage*(1-dist/radius));
         }

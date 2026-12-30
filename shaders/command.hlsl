@@ -80,24 +80,26 @@ float4 scenePS(SurfaceVertex input):SV_Target {
         float sampleMask=frac(52.9829189*frac(dot(floor(input.position.xy),float2(.06711056,.00583715))));
         clip(sampleMask+input.params.y);
     }
-    facing=abs(normalize(input.face));
+    facing=abs(unitOrUp(input.face));
     // Interpolate clip W alongside XY. It is one at the camera focus plane.
     float clipW=max(input.clipXYW.z,1.e-4);
     footing=scene.viewport.z*clipW;
     int kind=int(input.params.x+.5);
-    float fog=kind==6?0.:fogAt(V2(.5)+spot.xz/(2.*scene.grid.x));
+    float fog=kind==6?0.0f:fogAt(V2(.5)+spot.xz/(2.*scene.grid.x));
 #ifdef TC_LITE
     float2 screen=input.clipXYW.xy*(.5/clipW);
-    float vignette=1.-(kind==6?.9:.62)*dot(screen,screen);
+    float vignette=1.-(kind==6?.9f:.62f)*dot(screen,screen);
     int arena=int(scene.sun.w+.5);
     [branch] if(fog>=.995) return float4(develop(obscure(V3(0.),spot.xz,1.)*vignette,arena),1.);
+#else
+    [branch] if(fog>=.995) return float4(encodeRadiance(obscure(V3(0.),spot.xz,1.)),0.);
 #endif
     survey(input.tint,input.params,input.n);
     float3 c=radiate(input.tint,input.params,fog);
 #ifdef TC_LITE
     return float4(develop(c*vignette,arena),1.);
 #else
-    return float4(encodeRadiance(c),kind==6?0.:spot.y);
+    return float4(encodeRadiance(c),kind==6?0.f:spot.y*(1.-smoothstep(.62,.99,fog)));
 #endif
 }
 

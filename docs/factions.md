@@ -88,7 +88,7 @@ A stationary Repair truck can refit one compatible ground vehicle within 18 metr
 3. Select the vehicle, open **Designs**, click **Refit** and choose the plan. The closest eligible service site gets the order.
 4. Keep both vehicles in place for nine seconds. The truck puts down stabilizers with amber work lights. A powered pad can do the same work in six seconds.
 
-The usual technology requirements and refit fee apply. A truck cannot handle two jobs at once. Moving the truck away or losing it interrupts the work and refunds the fee. The original weapons remain fitted until the job finishes.
+The usual technology requirements and refit fee apply. A truck reserves the full nine seconds for the refit. Once started, the job tolerates separation up to 21 metres. Moving the truck away or losing it interrupts the work and refunds the fee. The original weapons remain fitted until the job finishes.
 
 Canvas awnings, ribbed cargo boxes, hoist arms and strapped tanks identify Caravan bases. Tanks carry field packs on their fenders. Repair trucks have twin cylinders above their tool cabinets. The Caravan Line tank trades armor for mobility, with 1,125 HP and a speed of 16 m/s. The pilot announces the convoy and calls out when a field workshop is ready. The Line tank statistics above apply both to the opening pair and to later Factory orders.
 

@@ -55,6 +55,18 @@ bool network_detail::validText(std::string_view text,bool chat) {
 }
 
 namespace {
+// A local foundation may have a different ID after an earlier seat builds.
+// Only speculative sites use a locator. Existing sites retain their exact ID.
+struct SiteRef {
+    int id;
+    const Building* predicted;
+    operator int() const { return id; }
+};
+SiteRef reference(const Battle& b,const Battle* base,int id) {
+    const auto* site=b.building(id);
+    return {id,site && !site->team && base && !base->building(id)?site:nullptr};
+}
+
 struct Writer {
     Bytes& bytes;
     bool ok=true;
@@ -69,6 +81,13 @@ struct Writer {
     void put(int value) { word(std::uint32_t(value)); }
     void put(Vec3 p) {
         for(float c:{p.x,p.y,p.z}) word(std::bit_cast<std::uint32_t>(c));
+    }
+    void put(SiteRef ref) {
+        if(!ref.predicted) return put(ref.id);
+        put(-2);
+        put(ref.predicted->type);
+        put(ref.predicted->pos);
+        put(ref.predicted->deployedFrom);
     }
     void put(Design d) {
         if(!validDesign(d)) ok=false;
@@ -143,8 +162,24 @@ struct Command : Reader {
 
     // A site may change hands after a command is sent. Never issue that
     // command under the new owner or disconnect an otherwise valid peer.
-    int actor(bool allowPadDefault=false) {
+    int siteId() {
         const int id=number();
+        if(id!=-2) return id;
+        const auto type=choice(Structure::SandbagBunker);
+        const auto pos=point();
+        const int truck=number();
+        if(truck!=-1 && (truck<=0 || truck>=cityTargetBase || type!=Structure::FieldBunker)) ok=false;
+        for(const auto& site:b.buildings) {
+            if(site.team || site.type!=type || site.hp<=0) continue;
+            if(truck>=0 ? site.deployedFrom==truck : (site.pos.x==pos.x && site.pos.z==pos.z))
+                return site.id;
+        }
+        // The build may have failed. Consume the command without redirecting it.
+        actionable=false;
+        return 1;
+    }
+    int actor(bool allowPadDefault=false,bool site=false) {
+        const int id=site?siteId():number();
         if(allowPadDefault && id==-1) return id;
         if(id<=0 || id>=cityTargetBase) ok=false;
         else if(const auto* u=b.find(id)) {if(u->team!=0) actionable=false;}
@@ -165,7 +200,7 @@ struct Command : Reader {
         return ids;
     }
     int shelter() {
-        const auto id=number();
+        const auto id=siteId();
         if(id<=0 || id>=streetTargetBase) ok=false;
         else if(b.shelterOwner(id)>0) actionable=false;
         else if(const auto* site=b.building(id);site && site->team!=0) actionable=false;
@@ -207,7 +242,7 @@ struct Command : Reader {
         case Op::Harvest: {auto ids=group(); return call(&Battle::harvest,ids,point());}
         case Op::Repair: {
             auto ids=group();
-            const auto id=number();
+            const auto id=siteId();
             if(id<=0 || id>=cityTargetBase) return false;
             // Engineers can take a visible hostile structure.
             if(const auto* site=b.building(id);site && site->team &&
@@ -223,14 +258,14 @@ struct Command : Reader {
         case Op::Evacuate: return call(&Battle::evacuate,shelter());
         case Op::Embark: {auto ids=group(); return call(&Battle::embark,ids,actor());}
         case Op::Unload: return call(&Battle::unload,group());
-        case Op::QueueRepair: {auto ids=group(); return call(&Battle::queueRepair,ids,actor());}
+        case Op::QueueRepair: {auto ids=group(); return call(&Battle::queueRepair,ids,actor(false,true));}
         case Op::SendToRepair: return call(&Battle::sendToRepair,actor());
         case Op::Refit: {
             const auto id=actor();
             const auto d=design();
             if(d.harvester || d.platform) return false;
             auto label=name();
-            return call(&Battle::refit,id,d,std::move(label),actor(true));
+            return call(&Battle::refit,id,d,std::move(label),actor(true,true));
         }
         case Op::ToggleSiege: return call(&Battle::toggleSiege,group());
         case Op::DeployVehicle: return call(&Battle::deployVehicle,actor());
@@ -262,11 +297,11 @@ struct Command : Reader {
             return call(&Battle::extendWall,-1,point());
         }
         case Op::WallLine: {auto from=point(); return call(&Battle::extendWallFrom,from,point());}
-        case Op::Sell: return call(&Battle::sell,actor());
-        case Op::TogglePower: return call(&Battle::togglePower,actor());
-        case Op::ToggleRepair: return call(&Battle::toggleRepair,actor());
-        case Op::SetRally: {auto id=actor(); return call(&Battle::setRally,id,point());}
-        case Op::ClearRally: return call(&Battle::clearRally,actor());
+        case Op::Sell: return call(&Battle::sell,actor(false,true));
+        case Op::TogglePower: return call(&Battle::togglePower,actor(false,true));
+        case Op::ToggleRepair: return call(&Battle::toggleRepair,actor(false,true));
+        case Op::SetRally: {auto id=actor(false,true); return call(&Battle::setRally,id,point());}
+        case Op::ClearRally: return call(&Battle::clearRally,actor(false,true));
         }
         return false;
     }
@@ -305,26 +340,20 @@ auto issue(Battle& b,Bytes* output,Op op,Method method,const Args&... args) {
             else if constexpr(std::is_same_v<Result,bool>) return false;
             else return;
         }
-        // A refused action must not start working on a later preview or turn.
+        // Keep only locally accepted commands. A rejected action could become
+        // valid before the authoritative turn (income, reload, boarding).
         using Result=decltype((b.*method)(args...));
-        if constexpr(std::is_same_v<Result,int>) {
-            const int placed=(b.*method)(args...);
-            if(placed<0) output->resize(start);
-            return placed;
-        }
-        if constexpr(std::is_same_v<Result,const char*>) {
-            if(op==Op::DeployVehicle) {
-                const auto* error=(b.*method)(args...);
-                if(error) output->resize(start);
-                return error;
+        if constexpr(!std::is_void_v<Result>) {
+            const auto result=(b.*method)(args...);
+            if constexpr(std::is_same_v<Result,int>) {
+                if(result<0) output->resize(start);
+            } else if constexpr(std::is_same_v<Result,bool>) {
+                if(!result) output->resize(start);
+            } else {
+                static_assert(std::is_same_v<Result,const char*>);
+                if(result) output->resize(start);
             }
-        }
-        if constexpr(std::is_same_v<Result,bool>) {
-            if(op==Op::Produce || op==Op::CancelOrder || op==Op::Build || op==Op::Evacuate) {
-                const bool accepted=(b.*method)(args...);
-                if(!accepted) output->resize(start);
-                return accepted;
-            }
+            return result;
         }
     }
     return (b.*method)(args...);
@@ -344,7 +373,7 @@ bool NetOrders::produce(Role role,int team,Design design,std::string planName) {
     return issue(battle,output,Op::Produce,&Battle::produce,role,team,design,planName);
 }
 const char* NetOrders::refit(int unitId,Design d,std::string name,int pad) {
-    return issue(battle,output,Op::Refit,&Battle::refit,unitId,d,name,pad);
+    return issue(battle,output,Op::Refit,&Battle::refit,unitId,d,name,reference(battle,committed,pad));
 }
 const char* NetOrders::deployVehicle(int id) {
     return issue(battle,output,Op::DeployVehicle,&Battle::deployVehicle,id);
@@ -359,28 +388,28 @@ bool NetOrders::unload(const std::vector<int>& ids) {
     return issue(battle,output,Op::Unload,&Battle::unload,ids);
 }
 bool NetOrders::clearRally(int id) {
-    return issue(battle,output,Op::ClearRally,&Battle::clearRally,id);
+    return issue(battle,output,Op::ClearRally,&Battle::clearRally,reference(battle,committed,id));
 }
 void NetOrders::stop(const std::vector<int>& ids) {
     return issue(battle,output,Op::Stop,&Battle::stop,ids);
 }
 bool NetOrders::evacuate(int id) {
-    return issue(battle,output,Op::Evacuate,&Battle::evacuate,id);
+    return issue(battle,output,Op::Evacuate,&Battle::evacuate,reference(battle,committed,id));
 }
 const char* NetOrders::setRally(int buildingId,Vec3 point) {
-    return issue(battle,output,Op::SetRally,&Battle::setRally,buildingId,point);
+    return issue(battle,output,Op::SetRally,&Battle::setRally,reference(battle,committed,buildingId),point);
 }
 const char* NetOrders::move(const std::vector<int>& ids,Vec3 dest,bool attackMove, Formation shape,March command) {
     return issue(battle,output,Op::Move,&Battle::move,ids,dest,attackMove,shape,command);
 }
 bool NetOrders::enter(const std::vector<int>& ids,int id,int team) {
-    return issue(battle,output,Op::Enter,&Battle::enter,ids,id,team);
+    return issue(battle,output,Op::Enter,&Battle::enter,ids,reference(battle,committed,id),team);
 }
 bool NetOrders::embark(const std::vector<int>& ids,int transportId) {
     return issue(battle,output,Op::Embark,&Battle::embark,ids,transportId);
 }
 const char* NetOrders::queueRepair(const std::vector<int>& ids,int padId) {
-    return issue(battle,output,Op::QueueRepair,&Battle::queueRepair,ids,padId);
+    return issue(battle,output,Op::QueueRepair,&Battle::queueRepair,ids,reference(battle,committed,padId));
 }
 const char* NetOrders::approachDepot(const std::vector<int>& ids,int index) {
     return issue(battle,output,Op::ApproachDepot,&Battle::approachDepot,ids,index);
@@ -392,7 +421,7 @@ bool NetOrders::cityOrder(const std::vector<int>& ids,int index) {
     return issue(battle,output,Op::CityOrder,&Battle::cityOrder,ids,index);
 }
 bool NetOrders::repair(const std::vector<int>& ids,int buildingId) {
-    return issue(battle,output,Op::Repair,&Battle::repair,ids,buildingId);
+    return issue(battle,output,Op::Repair,&Battle::repair,ids,reference(battle,committed,buildingId));
 }
 bool NetOrders::harvest(const std::vector<int>& ids,Vec3 fieldPos) {
     return issue(battle,output,Op::Harvest,&Battle::harvest,ids,fieldPos);
@@ -401,13 +430,13 @@ const char* NetOrders::sendToRepair(int unitId) {
     return issue(battle,output,Op::SendToRepair,&Battle::sendToRepair,unitId);
 }
 bool NetOrders::toggleRepair(int id) {
-    return issue(battle,output,Op::ToggleRepair,&Battle::toggleRepair,id);
+    return issue(battle,output,Op::ToggleRepair,&Battle::toggleRepair,reference(battle,committed,id));
 }
 bool NetOrders::sell(int id) {
-    return issue(battle,output,Op::Sell,&Battle::sell,id);
+    return issue(battle,output,Op::Sell,&Battle::sell,reference(battle,committed,id));
 }
 bool NetOrders::togglePower(int id) {
-    return issue(battle,output,Op::TogglePower,&Battle::togglePower,id);
+    return issue(battle,output,Op::TogglePower,&Battle::togglePower,reference(battle,committed,id));
 }
 int NetOrders::extendWall(int anchor,Vec3 until) {
     if(output && anchor!=-1) {

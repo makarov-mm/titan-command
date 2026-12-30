@@ -38,35 +38,35 @@ struct Terrain {
             if (arena==Arena::Concrete)
                 return verge*(.68f+.84f*fbm(x/120,z/64,3,27));
             if (arena==Arena::Breadbasket)
-                return verge*(1.8f+1.57f*std::cos(.019f*u+.012f*v)+1.2f*fbm(u/78,v/81,3,71));
+                return verge*(1.8f+1.57f*titan::syncmath::cos(.019f*u+.012f*v)+1.2f*fbm(u/78,v/81,3,71));
             if (arena==Arena::Archipelago)
                 return verge*(.81f+7.4f*ridged(u/65,v/53,3,29));
             if (arena==Arena::Polar)
-                return verge*(2.25f+4.4f*fbm(u/96,v/28,3,259)+.68f*std::cos(v*.23f));
+                return verge*(2.25f+4.4f*fbm(u/96,v/28,3,259)+.68f*titan::syncmath::cos(v*.23f));
             if (arena==Arena::Wind) return verge*(1.9f+3.2f*fbm(x/63,z/47,3,14));
             return verge*(.48f+6.6f*ridged(u/83,v/49,3,824)+1.2f*fbm(x/41,z/64,3,583));
         }
         if (arena==Arena::Desert) {
             // Wind bends long crests across the approaches. Skew the wave
             // towards the lee side and leave broad troughs between dunes.
-            const float phase=.079f*(z+.29f*x+9*std::sin(.039f*x));
-            const float ridge=.5f+.5f*std::cos(phase-2.67f+.23f*std::sin(phase-2.67f));
-            const float amplitude=9.6f+2.6f*std::cos(x*.046f-z*.013f);
-            return amplitude*ridge+1.6f*std::sin(x*.066f+z*.023f)-.65f;
+            const float phase=.079f*(z+.29f*x+9*titan::syncmath::sin(.039f*x));
+            const float ridge=.5f+.5f*titan::syncmath::cos(phase-2.67f+.23f*titan::syncmath::sin(phase-2.67f));
+            const float amplitude=9.6f+2.6f*titan::syncmath::cos(x*.046f-z*.013f);
+            return amplitude*ridge+1.6f*titan::syncmath::sin(x*.066f+z*.023f)-.65f;
         }
         // Interleave ridges and clearings across the whole jungle. The
         // different wavelengths keep neighboring valleys from lining up.
-        float y=3.f+3.1f*std::cos(.025f*x+.014f*z)
-            +2.7f*std::sin(.042f*z+.012f*x)+1.6f*std::cos(.046f*x-.052f*z);
+        float y=3.f+3.1f*titan::syncmath::cos(.025f*x+.014f*z)
+            +2.7f*titan::syncmath::sin(.042f*z+.012f*x)+1.6f*titan::syncmath::cos(.046f*x-.052f*z);
         for(Vec3 hill:{Vec3{9,9,39},{-324,9,-146},{165,10,277},{-401,8,309},
                        {113,12,-260},{-214,10,-329},{-95,10,211},{-515,6,-432}}) {
             const float r2=sq((x-hill.x)/39)+sq((z-hill.z)/36);
-            y+=hill.y*std::exp(-.5f*r2);
+            y+=hill.y*syncmath::falloff(-.5f*r2);
         }
-        return y+.78f*std::sin(.093f*x)*std::cos(.085f*z);
+        return y+.78f*titan::syncmath::sin(.093f*x)*titan::syncmath::cos(.085f*z);
     }
 
-    explicit Terrain(Arena arena):cover(layouts[std::size_t(arena)]) {
+    explicit Terrain(Arena arena):cover(layoutFor(arena)) {
         for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
             const float x=i*step-kLimit,z=j*step-kLimit;
             const float edge=kLimit-std::max(std::abs(x),std::abs(z));
@@ -98,7 +98,9 @@ struct Terrain {
         // bank keep water level across both triangles of every shoreline cell.
         for(int j=0;j<=cells;++j) for(int i=0;i<=cells;++i) {
             const Vec3 p{i*step-kLimit,0,j*step-kLimit};
-            grid[j][i]*=smoothstep(6.f,31.f,-waterDepth(arena,p));
+            // These samples lie exactly on integer shore nodes. Atlas
+            // previews need no full-resolution navigation field.
+            grid[j][i]*=smoothstep(6.f,31.f,-detail::shoreDistance(coasts[int(arena)],p.x,p.z));
         }
         // Grade the earth beneath the paired approach ramps. Their deck
         // ends must line up across the gap, including on the desert dunes.

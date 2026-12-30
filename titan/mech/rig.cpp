@@ -18,7 +18,7 @@ RigPose animateRig(int model, const RigInput& v) {
     const float jolt = saturate(v.heavyRecoil)*active;
     const float hit = saturate(v.hurt)*active;
     const float lean = -.035f*gait + .015f*deckKick + .064f*hit + .053f*jolt - .56f*fall;
-    const float roll = -.032f*std::sin(v.phase)*gait - .067f*hit + .17f*fall;
+    const float roll = -.032f*titan::syncmath::sin(v.phase)*gait - .067f*hit + .17f*fall;
     const Vec3 origin = transformPoint(m[Pelvis], {0, 1.13f, 0});
     const Mat4 level = T(origin)*ry(-v.yaw);
     const Mat4 deck = level * rz(roll) * rx(lean);

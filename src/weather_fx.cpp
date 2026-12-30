@@ -29,21 +29,6 @@ void parcels(const Camera& cam,Vec3 travel,float spacing,float altitude,int budg
         }
 }
 
-bool obstructed(const Battle& b,Vec3 p) {
-    if(touchesCliff(b.arena,p)) return true;
-    for(const auto& site:b.buildings) {
-        const auto half=spec(site.type).half;
-        if(std::abs(p.x-site.pos.x)<half.x && std::abs(p.z-site.pos.z)<half.z) return true;
-    }
-    const auto& lots=coverFor(b.arena);
-    for(int i=0;i<citySiteCount;++i) {
-        const auto& lot=lots[i];
-        if(b.coverActive(i) && std::abs(p.x-lot.center.x)<lot.half.x &&
-           std::abs(p.z-lot.center.z)<lot.half.z) return true;
-    }
-    return false;
-}
-
 // Water droplets spread from a fixed impact point even as the shower
 // moves. Jitter the next impact within its cell to avoid a field of
 // stationary blinking lights. The ground shader handles smaller puddles.
@@ -65,7 +50,7 @@ void impacts(const Battle& b,const Sprites& fx) {
             if(w.water<.45f || b.currentSurface(p)!=Surface::Road) return false;
             p=onGround(b.arena,p);
         }
-        if(!onScreen(fx.camera,p) || (!sea && obstructed(b,p))) return false;
+        if(!onScreen(fx.camera,p) || (!sea && b.sheltered(p))) return false;
         const float opacity=w.rain*smoothstep(0.f,.14f,age)*(1-age)*(sea?.48f:.28f*w.water);
         const float radius=(.25f+age)*drop.range(.83f,1.42f);
         fx.ring(p+up*.06f,radius,{.51f,.72f,.81f},opacity,b.night?.38f:.75f,drop.unit());
@@ -142,7 +127,7 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
         const float t=seconds*rng.range(1.34f,2.68f)+rng.unit()*16;
         p.z+=std::sin(t*.72f)*1.8f;
         if(!onScreen(cam,p) || !active.canSee(0,p) || waterDepth(active.arena,p)>0 ||
-           obstructed(active,p)) return false;
+           active.sheltered(p)) return false;
         const auto floor=onGround(active.arena,p);
         const float loft=.5f+.5f*std::sin(t*.84f);
         p=floor+up*(.43f+loft*loft*(1.f+breeze*7.7f));

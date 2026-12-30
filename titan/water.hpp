@@ -120,15 +120,13 @@ struct ShoreField {
         return lerp(lerp(q[0],q[1],u-x),lerp(q[n],q[n+1],u-x),v-z);
     }
 };
+inline ShoreField makeShore(Arena arena) {return ShoreField(coasts[std::size_t(arena)]);}
 } // namespace detail
 
 // Horizontal distance from the bank in metres. Positive is open water.
 // Water surfaces are at world Y=0 on every landscape.
 inline float waterDepth(Arena arena,Vec3 p) {
-    static const auto fields=[]<std::size_t... I>(std::index_sequence<I...>) {
-        return std::array{detail::ShoreField(coasts[I])...};
-    }(std::make_index_sequence<arenaCount>{});
-    return fields[std::size_t(arena)].sample(p);
+    return arenaData<detail::makeShore>(arena).sample(p);
 }
 // The shore is bilinear in each one-metre cell, so along a straight
 // segment its signed distance is quadratic. Test the endpoints and interior

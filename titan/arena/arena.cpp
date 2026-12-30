@@ -1630,12 +1630,15 @@ void coast(WorldData& w) {
 
 } // namespace
 
+const std::vector<Cover>& cliffFootprints(Arena arena) {
+    return arenaData<surveyCliffs>(arena).sections;
+}
 const std::vector<Cover>& cliffsFor(Arena arena) {
     return cliffPlan(arena).sections;
 }
 
 const Layout& coverFor(Arena arena) {
-    return hasTerrain(arena)?terrainFor(arena).cover:layouts[std::size_t(arena)];
+    return hasTerrain(arena)?terrainFor(arena).cover:layoutFor(arena);
 }
 
 void buildArena(WorldData& world,Arena arena) {

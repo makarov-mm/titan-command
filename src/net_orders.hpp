@@ -15,10 +15,12 @@ bool validText(std::string_view text,bool chat=false);
 // swapped into slot zero by the session. No wire command can select its seat.
 class NetOrders {
     Battle& battle;
+    const Battle* committed;
     std::vector<std::uint8_t>* output;
 public:
     static constexpr std::size_t tickBudget=128*1024;
-    NetOrders(Battle& b,std::vector<std::uint8_t>* out):battle(b),output(out) {}
+    NetOrders(Battle& b,std::vector<std::uint8_t>* out,const Battle* base=nullptr)
+        :battle(b),committed(base),output(out) {}
     static bool apply(Battle& b,std::span<const std::uint8_t> orders);
 
     bool cancelOrder(Role role,Design d={},std::string_view name={});

@@ -471,10 +471,13 @@ void Vulkan::bindResources() {
     pl.pushConstantRangeCount=1;
     pl.pPushConstantRanges=&range;
     VKCHECK(vkCreatePipelineLayout(device,&pl,nullptr,&layout));
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,3},
-                                  {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,rays?2u:1u},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}};
+    // Keep raster draws independent of the lifetime of the TLAS.
+    const uint32_t sets=rays?2u:1u;
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,sets},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,3*sets},
+                                  {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,rays?4u:1u},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,sets}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.maxSets=1;
+    dp.flags=VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    dp.maxSets=sets;
     dp.poolSizeCount=rays?4:3;
     dp.pPoolSizes=sizes;
     VKCHECK(vkCreateDescriptorPool(device,&dp,nullptr,&descriptorPool));
@@ -711,6 +714,7 @@ void Vulkan::resize(uint32_t w, uint32_t h) {
     update.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     update.pImageInfo=&reflected;
     vkUpdateDescriptorSets(device,1,&update,0,nullptr);
+    if(rays) rays->bindingsDirty=true;
     bindTargets();
     gpuLog("Vulkan: swapchain and render targets ready");
 }
@@ -754,7 +758,8 @@ void Vulkan::modelPass(const Frame& frame,Pass pass) {
     const auto target=mirror?reflection:images[post::Scene];
     const bool resolve=!mirror && msaa.view;
     transition(cmd,zImage.handle,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_UNDEFINED,
-        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,0,VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,0,
+        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
     VkRenderingAttachmentInfo z{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     z.imageView=zImage.view;
@@ -786,7 +791,8 @@ void Vulkan::modelPass(const Frame& frame,Pass pass) {
     VkViewport vp{0,0,float(size.width),float(size.height),0,1};
     vkCmdSetViewport(cmd,0,1,&vp);
     vkCmdSetScissor(cmd,0,1,&info.renderArea);
-    vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&set,0,nullptr);
+    const auto activeSet=useRays && !light && !mirror?rays->set:set;
+    vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&activeSet,0,nullptr);
     VkDeviceSize offset=0;
     if(vertices.handle && indices.handle && !frame.draws.empty()) {
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,light?shadowPipeline:mirror?reflectionPipeline:useRays?rayPipeline:scenePipeline);
@@ -905,6 +911,7 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         write.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         write.pBufferInfo=&buffer;
         vkUpdateDescriptorSets(device,1,&write,0,nullptr);
+        if(rays) rays->bindingsDirty=true;
     }
     if(markBytes) memcpy(marks.cpu,frame.ground.data(),markBytes);
     const auto bytes=frame.overlay.size()*sizeof(OverlayVertex);

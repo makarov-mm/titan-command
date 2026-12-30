@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "net_orders.hpp"
 #include "duel_protocol.hpp"
 #include "keys.hpp"
 #include "layout_ui.hpp"
@@ -13,6 +14,9 @@
 
 namespace tc {
 struct DuelFixture {
+    static bool submitted(const Duel& d,int seat) {return d.remotes[seat].submitted;}
+    static bool hasVote(const Duel& d) {return d.migration.agreed!=0;}
+    static void endGrace(Duel& d) {d.migration.reduceAt={};}
     // Simulate one LAN participant while keeping every socket on this PC.
     static void markLanSeat(Duel& d,int seat) {
         if(d.loopbackSeats!=(d.humans&~1)) throw std::runtime_error("loopback seat detection");
@@ -175,6 +179,7 @@ void sharedPause() {
     observer.leave();
     std::erase_if(r.clients,[](auto& c){return c->duel->seat==2;});
     r.pump([&]{return all([](const Duel& d){return d.joinedCount()==3;});},"leave while paused",90);
+    owner.joined|=1<<2; // The last PauseState missed this voter.
     r.host().duel->leave();
     r.clients.erase(r.clients.begin());
     r.pump([&]{return all([](const Duel& d){return d.coordinator()==1;});},"migration while paused",90);
@@ -318,6 +323,10 @@ void predictedOrders() {
     c.key('J',false,false);
     const auto predicted=c.selectedBuilding;
     check(predicted>0 && !b.find(truck),"initial deployment");
+    int soldier=-1;
+    for(const auto& u:b.units) if(!u.team && u.role==Role::Rifleman) {soldier=u.id;break;}
+    check(soldier>0,"rifleman fixture");
+    check(c.orders().enter({soldier},predicted),"enter predicted bunker");
     build(r.host(),Structure::Power);
     r.advance(1);
     check(b.building(c.selectedBuilding) && b.building(c.selectedBuilding)->deployedFrom==truck &&
@@ -327,12 +336,17 @@ void predictedOrders() {
     const int bunker=c.selectedBuilding;
     check(bunker!=predicted && b.building(bunker) && b.building(bunker)->type==Structure::FieldBunker &&
           b.building(bunker)->team==0 && !b.find(truck),"deployment selected a different player's site");
-    int soldier=-1;
-    for(const auto& u:b.units) if(!u.team && u.role==Role::Rifleman) {soldier=u.id;break;}
-    check(soldier>0,"rifleman fixture");
     for(auto& view:r.clients) {
         auto& world=view->battle;
-        world.garrisons[bunker].push_back(*world.find(soldier));
+        auto& crew=world.garrisons[bunker];
+        if(!crew.empty()) {
+            check(crew.front().id==soldier,"wrong garrison");
+            continue;
+        }
+        check(world.find(soldier) && world.find(soldier)->boarding==bunker,"predicted bunker order lost");
+        crew.push_back(*world.find(soldier));
+        crew.back().boarding=-1;
+        crew.back().path.clear();
         std::erase_if(world.units,[&](const Unit& u){return u.id==soldier;});
     }
     c.key('U',false,false);
@@ -494,6 +508,32 @@ void migratedBattle() {
     r.roster(0b10000100,2);
 }
 
+void minorityCannotElect() {
+    Room r(31);
+    for(int i=1;i<=4;++i) r.add();
+    r.advance(6);
+    r.host().duel->leave();
+    r.clients.erase(r.clients.begin());
+    r.clients.resize(2); // Only two of four guests can reach one another.
+    auto& candidate=r.player(1);
+    auto& d=*candidate.duel;
+    r.pump([&]{return DuelFixture::hasVote(d);},"missing minority vote",18);
+    DuelFixture::endGrace(d);
+    candidate.tick();
+    check(d.coordinator()==0 && d.migrating() && d.recovering(),"half of the guests elected a host");
+}
+
+void simultaneousLoss() {
+    Room r(15);
+    for(int i=1;i<=3;++i) r.add();
+    r.advance(6);
+    r.host().duel->leave();
+    r.clients.erase(r.clients.begin());
+    r.clients.pop_back();
+    r.advance(30);
+    r.roster(6,1);
+}
+
 void mixedAddresses() {
     Room r(15);
     for(int i=1;i<=3;++i) r.add();
@@ -524,6 +564,29 @@ void asymmetricDisconnect() {
     check(r.recovered==2,"host timed out before accepting a guest reconnect");
     check(guest.battle.credits[0]==funds-spec(Structure::Power).cost &&
           r.host().battle.credits[1]==guest.battle.credits[0],"resumed input lost or charged twice");
+}
+
+void earlyResumeAfterInput() {
+    Room r(7);
+    auto& guest=r.add();
+    r.add();
+    r.advance(0);
+    const int funds=guest.battle.credits[0];
+    build(guest,Structure::Power);
+    // Keep seat 2 at tick zero until seat 1 has submitted and reconnected.
+    auto slow=std::move(r.clients.back());
+    r.clients.pop_back();
+    r.advance(6);
+    auto& host=*r.host().duel;
+    r.pump([&]{return DuelFixture::submitted(host,1);},"waiting for fast guest",7);
+    Transport stale;
+    guest.duel->wire.swap(stale);
+    r.pump([&]{return (r.recovered&2) && guest.duel->ready;},"resume after submitting input",7);
+    check(!(r.recovered&1) && DuelFixture::submitted(host,1),"lost the submitted input");
+    r.clients.push_back(std::move(slow));
+    r.advance(24);
+    r.roster(7);
+    check(guest.battle.credits[0]==funds-spec(Structure::Power).cost,"reconnected input applied twice");
 }
 
 void missedTakeover() {
@@ -652,8 +715,11 @@ int main() try {
     predictedOrders();
     everyone();
     migratedBattle();
+    minorityCannotElect();
+    simultaneousLoss();
     mixedAddresses();
     asymmetricDisconnect();
+    earlyResumeAfterInput();
     missedTakeover();
     missedBroadcast(2);
     missedBroadcast(7);

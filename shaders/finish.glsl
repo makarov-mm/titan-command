@@ -44,12 +44,12 @@ void masonry(inout Finish f,int material) {
 void cladding(inout Finish f,int m,float strength) {
     vec2 uv=faceUV(local,facing);
     vec2 coord=uv+vec2(.127,.321);
-    float bulk=m==0?1.:0.;
-    vec2 pitch=vec2(3.12,1.86)*(m==0?1.52:1.);
+    float bulk=m==0?1.0f:0.0f;
+    vec2 pitch=vec2(3.12,1.86)*(m==0?1.52f:1.0f);
     vec2 cell=floor(coord/pitch+V2(.5));
     vec2 seam=(coord/pitch-cell)*pitch;
     float joint=.5*min(pitch.x-2.*abs(seam.x),pitch.y-2.*abs(seam.y));
-    float panel=hash(cell+V2(m==0?11.:3.));
+    float panel=hash(cell+V2(m==0?11.0f:3.0f));
     float fine=resolved(.62);
     float crease=band(joint,.020)*(.35+.65*fine);
     float rivet=band(length(abs(seam)-.5*pitch+V2(.17)),.045)*fine*(1.-bulk);

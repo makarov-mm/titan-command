@@ -54,12 +54,25 @@ void makeEnamel(Atlas& atlas) {
     }
 }
 
-Ink radarColor(Arena arena,Vec3 point) {
-    const auto depth=waterDepth(arena,point);
+// Sample only the texels used by the twelve preview charts. Match the
+// one-metre bilinear field without allocating it for unplayed maps.
+float chartDepth(Arena arena,Vec3 p) {
+    const auto& coast=coasts[int(arena)];
+    const float u=p.x+kLimit,v=p.z+kLimit;
+    const float x=std::floor(u),z=std::floor(v);
+    auto row=[&](float y) {
+        const float left=detail::shoreDistance(coast,x-kLimit,y-kLimit);
+        if(u==x) return left;
+        return lerp(left,detail::shoreDistance(coast,x+1-kLimit,y-kLimit),u-x);
+    };
+    return v==z?row(z):lerp(row(z),row(z+1),v-z);
+}
+
+Ink radarColor(Arena arena,Vec3 point,float depth) {
     // Bake the same traversable surfaces as the simulation into the atlas
     // once. Keep the land palette muted under the live tactical symbols.
     if(depth<-.65f) {
-        switch(surfaceAt(arena,point)) {
+        switch(landSurface(arena,point)) {
             case Surface::Mud:return rgb(0x3b342d);
             case Surface::Road:return rgb(0x334651);
             default:return rgb(0x172b33);
@@ -80,9 +93,9 @@ Ink reliefColor(Arena arena,Vec3 p) {
                           rgb(0x79865b),rgb(0xc69e65),rgb(0x79675a),rgb(0xac733c),
                           rgb(0x668174),rgb(0x788088),rgb(0xbd9e54),rgb(0x70a666)};
     static_assert(std::size(soil)==arenaCount);
-    const float depth=waterDepth(arena,p);
-    if(depth>=-.65f) return radarColor(arena,p);
-    const auto surface=surfaceAt(arena,p);
+    const float depth=chartDepth(arena,p);
+    if(depth>=-.65f) return radarColor(arena,p,depth);
+    const auto surface=landSurface(arena,p);
     if(surface==Surface::Road) return rgb(0x384448);
     const auto normal=groundNormal(arena,p);
     const float light=std::clamp(.94f-.93f*normal.x-.65f*normal.z+.018f*groundHeight(arena,p),.55f,1.42f);
@@ -139,7 +152,8 @@ void makeRadarMaps(Atlas& atlas) {
             auto* dst=atlas.pixels.data()+(int(radar.y)+y)*Atlas::width+int(radar.x);
             for(int x=0;x<radarW;++x) {
                 const float east=kLimit*(2.f*x/(radarW-1)-1.f);
-                dst[x]=radarColor(Arena(i),{east,0,z});
+                const Vec3 point{east,0,z};
+                dst[x]=radarColor(Arena(i),point,chartDepth(Arena(i),point));
             }
         }
         stampRidges(atlas,Arena(i),Hud::terrainUV(Arena(i)));
@@ -438,10 +452,11 @@ void Hud::ring(Vec2 p, float radius, float width, Ink ink, float progress) {
     const float inner = std::max(0.f, radius - width*.5f);
     const float fraction = saturate(progress);
     const int steps = int(std::ceil(fraction * std::clamp(7.f*std::sqrt(outer), 12.f, 192.f)));
+    const float angle=2*kPi<float>*fraction/steps;
+    const float sn=std::sin(angle),cs=std::cos(angle);
     Vec2 a{0,-1};
     for (int i = 1; i <= steps; ++i) {
-        const float angle = 2*kPi<float>*fraction*float(i)/float(steps);
-        const Vec2 b{std::sin(angle), -std::cos(angle)};
+        const Vec2 b=i==steps && fraction==1.f?Vec2{0,-1}:Vec2{cs*a.x-sn*a.y,sn*a.x+cs*a.y};
         if (inner > 0) {
             quad(*vertices, {p+a*inner,solid,ink}, {p+a*outer,solid,ink},
                             {p+b*outer,solid,ink}, {p+b*inner,solid,ink});
@@ -479,6 +494,31 @@ bool Hud::supports(std::string_view text) {
         if (c != '?' && c != '\n' && c != '\r' && glyphIndex(c) == '?' - 32) return false;
     }
     return true;
+}
+
+void Hud::outlinedText(float x,float y,float size,std::string_view value,Ink color,bool bold,float radius) {
+    // Decode and lay out the glyphs once. Emit the face last, above all
+    // eight copies of the outline, even where neighboring glyphs overlap.
+    auto& out=*vertices;
+    const size_t start=out.size();
+    text(x,y,size,value,color,0,bold);
+    const size_t count=out.size()-start;
+    constexpr float d=.707107f;
+    constexpr Vec2 offsets[]={{1,0},{d,d},{0,1},{-d,d},{-1,0},{-d,-d},{0,-1},{d,-d}};
+    for(size_t layer=1;layer<=std::size(offsets);++layer) {
+        for(size_t i=0;i<count;++i) {
+            auto v=out[start+i];
+            if(layer<std::size(offsets)) {
+                v.position+=offsets[layer]*radius;
+                v.color=rgb(0);
+            }
+            out.push_back(v);
+        }
+    }
+    for(size_t i=start;i<start+count;++i) {
+        out[i].position+=offsets[0]*radius;
+        out[i].color=rgb(0);
+    }
 }
 
 float Hud::measure(float size, std::string_view s, bool bold, float tracking) const {

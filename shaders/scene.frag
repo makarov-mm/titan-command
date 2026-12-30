@@ -15,10 +15,10 @@ layout(location=0) out vec4 color;
 #ifdef TC_METAL
 layout(set=0,binding=1) uniform sampler2DShadow shadow;
 #define TC_COMPARE
-#define SHADOW_TEST(uv,z) texture(shadow,vec3(uv,z))
+#define SHADOW_TEST(uv,z) textureLod(shadow,vec3(uv,z),0.)
 #else
 layout(set=0,binding=1) uniform sampler2D shadow;
-#define SHADOW_DEPTH(uv) texture(shadow,uv).r
+#define SHADOW_DEPTH(uv) textureLod(shadow,uv,0.).r
 #endif
 #define SHADOW_SIZE vec2(textureSize(shadow,0))
 #if !defined(TC_RAYS) && !defined(TC_SURFACE)
@@ -67,10 +67,10 @@ vec3 planarMirror(vec2 tilt,vec3 sky) {
 #else
     // Distort the reflected silhouettes in camera space, not in map axes.
     vec2 right=vec2(scene.view[0].x,scene.view[2].x), down=vec2(scene.view[0].y,scene.view[2].y);
-    vec2 offset=vec2(dot(right,tilt),dot(down,tilt))/length(right);
+    vec2 offset=vec2(dot(right,tilt),dot(down,tilt))/max(length(right),1.e-8);
     vec2 uv=gl_FragCoord.xy/scene.viewport.xy;
     vec2 edge=min(uv,1.-uv);
-    vec4 reflected=textureLod(mirrorImage,uv+offset/(footing*scene.viewport.xy),0.);
+    vec4 reflected=textureLod(mirrorImage,uv+offset/(footing*scene.viewport.x),0.);
     float fade=smoothstep(.001,.024,min(edge.x,edge.y));
     return mix(sky,decodeRadiance(reflected.rgb*.98)+sky*(1.-reflected.a),fade);
 #endif
@@ -103,28 +103,26 @@ void main() {
         float sampleMask=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
         if(sampleMask< -params.y) discard;
     }
-    facing=abs(normalize(localNormal));
+    facing=abs(unitOrUp(localNormal));
     // The camera normalizes clip W to one at the focus plane.
     footing=scene.viewport.z/gl_FragCoord.w;
     int m=int(tint.a+.5);
     int kind=int(params.x+.5);
     float fog=kind==6?0.:fogAt(.5+world.xz/(2.*scene.grid.x));
-#ifdef TC_METAL
     if(fog>=.995) {
 #ifdef TC_SURFACE
         color=vec4(0.);
         surfaceNormals=vec4(0.);
 #else
-        color=vec4(encodeRadiance(obscure(vec3(0.),world.xz,1.)),world.y);
+        color=vec4(encodeRadiance(obscure(vec3(0.),world.xz,1.)),0.);
 #endif
         return;
     }
-#endif
 #ifdef TC_SURFACE
     // The workshop floor only needs sunlight. Distant scenery casts no rays.
     if(kind==6 || kind==7) {
         color=vec4(world,kind==6?1.:0.);
-        surfaceNormals=vec4(encode(normalize(n.xyz)),0.,0.);
+        surfaceNormals=vec4(encode(unitOrUp(n.xyz)),0.,0.);
         return;
     }
 #endif
@@ -143,6 +141,6 @@ void main() {
     color=vec4(world,float(flags));
     surfaceNormals=vec4(encode(geometric),encode(skin.normal));
 #else
-    color=vec4(encodeRadiance(radiate(tint,params,fog)),kind==6?0.:world.y);
+    color=vec4(encodeRadiance(radiate(tint,params,fog)),kind==6?0.:world.y*(1.-smoothstep(.62,.99,fog)));
 #endif
 }

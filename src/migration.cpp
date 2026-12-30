@@ -88,6 +88,7 @@ void Duel::elect(Client& c) {
         flip(c.battle,seat);
         // A silent link is detected up to eight seconds later than an
         // explicit departure. Allow the initial votes to overlap.
+        migration.reduceAt=now+(first?9s:4s);
         migration.rotate=now+(first?12s:6s);
     }
     if(migration.target==seat) gatherVotes(c);
@@ -117,6 +118,10 @@ Duel::Bytes Duel::migrationState(int recipient,bool commit) const {
 }
 
 bool Duel::reconcile(Client& c,const Bytes& data) {
+    // A PauseState can reach only some guests. Membership may differ,
+    // but neither a new participant nor a different simulation is valid.
+    const int roster=data[4];
+    if((roster&~humans) || !has(roster,leader) || !has(roster,seat) || !has(roster,data[2])) return false;
     const auto turns=read32(data,13);
     if(turns!=sent) {
         if(turns!=sent+1 || data.size()<=stateHeader) return false;
@@ -136,7 +141,7 @@ bool Duel::reconcile(Client& c,const Bytes& data) {
         migration.hash=signature(b);
         flip(b,seat);
     }
-    return data[4]==joined && read32(data,17)==migration.hash && read32(data,21)==previousHash;
+    return read32(data,17)==migration.hash && read32(data,21)==previousHash;
 }
 
 void Duel::gatherVotes(Client& c) {
@@ -171,10 +176,17 @@ void Duel::gatherVotes(Client& c) {
         if(channel.receive(data) && !recordVote(c,i,data)) return;
     }
     // A guest with only a broken uplink cannot start a second match.
-    // Every remaining seat must attest to the same committed simulation.
+    // Wait for all known peers first. If another link was lost along
+    // with the host, require a majority of the last committed guest
+    // roster, including ourselves. Disjoint groups cannot both win.
     const int others=joined&~((1<<leader)|(1<<seat));
-    if(!others || migration.agreed!=others) return;
-    for(int i=1;i<settings.players;++i) if(has(others,i)) {
+    if(!migration.agreed) return;
+    if(migration.agreed!=others) {
+        const int votes=1+std::popcount(unsigned(migration.agreed));
+        if(now<migration.reduceAt || 2*votes<=std::popcount(unsigned(humans))-1) return;
+        joined=(1<<leader)|(1<<seat)|migration.agreed;
+    }
+    for(int i=1;i<settings.players;++i) if(has(migration.agreed,i)) {
         auto& remote=remotes[i];
         remote.commit=migrationState(i,true);
         if(!sendNow(remote.channel,remote.commit)) remote.channel.close();
@@ -182,14 +194,14 @@ void Duel::gatherVotes(Client& c) {
     changeHost(c);
 }
 
-// Once votes are unanimous the decision is final. If a link breaks
+// Once the roster is committed the decision is final. If a link breaks
 // during notification, repeat that decision on the replacement socket
 // until this participant's first normal input has arrived.
 bool Duel::retryCommit(int i,const Bytes& data) {
     const auto& remote=remotes[i];
     const auto& commit=remote.commit;
     return !commit.empty() && matches(data,commit[1],i,seat,remote.token) &&
-           std::equal(commit.begin()+4,commit.end(),data.begin()+4) && sendNow(candidate,commit);
+           !(commit[4]&~data[4]) && std::equal(commit.begin()+5,commit.end(),data.begin()+5) && sendNow(candidate,commit);
 }
 
 bool Duel::recordVote(Client& c,int i,const Bytes& data) {
@@ -248,8 +260,11 @@ void Duel::contactSuccessor(Client& c) {
         disconnect(c,"Match out of sync");
         return;
     }
-    if(data[0]==Takeover) changeHost(c);
-    else if(!sendNow(channel,migrationState(next))) channel.close();
+    if(data[0]==Takeover) {
+        if(data[4]&~joined) {disconnect(c,"Match out of sync");return;}
+        joined=data[4];
+        changeHost(c);
+    } else if(!sendNow(channel,migrationState(next))) channel.close();
 }
 
 void Duel::changeHost(Client& c) {
@@ -299,7 +314,7 @@ void Duel::changeHost(Client& c) {
     until=waitingSince=heartbeat={};
     peerLeft=false;
     ready=true;
-    if(!guest && heldBy>=0) publishPause(heldBy);
+    if(!guest) publishPause(heldBy);
     c.panel=c.previous=Panel::None;
     c.commandMessage(guest?"Host changed. AI took over the former host's army.":"You are the host. AI took over the former host's army.");
     c.noticeTime=4;

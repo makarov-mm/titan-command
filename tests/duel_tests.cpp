@@ -1,4 +1,5 @@
 #include "launch.hpp"
+#include <bit>
 #include "keys.hpp"
 #include "duel_protocol.hpp"
 #include <chrono>
@@ -39,6 +40,22 @@ void rejectCustomMaps() {
     require(!c->duel->begin(*c,"",0,&c->setup) && !c->networked && !c->duel->port(),
             "setup advertised a custom map with a stock title and no local file");
 }
+void checkSyncMath() {
+    namespace m=titan::syncmath;
+    for(int i=-512;i<=512;++i) {
+        const float x=i*.137f;
+        require(std::abs(m::sin(x)-std::sin(x))<2.e-7f && std::abs(m::cos(x)-std::cos(x))<2.e-7f,
+                "lockstep angle reduction");
+        require(std::abs(m::atan2(m::sin(x),m::cos(x))-std::atan2(m::sin(x),m::cos(x)))<3.e-7f,
+                "lockstep heading quadrant");
+        require(std::abs(m::falloff(-std::abs(x))-std::exp(-std::abs(x)))<1.e-7f,"terrain falloff");
+    }
+    require(std::bit_cast<unsigned>(m::sin(1.f))==0x3f576aa4 &&
+            std::bit_cast<unsigned>(m::cos(1.f))==0x3f0a5140 &&
+            std::bit_cast<unsigned>(m::atan2(-1.f,-1.f))==0xc016cbe4 &&
+            std::bit_cast<unsigned>(m::falloff(-1.f))==0x3ebc5ab2,"lockstep math changed bits");
+}
+
 void checkFingerprint() {
     auto world=std::make_unique<Battle>();
     auto& b=*world;
@@ -58,6 +75,15 @@ void checkFingerprint() {
         field=value;
         require(before!=network_detail::signature(b),why);
     };
+    change(carrier.ready[0],13,"weapon cooldown missing from fingerprint");
+    change(carrier.bombs,8,"ammunition missing from fingerprint");
+    change(carrier.damageDealt,12.f,"veterancy missing from fingerprint");
+    carrier.path.emplace_back();
+    change(carrier.path.back().z,22.f,"movement path missing from fingerprint");
+    auto& site=b.buildings.emplace_back();
+    change(site.disabled,true,"disabled building missing from fingerprint");
+    b.effects.push_back({Fx::Shell});
+    change(b.effects.back().to.x,91.f,"shell impact missing from fingerprint");
     change(vehicle.hp,320.f,"suspended vehicle HP missing from fingerprint");
     change(passenger.hp,42.f,"nested passenger HP missing from fingerprint");
     change(defender.hp,75.f,"garrison HP missing from fingerprint");
@@ -326,6 +352,7 @@ int main() {
     invalid({L"game",L"--host",L"34127",L"--players",L"2",L"--humans",L"3"});
     invalid({L"game",L"--join",L"127.0.0.1",L"34127",L"--humans",L"3"});
     rejectCustomMaps();
+    checkSyncMath();
     checkFingerprint();
     cancelWaiting();
     interruptedStart();

@@ -63,7 +63,7 @@ else()
     target_compile_options(desktop PUBLIC "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
     target_compile_definitions(desktop PRIVATE GL_SILENCE_DEPRECATION)
     target_link_libraries(desktop PUBLIC "-framework Cocoa" "-framework QuartzCore" "-framework Metal"
-        "-framework OpenGL" "-framework CoreText" "-framework CoreGraphics" "-framework AudioToolbox")
+        "-framework OpenGL" "-framework CoreText" "-framework CoreGraphics" "-framework AudioToolbox" "-framework Accelerate")
     add_executable(TitanCommand src/mac/main.mm)
     add_dependencies(TitanCommand shaders)
     # Package only this build's resource list, even after an incremental update.

@@ -27,6 +27,8 @@ struct RayScene {
     std::vector<Job> batch;
     Buffer instances,records,topStore,scratch;
     VkAccelerationStructureKHR top{};
+    VkDescriptorSet set{};
+    bool bindingsDirty=true;
     uint32_t capacity{}, count{};
     VkDeviceSize topScratch{},scratchBytes{};
     VkDeviceAddress positions{},indices{};
@@ -52,7 +54,13 @@ struct RayScene {
         require(limits.maxPerStageDescriptorAccelerationStructures>=1 && limits.maxGeometryCount>=1 &&
                 limits.minAccelerationStructureScratchOffsetAlignment>0,"RT descriptor or scratch limits");
     }
+    void releaseSet() {
+        if(set) vkFreeDescriptorSets(device,vk.descriptorPool,1,&set);
+        set={};
+        bindingsDirty=true;
+    }
     void clear() {
+        releaseSet();
         for(auto& it:parts) if(it.second.handle) destroyAS(device,it.second.handle,nullptr);
         for(auto& page:pages) vk.release(page.memory);
         parts.clear();pages.clear();batch.clear();
@@ -105,6 +113,7 @@ struct RayScene {
     void reserve(uint32_t n) {
         if(n<=capacity) return;
         require(n<=limits.maxInstanceCount,"Too many ray instances");
+        releaseSet();
         if(top) destroyAS(device,top,nullptr);
         top={};
         vk.release(topStore);vk.release(instances);vk.release(records);
@@ -116,6 +125,13 @@ struct RayScene {
         vk.allocate(topStore,size.accelerationStructureSize,storageFlags,false);
         top=make(topStore,0,topStore.size,topKind);
 
+        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        alloc.descriptorPool=vk.descriptorPool;
+        alloc.descriptorSetCount=1;
+        alloc.pSetLayouts=&vk.descriptors;
+        VkDescriptorSet fresh{};
+        VKCHECK(vkAllocateDescriptorSets(device,&alloc,&fresh));
+        set=fresh;
         VkWriteDescriptorSetAccelerationStructureKHR as{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         as.accelerationStructureCount=1;
         as.pAccelerationStructures=&top;
@@ -123,7 +139,7 @@ struct RayScene {
         VkWriteDescriptorSet writes[2]{};
         for(unsigned j=0;j<2;++j) {
             writes[j].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[j].dstSet=vk.set;
+            writes[j].dstSet=set;
             writes[j].dstBinding=5+j;
             writes[j].descriptorCount=1;
             writes[j].descriptorType=j?VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
@@ -195,6 +211,20 @@ struct RayScene {
             materials[count++]=d.params;
         }
         if(!count) return false;
+        // The frame fence has retired the previous uses of both sets.
+        if(bindingsDirty) {
+            VkCopyDescriptorSet copies[5]{};
+            for(uint32_t i=0;i<5;++i) {
+                auto& copy=copies[i];
+                copy.sType=VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
+                copy.srcSet=vk.set;
+                copy.dstSet=set;
+                copy.srcBinding=copy.dstBinding=i;
+                copy.descriptorCount=1;
+            }
+            vkUpdateDescriptorSets(device,0,nullptr,5,copies);
+            bindingsDirty=false;
+        }
         const auto bytes=std::max(topScratch,scratchBytes)+limits.minAccelerationStructureScratchOffsetAlignment;
         if(scratch.size<bytes) {
             vk.release(scratch);
@@ -215,7 +245,7 @@ struct RayScene {
         };
         constexpr auto stage=VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
         VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        barrier.srcAccessMask=VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        barrier.srcAccessMask=VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR|VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         barrier.dstAccessMask=VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR|VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         for(const auto& job:batch) submit(job);
         if(!batch.empty()) vkCmdPipelineBarrier(vk.cmd,stage,stage,0,1,&barrier,0,nullptr,0,nullptr);

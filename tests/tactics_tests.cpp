@@ -109,6 +109,14 @@ void orders(Client& c,Vec3 p) {
     b.units[1].pos=onGround(Arena::Pier,p+Vec3{120,0,0});
     b.step();
     check(!b.find(501)->pursuing && b.find(501)->focus<0,"pursuit leash releases distant contact");
+    b.stop({501});
+    b.units[1].pos=onGround(Arena::Pier,p-Vec3{0,0,40});
+    b.units[0].pos=onGround(Arena::Pier,p);
+    b.units[0].nextPath=b.ticks+90;
+    b.units[0].nextScan=b.ticks;
+    b.updateSight();
+    ticks(b,20);
+    check(!b.find(501)->pursuing && b.find(501)->nextPath>b.ticks,"failed pursuit respects path cooldown");
 }
 
 void aid(Battle& b,Vec3 p) {
@@ -178,5 +186,16 @@ int main() {
     check(!b.attack({502},501),"host ordered a guest unit");
     b.step();
     check(b.find(502) && b.find(502)->focus==501,"guest queued attack lost");
+    // The original patrol point is now under a building. The returning
+    // vehicle should use nearby open ground without losing the order.
+    const auto blocked=b.buildings.front().pos;
+    b.units={make(Role::Tank,501,blocked+Vec3{30,0,0})};
+    b.units[0].patrolling=true;
+    b.units[0].patrolStart=blocked;
+    b.units[0].patrolEnd=b.units[0].pos;
+    b.step();
+    const auto& patrol=b.units[0];
+    check(patrol.patrolling && !patrol.path.empty() && b.passable(patrol.path.back()) &&
+          length(patrol.path.back()-blocked)<30,"patrol finds an open point around a blocked endpoint");
     std::puts("Tactical order checks passed.");
 }

@@ -5,7 +5,7 @@
 namespace tc {
 namespace {
 float distanceXZ(Vec3 a,Vec3 b) {
-    return std::hypot(a.x-b.x,a.z-b.z);
+    return titan::syncmath::hypot(a.x-b.x,a.z-b.z);
 }
 constexpr int captureTicks=5*tickRate, restoreTicks=3*tickRate;
 bool isHelper(const Unit& u) {
@@ -21,14 +21,17 @@ void resetWork(Unit& u) {
 // These masks are also used by the terrain material in scene.frag. At road
 // crossings the hard surface takes priority over an underlying patch of mud.
 Surface surfaceAt(Arena arena,Vec3 p,float saturation) {
-    if (titan::waterDepth(arena,p)>0) return Surface::Water;
+    return titan::waterDepth(arena,p)>0?Surface::Water:landSurface(arena,p,saturation);
+}
+
+Surface landSurface(Arena arena,Vec3 p,float saturation) {
     const auto a=float(arena);
     const float dx=std::abs(std::remainder(p.x-13*a,200.f));
     const float dz=std::abs(p.z)>400.f ? std::abs(p.z-std::copysign(460.f,p.z)-13.f)
                                        : std::abs(std::remainder(p.z-titan::roadOffsetZ(arena),160.f));
     if (std::min(dx,dz)<9) return Surface::Road;
-    const float wet=std::sin(.051f*p.x+.033f*p.z+2*a)+.65f*std::cos(.063f*p.z-.024f*p.x+a)
-                     +.36f*std::sin(.119f*p.x+.105f*p.z);
+    const float wet=titan::syncmath::sin(.051f*p.x+.033f*p.z+2*a)+.65f*titan::syncmath::cos(.063f*p.z-.024f*p.x+a)
+                     +.36f*titan::syncmath::sin(.119f*p.x+.105f*p.z);
     return wet+1.12f*saturation>1.08f ? Surface::Mud : Surface::Soil;
 }
 
@@ -240,7 +243,7 @@ bool Battle::repair(const std::vector<int>& ids,int id) {
 void Battle::assist(Unit& u) {
     // An idle helper stays with its column. Only explicit jobs allow pursuit.
     const bool scan=(ticks+u.id)%12==0;
-    if(u.role==Role::RepairTruck && (scan || (u.triage && u.repairId>=0)) &&
+    if(u.role==Role::RepairTruck && (scan || u.repairId>=0) &&
        std::any_of(units.begin(),units.end(),[&](const Unit& v){return v.refitPad==u.id;})) {
         if(u.triage) { u.repairId=-1; u.triage=false; resetWork(u); }
         return;
@@ -271,7 +274,7 @@ void Battle::assist(Unit& u) {
     const auto c=box.center;
     const auto h=box.half;
     const auto distance=[&](Vec3 p){
-        return std::hypot(std::max(0.f,std::abs(p.x-c.x)-h.x),std::max(0.f,std::abs(p.z-c.z)-h.z));
+        return titan::syncmath::hypot(std::max(0.f,std::abs(p.x-c.x)-h.x),std::max(0.f,std::abs(p.z-c.z)-h.z));
     };
     const float reach=b?7.4f:unitSize(u)+unitSize(*v)+4.8f;
     const Vec3 aim=b ? b->pos+Vec3{0,3,0} : centerOfUnit(*v);
@@ -290,7 +293,7 @@ void Battle::assist(Unit& u) {
         std::vector<Vec3> spots;
         for(int i=0;i<32;++i) {
             const float a=2*titan::kPi<float>*i/32;
-            const Vec3 d{std::sin(a),0,std::cos(a)};
+            const Vec3 d{titan::syncmath::sin(a),0,titan::syncmath::cos(a)};
             const float gap=b?5.1f:reach-1;
             float radius=gap;
             if (b) radius=1/std::max(std::abs(d.x)/(h.x+gap),std::abs(d.z)/(h.z+gap));
@@ -309,7 +312,7 @@ void Battle::assist(Unit& u) {
     }
     u.path.clear();
     u.servicing=true;
-    u.yaw=std::atan2(aim.x-u.pos.x,u.pos.z-aim.z);
+    u.yaw=titan::syncmath::atan2(aim.x-u.pos.x,u.pos.z-aim.z);
     if (b) {
         const int required=u.capturing ? captureTicks : restoreTicks;
         u.serviceProgress=float(++u.serviceTicks)/required;
@@ -358,11 +361,11 @@ std::vector<Vec3> Battle::serviceRoute(const Unit& u,Vec3 center,float radius) c
     const auto m=mobility(u);
     const auto origin=repairExit(u);
     if(distanceXZ(center,origin)<=radius) return {origin};
-    const float start=std::atan2(origin.x-center.x,origin.z-center.z);
+    const float start=titan::syncmath::atan2(origin.x-center.x,origin.z-center.z);
     for(const float r:{radius-2,radius-5,radius-.25f}) {
         for(int i=0;i<32;++i) {
             const float a=start+titan::kPi<float>*((i+1)/2)*(i%2?1.f:-1.f)/16;
-            const Vec3 point=center+Vec3{std::sin(a)*r,0,std::cos(a)*r};
+            const Vec3 point=center+Vec3{titan::syncmath::sin(a)*r,0,titan::syncmath::cos(a)*r};
             if(!passable(point,m)) continue;
             if(std::any_of(units.begin(),units.end(),[&](const Unit& other) {
                 return other.id!=u.id && (mobility(other)==Mobility::Air)==(m==Mobility::Air) &&
@@ -433,7 +436,8 @@ int refitCost(const Unit& u,Design target) {
         const int installed=arm?d.right:d.left, replacement=arm?target.right:target.left;
         if(installed!=replacement) amount+=replacement?25:10;
     }
-    if(d.roof!=target.roof) amount+=target.roof==2?100:target.roof==1?65:30;
+    if(d.roof!=target.roof && target.roof>=0 && target.roof<int(std::size(roofCost)))
+        amount+=target.roof?roofCost[target.roof]:30;
     return amount?amount+20:0;
 }
 namespace {
@@ -441,7 +445,7 @@ bool fieldBay(const Battle& b,const Unit& client,const Unit& truck,int requested
     if(b.settings.doctrine[client.team]!=Doctrine::Caravan || truck.role!=Role::RepairTruck ||
        truck.hp<=0 || truck.team!=client.team || !truck.path.empty() || truck.servicing ||
        truck.repairPad>=0 || truck.boarding>=0 || (requested>=0 && truck.id!=requested) ||
-       distanceXZ(client.pos,truck.pos)>18.f) return false;
+       distanceXZ(client.pos,truck.pos)>(client.refitPad==truck.id?21.f:18.f)) return false;
     return std::none_of(b.units.begin(),b.units.end(),[&](const Unit& other) {
         return other.id!=client.id && other.refitPad==truck.id;
     });

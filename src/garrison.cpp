@@ -8,14 +8,14 @@ namespace tc {
 namespace {
 constexpr float doorReach=7.6f;
 constexpr float tau=2*titan::kPi<float>;
-float distance(Vec3 a,Vec3 b) { return std::hypot(a.x-b.x,a.z-b.z); }
+float distance(Vec3 a,Vec3 b) { return titan::syncmath::hypot(a.x-b.x,a.z-b.z); }
 Vec3 face(const titan::Cover& box,Vec3 p) {
     auto q=box.center;
     for(int k:{0,2}) q[k]+=std::clamp(p[k]-q[k],-box.half[k],box.half[k]);
     return q;
 }
 Vec3 perimeter(const titan::Cover& box,float angle,float gap) {
-    const Vec3 v{std::sin(angle),0,std::cos(angle)};
+    const Vec3 v{titan::syncmath::sin(angle),0,titan::syncmath::cos(angle)};
     return box.center+v/std::max(std::abs(v.x)/(box.half.x+gap),std::abs(v.z)/(box.half.z+gap));
 }
 bool plot(int id) { return id>=cityTargetBase && id-cityTargetBase<citySiteCount; }
@@ -76,7 +76,9 @@ bool Battle::enter(const std::vector<int>& ids,int id,int team) {
                 if(passable(p)) doors.push_back(p);
             }
             std::sort(doors.begin(),doors.end(),[&](Vec3 a,Vec3 b){
-                return distance(u.pos,a)<distance(u.pos,b);
+                const auto da=distance(u.pos,a),db=distance(u.pos,b);
+                if(da!=db) return da<db;
+                return a.x!=b.x?a.x<b.x:a.z<b.z;
             });
             for(auto p:doors) {
                 path=route(u.pos,p);
@@ -191,7 +193,7 @@ bool Battle::releaseCrew(int id,const titan::Cover& box,bool collapse) {
         crew.pop_back();
         u.pos=u.waypoint=dest;
         u.stalledAt=u.nextScan=ticks;
-        u.yaw=u.baseYaw=std::atan2(dest.x-box.center.x,box.center.z-dest.z);
+        u.yaw=u.baseYaw=titan::syncmath::atan2(dest.x-box.center.x,box.center.z-dest.z);
         u.target=u.focus=-1;
         u.hurt=collapse?1.f:0.f;
         if(collapse) u.hp=std::max(1.f,.85f*u.hp);
@@ -226,7 +228,7 @@ void Battle::defendShelters() {
                 if(d>=best) return;
                 p.y=fort ? fort->pos.y+(spec(fort->type).half.y*2.f-.35f)
                          : levels.podium+levels.rise*(.58f+u.id%std::min(3,levels.floors));
-                if(!clearFire(p,aim,id,other)) return;
+                if(u.role==Role::Grenadier ? !grenadePath(p,aim,id,other) : !clearFire(p,aim,id,other)) return;
                 best=d;
                 muzzle=p;
                 hit=aim;

@@ -35,9 +35,34 @@ void movementClasses() {
     }
 }
 
+void obstacleQueries(const Battle& b) {
+    auto reference=b;
+    BattleFixture::allObstacles(reference);
+    const auto compare=[&](Vec3 a,Vec3 z) {
+        check(b.visible(a,z)==reference.visible(a,z),"shot missed a blocker across bins");
+        check(b.sheltered(a)==reference.sheltered(a),"weather missed a roof");
+    };
+    for(int i=0;i<38;++i) {
+        const float x=-600.f+32*i;
+        // Exact cell boundaries, zero-length rays, corner ties and edges.
+        for(float offset:{-.001f,0.f,.001f}) {
+            const Vec3 from{x+offset,8,x};
+            compare(from,from);
+            compare(from,{-x,4,-x+offset});
+            compare(from,{x+offset,5,-x});
+            compare({x,10,-x},{-x,3,x});
+        }
+    }
+    for(const auto& site:b.buildings) {
+        check(b.sheltered(site.pos),"weather inside a building");
+        compare(site.pos+Vec3{0,1,0},site.pos+Vec3{180,8,-90});
+    }
+}
+
 void cliffRoutes(Arena arena) {
     Battle b;
     b.reset(arena);
+    obstacleQueries(b);
     const auto& ridges=titan::cliffsFor(arena);
     check(!ridges.empty(),"missing terrain barriers");
     bool detour=false;

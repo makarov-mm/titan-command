@@ -93,6 +93,31 @@ void channels() {
     check(m.title.fade==0 && !m.mix(samples.data(),512),"match fades out menu loop");
 }
 
+void audioBlocks() {
+    // A block can start or end inside a crossfade. Splitting it anywhere
+    // must produce the same samples and leave the same playback cursor.
+    for(auto format:{sound::Playlist::FullRate,sound::Playlist::HalfRate}) {
+        sound::Playlist a(format);
+        a.fade=1;
+        a.tracks={{-32768,32767,5000,-5000,44,55,77,18,3,6,9,12},
+                  {800,900,-950,40,360,0,55,33,1,-1,22,44,77,80,10,20}};
+        auto b=a;
+        std::array<float,514> whole{},piece{};
+        a.mix(whole.data(),257,true,.65f);
+        for(int i=0;i<257;++i) b.mix(piece.data()+2*i,1,true,.65f);
+        check(whole==piece && a.frame==b.frame && a.index==b.index,"crossfade depends on buffer size");
+    }
+    Mixer m;
+    m.onTitle=true;
+    m.title.fade=1;
+    auto& track=m.title.tracks.emplace_back(2048);
+    for(int i=0;i<2048;++i) track[i]=int16_t(i*32-32768);
+    std::array<float,1024> out;
+    check(m.mix(out.data(),512),"limiter input");
+    for(int i=0;i<1024;++i)
+        check(std::abs(out[i]-(30000.f/32768.f)*std::tanh(track[i]/32768.f))<1.e-6f,"limiter changed level");
+}
+
 void missionMusic() {
     Mixer m;
     constexpr unsigned size=sound::rate;
@@ -396,6 +421,7 @@ void recovery() {
 int main(int argc,char** argv) {
     voiceLimit();
     channels();
+    audioBlocks();
     missionMusic();
     machineryAndEchoes();
     radio();

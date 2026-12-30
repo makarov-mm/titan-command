@@ -22,7 +22,7 @@ CliffPlan surveyCliffs(Arena arena) {
                 const float w=rng.range(8.5f,11.8f);
                 const float taper=(j==0 || (p+1==trace.end() && j==count))?.51f:1.f;
                 const float h=elevation[int(arena)]*rng.range(.71f,1.05f)*taper;
-                plan.sections.push_back(block(q.x,q.y,w,w,h+groundHeight(arena,{q.x,0,q.y})));
+                plan.sections.push_back(block(q.x,q.y,w,w,h));
             }
         }
         plan.ends.push_back(plan.sections.size());
@@ -218,13 +218,17 @@ CliffPlan surveyCliffs(Arena arena) {
     return plan;
 }
 
+// Lots need the horizontal footprints before terrain exists. Only the
+// finished collision boxes and visible ridges need ground elevations.
+CliffPlan elevateCliffs(Arena arena) {
+    auto plan=arenaData<surveyCliffs>(arena);
+    for(auto& c:plan.sections)
+        c.center.y=c.half.y=c.half.y+.5f*groundHeight(arena,c.center);
+    return plan;
+}
+
 const CliffPlan& cliffPlan(Arena arena) {
-    static const auto plans=[] {
-        std::array<CliffPlan,arenaCount> all;
-        for(int i=0;i<arenaCount;++i) all[i]=surveyCliffs(Arena(i));
-        return all;
-    }();
-    return plans[std::size_t(arena)];
+    return arenaData<elevateCliffs>(arena);
 }
 
 void escarpments(WorldData& w,Arena arena) {

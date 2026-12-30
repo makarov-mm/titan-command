@@ -55,6 +55,7 @@ struct Hud {
     void outline(Rect r,Ink ink,float width=1);
     void image(Rect r,Rect uv,Ink ink);
     void text(float x,float y,float size,std::string_view s,Ink ink=white,float align=0,bool bold=true,float tracking=0);
+    void outlinedText(float x,float y,float size,std::string_view value,Ink color,bool bold,float radius);
     float measure(float size,std::string_view s,bool bold=true,float tracking=0) const;
     static bool supports(std::string_view text);
     void radarFog(const RadarProjection& projection,const Battle& battle);

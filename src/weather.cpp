@@ -82,9 +82,9 @@ Weather weatherAt(Arena arena,int ticks,WeatherMode mode) {
     const float a=.119f*seconds+.82f*int(arena), b=.257f*seconds+1.35f;
     const float c=.098f*seconds+.5f*int(arena);
     const float strength=local.wind;
-    w.wind=Vec3{4.8f+2.42f*std::cos(a)+1.08f*std::cos(b),0,-1.45f+2.78f*std::cos(c)}*strength;
-    w.drift=Vec3{4.8f*seconds+(2.42f/.119f)*std::sin(a)+(1.08f/.257f)*std::sin(b),
-                 0,-1.45f*seconds+(2.78f/.098f)*std::sin(c)}*strength;
+    w.wind=Vec3{4.8f+2.42f*titan::syncmath::cos(a)+1.08f*titan::syncmath::cos(b),0,-1.45f+2.78f*titan::syncmath::cos(c)}*strength;
+    w.drift=Vec3{4.8f*seconds+(2.42f/.119f)*titan::syncmath::sin(a)+(1.08f/.257f)*titan::syncmath::sin(b),
+                 0,-1.45f*seconds+(2.78f/.098f)*titan::syncmath::sin(c)}*strength;
     return w;
 }
 } // namespace tc

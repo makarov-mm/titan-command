@@ -163,6 +163,9 @@ void workshop() {
     truck.pos=old;
     check(!b.refit(id,target,"Jackal",bay) && b.credits[0]==initial-price,"field refit paid once");
     check(b.canRefit(second,target,bay),"one client per truck");
+    b.units[0].pos=b.units[1].pos+Vec3{-19,0,0};
+    b.units[2].hp-=50;
+    b.units[1].repairId=second;
     step(b,20);
     check(b.find(id)->refitTicks==20,"refit progresses without a Repair pad");
     b.units[1].path.push_back(b.bases[1]);
@@ -170,6 +173,8 @@ void workshop() {
     check(b.find(id)->refitPad<0 && b.credits[0]==initial && b.find(id)->design!=target,
           "truck move aborts work, refunds cost and leaves existing weapons intact");
     b.stop({bay});
+    check(b.canRefit(id,target,bay),"starting a new field refit still requires 18 metres");
+    b.units[0].pos=b.units[1].pos+Vec3{-8,0,0};
     check(!b.refit(id,target,"Jackal"),"automatic field bay selection");
     step(b,9*tickRate-1);
     check(b.find(id)->design!=target,"field refit takes nine seconds");

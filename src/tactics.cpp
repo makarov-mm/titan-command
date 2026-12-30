@@ -7,7 +7,7 @@ namespace tc {
 namespace {
 constexpr float pursuitLimit=32.f;
 float distanceXZ(Vec3 a,Vec3 b) {
-    return std::hypot(a.x-b.x,a.z-b.z);
+    return titan::syncmath::hypot(a.x-b.x,a.z-b.z);
 }
 }
 
@@ -21,6 +21,7 @@ bool Battle::setStance(const std::vector<int>& ids,Stance value) {
         if((value==Stance::Hold || u.pursuing) && u.repairPad<0 && u.refitPad<0 &&
            u.boarding<0 && !u.recall) stop({u.id});
         u.stance=value;
+        if(value==Stance::Aggressive && !u.busy()) u.nextPath=ticks;
         u.nextScan=ticks;
         changed=true;
     }
@@ -31,18 +32,35 @@ void Battle::pursue(Unit& u,float reach) {
     // Look beyond weapon range only when no explicit job is in progress.
     if(u.busy() || u.patrolling || u.pursuing || !u.orders.empty() ||
        autoplay[u.team] || bomber(u)) return;
-    float best=reach+pursuitLimit;
+    if(ticks<u.nextPath) return;
+    std::vector<std::pair<float,int>> contacts;
     for(const auto& v:units) {
         if(allied(u.team,v.team) || (mobility(v)==Mobility::Air && !canAttackAir(u))) continue;
         const float distance=distanceXZ(u.pos,v.pos);
-        if(distance<=reach || distance>=best || !canSeeUnit(u.team,v)) continue;
-        best=distance;
-        u.focus=u.target=v.id;
+        if(distance<=reach || distance>=reach+pursuitLimit || !canSeeUnit(u.team,v)) continue;
+        contacts.emplace_back(distance,v.id);
     }
-    if(u.focus<0) return;
-    u.pursuing=true;
-    u.post=u.pos;
-    u.nextPath=ticks;
+    if(contacts.empty()) return;
+    std::sort(contacts.begin(),contacts.end());
+    // Try nearby alternatives before backing off. Ordinary in-range scans
+    // and explicit attack orders remain available during this cooldown.
+    const auto m=mobility(u);
+    for(size_t i=0;i<contacts.size() && i<3;++i) {
+        const auto& v=*find(contacts[i].second);
+        if(m!=Mobility::Air) {
+            const auto hit=centerOfUnit(v);
+            if(m==Mobility::Water || (m==Mobility::Land && titan::waterDepth(arena,hit)>0))
+                u.path=firingPosition(u,hit,v.id,reach);
+            else u.path=route(u.pos,slot(hit,{},m),m);
+            if(u.path.empty()) continue;
+        }
+        u.focus=u.target=v.id;
+        u.pursuing=true;
+        u.post=u.pos;
+        u.nextPath=m==Mobility::Air?ticks:ticks+24;
+        return;
+    }
+    u.nextPath=ticks+90;
 }
 
 void Battle::updateOrders(Unit& u) {
@@ -75,7 +93,8 @@ void Battle::updateOrders(Unit& u) {
     }
     if(!u.patrolling) return;
     std::swap(u.patrolStart,u.patrolEnd);
-    u.path=route(u.pos,u.patrolEnd,mobility(u));
+    const auto m=mobility(u);
+    u.path=route(u.pos,slot(u.patrolEnd,{},m),m);
     u.attackMove=true;
     if(u.path.empty()) u.patrolling=false;
 }

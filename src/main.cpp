@@ -110,9 +110,7 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         case WM_KILLFOCUS:
             mouse.release();
-            c->cancelDrag();
-            c->closeChat();
-            if(!c->networked && c->panel==Panel::None && c->playing() && !c->battle.autoplay[0]) c->panel=Panel::Pause;
+            c->loseFocus();
             return 0;
         case WM_CAPTURECHANGED: c->cancelDrag(); return 0;
         case WM_KEYDOWN:

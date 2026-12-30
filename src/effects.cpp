@@ -545,7 +545,8 @@ bool reveal(const Battle& battle,Effect& e) {
     if(!battle.canSee(0,e.to)) return false;
     if(battle.canSee(0,e.from)) return true;
     if(e.kind==Fx::Service) return false;
-    const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon || e.kind==Fx::Rocket;
+    const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon ||
+                     e.kind==Fx::Rocket || e.kind==Fx::Flame;
     if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
     if(!round) return true;
     for(int i=1;i<16;++i) {

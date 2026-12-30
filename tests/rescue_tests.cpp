@@ -161,7 +161,12 @@ void airlift() {
     b.step();
     const int craft=flight(b,id);
     require(craft>=0 && b.carrierReady(0)==0 && mobility(*b.find(craft))==Mobility::Air,"dispatch at thirty percent");
+    b.units[0].patrolling=true;
+    b.units[0].patrolStart=b.units[0].pos;
+    b.units[0].patrolEnd=b.units[0].pos+Vec3{10,0,0};
+    b.units[0].triage=true;
     until(b,25,[&]{return b.airlift(craft)!=nullptr;},"pickup");
+    require(!b.airlift(craft)->patrolling && !b.airlift(craft)->triage,"airlift cancels field orders");
     require(!b.find(id) && b.airlift(craft)->id==id && b.find(craft)->repairPad==pad &&
             b.airlift(craft)->passengers.front().id==infantry,"carried APC leaves combat, preserving crew");
     until(b,25,[&]{return b.find(id)!=nullptr;},"drop-off");

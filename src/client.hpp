@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 namespace tc {
+void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle);
 enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor, Connection, Network };
 enum class Tab { Base, Defense, Designs, Infantry, Vehicles, Naval, Air, Count };
 struct Client {
@@ -100,6 +101,9 @@ struct Client {
     std::deque<Trail> trails;
     std::unordered_map<int,TrailOrigin> trailOrigins;
     std::vector<int> selected;
+    // Scratch index for drawing. Keep the actual command order intact.
+    mutable std::vector<int> orderedSelection;
+    const std::vector<int>& selectionIndex() const;
     Formation formationMode{Formation::Box};
     static constexpr const char* formationName(Formation f) {
         return f==Formation::Line?"Line formation":f==Formation::Column?"Column formation":
@@ -196,6 +200,8 @@ struct Client {
     void release(int button,bool shift);
     void key(int key,bool ctrl,bool shift);
     void character(wchar_t ch);
+    int reportSeat{};
+    void loseFocus();
     void cancelDrag();
     const char* toolIssue(int id) const;
     void prepareSetup();

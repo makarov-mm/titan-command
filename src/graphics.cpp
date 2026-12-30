@@ -172,6 +172,8 @@ void savePng(const fs::path& path, UINT w, UINT h, BYTE* data) {
     WICPixelFormatGUID fmt=GUID_WICPixelFormat32bppBGRA;
     ok(frame->SetPixelFormat(&fmt));
     ensure(IsEqualGUID(fmt,GUID_WICPixelFormat32bppBGRA),"The PNG encoder needs a different pixel format.");
+    // HUD blending leaves coverage in alpha. The screenshot is a final image.
+    for(size_t i=3;i<size_t(w)*h*4;i+=4) data[i]=255;
     ok(frame->WritePixels(h,w*4,w*h*4,data));
     ok(frame->Commit());
     ok(encoder->Commit());

@@ -40,7 +40,7 @@ Water channel(vec2 p,float d,int arena,float broadCloud) {
     float t=scene.eye.w;
     float detail=1.-smoothstep(.21,.88,footing);
     float grit=(noise(p*.61)+.26*noise(p*2.7)-.63)*detail;
-    float bank=d+(quay?0.:.87*grit);
+    float bank=d+(quay?0.0f:.87f*grit);
     if(bank<0.) {
         w.shore=true;
         if(quay) {
@@ -88,7 +88,7 @@ Water channel(vec2 p,float d,int arena,float broadCloud) {
         if(arena==10) {deep=vec3(.020,.054,.041); shallow=vec3(.162,.194,.081);}
         if(arena==11) {deep=vec3(.004,.062,.105); shallow=vec3(.059,.343,.285);}
         float depth=max(0.,bank+4.2*(broadCloud-.5)+2.2*grit);
-        w.shoal=exp(-depth*(arena==11?.047:.085));
+        w.shoal=exp(-depth*(arena==11?.047f:.085f));
         float crest=.49*swell.x+.39*cross_.x+.58*chop.x;
         w.body=mix(deep,shallow,w.shoal*w.shoal*.55+w.shoal*.45);
         w.body*=.70+.40*broad+.62*max(-.55,crest)+.10*broadCloud;

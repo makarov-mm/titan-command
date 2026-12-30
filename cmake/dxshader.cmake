@@ -1,6 +1,13 @@
 # Generate from raw bytecode to avoid FXC's disassembly and to use C++17
 # inline variables when both D3D backends are linked into a single binary.
 if(CMAKE_SCRIPT_MODE_FILE)
+    if(DEFINED listing)
+        # Inspect actual DXIL instead of requiring a particular DXC warning flag.
+        file(READ "${listing}" dxil)
+        if(dxil MATCHES "Double-precision floating point|[ \t]double[ ,>]")
+            message(FATAL_ERROR "${entry} unexpectedly requires FP64. Check floating-point literals.")
+        endif()
+    endif()
     file(READ "${cso}" bytes HEX)
     string(REGEX REPLACE "(..)" "0x\\1," bytes "${bytes}")
     string(REGEX REPLACE "(..............................)" "\\1\n" bytes "${bytes}")
@@ -54,11 +61,11 @@ if(TC_DXC)
         string(TOLOWER "${stage}" profile)
         set(header "${dx_dir}/tc_dxr${stage}.inc")
         set(cso "${dx_dir}/dxr${stage}.cso")
-        add_custom_command(OUTPUT "${header}" BYPRODUCTS "${cso}"
-            COMMAND "${TC_DXC}" -nologo -HV 2018 -O3 -Qstrip_debug -Qstrip_reflect
+        add_custom_command(OUTPUT "${header}" BYPRODUCTS "${cso}" "${cso}.asm"
+            COMMAND "${TC_DXC}" -Fc "${cso}.asm" -nologo -HV 2018 -O3 -Qstrip_debug -Qstrip_reflect
                 -T "${profile}_6_5" -E "scene${stage}" -DTC_DXR=1
                 -Fo "${cso}" "${shaders}/command.hlsl"
-            COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=dxr${stage}" -P "${CMAKE_CURRENT_LIST_FILE}"
+            COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=dxr${stage}" "-Dlisting=${cso}.asm" -P "${CMAKE_CURRENT_LIST_FILE}"
             DEPENDS "${shaders}/command.hlsl" ${dx_parts} "${CMAKE_CURRENT_LIST_FILE}"
             VERBATIM)
         target_sources(desktop PRIVATE "${header}")

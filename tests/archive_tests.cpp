@@ -377,7 +377,9 @@ void controls(int compact) {
     const auto resume=archive::encode(c.battle,c.charts.active);
     c.key(VK_F11,false,false);
     check(c.archive.playing && c.battle.ticks==10,"enter replay");
-    c.key(VK_SPACE,false,false);
+    c.loseFocus();
+    c.loseFocus();
+    check(c.archive.paused && c.playing() && c.panel==Panel::None,"focus loss uses the replay pause");
     c.tick();
     check(c.battle.ticks==10,"paused replay");
     c.key(VK_SPACE,false,false);

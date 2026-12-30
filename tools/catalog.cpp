@@ -387,14 +387,14 @@ struct Manual {
              {"Disrupts enemy vision within 94 m. Both side weapons remain available.",
               "Подавляет вражеский обзор в радиусе 94 м. Оба бортовых орудия продолжают стрелять."});
         part(Slot::Roof,{0,0,0,0,3},"Target designator",
-             {"Helps allied artillery lead moving targets and increases shell damage by 15%. The beam deals no damage.",
-              "Помогает союзной артиллерии брать упреждение и увеличивает урон снарядов на 15%. Сам луч урона не наносит."});
+             {"Helps allied artillery lead moving targets and increases shell damage by 15%. The beam deals no damage and can mark occupied enemy houses.",
+              "Помогает союзной артиллерии брать упреждение и увеличивает урон снарядов на 15%. Луч не наносит урона и может отмечать дома с вражеским гарнизоном."});
         part(Slot::Roof,{0,0,0,0,4},"Heavy mortar",
              {"Fires every four seconds for up to 324 damage within 18 m. Anchored Siege legs extend its reach to 135 m.",
               "Стреляет каждые четыре секунды. Взрыв наносит до 324 урона в радиусе 18 м. С закреплёнными осадными ногами бьёт на 135 м."});
         part(Slot::Roof,{0,0,0,0,5},"Recovery crane",
-             {"Deploy with R to repair allies within 36 m and collect scrap when a ground vehicle is destroyed within 44 m.",
-              "Нажмите R для развёртывания. Кран чинит союзников в радиусе 36 м и собирает обломки при гибели наземной техники в радиусе 44 м."});
+             {"Deploy with R to repair stationary allies within 36 m and collect scrap when a ground vehicle is destroyed within 44 m.",
+              "Нажмите R для развёртывания. Кран чинит неподвижных союзников в радиусе 36 м и собирает обломки при гибели наземной техники в радиусе 44 м."});
 
         section("ships","Decks & naval weapons",Kind::Part);
         part(Slot::Platform,{0,0,0,0,0,false,1},"Light deck",

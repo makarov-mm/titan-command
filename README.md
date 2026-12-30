@@ -12,11 +12,11 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 **Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
-**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 18. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
+**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 20. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
 
 **Pause and chat.** In a network battle, **Space**, **Esc** or the pause button stops play for everyone at the next shared turn. Only the player who paused can resume. Anyone can use **Leave match** or chat while waiting. Press **Enter** to type and again to send to everyone. **Esc** cancels the draft. [Multiplayer controls](docs/operations.md#shared-pause-and-chat)
 
-In network games, click once to place a wall segment and click farther along the same row or column to extend it. You can continue before the other players receive the first segment. Your selection follows evacuated infantry and deployed vehicles. Production counts and credits include orders awaiting confirmation.
+In network games, click once to place a wall segment and click farther along the same row or column to extend it. Inside construction range you can continue immediately. Beyond that radius, wait for the anchor segment to finish. Your selection follows evacuated infantry and deployed vehicles. Production counts and credits include orders awaiting confirmation. A locally rejected command must be issued again, even if the unit finishes reloading or more credits arrive.
 
 ![Eight human players in a night match on Polar Station](preview/Network.png)
 
@@ -24,7 +24,7 @@ In network games, click once to place a wall segment and click farther along the
 
 ![The Caravan at Polar Station during the second mission](preview/BlackIce.png)
 
-**Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. [Local saves and replays](docs/archive.md)
+**Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. Switching away pauses playback. Press **Space** to resume. [Local saves and replays](docs/archive.md)
 
 **Map editor.** Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose a commander and paint buildings or units directly on the terrain. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
 
@@ -299,6 +299,8 @@ Press **F4** to design a unit. The Workshop pauses a solo battle. A network game
 1. Select one Brawler, Flanker, Marksman, Artillery vehicle or custom ground combat unit. Open **F4**, keep its hull and drive, replace a weapon and save a new plan.
 2. Build and power a **Repair pad**. Ctrl + right-click it with the original vehicle selected, or click **Refit** on the **Designs** tab to let the vehicle find a pad.
 3. Pick a compatible plan. Fitting takes six seconds at the pad. The same vehicle keeps its damage and control groups. Replacing a single rotary gun with a laser costs 45 credits. **B** cancels the order and refunds the fee. If a required technology goes offline, the refit keeps its progress and yields the bay to repairs until the requirement returns.
+
+Refitting a faction roof costs the same as adding that module at the factory, plus 20 credits in labor per job. A Caravan truck reserves the bay for its current refit.
 
 [Choose a replacement kit](preview/Refit.png) · [Refit rules and pricing](docs/field-guide.md#refitting-weapons)
 

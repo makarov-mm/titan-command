@@ -11,7 +11,7 @@ float raySun(float3 p,float3 N,float visible) {
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
     query.TraceRayInline(casters,RAY_FLAG_NONE,255,ray);
     query.Proceed();
-    return lerp(visible,query.CommittedStatus()==COMMITTED_NOTHING?1.:0.,.70);
+    return lerp(visible,query.CommittedStatus()==COMMITTED_NOTHING?1.0f:0.0f,.70);
 }
 
 // Sample several stable, short directions. Nearby silhouettes darken the

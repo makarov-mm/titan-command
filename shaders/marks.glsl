@@ -1,3 +1,7 @@
+float polarAngle(vec2 p) {
+    if(p.y==0.) return sign(p.x)*1.57079633;
+    return ATAN2(p.x,p.y);
+}
 vec3 teamLight(float owner) {
     return owner<-.5?vec3(1.,.42,.045):scene.paint[int(clamp(owner,0.,7.))].lamp.rgb;
 }
@@ -25,17 +29,17 @@ void apron(vec2 off,float owner,inout vec3 base,inout vec3 glow) {
 // of spray from a hover drive, outside the range of wrapped hull headings.
 float wake(vec2 off,float heading) {
     bool hover=heading>6.;
-    float angle=heading-(hover?12.:0.);
+    float angle=heading-(hover?12.0f:0.0f);
     vec2 side=vec2(cos(angle),sin(angle));
     float x=abs(dot(off,side)), z=dot(off,vec2(-side.y,side.x));
     if(z< -5. || z>20. || x>11.) return 0.;
     float froth=noise(vec2(1.7*x,z*.56-scene.eye.w*3.1)+V2(noise(spot.xz*1.72)));
-    float v=x-(hover?3.9+.3*z:3.3+.39*z)-(1.+.04*z)*(froth-.5);
+    float v=x-(hover?3.9f+.3*z:3.3f+.39*z)-(1.+.04*z)*(froth-.5);
     float bow=(band(v,.29)+.46*band(v+.86,.15))*
               smoothstep(-5.,-1.,z)*(1.-smoothstep(3.,16.,z));
-    float prop=abs(x-(hover?3.23:1.55));
+    float prop=abs(x-(hover?3.23f:1.55f));
     float churn=(1.-smoothstep(.15,.55+.13*max(0.,z),prop))*
-                smoothstep(hover?-3.:3.,5.,z)*(1.-smoothstep(6.,20.,z));
+                smoothstep(hover?-3.0f:3.0f,5.,z)*(1.-smoothstep(6.,20.,z));
     return (bow+churn)*(.066+1.23*froth*froth);
 }
 struct Decal {
@@ -71,15 +75,15 @@ void markings(inout Decal s,vec2 p,bool wet) {
         vec2 off=p-v.xy;
         if(v.z== -85.) {
             bool tower=v.w>400.;
-            float reach=tower?55.:21.;
+            float reach=tower?55.0f:21.0f;
             float yaw=v.w-reach*10.;
             vec2 dir=vec2(sin(yaw),-cos(yaw));
             float axial=dot(off,dir);
             if(axial>0. && axial<reach) {
                 float across=abs(dot(off,vec2(dir.y,-dir.x)));
-                float width=(tower?2.5:1.75)+axial*(tower?.16:.23);
+                float width=(tower?2.5f:1.75f)+axial*(tower?.16f:.23f);
                 float fade=1.-smoothstep(.42*reach,reach,axial);
-                float start=tower?11.:2.6;
+                float start=tower?11.0f:2.6f;
                 fade*=smoothstep(start,start*1.6,axial);
                 float edge=1.-smoothstep(.25*width,width,across);
                 s.pool+=(tower?vec3(1.10,1.48,1.78):vec3(1.82,1.58,1.07))*(fade*edge);
@@ -143,7 +147,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
                 float rocks=noise(p*1.35);
                 float rough=noise(p*.52);
                 float d=r+.24*(rough-.5)+.14*(rocks-.5)+.07*(dust-.5);
-                float rays=noise(vec2(3.3*ATAN2(off.x,off.y)+v.x,1.7));
+                float rays=noise(vec2(3.3*polarAngle(off)+v.x,1.7));
                 float halo=1.-smoothstep(.50,1.02+.55*rays,d);
                 float pit=1.-smoothstep(.30,.74,d);
                 float lip=1.-smoothstep(.02,.24,abs(d-.78));
@@ -170,7 +174,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
             if(abs(along)>size*.5+.52 || abs(side)>4.4) continue;
             float aa=max(.095,px*.62);
             if(bins.x>3.5) {
-                float lane=abs(side-(bins.x<4.5?-2.625:2.625));
+                float lane=abs(side-(bins.x<4.5?-2.625f:2.625f));
                 float ends=1.-smoothstep(size*.5-.09,size*.5+.29,abs(along));
                 float tread=ends*(1.-smoothstep(.70-aa,.76+aa,lane));
                 float block=.69+.31*cos(6.6*along+lane*3.1);
@@ -181,8 +185,8 @@ void markings(inout Decal s,vec2 p,bool wet) {
             if(bins.x>1.5) {
                 // A step is one planted foot. Chamfer the toe and leave a heel gap.
                 bool boot=bins.x>2.5;
-                vec2 q=abs(vec2(side,along))-vec2(boot?.28:.89,.5*size);
-                float bevel=boot?.11:.32;
+                vec2 q=abs(vec2(side,along))-vec2(boot?.28f:.89f,.5*size);
+                float bevel=boot?.11f:.32f;
                 float sole=max(max(q.x,q.y),.707*(q.x+q.y+bevel));
                 stamp=1.-smoothstep(-aa,aa,sole);
                 float gap=abs(along+.19*size);
@@ -191,12 +195,12 @@ void markings(inout Decal s,vec2 p,bool wet) {
             } else {
                 // The two parallel ruts follow the tire or crawler contact patches.
                 bool tread=bins.x>.5;
-                float lane=abs(side)-(tread?2.625:3.23);
-                float width=tread?.86:.61;
+                float lane=abs(side)-(tread?2.625f:3.23f);
+                float width=tread?.86f:.61f;
                 float ends=1.-smoothstep(size*.5-.09,size*.5+.29,abs(along));
                 stamp=ends*(1.-smoothstep(width-aa,width+aa,abs(lane)));
-                float cleat=cos(along*(tread?6.6:8.7)+abs(lane)*3.1);
-                stamp*=tread?.81+.19*cleat:.79+.13*cleat+.08*cos(lane*13.);
+                float cleat=cos(along*(tread?6.6f:8.7f)+abs(lane)*3.1);
+                stamp*=tread?.81f+.19*cleat:.79f+.13*cleat+.08*cos(lane*13.);
                 // Compressed ruts catch light on the far shoulder.
                 float bank=smoothstep(.4*width,width,abs(lane))*(1.-smoothstep(width,width+.25+aa,abs(lane)));
                 rut+=vec2(fwd.y,-fwd.x)*(sign(side)*sign(lane)*bank*ends*bins.y/31.);
@@ -208,7 +212,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
             // Zero-radius marks carry a wake heading, apron or lamplight.
             if(v.w>=100.) {
                 bool cool=v.w>=200.;
-                float radius=v.w-(cool?200.:100.);
+                float radius=v.w-(cool?200.0f:100.0f);
                 float lamp=max(0.,1.-length(off)/radius);
                 s.pool+=(cool?vec3(.55,.92,1.30):vec3(1.45,.86,.34))*(1.15*lamp*lamp);
             } else if(v.w>=20.) apron(off,v.w-20.,s.albedo,s.glow);
@@ -234,7 +238,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
         }
         s.ao*=1.-.62*exp(-2.*dot(off,off)/(v.z*v.z));
         if(v.w>0.) {
-            float a=ATAN2(off.x,off.y);
+            float a=polarAngle(off);
             float rim=d-v.z;
             s.glow+=teamLight(v.w-1.)*(.16*exp(-2.*abs(rim))+2.1*band(rim,.07+.35*px)
                 +1.2*band(rim-.52,.095)*step(.89,cos(4.*a)));

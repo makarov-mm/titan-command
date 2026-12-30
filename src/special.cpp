@@ -8,7 +8,7 @@ namespace {
 bool chosen(const std::vector<int>& ids,const Unit& u) {
     return !u.team && u.hp>0 && std::find(ids.begin(),ids.end(),u.id)!=ids.end();
 }
-float gap(Vec3 a,Vec3 b) {return std::hypot(a.x-b.x,a.z-b.z);}
+float gap(Vec3 a,Vec3 b) {return titan::syncmath::hypot(a.x-b.x,a.z-b.z);}
 float rampReach(Role role) {
     // Ships stop offshore. The ramp must span the navigation clearance
     // on both sides of the waterline in addition to the hull radius.
@@ -34,7 +34,7 @@ std::vector<Vec3> Battle::boardingRoute(const Unit& soldier,const Unit& transpor
     // Try the remaining sides before reporting an inaccessible transport.
     for(int i=0;i<16;++i) {
         const float a=2*titan::kPi<float>*i/16;
-        const Vec3 point=transport.pos+Vec3{std::sin(a),0,std::cos(a)}*(limit-1);
+        const Vec3 point=transport.pos+Vec3{titan::syncmath::sin(a),0,titan::syncmath::cos(a)}*(limit-1);
         if(!rampClear(*this,transport,point)) continue;
         path=route(soldier.pos,point);
         if(!path.empty()) return path;
@@ -108,7 +108,9 @@ void Battle::updateBoarding() {
     if(changed) std::erase_if(units,[](const Unit& u){return u.hp<=0;});
 }
 
-bool Battle::unload(const std::vector<int>& ids) {
+bool Battle::unload(const std::vector<int>& ids) { return unloadFor(0,ids); }
+
+bool Battle::unloadFor(int owner,const std::vector<int>& ids) {
     if(winner>=0) return false;
     std::vector<Unit> landed;
     auto freeSpot=[&](Vec3 point) {
@@ -119,7 +121,8 @@ bool Battle::unload(const std::vector<int>& ids) {
                std::none_of(landed.begin(),landed.end(),occupied);
     };
     for(auto& ship:units) {
-        if(!transportCapacity(ship.role) || ship.onPad || ship.passengers.empty() || !chosen(ids,ship)) continue;
+        if(!transportCapacity(ship.role) || ship.onPad || ship.passengers.empty() || ship.team!=owner ||
+           ship.hp<=0 || std::find(ids.begin(),ids.end(),ship.id)==ids.end()) continue;
         const auto before=landed.size();
         // Fill short rings from the rear hatch. A blocked or offshore
         // landing never discards troops who could not find a legal slot.
@@ -130,7 +133,7 @@ bool Battle::unload(const std::vector<int>& ids) {
             const float stride=2*titan::kPi<float>/count;
             for(int i=0;i<count && !ship.passengers.empty();++i) {
                 const float a=ship.baseYaw+stride*((i+1)/2)*(i%2?1.f:-1.f);
-                const auto p=onGround(arena,ship.pos+Vec3{-std::sin(a),0,std::cos(a)}*std::min(r,end));
+                const auto p=onGround(arena,ship.pos+Vec3{-titan::syncmath::sin(a),0,titan::syncmath::cos(a)}*std::min(r,end));
                 if(!rampClear(*this,ship,p) || !freeSpot(p)) continue;
                 auto& u=landed.emplace_back(std::move(ship.passengers.back()));
                 ship.passengers.pop_back();
@@ -141,7 +144,13 @@ bool Battle::unload(const std::vector<int>& ids) {
             }
         }
         if(landed.size()>before) {
-            stop({ship.id});
+            if(!owner) stop({ship.id});
+            else {
+                ship.clearOrders();
+                ship.path.clear();
+                ship.focus=ship.target=ship.lane=-1;
+                ship.attackMove=false;
+            }
             for(auto& u:units) if(u.boarding==ship.id) {
                 u.boarding=-1;
                 u.path.clear();
@@ -226,14 +235,15 @@ bool Battle::updateSiege(Unit& u) {
     if(autoplay[u.team] && workshop && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
         u.deploying=std::any_of(units.begin(),units.end(),[&](const Unit& other){
             return other.id!=u.id && other.team==u.team && other.hp>0 && other.hp<other.maxHp &&
-                   !infantry(other.role) && mobility(other)==Mobility::Land && gap(u.pos,other.pos)<=36.f;
+                   !infantry(other.role) && !other.onPad && other.path.empty() &&
+                   mobility(other)==Mobility::Land && gap(u.pos,other.pos)<=36.f;
         });
         if(u.deploying) u.path.clear();
     }
     // Computer-controlled siege crews extend their outriggers against
     // distant contacts and retract them when rushed or out of targets.
-    if(autoplay[u.team] && u.role==Role::Surveyor && u.repairPad<0 && u.refitPad<0 && u.path.empty())
-        u.deploying=true;
+    if(autoplay[u.team] && u.role==Role::Surveyor && u.repairPad<0 && u.refitPad<0 && u.path.empty() &&
+       !u.deploying) positionSurveyor(u);
     if(autoplay[u.team] && !workshop && u.role!=Role::Surveyor && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
         bool near=false,far=false;
         const float reach=(walker?u.range+32.f:u.role==Role::AtlasLauncher?atlasRange:siegeRange)+sensorBonus(u.team);

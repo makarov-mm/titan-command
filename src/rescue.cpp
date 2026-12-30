@@ -8,7 +8,7 @@ constexpr float dt=1.f/tickRate;
 constexpr int replacementDelay=30*tickRate;
 constexpr float approachRadius=20.f;
 constexpr float deck=1.24f;
-float distanceXZ(Vec3 a,Vec3 b) { return std::hypot(a.x-b.x,a.z-b.z); }
+float distanceXZ(Vec3 a,Vec3 b) { return titan::syncmath::hypot(a.x-b.x,a.z-b.z); }
 bool ground(const Unit& u) {
     return mobility(u)==Mobility::Land || mobility(u)==Mobility::Hover;
 }
@@ -34,8 +34,8 @@ bool transit(Unit& u,Vec3 dest,float speed) {
     const Vec3 move=span<=speed*dt?delta:delta*(speed*dt/span);
     u.velocity=move*tickRate;
     u.pos+=move;
-    if(std::hypot(move.x,move.z)>.002f) {
-        const float target=std::atan2(move.x,-move.z);
+    if(titan::syncmath::hypot(move.x,move.z)>.002f) {
+        const float target=titan::syncmath::atan2(move.x,-move.z);
         u.baseYaw+=std::clamp(titan::wrapAngle(target-u.baseYaw),-6.f*dt,6.f*dt);
         u.yaw=u.baseYaw;
         u.phase+=length(move)*.65f;
@@ -87,7 +87,7 @@ Vec3 Battle::parking(const Unit& u,Vec3 center) const {
     bool found=false;
     for(float radius:{15.f,18.f,20.f}) for(int i=0;i<32;++i) {
         const float a=2*titan::kPi<float>*i/32;
-        Vec3 p=center+Vec3{std::sin(a)*radius,0,std::cos(a)*radius};
+        Vec3 p=center+Vec3{titan::syncmath::sin(a)*radius,0,titan::syncmath::cos(a)*radius};
         if(!passable(p,m)) continue;
         p=onGround(arena,p);
         if(!found) {fallback=p; found=true;}
@@ -216,6 +216,8 @@ void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
             c.passengers.push_back(std::move(patient));
             patient.hp=0; // Defer removal until all units have been processed.
             auto& load=c.passengers.front();
+            load.clearOrders();
+            load.triage=false;
             load.velocity={};
             load.path.clear();
             load.attackMove=load.servicing=load.deploying=false;
@@ -306,7 +308,7 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
         const float a=2.4f*waiting;
         const float r=13.f+3.f*std::sqrt(float(waiting));
         const float edge=sectorLimit(settings.compact)-6;
-        auto p=center+Vec3{std::sin(a)*r,0,std::cos(a)*r};
+        auto p=center+Vec3{titan::syncmath::sin(a)*r,0,titan::syncmath::cos(a)*r};
         p.x=std::clamp(p.x,-edge,edge);
         p.z=std::clamp(p.z,-edge,edge);
         fly(c,p,27.f);

@@ -3,6 +3,7 @@
 
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
+#include <Accelerate/Accelerate.h>
 #include <chrono>
 #else
 #ifndef NOMINMAX
@@ -468,24 +469,37 @@ bool Playlist::mix(float* stereo,unsigned frames,bool playing,float gain) {
         const float first=pcm[at];
         return (pos&1) && at+2<pcm.size() ? .5f*(first+pcm[at+2]) : first;
     };
-    for(unsigned i=0;i<frames;++i) {
-        fade=std::clamp(fade+step,0.f,1.f);
-        if(!fade) break;
+    for(unsigned i=0;i<frames;) {
         const auto next=(index+1)%tracks.size();
         const auto& a=tracks[index];
         const auto& b=tracks[next];
         const unsigned duration=unsigned(a.size())/stride;
         const unsigned overlap=std::min({rate*3,duration/4,unsigned(b.size())/stride/4});
-        const unsigned remaining=duration-frame;
-        const unsigned blend=remaining<overlap?overlap-remaining:0;
-        const float t=blend?float(blend)/overlap:0;
-        const float in=std::sqrt(t),out=std::sqrt(1-t);
-        for(unsigned ch=0;ch<2;++ch) {
-            float s=out*read(a,frame,ch);
-            if(blend) s+=in*read(b,blend,ch);
-            stereo[2*i+ch]+=s*(fade*gain/32768.f);
+        const unsigned start=duration-overlap;
+        const unsigned end=std::min(duration,frame+(frames-i));
+        // A normal block never enters the equal-power crossfade.
+        while(frame<std::min(start,end)) {
+            fade=std::clamp(fade+step,0.f,1.f);
+            if(!fade) return true;
+            const float scale=fade*gain/32768.f;
+            for(unsigned ch=0;ch<2;++ch) stereo[2*i+ch]+=read(a,frame,ch)*scale;
+            ++frame;
+            ++i;
         }
-        if(++frame==duration) {
+        while(frame<end) {
+            fade=std::clamp(fade+step,0.f,1.f);
+            if(!fade) return true;
+            const unsigned blend=frame-start;
+            const float t=float(blend)/overlap;
+            const float in=std::sqrt(t),out=std::sqrt(1-t);
+            for(unsigned ch=0;ch<2;++ch) {
+                const float s=out*read(a,frame,ch)+in*read(b,blend,ch);
+                stereo[2*i+ch]+=s*(fade*gain/32768.f);
+            }
+            ++frame;
+            ++i;
+        }
+        if(frame==duration) {
             index=next;
             frame=overlap;
         }
@@ -510,8 +524,16 @@ bool Mixer::mix(float* stereo,unsigned frames) {
     if(title.mix(stereo,frames,onTitle,musicGain)) active=true;
     if(playlist.mix(stereo,frames,!onTitle,.65f*musicGain)) active=true;
     if(mixRadio(stereo,frames)) active=true;
-    if (active)
-        for (unsigned i=0;i<2*frames;++i) stereo[i]=(30000.f/32768.f)*std::tanh(stereo[i]);
+    if(active && frames) {
+        constexpr float ceiling=30000.f/32768.f;
+#ifdef __APPLE__
+        const int n=int(2*frames);
+        vvtanhf(stereo,stereo,&n);
+        for(unsigned i=0;i<2*frames;++i) stereo[i]*=ceiling;
+#else
+        for(unsigned i=0;i<2*frames;++i) stereo[i]=ceiling*std::tanh(stereo[i]);
+#endif
+    }
     return active;
 }
 
@@ -551,19 +573,18 @@ struct Audio::Impl {
     }
     static void fill(void* context,AudioQueueRef output,AudioQueueBufferRef buffer) {
         auto& self=*static_cast<Impl*>(context);
-        {
-            std::lock_guard lock(self.mutex);
-            const bool active=self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
-            self.quiet=active?0:self.quiet+1;
-            if(self.quiet>sound::rate/frames && self.idle<buffers) {
-                self.parked[self.idle++]=buffer;
-                return;
-            }
+        // The game thread can wake parked buffers alongside the callback.
+        // Submit under the same lock so audio reaches the queue in mix order.
+        std::lock_guard lock(self.mutex);
+        const bool active=self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
+        self.quiet=active?0:self.quiet+1;
+        if(self.quiet>sound::rate/frames && self.idle<buffers) {
+            self.parked[self.idle++]=buffer;
+            return;
         }
         buffer->mAudioDataByteSize=frames*8;
         if(AudioQueueEnqueueBuffer(output,buffer,0,nullptr)) {
             // The output device went away. The next cue opens a new queue.
-            std::lock_guard lock(self.mutex);
             self.lost=true;
             self.mixer.disconnect(sound::nowMs());
         }

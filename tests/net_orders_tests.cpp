@@ -1,4 +1,5 @@
 #include "net_orders.hpp"
+#include "developed.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -52,9 +53,10 @@ void replay() {
     const int old=12345;
     orders.move({actor},peer->units.front().pos,true,Formation::Wedge,March::Patrol);
     orders.stop({actor});
+    const auto accepted=stream;
     orders.repair({actor},old);
-    orders.attack({actor},streetTargetBase,true);
-    orders.harvest({actor},local.fields.front().pos);
+    orders.attack({old},streetTargetBase,true);
+    orders.harvest({old},local.fields.front().pos);
     orders.enter({old},old);
     check(!orders.evacuate(old),"evacuated a missing site");
     orders.embark({actor},old);
@@ -73,13 +75,7 @@ void replay() {
     orders.toggleRepair(old);
     orders.setRally(old,p);
     orders.clearRally(old);
-    unsigned count=0;
-    for(std::size_t i=0;i<stream.size();++count) {
-        unsigned n=0;
-        for(int j=0;j<4;++j) n|=unsigned(stream.at(i+1+j))<<(j*8);
-        i+=5+n;
-    }
-    check(count==20 && NetOrders::apply(*peer,stream),"incomplete tag coverage");
+    check(stream==accepted && NetOrders::apply(*peer,stream),"refused actions changed the prefix");
     check(NetOrders::apply(*peer,{}),"idle frame");
 
     // An engineer captures the factory after its power switch was queued.
@@ -167,6 +163,34 @@ void factionOrders() {
         }
     }
 }
+void lateOrders() {
+    Battle b;
+    developed(b);
+    b.autoplay={};
+    b.settings.doctrine[0]=Doctrine::Caravan;
+    auto& truck=b.units[1];
+    truck.role=Role::RepairTruck;
+    truck.range=0;
+    b.units[0].pos=truck.pos+Vec3{-8,0,0};
+    const int id=b.units[0].id, bay=truck.id;
+    b.units[2].role=Role::Minelayer;
+    b.units[2].ready[0]=b.ticks+1;
+    const int miner=b.units[2].id;
+    b.credits[0]=0;
+    Bytes stream;
+    NetOrders orders(b,&stream);
+    const Design d{2,1,1,0,0};
+    check(orders.refit(id,d,"Jackal",bay) && orders.layMines({miner}) && stream.empty(),
+          "a refused order remained queued");
+    b.step();
+    b.credits[0]=100;
+    check(NetOrders::apply(b,stream) && b.credits[0]==100 && b.find(id)->refitPad<0 &&
+          b.mines.empty(),"rejected orders ran after income and reload");
+    auto peer=std::make_unique<Battle>(b);
+    check(!orders.refit(id,d,"Jackal",bay) && !orders.layMines({miner}) &&
+          NetOrders::apply(*peer,stream) && peer->credits[0]==55 &&
+          peer->find(id)->refitPad==bay && peer->mines.size()==1,"explicit retry did not execute");
+}
 void malformed() {
     Battle local;
     local.reset(Arena::Pier);
@@ -200,9 +224,11 @@ void malformed() {
     reject(bad,"invalid stance");
     Bytes stream;
     NetOrders orders(local,&stream);
-    orders.togglePower(local.buildings.front().id);
+    check(!orders.toggleRepair(local.buildings.front().id) && stream.empty(),"full HQ repair refused");
+    local.buildings.front().hp-=10;
+    check(orders.toggleRepair(local.buildings.front().id),"repair payload");
     word(stream,5,local.buildings.back().id);
-    check(NetOrders::apply(*peer,stream) && !peer->buildings.back().disabled,"foreign building received order");
+    check(NetOrders::apply(*peer,stream) && !peer->buildings.back().repairing,"foreign building received order");
     stream.clear();
     orders.move({actor},local.units.front().pos);
     bad=stream; word(bad,13,0x7fc00000);
@@ -244,5 +270,6 @@ void malformed() {
 int main() {
     replay();
     factionOrders();
+    lateOrders();
     malformed();
 }

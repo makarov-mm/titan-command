@@ -17,7 +17,7 @@ Step stride(int index, float phase, Vec3 dir, float distancePerCycle, float gait
     const float t = wrap(phase / tau + index * .5f, 1.f);
     const float swing = saturate(2 * t - 1);
     const float plant = .25f - t + smoothstep(0.f, 1.f, swing);
-    const float lift = sq(std::sin(kPi<float> * swing)) * gait;
+    const float lift = sq(titan::syncmath::sin(kPi<float> * swing)) * gait;
     const float side = smoothstep(.34f, .95f, std::abs(dir.x));
     float dx = dir.x * plant * distancePerCycle;
     if (s * dx < 0.f) dx = s * std::max(-.47f, dx * s);
@@ -25,7 +25,7 @@ Step stride(int index, float phase, Vec3 dir, float distancePerCycle, float gait
     const float width = Spread + (heavy ? .38f : 0.f);
     Vec3 p{width * s + dx + .15f * lift * s, (heavy ? .78f : 1.09f) * lift,
            dir.z * plant * distancePerCycle + lead - .26f};
-    const float a = lift * std::cos(kPi<float> * swing) * dir.z * .37f;
+    const float a = lift * titan::syncmath::cos(kPi<float> * swing) * dir.z * .37f;
     p.y += 1.45f * std::abs(a);
     return {lerp(p, {(width + .64f) * s, 0, .66f}, crouch), a * (1.f - crouch)};
 }
@@ -122,12 +122,12 @@ void locomotion(RigPose& pose, int model, const RigInput& v) {
     const float twist = -1.02f * direction.x * smoothstep(-.70f, .12f, -direction.z) * gait;
     const Vec3 groundDir = transformVector(ry(-twist), direction) * gait;
     const Mat4 basis = T(v.pos) * ry(twist - v.yaw);
-    const float weight = std::sin(v.phase) * gait, swing = std::cos(v.phase) * gait;
-    const float bounce = -std::sin(2 * v.phase + .94f) * gait;
+    const float weight = titan::syncmath::sin(v.phase) * gait, swing = titan::syncmath::cos(v.phase) * gait;
+    const float bounce = -titan::syncmath::sin(2 * v.phase + .94f) * gait;
     const float hit = saturate(v.hurt) * active;
-    const float breathe = std::sin(v.time * 2.3f + float(model)) * active;
+    const float breathe = titan::syncmath::sin(v.time * 2.3f + float(model)) * active;
     const float drop = smoothstep(11.f, 21.f, speed) * active;
-    const float jolt = std::sin(18.f*(v.death-.9f))*smoothstep(.83f,.97f,v.death)*(1.f-smoothstep(.97f,1.38f,v.death));
+    const float jolt = titan::syncmath::sin(18.f*(v.death-.9f))*smoothstep(.83f,.97f,v.death)*(1.f-smoothstep(.97f,1.38f,v.death));
     const float ride = (heavy ? 5.86f : 6.17f) + .035f*breathe + (heavy ? .108f : .145f)*bounce;
     Vec3 pivot{-.22f * weight, ride - .14f*gait - .27f*drop - .18f*hit - .11f*v.heavyRecoil, 0.f};
     pivot.y = lerp(pivot.y, 3.11f + .14f * jolt, sink);

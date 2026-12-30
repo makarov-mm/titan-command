@@ -9,6 +9,7 @@
 //   * Vulkan depth lies in [0, 1] and is reversed: 1 is the near plane, 0 is infinity.
 #pragma once
 
+#include "core/sync_math.hpp"
 #include <algorithm>
 #include <stdexcept>
 #include <array>
@@ -275,6 +276,10 @@ struct QuatT {
     T x{}, y{}, z{}, w{T(1)};
 
     static QuatT axisAngle(const Vec3T<T>& axis, T angle) {
+        if constexpr(std::same_as<T,float>) {
+            const float s=syncmath::sin(angle*.5f);
+            return {axis.x*s,axis.y*s,axis.z*s,syncmath::cos(angle*.5f)};
+        }
         const T s = std::sin(angle / T(2));
         return {axis.x * s, axis.y * s, axis.z * s, std::cos(angle / T(2))};
     }

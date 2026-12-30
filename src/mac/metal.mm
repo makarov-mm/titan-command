@@ -372,6 +372,7 @@ struct Metal final:Backend {
         return encoder;
     }
     void objects(Encoder encoder,const Frame& f,const Uniforms& view,bool casters,bool prepass=false) {
+        if(f.draws.empty() || !vertices || !indices || !frames[slot].models) return;
         [encoder setVertexBuffer:vertices offset:0 atIndex:2];
         [encoder setVertexBytes:&view length:sizeof(view) atIndex:0];
         [encoder setVertexBuffer:frames[slot].models offset:0 atIndex:1];
@@ -547,6 +548,8 @@ struct Metal final:Backend {
                 mirrorDepth=target((w+1)/2,(h+1)/2,depthFormat);
             }
             e=pass(cmd,reflection,mirrorDepth,mirror);
+            [e setFragmentBytes:&view length:sizeof(view) atIndex:0];
+            [e setFragmentBuffer:grid offset:0 atIndex:3];
             if(!f.ground.empty()) objects(e,f,view,true);
             [e endEncoding];
         }

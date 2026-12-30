@@ -9,7 +9,7 @@ namespace {
 constexpr int buildTicks=8*tickRate;
 constexpr float workDistance=8.f;
 float wallDistance(Vec3 from,const titan::Cover& box) {
-    return std::hypot(std::max(0.f,std::abs(from.x-box.center.x)-box.half.x),
+    return titan::syncmath::hypot(std::max(0.f,std::abs(from.x-box.center.x)-box.half.x),
                       std::max(0.f,std::abs(from.z-box.center.z)-box.half.z));
 }
 int peer(const titan::Cover& box,int i) {
@@ -142,7 +142,7 @@ void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source,
         const auto& box=obstacles[i];
         float dist=wallDistance(point,box);
         if(dist>=radius) continue;
-        dist=std::hypot(dist,std::max(0.f,point.y-2*box.half.y));
+        dist=titan::syncmath::hypot(dist,std::max(0.f,point.y-2*box.half.y));
         if(dist<radius && clearFire(point,cityAim(i,point),origin,cityTargetBase+i))
             dealDamage(source,team,cityTargetBase+i,damage*(1-dist/radius));
     }
@@ -181,9 +181,9 @@ void Battle::updateCity() {
     for(auto& s:street) {
         if(s.incoming>0 && s.hp>0) {
             s.hp=std::max(0.f,s.hp-s.incoming);
-            if(!s.hp && canSee(0,s.prop.pos)) {
+            if(!s.hp) {
                 const auto p=s.prop.pos;
-                Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},0,0,1.9f};
+                Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},-1,0,1.9f};
                 blast.phase=1;
                 blast.extent=s.prop.kind==titan::StreetKind::Car?Vec3{4,2,4}:Vec3{2,2,2};
                 effects.push_back(blast);
@@ -207,9 +207,9 @@ void Battle::updateCity() {
                 ramp.open=false;
                 ramp.progress=0;
                 ramp.lastThreat=ticks;
-                if(cityVisible(0,j)) {
+                {
                     const auto p=onGround(arena,plots[j].center);
-                    Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},0,0,3.8f};
+                    Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},-1,0,3.8f};
                     blast.phase=3;
                     blast.extent={plots[j].half.x,2.f,plots[j].half.z};
                     effects.push_back(blast);
@@ -228,10 +228,11 @@ void Battle::updateCity() {
         const auto& plot=plots[i];
         const auto base=onGround(arena,plot.center);
         const float height=std::max(4.f,plot.half.y*2-base.y);
-        // Keep collateral damage audible and visible only inside allied sight.
-        if(cityVisible(0,i)) {
+        // Step in canonical seat order. Each client filters neutral debris
+        // and collapse audio after restoring its own view.
+        {
             const Vec3 origin=base+Vec3{0,height*(.76f-.19f*stage),0};
-            Effect blast{Fx::Explosion,base,origin,0,0,stage==3?4.2f:3.f};
+            Effect blast{Fx::Explosion,base,origin,-1,0,stage==3?4.2f:3.f};
             blast.phase=float(stage);
             blast.extent=plot.half;
             effects.push_back(blast);
