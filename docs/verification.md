@@ -2,6 +2,37 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Starting positions on macOS · protocol 18
+
+We compared the default duel starts on all 14 stock maps with the protocol 17 sample below. Each row uses the same 54 Hard AI scenarios before and after the change. Every cell counts southern wins / northern wins / games still running after 45 minutes. The 24 mirrors use each faction and tactic with both assignments of player numbers. The other 30 games exchange the opposing factions and tactics between starts. We used some of the mirror games to choose layouts. These deterministic results describe this schedule. Human games may play out differently.
+
+We replayed all 54 scenarios for each edited layout. The unchanged rows for Polar Station, Jungle Ruins, Wind Cape and Industrial Wasteland retain the previous results.
+
+| Map | Previous total | Updated mirrors | Updated different factions | Updated total | Paired check (24) |
+|---|---:|---:|---:|---:|---:|
+| Pier 07 | 41 / 13 / 0 | 14 / 10 / 0 | 15 / 15 / 0 | 29 / 25 / 0 | 15 / 9 / 0 |
+| Red Canyon | 36 / 18 / 0 | 11 / 13 / 0 | 13 / 17 / 0 | 24 / 30 / 0 | 18 / 6 / 0 |
+| Polar Station | 30 / 24 / 0 | 15 / 9 / 0 | 15 / 15 / 0 | 30 / 24 / 0 | 15 / 9 / 0 |
+| Jungle Ruins | 28 / 26 / 0 | 12 / 12 / 0 | 16 / 14 / 0 | 28 / 26 / 0 | 16 / 8 / 0 |
+| Wind Cape | 27 / 26 / 1 | 12 / 12 / 0 | 15 / 14 / 1 | 27 / 26 / 1 | 8 / 16 / 0 |
+| Sahara | 22 / 32 / 0 | 14 / 10 / 0 | 15 / 15 / 0 | 29 / 25 / 0 | 13 / 11 / 0 |
+| Industrial Wasteland | 28 / 26 / 0 | 10 / 14 / 0 | 18 / 12 / 0 | 28 / 26 / 0 | 16 / 8 / 0 |
+| Autumn Frontier | 21 / 33 / 0 | 11 / 13 / 0 | 16 / 14 / 0 | 27 / 27 / 0 | 13 / 11 / 0 |
+| Flooded District | 33 / 21 / 0 | 11 / 13 / 0 | 14 / 15 / 1 | 25 / 28 / 1 | 11 / 13 / 0 |
+| Concrete Jungle | 21 / 33 / 0 | 15 / 9 / 0 | 12 / 18 / 0 | 27 / 27 / 0 | 9 / 15 / 0 |
+| Breadbasket | 35 / 19 / 0 | 11 / 13 / 0 | 18 / 12 / 0 | 29 / 25 / 0 | 9 / 15 / 0 |
+| Archipelago | 43 / 11 / 0 | 13 / 9 / 2 | 16 / 14 / 0 | 29 / 23 / 2 | 12 / 11 / 1 |
+| Knife Pass | 18 / 36 / 0 | 12 / 11 / 1 | 14 / 16 / 0 | 26 / 27 / 1 | 12 / 11 / 1 |
+| Fern Basin | 49 / 5 / 0 | 10 / 14 / 0 | 14 / 16 / 0 | 24 / 30 / 0 | 14 / 10 / 0 |
+
+The last column reports a separate check on all 14 maps. Each pair of factions played Balanced against Economy and Defense against Rush on both sides. Reversing player numbers while keeping each army on the same geographic start gave another 12 matches per map. The original numbering produced 93 / 73 / 2 and the reversed numbering produced 88 / 80 / 0. Twelve of these 336 runs repeated scenarios from the main table. Read the columns separately. Red Canyon still favored the south 18 / 6 in the paired check. Breadbasket went from 7 / 5 to 2 / 10 on reversing player numbers. The main table alone can hide a strong dependence on tactics or seat assignment.
+
+In Fern Basin the northwestern headquarters left no room for the opening refinery on its western side. Both default duel starts are now on the east bank. The two nearest ore seams sit inland. Both AIs completed shipyards in all 24 mirrors, up from 24 southern and zero northern shipyards. Mean cumulative income at two minutes changed from 3,053 / 1,575 to 3,020 / 2,894 credits. Four-player teams retain one inland and one coastal start each. In a separate series of 12 four-player mirrors the southern and northern teams went from 3 / 9 to 7 / 5 after the coastal changes and a shorter approach to the southwestern seam. The [skirmish suite](../tests/skirmish_tests.cpp) checks these openings and the former editor layout.
+
+On Knife Pass the southern refinery plot is clear and the land approaches to C measure 263 m and 262 m. The [vision suite](../tests/vision_tests.cpp) checks all five radar sectors on each full-size map. The new position of A on Flooded District puts the far edge of the central sector about 231 m from C. All four outer sectors on every full-size map extend beyond 240 m.
+
+All 81 macOS Release tests passed after updating the radar fixture. A replay of one standard mirror per map against the rebuilt simulation matched the winner and ending tick in all 14 cases. The packaged arm64 app presented Fern Basin in Metal and OpenGL on Apple M5. This run did not include Windows.
+
 ## Starting positions on macOS · protocol 17
 
 The previous Industrial Wasteland layout put drills A and D within 347 m and 460 m by land of the southern start. The corresponding northern routes were 709 m and 904 m. The [updated map](../assets/maps/industrial.tcmap) gives each bank one nearby drill. The three inland approach lengths now differ by at most 19 m. The [skirmish test](../tests/skirmish_tests.cpp) measures actual paths between the two starting tanks and a point 13 m from each mast, checks the rear ore hauls and exercises the previous coordinates as an authored map. Buildings, starting pads, unit rules and ore grades are unchanged.

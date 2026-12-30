@@ -101,7 +101,9 @@ void reconnaissance() {
     check(!b.explored(0,b.bases[1]) && b.lastSeen.size()==2*n*n,"new game discards old sight");
 }
 void sectorRadar() {
-    for(int map=0;map<titan::arenaCount;++map) {
+    // The central Voronoi cell can end before 240 m on Flooded District.
+    // Test its actual boundary and long-range coverage on every outer sector.
+    for(int map=0;map<titan::arenaCount;++map) for(int id=0;id<drillCount;++id) {
         Battle b;
         b.reset(Arena(map),preset(4,2));
         b.autoplay={};
@@ -109,7 +111,7 @@ void sectorRadar() {
         b.units.clear();
         // Keep only the simulation state needed to test capture and coverage.
         b.buildings.clear();
-        auto& rig=b.relays[2];
+        auto& rig=b.relays[id];
         b.units.push_back(scout(scoutId,0,rig.pos+Vec3{10,0,0}));
         rig.capturing=0;
         rig.progress=1.f-1.f/(5*tickRate);
@@ -131,7 +133,8 @@ void sectorRadar() {
                   "same-tick sector scan, boundary and allied sharing");
             if(inSector && dist(rig)>far) {far=dist(rig);remote=p;}
         }
-        check(far>240*240,"long range sector sight");
+        check(far>180*180,"sector extends beyond scout sight");
+        if(id!=2) check(far>240*240,"long range sector sight");
         b.units.clear();
         b.updateSight();
         check(b.canSee(1,remote),"garrison not required after capture");

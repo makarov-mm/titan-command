@@ -93,6 +93,66 @@ void industrialApproaches() {
     check(b.relays[1].pos.x==-62 && b.relays[3].pos.z==258,"retain authored drill positions");
 }
 
+void duelHauls() {
+    for(auto arena:{Arena::Pier,Arena::Breadbasket,Arena::Archipelago}) {
+        const auto map=stockMap(arena);
+        const auto shore=titan::coasts[int(arena)].side;
+        const auto bay=map.starts[4]+Vec3{-40*shore,0,13};
+        check(map.ore[0][5].x==bay.x && length(map.ore[0][5]-bay)<90,
+              "north rear seam within one short haul of the refinery");
+    }
+}
+
+void compactOpenings() {
+    for(int capacity:{2,4}) {
+        auto rules=preset(2);
+        rules.compact=capacity;
+        rules.difficulty.fill(Difficulty::Hard);
+        Battle b;
+        b.reset(compactArena(capacity),rules);
+        if(capacity==2) {
+            float approach[2]{};
+            for(int p=0;p<2;++p) {
+                const float dz=p?-1.f:1.f;
+                const auto from=b.bases[p]-Vec3{0,0,37*dz};
+                const auto target=b.relays[2].pos+Vec3{0,0,13*dz};
+                approach[p]=BattleFixture::routeLength(b,from,target);
+            }
+            check(approach[0]>0 && approach[1]>0 && std::abs(approach[0]-approach[1])<10,
+                  "comparable land routes to the middle of Knife Pass");
+        }
+        b.autoplay[0]=b.autoplay[1]=true;
+        run(b,30*tickRate);
+        for(int p=0;p<2;++p) {
+            check(b.stats[p].income>0,"both compact duel starts deliver ore");
+            check(site(b,p,Structure::Refinery).progress==1.f,"compact refinery open");
+        }
+        if(capacity==4) {
+            run(b,60*tickRate);
+            for(int p=0;p<2;++p)
+                check(site(b,p,Structure::Shipyard).progress==1.f,"both Fern Basin starts reach the shore");
+        }
+    }
+
+    auto map=stockMap(Arena::Jungle,4);
+    auto teams=preset(4,2);
+    teams.compact=4;
+    for(int p:{0,2})
+        check(map.starts[teams.startIndex(p)].x>0 && map.starts[teams.startIndex(p+1)].x<0,
+              "each Fern Basin team keeps a coastal and an inland yard");
+
+    // Reconstruct the old marker order and seam positions in a local chart.
+    std::swap(map.starts[4],map.starts[5]);
+    std::swap(map.ore[0][1],map.ore[0][3]);
+    std::swap(map.ore[0][5],map.ore[0][7]);
+    map.ore[0][0]={100,0,330};
+    map.ore[0][2]={-230,0,270};
+    map.ore[0][3]={180,0,-300};
+    check(map.valid(),"legacy Fern Basin coordinates");
+    map.starts[4]={-390,0,-310};
+    check(!map.valid(),"custom Fern Basin yard must still fit");
+}
+
 void startingPositions() {
     auto options=preset(4,2);
     options.positions[0]=1;
@@ -606,6 +666,8 @@ int main() {
     rules();
     startingPositions();
     industrialApproaches();
+    duelHauls();
+    compactOpenings();
     automaticDeployment();
     alliances();
     allBases();

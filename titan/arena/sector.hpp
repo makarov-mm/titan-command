@@ -79,6 +79,12 @@ inline std::array<Vec3,5> drillSites(Arena arena) {
         sites[3]={255,0,-40};
         sites[4]={450,0,-50};
     }
+    // Adjust contested approaches without moving the underlying district lots.
+    if(arena==Arena::Canyon) sites[2]={40,0,-30};
+    if(arena==Arena::Desert) sites[0]={-230,0,5};
+    if(arena==Arena::Flooded) sites[0]={-440,0,-100};
+    if(arena==Arena::Concrete) sites[0]={-370,0,0};
+    if(arena==Arena::Archipelago) sites[2]={70,0,-40};
     return sites;
 }
 
@@ -124,6 +130,11 @@ inline std::array<Vec3,24> mineralSites(Arena arena) {
     // Both refineries unload to the south. Line the northern rear seam
     // up with its bay so loaded trucks need not detour around the plant.
     if(arena==Arena::Industrial) sites[5]={-230,0,-530};
+    if(arena==Arena::Pier) sites[5]={200,0,-530};
+    if(arena==Arena::Breadbasket) sites[5]={-200,0,-530};
+    if(arena==Arena::Archipelago) sites[5]={100,0,-530};
+    // The southern yard in Autumn Frontier needs only a shorter lateral haul.
+    if(arena==Arena::Autumn) sites[4]={240,0,560};
     return sites;
 }
 

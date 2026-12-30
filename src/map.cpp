@@ -117,7 +117,10 @@ bool SectorMap::valid() const {
         const auto p=starts[i];
         if(!hasPad(i)) { if(p!=Vec3{}) return false; continue; }
         if(!inside(p) || !same(p,snapBuild(Structure::HQ,p))) return false;
-        if(!same(p,base.starts[i]) && !clear(p,39)) return false;
+        // Before protocol 18 the northwest Fern Basin yard was pad 4.
+        // Keep its authored clearing valid in saved editor maps.
+        const bool oldYard=compact==4 && i==4 && same(p,base.starts[5]);
+        if(!oldYard && !same(p,base.starts[i]) && !clear(p,39)) return false;
         for(int j=0;j<i;++j) if(hasPad(j) && length(p-starts[j])<120) return false;
         for(auto d:drills) if(length(p-d)<52) return false;
     }
@@ -134,6 +137,7 @@ bool SectorMap::valid() const {
         }
         if(!inside(p) || !same(p,snapBuild(Structure::Silo,p))) return false;
         if(same(p,base.ore[l][i])) continue; // Authored stock patches can straddle the shore.
+        if(compact==4 && i==1 && same(p,base.ore[0][3])) continue; // Old northwest seam.
         if(!clear(p,8)) return false;
         for(int j=0;j<deposits();++j) if(i!=j && length(p-ore[l][j])<40) return false;
         for(int j=0;j<maxPlayers;++j) if(hasPad(j) && length(starts[j]-p)<36) return false;

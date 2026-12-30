@@ -126,6 +126,10 @@ The camera stays at one height. Its vertical span is 208 m at the focus plane, s
 
 Click or drag on the minimap to move the camera. Right-click a point there to send selected units. The five letters above the map jump to individual drills. The coastal drill is **E** on eastern shores and **A** on western shores. A Gunboat can cover its ring from offshore.
 
+On **Knife Pass**, the southern base sits closer to the center of the canyon. Drill C is accessible by routes of similar length from both starts. The nearest ore on each side lies east of the southern base or west of the northern base.
+
+On **Fern Basin**, the default duel pits the two coastal bases against each other. Place the refinery west of headquarters and the factory east to extend your construction radius toward the shore. In a four-player match, the inland commanders can support their coastal allies at the central drills.
+
 On **Industrial Wasteland**, the southern force can approach drill A without crossing the canal. The northern force has a similar route to B. The three inland drills C, D and E have approaches of comparable length from the two coastal bases. In a default duel the northern rear ore field lines up with the refinery bay. Ore grades and field sizes are unchanged.
 
 Press **F5** to hide or restore the interface. Hiding it cancels pending placement, building tools and attack targeting. **M** mutes or restores game sound. In a crowded battle, command clicks, captures and match results take priority over weapon sounds.

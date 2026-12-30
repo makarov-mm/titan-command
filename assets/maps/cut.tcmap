@@ -1,15 +1,15 @@
 TCMAP 2 canyon
 name Knife Pass
 capacity 2
-start -210 210
+start -210 180
 start 210 -170
 drill -140 0
 drill 0 150
-drill 0 0
+drill -20 0
 drill 0 -150
 drill 100 0
-ore -120 180 0
-ore 120 -170 0
+ore -120 190 0
+ore 120 -160 0
 ore -190 100 0
 ore 210 -50 0
 ore -220 -160 0
