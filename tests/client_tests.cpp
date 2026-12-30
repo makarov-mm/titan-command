@@ -521,7 +521,7 @@ void typeAndGroupSelection(Client& c) {
 }
 void matchSetup(Client& c) {
     c.reset(Arena::Pier);
-    require(std::abs(c.camera.height/c.camera.ppm()-208.f)<.001f,"fixed camera height");
+    require(std::abs(c.camera.height/c.camera.ppm()-184.f)<.001f,"fixed camera height");
     auto choose=[&](int a) {
         const auto center=buttonCenter(c,a);
         require(c.action(center)==a,"setup hit areas");
@@ -774,7 +774,8 @@ void urbanOrders(Client& c) {
     int home=-1,yard=-1,ramp=-1;
     for(int i=0;i<citySiteCount;++i) {
         const auto& site=b.city[i];
-        if(site.depot) yard=i;
+        if(site.depot==Garage) yard=i;
+        else if(site.depot) continue;
         else if(site.hp>0) home=i;
         else if(site.bridge) ramp=i;
     }
@@ -846,7 +847,7 @@ void urbanOrders(Client& c) {
     require(b.city[ramp].open && c.notice=="Crossing open","crossing ready cue");
     b.units.front().pos=lots[yard].center+Vec3{16,0,0};
     for(int i=0;i<7*tickRate && b.city[yard].owner<0;++i) c.tick();
-    require(b.city[yard].owner==0 && c.notice=="Repair depot captured","allied depot cue");
+    require(b.city[yard].owner==0 && c.notice=="Garage captured","allied depot cue");
 }
 void bunkerOrders(Client& c) {
     c.reset(Arena::Pier);

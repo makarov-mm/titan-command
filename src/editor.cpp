@@ -40,10 +40,10 @@ int plot(const SectorMap& map,Vec3 p) {
     const auto& lots=coverFor(map.arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& b=lots[i];
-        const int west=b.kind==CoverKind::EastApproach?i-1:i;
-        if(!map.editableLot(west) || std::abs(p.x-b.center.x)>b.half.x+5 ||
+        const int north=b.kind==CoverKind::SouthApproach?i-1:i;
+        if(!map.editableLot(north) || std::abs(p.x-b.center.x)>b.half.x+5 ||
             std::abs(p.z-b.center.z)>b.half.z+5) continue;
-        return west;
+        return north;
     }
     return -1;
 }
@@ -505,16 +505,22 @@ void Client::drawEditor() {
         if(!m.visibleLot(i)) continue;
         const Vec2 p=project(lot.center);
         const float w=lot.half.x*scaleMap,h=lot.half.z*scaleMap;
-        const int west=lot.kind==CoverKind::EastApproach?i-1:i;
+        const int north=lot.kind==CoverKind::SouthApproach?i-1:i;
         const Rect r=px({p.x-w,p.y-h,w*2,h*2});
         const bool base=lot.kind==CoverKind::Local;
-        const bool bridge=lot.kind==CoverKind::WestApproach;
-        const Ink ink=m.depot(i)?rgb(0x65d4a0):base?rgb(0x39464b):m.altered[west]?red:west==hoverLot?white:
-            bridge || west!=i?rgb(0x70c7a6):e.mode==Lots?ice:rgb(0x768487);
-        if(bridge) hud.line(xy(p),xy(project(lots[i+1].center)),s*4,ink);
+        const bool bridge=lot.kind==CoverKind::NorthApproach;
+        const auto service=m.depot(i);
+        const Ink ink=service?serviceInk(service):base?rgb(0x39464b):m.altered[north]?red:north==hoverLot?white:
+            bridge || north!=i?rgb(0x70c7a6):e.mode==Lots?ice:rgb(0x768487);
+        if(bridge) {
+            const auto middle=project(titan::crossing::center(lot));
+            const Vec2 arm{titan::crossing::reach*scaleMap,0};
+            hud.line(xy(middle-arm),xy(middle+arm),s*2*titan::crossing::halfCut*scaleMap,rgb(0x18272b));
+            hud.line(xy(p),xy(project(lots[i+1].center)),s*4,ink);
+        }
         hud.rect(r,ink);
         hud.outline(r,dark,s);
-        if(m.depot(i)) fit({p.x-9,p.y-10,18,20},18,"+",dark);
+        if(service) serviceMarker(hud,xy(p),11*s,service,ink);
     }
     for(int i=0;i<m.deposits();++i) {
         const auto p=xy(project(m.ore[e.layer][i]));

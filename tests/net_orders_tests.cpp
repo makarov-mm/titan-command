@@ -28,6 +28,13 @@ void replay() {
     Bytes stream;
     NetOrders orders(local,&stream);
     const int actor=local.units.front().id;
+    Animal deer;
+    deer.hp=deer.stats().hp;
+    deer.pos=deer.home=local.units.front().pos-Vec3{0,0,9};
+    local.wildlife=peer->wildlife={deer};
+    check(orders.attack({actor},animalTargetBase) && NetOrders::apply(*peer,stream) &&
+          peer->find(actor)->focus==animalTargetBase,"replay direct fire on wildlife");
+    stream.clear();
     const auto p=local.bases[0]+Vec3{40.f*titan::coasts[int(local.arena)].side,0,0};
     check(orders.setStance({actor},Stance::Hold),"local stance");
     check(stream.size()==14,"nested stop recorded twice");
@@ -144,7 +151,9 @@ void factionOrders() {
               NetOrders::apply(*peer,stream),"stock and modified faction orders");
         check(peer->pending(Role::Custom,rig)==1 && peer->pending(Role::Custom,hybrid,"Hybrid")==1 &&
               peer->credits==host.credits,"matching faction queues and credits");
-        for(auto type:{fortFor(side),wallFor(side),side==Doctrine::Standard?Structure::LaserTower:Structure::Barracks}) {
+        host.credits[0]=peer->credits[0]=3000;
+        for(auto type:{fortFor(side),wallFor(side),side==Doctrine::Standard?Structure::LaserTower:Structure::Barracks,
+                       Structure::Radar,Structure::CounterBattery}) {
             stream.clear();
             bool ordered=false;
             for(int z=-50;z<=50 && !ordered;z+=10) for(int x=-50;x<=50 && !ordered;x+=10) {
@@ -154,6 +163,12 @@ void factionOrders() {
             check(ordered && NetOrders::apply(*peer,stream) && peer->buildings.back().type==type &&
                   peer->credits==host.credits,"synchronized faction fortifications");
             host.buildings.back().progress=peer->buildings.back().progress=1;
+        }
+        if(side!=Doctrine::Caravan) {
+            stream.clear();
+            check(orders.produce(Role::Listener,0,{}) && NetOrders::apply(*peer,stream) &&
+                  peer->pending(Role::Listener)==1 && host.credits==peer->credits,
+                  "networked antenna production");
         }
         if(side==Doctrine::Caravan) {
             stream.clear();

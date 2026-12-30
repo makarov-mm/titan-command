@@ -127,7 +127,7 @@ void Battle::updateMines() {
         if(ticks<m.armedAt || (ticks-m.armedAt)%6) return false;
         const auto exposed=[&](const Unit& u,float radius) {
             return u.hp>0 && !allied(m.team,u.team) && !u.onPad &&
-                mobility(u)==Mobility::Land && planar(u.pos,m.pos)<=radius &&
+                isLand(mobility(u)) && planar(u.pos,m.pos)<=radius &&
                 clearFire(m.pos+Vec3{0,1,0},centerOfUnit(u),-1,u.id);
         };
         if(std::none_of(units.begin(),units.end(),[&](const Unit& u){

@@ -169,16 +169,17 @@ void Battle::updateDepots() {
         const Vec3 center=lots[i].center;
         int claimant=-1;
         Unit* patient=nullptr;
+        const float capture=depotRadius(yard.depot),service=depotServiceRadius(yard.depot);
         for(auto& u:units) {
-            if(mobility(u)==Mobility::Air || mobility(u)==Mobility::Water) continue;
+            if(u.hp<=0 || defeated[u.team] || !canClaim(yard.depot,u)) continue;
             const auto d=u.pos-center;
             const float distance=d.x*d.x+d.z*d.z;
-            if(distance<=depotRadius*depotRadius) {
+            if(distance<=capture*capture) {
                 if(claimant>=0 && !allied(claimant,u.team)) {yard.contested=true; break;}
                 if(claimant<0 || yard.capturing==u.team) claimant=u.team;
             }
-            if(distance>depotServiceRadius*depotServiceRadius || !allied(u.team,yard.owner) ||
-               unitSize(u)<=2 || u.hp>=u.maxHp || lengthSq(u.velocity)>1) continue;
+            if(distance>service*service || !allied(u.team,yard.owner) || serviceFor(u)!=yard.depot ||
+               u.hp>=u.maxHp || lengthSq(u.velocity)>1) continue;
             if(!patient || u.hp*patient->maxHp<patient->hp*u.maxHp) patient=&u;
         }
         if(yard.contested) continue;
@@ -199,7 +200,7 @@ void Battle::updateDepots() {
         // immediately, even before ownership changes hands.
         if(!enemy && patient) {
             yard.worker=patient->id;
-            patient->hp=std::min(patient->maxHp,patient->hp+70.f/tickRate);
+            patient->hp=std::min(patient->maxHp,patient->hp+depotRate/tickRate);
         }
     }
 }
@@ -297,13 +298,12 @@ void Battle::updateVictory() {
         autoplay[p]=false;
         // An ally still in the ring can finish an interrupted takeover.
         // Losing the former owner alone does not reset a rival's progress.
-        auto relinquish=[&](auto& post,Vec3 center,float radius) {
+        auto relinquish=[&](auto& post,Vec3 center,float radius,ServiceKind kind=NoService) {
             if(post.owner==p) post.owner=-1;
             if(post.capturing!=p) return;
             post.capturing=-1;
             for(const auto& u:units) {
-                if(u.hp<=0 || !alive[u.team] || !allied(p,u.team) ||
-                   mobility(u)==Mobility::Air || mobility(u)==Mobility::Water) continue;
+                if(u.hp<=0 || !alive[u.team] || !allied(p,u.team) || !canClaim(kind,u)) continue;
                 auto delta=u.pos-center;
                 delta.y=0;
                 if(lengthSq(delta)<=radius*radius) {post.capturing=u.team;return;}
@@ -313,7 +313,7 @@ void Battle::updateVictory() {
         for(auto& rig:relays) relinquish(rig,rig.pos,relayRadius);
         const auto& lots=titan::coverFor(ground());
         for(int i=0;i<citySiteCount;++i)
-            if(city[i].depot) relinquish(city[i],lots[i].center,depotRadius);
+            if(city[i].depot) relinquish(city[i],lots[i].center,depotRadius(city[i].depot),city[i].depot);
         // Leave the final battlefield visible while the victory camera runs.
         if (winner>=0) continue;
         std::erase_if(garrisons,[&](const auto& entry) {

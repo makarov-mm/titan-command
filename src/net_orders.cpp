@@ -165,7 +165,7 @@ struct Command : Reader {
     int siteId() {
         const int id=number();
         if(id!=-2) return id;
-        const auto type=choice(Structure::SandbagBunker);
+        const auto type=choice(Structure::CounterBattery);
         const auto pos=point();
         const int truck=number();
         if(truck!=-1 && (truck<=0 || truck>=cityTargetBase || type!=Structure::FieldBunker)) ok=false;
@@ -234,7 +234,8 @@ struct Command : Reader {
         case Op::Attack: {
             auto ids=group();
             const auto target=number();
-            if(target<=0 || (target>=streetTargetBase && std::size_t(target-streetTargetBase)>=b.street.size())) return false;
+            if(target<=0 || (target>=streetTargetBase && !b.animal(target) &&
+                            std::size_t(target-streetTargetBase)>=b.street.size())) return false;
             return call(&Battle::attack,ids,target,flag());
         }
         case Op::SetStance: {auto ids=group(); return call(&Battle::setStance,ids,choice(Stance::Hold));}
@@ -287,7 +288,7 @@ struct Command : Reader {
             return call(&Battle::cancelOrder,role,d,label);
         }
         case Op::Build: {
-            const auto type=choice(Structure::SandbagBunker);
+            const auto type=choice(Structure::CounterBattery);
             if(type==Structure::FieldBunker) return false;
             auto p=point();
             return call(&Battle::build,type,p,team());

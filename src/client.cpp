@@ -1,7 +1,5 @@
 #include "keys.hpp"
-#ifdef __APPLE__
 #include <chrono>
-#endif
 #include "layout_ui.hpp"
 #include "arena/arena.hpp"
 #include "arena/district.hpp"
@@ -170,7 +168,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
         trails.push_back({p,axis,drive,battle.ticks,pressure,blood,battle.weather.snow});
     };
     for(const auto& u:battle.units) {
-        if (mobility(u)!=Mobility::Land) continue;
+        if (!isLand(mobility(u))) continue;
         if(!battle.canSeeUnit(0,u)) {
             trailOrigins.erase(u.id);
             continue;
@@ -390,7 +388,7 @@ void Client::tick() {
                     nextServiceSound=clock+.86f;
                 }
                 break;
-            case Fx::Impact:break;
+            case Fx::CounterPing: case Fx::Impact:break;
             case Fx::Bullet:record(Cue::Gun);break;
             case Fx::Laser:audio.play(Cue::Laser,pan,volume);break;
             case Fx::Flame:audio.play(Cue::Flame,pan,volume);break;
@@ -412,10 +410,11 @@ void Client::tick() {
         const auto& site=battle.city[i];
         if(site.depot && held[i]!=battle.allied(0,site.owner)) {
             audio.play(held[i]?Cue::Invalid:Cue::Captured);
-            announce(held[i]?Line::DepotLost:Line::DepotTaken);
-            commandMessage(held[i]?"Repair depot lost":"Repair depot captured");
+            // The workshop voice lines refer specifically to a garage.
+            if(site.depot==Garage) announce(held[i]?Line::DepotLost:Line::DepotTaken);
+            commandMessage(serviceNotice(site.depot,held[i]));
         }
-        if(rebuilding[i] && site.open && titan::coverFor(battle.ground())[i].kind==titan::CoverKind::WestApproach) {
+        if(rebuilding[i] && site.open && titan::coverFor(battle.ground())[i].kind==titan::CoverKind::NorthApproach) {
             audio.play(Cue::Ready);
             if(localCrew[i]) report(Line::TechDone,Report::Objective);
             commandMessage("Crossing open");
@@ -486,7 +485,7 @@ void Client::soundscape(float seconds) {
     const float width=std::max(1.f,camera.width-camera.sidebar);
     const auto atDepot=[&](int id) {
         return std::any_of(battle.city.begin(),battle.city.end(),[id](const CitySite& site){
-            return site.depot && site.worker==id;
+            return site.depot && site.depot!=Hospital && site.worker==id;
         });
     };
     for(const auto& u:battle.units) {
@@ -506,10 +505,10 @@ void Client::soundscape(float seconds) {
         else if(lengthSq(u.velocity)>4 && !infantry(u.role)) {
             const auto travel=mobility(u);
             const float throttle=std::clamp(length(u.velocity)/std::max(u.speed,1.f),.3f,1.f);
-            if(travel==Mobility::Land && baseDrive(u.design.drive)==2) emit(Cue::Hydraulic,throttle);
+            if(isLand(travel) && baseDrive(u.design.drive)==2) emit(Cue::Hydraulic,throttle);
             else {
                 emit(Cue::Engine,.48f+.52f*throttle);
-                if(travel==Mobility::Land) {
+                if(isLand(travel)) {
                     if(baseDrive(u.design.drive)==1) emit(Cue::Treads,.85f*throttle);
                     const float bumps=battle.currentSurface(u.pos)==Surface::Road?.23f:.71f;
                     emit(Cue::Suspension,bumps*throttle);
@@ -608,6 +607,14 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
     };
     for(const auto& e:active.effects) pool(e);
     for(const auto& e:active.remains) pool(e);
+    for(const auto& a:active.wildlife) {
+        const int elapsed=active.ticks-a.deathTick;
+        if(a.deathTick<0 || elapsed>=animalTrailTicks || a.aquatic() ||
+           !visible.intersects(a.pos,6.f) || !active.canSee(0,a.pos)) continue;
+        const float radius=a.stats().scale*lerp(1.f,2.7f,smoothstep(0.f,40.f,float(elapsed)));
+        const float stain=1-smoothstep(float(4*tickRate),float(animalTrailTicks),float(elapsed));
+        insert({a.pos.x,a.pos.z,-300.f-radius,stain},radius*1.62f,radius*1.62f);
+    }
     // Pool of light below each working lamp. The final component carries
     // both the color temperature (warm 100, cool 200) and footprint.
     for(const auto& lamp:world.lights) {
@@ -662,9 +669,9 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         const auto* site=active.building(selectedBuilding);
         const auto type=buildingMode()?placing:site?site->type:Structure::Count;
         if(type!=Structure::Count && (spec(type).range>0 || type==Structure::Jammer ||
-           type==Structure::RelayPost) && (!buildingMode() || action(cursor)==None)) {
+           type==Structure::RelayPost || type==Structure::CounterBattery) && (!buildingMode() || action(cursor)==None)) {
             const Vec3 point=buildingMode()?buildPoint():site->pos;
-            const float radius=type==Structure::Jammer?jammerRadius:
+            const float radius=type==Structure::CounterBattery?counterRadius:type==Structure::Jammer?jammerRadius:
                                type==Structure::RelayPost?relayPostRadius:active.defenseRange(type);
             const bool blocked=buildingMode() && active.canBuild(type,point);
             const bool low=active.demand[0]>active.power[0] || (!buildingMode() && site && site->disabled);
@@ -674,13 +681,21 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
     const auto& chosen=selectionIndex();
     for(auto& u:active.units) {
         if(!active.canSeeUnit(0,u)) continue;
-        if(!title && !hideUI && panel==Panel::None && selected.size()==1 && std::binary_search(chosen.begin(),chosen.end(),u.id) && mobileJammer(u))
-            insert({u.pos.x,u.pos.z,mobileJammerRadius,-1.f},mobileJammerRadius+12,mobileJammerRadius+12);
-        float r=unitSize(u)+.85f;
+        if(!title && !hideUI && panel==Panel::None && selected.size()==1 &&
+           std::binary_search(chosen.begin(),chosen.end(),u.id) && (mobileJammer(u) || counterTruck(u.role))) {
+            const float radius=counterTruck(u.role)?counterRadius:mobileJammerRadius;
+            insert({u.pos.x,u.pos.z,radius,-1.f},radius+12,radius+12);
+        }
+        float r=unitSize(u)*modelScale(u)+.85f;
         insert({u.pos.x,u.pos.z,r,!title && !hideUI && std::binary_search(chosen.begin(),chosen.end(),u.id)?float(1+u.team):0.f},r*2,r*2);
-        if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover) && lengthSq(u.velocity)>1.f)
+        if((mobility(u)==Mobility::Water || mobility(u)==Mobility::Hover ||
+            (isLand(mobility(u)) && waterDepth(active.ground(),u.pos)>0)) && lengthSq(u.velocity)>1.f)
             insert({u.pos.x,u.pos.z,0.f,wrapAngle(u.baseYaw)+(u.design.drive==3?12.f:0.f)},22.f,22.f);
     }
+    // A swimming animal pushes a wake without drawing a selection halo.
+    for(const auto& a:active.wildlife)
+        if(a.aquatic() && a.hp>0 && a.speed>1 && active.canSee(0,a.pos) && visible.intersects(a.pos,22))
+            insert({a.pos.x,a.pos.z,0.f,wrapAngle(a.yaw)},22.f,22.f);
     frame.ground.resize(tiles.size());
     size_t i=0;
     for(auto& bucket:tiles) {
@@ -689,6 +704,9 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         frame.ground[i++]={float(start),float(frame.ground.size()),0,0};
     }
     active.packFog(frame.ground);
+    // One layout for every renderer, also used by the vegetation depth pass.
+    frame.scene.reconnaissance={frame.ground.front().z,frame.ground.front().w,
+                                active.weather.wind.x,active.weather.wind.z};
 }
 void Client::compose() {
     hoverId=!tool && action(cursor)==None?hit(cursor,-1):-1;
@@ -711,7 +729,7 @@ void Client::compose() {
     cam.sidebar=hideUI?0.f:330*scale();
     if(fieldView) {
         charts.view.resize(camera.width,camera.height);
-        charts.view.sidebar=360*scale();
+        charts.view.sidebar=hideUI?0.f:360*scale();
         cam=charts.view;
     }
     if(title) {cam.turn=0;cam.sidebar=0;cam.focus=exhibition->focus;}
@@ -730,7 +748,7 @@ void Client::compose() {
         scene.weather={weather.clouds,active.night?-1.f:weather.sun,weather.snow,weather.water};
         scene.front={weather.drift.x,weather.drift.z,weather.rain,weather.snowfall};
     }
-    scene.viewport={cam.width,cam.height,1/cam.ppm(),fieldView || (!shop && buildingMode())?buildCell:0.f};
+    scene.viewport={cam.width,cam.height,1/cam.ppm(),!hideUI && (fieldView || (!shop && buildingMode()))?buildCell:0.f};
     if(shop) {
         frame.ground.clear();
         frame.draws.push_back({studio,Mat4::scale({560,1,560}), {6,0,0,0},false});
@@ -769,7 +787,7 @@ void Client::compose() {
         scene.relays[i]={r.pos.x,r.pos.z,float(seen?r.owner:-1),title || hideUI || !seen?0:relayRadius};
     }
     models.draw(frame,world,active,cam);
-    if(fieldView) {drawField();return;}
+    if(fieldView) {if(!hideUI) drawField();return;}
     if(prefs.colorAssist && !title) {
         // Relation colors are local to the camera. Network seats, scores and
         // saved faction colors keep their original assignments.
@@ -837,7 +855,7 @@ int Client::hit(Vec2 p,int team) const {
         if(!u.team && u.role==Role::Carrier && team==0) continue;
         const Vec3 center=centerOfUnit(u);
         if(camera.clipW(center)<Camera::minW) continue;
-        float radius=std::max(12.f*scale(),camera.ppm(center)*(unitSize(u)+1.4f));
+        float radius=std::max(12.f*scale(),camera.ppm(center)*(unitSize(u)*modelScale(u)+1.4f));
         const float d=length(camera.screen(center)-p)/radius;
         if(d<best) {result=u.id;best=d;}
     }
@@ -1117,6 +1135,7 @@ void Client::selectAll() {
 void Client::prepareSetup() {
     addressFocused=false;
     setup=battle.rematch();
+    setup.wildlifeSeed=0; // A new lobby rolls its own seed. Restarts keep the original world.
     setup.mission=0;
     resetNetworkSlots();
     arenaChoice=battle.arena;
@@ -1242,7 +1261,12 @@ bool Client::activate(int a) {
             resetNetworkSlots();
         }
         else if(a==StartMatch) {
-            if(setup.valid()) { reset(arenaChoice,false,setup,&charts.choice); audio.play(Cue::Deploy); }
+            if(setup.valid()) {
+                auto rules=setup;
+                rules.wildlifeSeed=std::uint32_t(std::chrono::steady_clock::now().time_since_epoch().count());
+                reset(arenaChoice,false,rules,&charts.choice);
+                audio.play(Cue::Deploy);
+            }
             else audio.play(Cue::Invalid);
         } else if(a==CancelMatch) panel=previous;
         return true;
@@ -1470,6 +1494,13 @@ Client::Aim Client::aim(Vec2 p,bool map,bool demolish) const {
                 if(!battle.city[i].open) return {point,-1,-1,i};
                 if(demolish) return {point,cityTargetBase+i};
             }
+            // Deliberate fire only, except for a predator already charging.
+            for(int i=0;i<int(battle.wildlife.size());++i) {
+                const auto& a=battle.wildlife[i];
+                if(a.hp<=0 || (!demolish && !(a.predator() && a.threat>=0)) || !battle.canSee(0,a.pos)) continue;
+                if(length(camera.screen(a.aim())-p)<=std::max(9.f*scale(),camera.ppm()*(a.aquatic()?4.f:2.6f)))
+                    return {a.aim(),animalTargetBase+i};
+            }
             if(demolish) {
                 const auto ray=camera.ray(p);
                 float best=-1e5f;
@@ -1504,7 +1535,7 @@ Client::Aim Client::aim(Vec2 p,bool map,bool demolish) const {
         if(!site.depot && !site.bridge && battle.allied(0,site.owner)) continue;
         const auto& box=coverFor(battle.ground())[i];
         auto point=box.center;
-        if(site.bridge && box.kind==CoverKind::WestApproach && i+1<citySiteCount)
+        if(site.bridge && box.kind==CoverKind::NorthApproach && i+1<citySiteCount)
             point=lerp(point,coverFor(battle.ground())[i+1].center,.5f);
         if(battle.cityVisible(0,i)) consider(point,site.depot?6.f:4.f,-1,-1,i);
     }
@@ -1740,8 +1771,8 @@ void Client::order(Vec2 p,bool engage,bool ctrl,bool append) {
         const auto& site=battle.city[pick.city];
         if(site.depot && !engage) {
             if(auto issue=orders().approachDepot(selected,pick.city)) {commandMessage(issue,true);return;}
-            if(auto* u=responder([](const Unit& v){
-                return mobility(v)!=Mobility::Air && mobility(v)!=Mobility::Water && !v.path.empty();
+            if(auto* u=responder([&](const Unit& v){
+                return canClaim(site.depot,v) && !v.path.empty();
             })) speak(*u,Call::Move);
         } else if(!(engage && !site.bridge?orders().attack(selected,cityTargetBase+pick.city,append):
                     orders().cityOrder(selected,pick.city))) {
@@ -1809,7 +1840,7 @@ void Client::pointer(Vec2 p) {
 }
 int Client::toolTarget() const {
     // Match the highlighted target even when it overlaps a factory exit.
-    if(tool==RepairTool) if(auto u=battle.find(hit(cursor,0));u && !humanInfantry(u->role))
+    if(tool==RepairTool) if(auto u=battle.find(hit(cursor,0)))
         return u->id;
     return hitBuilding(cursor,-1);
 }
@@ -1903,7 +1934,7 @@ void Client::press(int button,bool shift,bool ctrl) {
         if(operation==RepairTool) tool=None;
         if(issue) {commandMessage(issue,true);return;}
         if(auto unit=battle.find(id);operation==RepairTool && unit) {
-            const char* error=robotInfantry(unit->role)?"Repaired by Engineers and repair trucks":orders().sendToRepair(id);
+            const char* error=orders().sendToRepair(id);
             if(error) {
                 // In the absence of a reachable site, dispatch one idle field crew.
                 const Unit* helper=nullptr;

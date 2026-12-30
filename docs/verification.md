@@ -2,6 +2,26 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Wildlife, wind and road bridges · Windows x64
+
+The Release build passed **39/39** checks from `tests.bat`. The [wildlife tests](../tests/strategy_tests.cpp) cover habitat, reproducible spawning, flight, predation, deliberate attacks and death. The [network tests](../tests/duel_tests.cpp) compare the negotiated wildlife seed. The [city suite](../tests/city_tests.cpp) covers repair and demolition. All four ground chassis traversed the restored crossings across the 17 full-size sectors. The compact sectors remain separate layouts.
+
+The first run found two regressions. The minimap test expected only ridges to interrupt the terrain. It now also checks drainage cuts. A Timberland match exceeded the autonomous match limit. Moving the northern reserve ore field onto the refinery axis resolved the stalemate. Both computers launched ships and the test finished after 444.4 simulation seconds with the original time limit.
+
+A separate Windows build passed **54/54** checks including four protocol 23 loopback relay tests, five multi-process sessions, eight renderer startup checks, 35 captures and the weather and model suites. The latter two overlap the main suite. This run preceded the final ray-reflection shading adjustment and the Timberland field move. The final Release build passed all 14 Vulkan module validations with `spirv-val --target-env vulkan1.3`. Rechecked the five new sectors in Release at 1920 × 1080, with extra Vulkan ray tracing captures of Blossom Pass, Icebreaker and Pripyat on a GeForce RTX 4060 Laptop GPU. Physical Mac hardware and a public relay were not tested.
+
+The [illustrated catalog](catalog.html#wildlife) now contains 86 field entries and 33 Workshop parts in 14 tables. Each of the seven wildlife portraits uses the in-game model.
+
+## Earlier verification of five additional battlefields and field services · Windows x64
+
+The standard Release build passed all 39 checks from `tests.bat`. These cover all 19 maps, including routing, skirmish openings, city access, repair queues, saved matches, the map editor, selection, localization and the catalog. The [navigation suite](../tests/navigation_tests.cpp) exercises shared orders to two different wading limits. [Vision tests](../tests/vision_tests.cpp) cover artillery reports, jamming and allied detection. The initial catalog for this build contained 79 field entries and 33 Workshop parts in 13 tables.
+
+The optional GPU and process configuration adds 48 checks. All 35 image captures and all eight presentation tests completed successfully, including the reruns below. All 14 Vulkan modules passed `spirv-val --target-env vulkan1.3`. Reviewed the opening view at 1920 × 1080 and sector captures taken at the regular gameplay scale with editor markers hidden.
+
+- The first parallel OpenGL presentation run exited with an invalid handle event in `ntdll.dll` (`0xc0000008`). Three isolated and three further runs in a batch with other renderers passed. The original cause remains unconfirmed.
+- The restricted PowerShell environment blocked the five process scripts before launch. The same CTest entries passed outside that environment, including an eight-client room and host migration. Four further relay checks ran against a local server with protocol 22.
+- The Windows checks do not establish macOS compatibility or replay compatibility for every older custom layout. In particular, verify older saves with a user-placed lot that coincides with a new Dry Dock before distributing an update.
+
 ## Offline demo on Windows x64
 
 The separate 0.15.0 Release demo passed [its automated suite](../tests/demo_tests.cpp) and the standard build passed all 39 CPU suites. The demo checks disabled controls, mouse and keyboard entry, command-line options, both map directories, the Workshop, Training, an eight-seat skirmish, checkpoints and replays. A separate cross-build check wrote three snapshots in the full game. The demo loaded the unchanged skirmish and rejected the campaign and the modified layout. The full game read all three.

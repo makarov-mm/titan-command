@@ -42,11 +42,21 @@ struct StreetMesh {
     MeshRange intact, debris, cable, lens;
 };
 
+struct FerrisWheel {
+    static constexpr int seats=20;
+    Mat4 axle;
+    MeshRange rim,car;
+    float radius{};
+    static constexpr bool missing(int i) {return i==8 || i==13;}
+};
+
 struct WorldData {
     MeshData mesh;
     std::vector<DrawChunk> chunks;
     std::vector<CityLot> cityLots;
     std::vector<StreetMesh> streetMeshes;
+    FerrisWheel wheel;
+    std::vector<Vec3> blossoms; // source points for wind-blown petals
     std::vector<StaticLight> lights;
     std::array<MechModel, kMechCount> mechs;
 };

@@ -140,7 +140,7 @@ void offlineGame() {
     check(c.training() && c.playing() && !archive::encode(c.battle,c.charts.active).empty(),"training");
     c.goHome(false);
     click(c,FrontBattle);
-    check(c.panel==Panel::Maps && c.charts.library.size()==14,"stock map count");
+    check(c.panel==Panel::Maps && c.charts.library.size()==titan::arenaCount+2,"stock map count");
     int index=0;
     for(const auto& entry:c.charts.library) {
         const auto& map=entry.data;

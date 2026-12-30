@@ -8,6 +8,7 @@ Vec3 radial(float a) { return {std::cos(a),0,std::sin(a)}; }
 // Each curved frond uses three shared vertices across the blade. The ridge
 // and outer leaves have separate normals to catch the light from above.
 void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
+    const auto first=b.mesh.vertices.size();
     const float spin=rng.range(0,2*pi);
     for (int i=0;i<count;++i) {
         const Vec3 dir=radial(spin+2.4f*i);
@@ -36,9 +37,11 @@ void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
             b.triangle(k-1,k+1,k+2);
         }
     }
+    b.wind(first,crown-up*(radius*.25f),radius*.69f);
 }
 
 void palm(Yard& b,Vec3 p,float height,Rng& rng,bool detail) {
+    const auto first=b.mesh.vertices.size();
     const Vec3 lean=radial(rng.range(0,2*pi))*height*rng.range(.08f,.32f);
     Vec3 last=p;
     for (int i=1;i<=6;++i) {
@@ -50,6 +53,7 @@ void palm(Yard& b,Vec3 p,float height,Rng& rng,bool detail) {
         last=next;
     }
     fronds(b,last,height*.51f,detail?11:8,detail?5:3,rng);
+    b.wind(first,p,height*1.07f);
 }
 
 void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves);
@@ -229,6 +233,7 @@ void hillGrass(WorldData& w, Vec3 origin, float span, Ground ground) {
 }
 
 void soil(WorldData& w,bool jungle,Ground ground) {
+    DrainCuts cuts(ground);
     // All playable tiles keep the simulation's triangle split, even in the
     // fixed view. Only the two rings beyond the map use coarser samples.
     constexpr int tiles=10;
@@ -268,7 +273,7 @@ void soil(WorldData& w,bool jungle,Ground ground) {
                 b.paint(backdrop*(1+.47f*fbm(x/163,z/178,2,78)),M::Concrete);
             }
             const auto k=b.vertex({x,y,z},n,{jungle?-1.f:-2.f,0});
-            if (a && d) {
+            if (a && d && !(inside && cuts.clip(x,z,Terrain::step))) {
                 const auto p=k-u.cells-2;
                 b.triangle(p,k-1,p+1);
                 b.triangle(p+1,k-1,k);
@@ -277,6 +282,7 @@ void soil(WorldData& w,bool jungle,Ground ground) {
         chunk(w,b,inside);
         if (jungle && inside) hillGrass(w,{u.start,0,v.start},span,ground);
     }
+    chunk(w,cuts.rim,false);
 }
 
 // Irregular interlocking tree crowns fill the gap between palms and distant hills.
@@ -323,12 +329,15 @@ void leafCrown(Yard& b,Vec3 p,float r,Rng& rng,int leaves,Vec3 tint,Vec3 tips) {
 }
 
 void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
+    const auto first=b.mesh.vertices.size();
     leafCrown(b,p,r,rng,leaves,lerp(forest,fern,rng.range(0,.64f)),fern);
+    b.wind(first,p-up*r*1.36f,r*2.f);
 }
 
 // Conifers have uneven whorls of branches and a pale, upward-facing
 // crust in polar sectors. They share the original lot's collision envelope.
 void spruce(Yard& b,Vec3 p,float height,float width,Rng& rng,bool snow) {
+    const auto first=b.mesh.vertices.size();
     b.paint({.155f,.081f,.041f},M::Concrete);
     b.cylinder(p,p+up*(height*.91f),width*.107f,width*.034f,6);
     const auto green=lerp(Vec3{.026f,.069f,.057f},Vec3{.12f,.205f,.098f},rng.unit());
@@ -357,6 +366,7 @@ void spruce(Yard& b,Vec3 p,float height,float width,Rng& rng,bool snow) {
             b.triangle(a+1,top,d+1);
         }
     }
+    b.wind(first,p,height,snow?1.32f:1.04f);
 }
 
 bool grove(Yard& b,Arena arena,const Cover& c,int id) {
@@ -385,6 +395,7 @@ bool grove(Yard& b,Arena arena,const Cover& c,int id) {
         const auto high=(2*c.half.y-crest)*((i||j)?rng.range(.57f,.98f):1.f);
         if(snow || dry || rng.chance(.38f)) spruce(b,root,high,width*rng.range(.64f,.95f),rng,snow);
         else {
+            const auto first=b.mesh.vertices.size();
             const auto crown=std::min(width*.79f,high*.43f);
             const auto fork=root+up*(high*.47f);
             b.paint({.138f,.091f,.059f},M::Concrete);
@@ -395,6 +406,7 @@ bool grove(Yard& b,Arena arena,const Cover& c,int id) {
                 b.cylinder(fork,tip,.154f,.062f,5);
                 canopy(b,tip,crown*.78f,rng,29);
             }
+            b.wind(first,root,high);
         }
     }
     return true;

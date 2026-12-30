@@ -56,7 +56,7 @@ inline std::array<Vec3,5> drillClearings(Arena arena) {
     // The inland objective and the two intermediate oilfields reward a
     // flanking march. The coastal well is in reach of naval guns, and inland
     // waterways expose some of the central wells to naval fire as well.
-    constexpr float coastalZ[]={-26,-20,24,44,8,-20,74,55,72,-26,24,113};
+    constexpr float coastalZ[]={-26,-20,24,44,8,-20,74,55,72,-26,24,113,8,20,22,-70,-46};
     static_assert(std::size(coastalZ)==arenaCount);
     const auto z=coastalZ[int(arena)];
     std::array<Vec3,5> sites{{
@@ -85,6 +85,7 @@ inline std::array<Vec3,5> drillSites(Arena arena) {
     if(arena==Arena::Flooded) sites[0]={-440,0,-100};
     if(arena==Arena::Concrete) sites[0]={-370,0,0};
     if(arena==Arena::Archipelago) sites[2]={70,0,-40};
+    if(arena==Arena::Blossom) sites[0]={-460,0,20};
     return sites;
 }
 
@@ -132,6 +133,7 @@ inline std::array<Vec3,24> mineralSites(Arena arena) {
     if(arena==Arena::Industrial) sites[5]={-230,0,-530};
     if(arena==Arena::Pier) sites[5]={200,0,-530};
     if(arena==Arena::Breadbasket) sites[5]={-200,0,-530};
+    if(arena==Arena::Timberland) sites[5]={-140,0,-530};
     if(arena==Arena::Archipelago) sites[5]={100,0,-530};
     // The southern yard in Autumn Frontier needs only a shorter lateral haul.
     if(arena==Arena::Autumn) sites[4]={240,0,560};
@@ -140,7 +142,13 @@ inline std::array<Vec3,24> mineralSites(Arena arena) {
 
 // Asphalt extends 9 m from its axis. Keep the aggregate, curb and shoulder
 // free as well, including the rail heads beside the central freight route.
+inline constexpr bool roadDistrict(Arena arena,float x) {
+    // The survey road stops west of the pack ice. See roads() in ground.glsl.
+    return arena!=Arena::Icebreaker || x<280.f;
+}
+
 inline bool touchesRoad(Arena arena,Vec3 center,Vec3 half={}) {
+    if(!roadDistrict(arena,center.x-half.x)) return false;
     const float x=center.x-13.f*int(arena);
     if(std::abs(x)<half.x+16.5f || std::abs(std::remainder(x,200.f))<half.x+12.5f) return true;
     for(int row=-3;row<=3;++row) {
@@ -175,6 +183,8 @@ inline Layout makeLayout(Arena arena) {
         if(touchesRoad(arena,c.center,c.half) || std::abs(c.center.x)+c.half.x>kLimit-13 ||
            std::abs(c.center.z)+c.half.z>kLimit-13) return false;
         if(detail::shoreDistance(coast,c.center.x,c.center.z)>-length(Vec2{c.half.x,c.half.z})-7) return false;
+        if(arena==Arena::Icebreaker && c.kind!=CoverKind::Local &&
+           c.center.x>bankAt(arena,c.center.z)) return false;
         for(auto p:yards) if(overlaps(p,76,80)) return false;
         for(auto p:rigs) if(overlaps(p,29,29)) return false;
         // Leave level, reachable service lots on the mainland. Without
@@ -201,7 +211,7 @@ inline Layout makeLayout(Arena arena) {
     const bool canyon=arena==Arena::Canyon;
     const bool low=arena==Arena::Wind;
     const bool urban=arena==Arena::Pier || arena==Arena::Polar ||
-                     arena==Arena::Concrete || arena==Arena::Flooded;
+                     arena==Arena::Concrete || arena==Arena::Flooded || arena==Arena::Pripyat;
     const bool steel=arena==Arena::Industrial;
     if(arena>=Arena::Industrial) {
         // Keep a recognizable landmark just beyond the construction apron
@@ -217,10 +227,20 @@ inline Layout makeLayout(Arena arena) {
             if(n==prior) place(block(home.x-104*s,home.z+dz*65,13,10,steel?22.f:15.f));
         }
     }
+    // Monuments occupy build-blocking parcels like all other solid scenery.
+    // The three central terraces leave paths around each monument.
+    if(arena==Arena::Giza) {
+        place(block(35,76,37,37,48));
+        place(block(271,73,28,28,36));
+        place(block(307,-60,22,22,29));
+    }
+    if(arena==Arena::Pripyat) place(block(-311,110,18,12,31));
     // The island landmark and the two approach gates make a fixed frame
     // around the randomized districts and keep the starting view legible.
     if(arena==Arena::Pier) place(block(-38,55,14,9,12));
-    for(const auto island:coast.islands) if(island.y>0)
+    // The broken northern floes hold the stranded ship and pressure ridges.
+    // Keep southern ice free for hovercraft landings.
+    for(const auto island:coast.islands) if(island.y>0 && (!coast.floes || island.z<0))
         place(block(s*island.x,island.z,14,12,low?8.f:15.f));
     if(arena<Arena::Industrial) for(auto h:homes) {
         const float f=h.z>0?-1.f:1.f;
@@ -228,8 +248,8 @@ inline Layout makeLayout(Arena arena) {
         place(block(h.x+9*s,h.z+102*f,15,10,low?6.f:10.f));
         place(block(h.x-114*s,h.z+122*f,16,10,11));
     }
-    // Reserve opposing abutments together. The destroyed central span leaves
-    // the whole road open to traffic, projectiles and construction.
+    // Survey the two banks on either side of a real road. Keep these
+    // reservations through the frontage pass so later lot IDs never move.
     const std::size_t endOfGates=n;
     for (int row:{0,-1,1,-2,2,-3}) {
         for(int lane:{1,-1,0,2,-2}) {
@@ -239,7 +259,7 @@ inline Layout makeLayout(Arena arena) {
             const auto prior=n;
             for(float way:{-1.f,1.f}) {
                 auto c=block(x+way*34.f,z,17.f,9.f,11.f);
-                c.kind=way<0?CoverKind::WestApproach:CoverKind::EastApproach;
+                c.kind=way<0?CoverKind::NorthApproach:CoverKind::SouthApproach;
                 if(!place(c)) { n=prior; break; }
             }
             if (prior<n) break;
@@ -261,7 +281,7 @@ inline Layout makeLayout(Arena arena) {
                 steel?random(14,24):arena>=Arena::Industrial?random(9,17):random(7,17));
             auto c=block(s*x,z,w,d,height);
             // Keep each sector's local landmarks between groups of apartments.
-            const int density=arena==Arena::Concrete?51:arena==Arena::Flooded?38:steel?25:
+            const int density=arena==Arena::Pripyat?49:arena==Arena::Concrete?51:arena==Arena::Flooded?38:steel?25:
                 arena>=Arena::Industrial?23:low?69:urban?44:canyon?24:29;
             const int district=(int(n/4)*47+int(n)*17+23*int(arena))%100;
             if(district<density) {
@@ -306,11 +326,47 @@ inline Layout makeLayout(Arena arena) {
             break;
         }
     }
+    // Reuse a waterfront industrial parcel without shifting buildings, lanes
+    // or street furniture. Only a clear deep berth qualifies. Inland sectors
+    // need no naval objective, even where an isolated pond meets a city lot.
+    Cover* dock=nullptr;
+    float best=1.e6f;
+    for(auto& lot:out) {
+        if(lot.kind!=CoverKind::Local) continue;
+        const auto p=lot.center;
+        if(std::abs(p.z)>420 || std::abs(p.x)>kLimit-65) continue;
+        const float gap=-detail::shoreDistance(coast,p.x,p.z);
+        if(gap>35) continue;
+        const bool island=p.x*s>bankAt(arena,p.z);
+        for(Vec3 step:{Vec3{s,0,0},Vec3{0,0,1},Vec3{0,0,-1},Vec3{-s,0,0},
+                       Vec3{.707f,0,.707f},Vec3{.707f,0,-.707f},Vec3{-.707f,0,.707f},Vec3{-.707f,0,-.707f}}) {
+            const auto q=p+step*41;
+            if(detail::shoreDistance(coast,q.x,q.z)<6) continue;
+            const float score=gap+std::abs(p.z)*.025f+(island?60.f:0.f);
+            if(score<best) { best=score; dock=&lot; }
+            break;
+        }
+    }
+    if(dock) {
+        dock->kind=CoverKind::Tenement;
+        dock->dock=true;
+        dock->half.y=dock->center.y=7.f;
+    }
     // Validate finished footprints. A provisional parcel can extend into a
     // ridge before the frontage pass shortens or turns the building.
     for(const auto& lot:out)
         if(touchesCliff(arena,lot.center,lot.half))
             throw std::runtime_error("Sector building intersects a cliff");
+    // Publish the actual demolition and repair targets on the highway.
+    // The full cut remains reserved, including both impassable banks.
+    for(std::size_t i=0;i+1<out.size();++i) if(out[i].kind==CoverKind::NorthApproach) {
+        const auto origin=(out[i].center+out[i+1].center)*.5f;
+        for(int bank=0;bank<2;++bank) {
+            auto& ramp=out[i+bank];
+            ramp.center={origin.x,1.4f,origin.z+(bank-.5f)*crossing::halfSpan};
+            ramp.half={crossing::halfLane,1.4f,crossing::halfSpan*.5f};
+        }
+    }
     return out;
 }
 

@@ -126,6 +126,53 @@ Assembly surveyor(WorldData& world) {
     return {truck.appendTo(world),mast.appendTo(world),dish.appendTo(world)};
 }
 
+// Mobile bearing finder. The telescoping mast carries a broad crossarm
+// with paired dipoles. Its outline stays distinct from the Surveyor dish.
+Assembly listener(WorldData& world) {
+    Kit bed(0),mast(0),head(0);
+    const auto [paint,trim,light]=bed.paint;
+    workCab(bed,0,true);
+    for(float s:sides) {
+        const float x=2.41f*s;
+        bed.plate(steel,{x,4.16f,1.73f},{1.12f,.62f,2.24f},.16f);
+        bed.plate(paint,{x,4.95f,1.73f},{1.17f,.23f,2.28f},.15f);
+        bed.plate(trim,{x,5.18f,2.85f},{1.08f,.062f,.27f});
+        bed.plate(black,{x,5.2f,.96f},{.79f,.065f,1.03f});
+        for(int j=0;j<6;++j) bed.plate(steel,{x,5.27f,.14f+.335f*j},{.76f,.048f,.061f});
+        for(int j=0;j<3;++j) {
+            bed.plate(navy,{s*3.53f,4.21f,.31f+1.43f*j},{.066f,.46f,.58f},.04f);
+            bed.plate(silver,{s*3.62f,4.36f,.31f+1.43f*j},{.027f,.051f,.24f});
+        }
+        bed.pipe(copper,{s*1.61f,3.97f,3.72f},{s*.54f,5.61f,1.92f},.17f);
+        bed.plate(light,{x,4.15f,3.99f},{.51f,.13f,.069f});
+    }
+    bed.stack(black,{0,3.62f,1.78f},1.53f,1.33f,.98f);
+    bed.stack(hazard,{0,5.12f,1.78f},.29f,1.08f,1.08f);
+    bed.stack(steel,{0,5.4f,1.78f},.31f,.93f,.86f);
+    // The jack extends in three tapered stages, with a guide and cable.
+    for(int i=0;i<3;i++) {
+        const float bottom=i/3.f,r=.54f-.127f*i;
+        mast.turntable(i==1?steel:silver,bottom,bottom+.34f,r,r,8);
+        mast.turntable(i==1?trim:navy,bottom+.299f,bottom+.334f,r+.065f,r+.065f,8);
+    }
+    mast.pipe(black,{-.68f,0,0},{-.36f,1,0},.072f);
+    mast.pipe(copper,{.64f,0,0},{.34f,1,0},.069f);
+    head.turntable(black,-.23f,.16f,.74f,.63f);
+    head.turntable(light,.14f,.31f,.68f,.68f);
+    head.plate(paint,{0,.64f,0},{3.58f,.33f,.37f},.16f);
+    head.plate(trim,{0,.66f,0},{1.43f,.36f,.4f},.16f);
+    for(int i=-3;i<=3;i++) {
+        const float x=i*1.06f,h=2.42f-.32f*std::abs(i);
+        head.pipe(steel,{x,.99f,-.87f},{x,.99f,.87f},.091f,6);
+        for(float s:sides) {
+            head.stack(navy,{x,.79f,s*.78f},.55f,.15f,.112f,8);
+            head.stack(silver,{x,1.31f,s*.78f},h-.84f,.091f,.081f,6);
+            head.stack(i?trim:amber,{x,h+.45f,s*.78f},.25f,.118f,.118f,6);
+        }
+    }
+    return {bed.appendTo(world),mast.appendTo(world),head.appendTo(world)};
+}
+
 Assembly landingGear(WorldData& world) {
     Kit sleeve(0),jack(0),foot(0);
     sleeve.plate(steel,{.48f,0,0},{.53f,.215f,.265f},.12f);
@@ -141,7 +188,7 @@ Assembly landingGear(WorldData& world) {
 
 void platforms(Frame& frame,const Unit& u,titan::Ground arena,const ArsenalParts& a,float clock,Vec4 tint) {
     const bool rocket=u.role==Role::AtlasLauncher;
-    const auto& rig=rocket?a.atlas:a.surveyor;
+    const auto& rig=rocket?a.atlas:u.role==Role::Listener?a.listener:a.surveyor;
     const auto body=groundFrame(u.pos,u.baseYaw,arena);
     const float open=smoothstep(.22f,1.f,u.deployment);
     emit(frame,rig.body,body,tint);
@@ -171,6 +218,15 @@ void platforms(Frame& frame,const Unit& u,titan::Ground arena,const ArsenalParts
             const auto y=normalize(cross(z,transformVector(body,right)),up);
             emit(frame,a.ram,Mat4::fromBasis(cross(y,normalize(z)),y,z,p),tint);
         }
+    } else if(u.role==Role::Listener) {
+        const float rise=.56f+8.66f*open;
+        const auto pole=body*T({0,5.71f,1.78f});
+        const float swing=smoothstep(.57f,1.f,u.deployment);
+        const auto swivel=pole*T(up*rise)*ry(.87f*std::sin(clock*1.64f)*swing);
+        emit(frame,rig.moving,pole*Mat4::scale({1,rise,1}),tint);
+        // Fold the crossarm back onto the stowage boxes only after the
+        // mast has cleared the cab, and keep it level on the way up.
+        emit(frame,rig.barrel,swivel*rx((1.f-open)*pi*.41f),tint);
     } else {
         const float rise=1.06f+4.41f*open;
         const auto pole=body*T({0,5.08f,1.42f});
@@ -307,6 +363,7 @@ Assembly helicopter(WorldData& world,MeshRange& panniers) {
 void outfit(WorldData& world,ArsenalParts& a) {
     a.atlas=atlas(world);
     a.surveyor=surveyor(world);
+    a.listener=listener(world);
     a.gear=landingGear(world);
     a.rotary=deckBattery(world,true);
     a.flak=deckBattery(world,false);

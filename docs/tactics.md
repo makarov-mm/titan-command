@@ -60,9 +60,9 @@ Hold a drill near a distant mineral field. Spend 400 credits on a Refinery withi
 
 The stronger base buildings make a mining raid a practical alternative to an early headquarters assault. A 5,400 HP Refinery can survive a short raid. Its light wheeled Harvester has 1,400 HP and carries up to 660 credits of rich ore. Intercept the returning truck or occupy the bay just before the new building opens to delay its first delivery.
 
-## Take a repair post
+## Take a Garage
 
-Start on Wind Cape. Send a Flanker to scout the central neighborhoods. Right-click a visible repair post with a ground unit to approach the capture ring, then defend it for five seconds. Use a second unit to intercept enemies near the roads. Once you hold the yard, bring damaged vehicles within 36 m and stop them. Only one vehicle receives service at a time.
+Start on Wind Cape. Send a Flanker to scout the central neighborhoods. Right-click a visible Garage with a ground unit to approach the capture ring, then defend it for five seconds. Use a second unit to intercept enemies near the roads. Once you hold the yard, bring damaged vehicles within 36 m and stop them. Only one vehicle receives service at a time.
 
 A damaged Strider can withdraw to a safe base or wait near the front while its escort holds the ring. An opponent can raid that ring to force a retreat. Destroying a yard denies both sides a place to repair. This draws on the territorial pressure in *Z* and gives the district a purpose after its ore is gone.
 

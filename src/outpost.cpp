@@ -801,6 +801,7 @@ Assembly structure(WorldData& world, int team, Structure type) {
         case Structure::Factory: workshop(b,moving); break;
         case Structure::Silo: silo(b,moving); break;
         case Structure::Radar: scanner(b,moving); break;
+        case Structure::CounterBattery: launchDetector(b,moving); break;
         case Structure::Repair: pad(b,true); break;
         case Structure::Shipyard: shipyard(b,moving); break;
         case Structure::Helipad: pad(b,false); break;

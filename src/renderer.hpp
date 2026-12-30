@@ -36,7 +36,7 @@ struct Uniforms {
     Vec4 lens; // focus position, inverse eye distance (zero for a parallel view)
     Vec4 relays[drillCount]; // x, z, owner, capture radius
     Paint paint[maxPlayers];
-    Vec4 reconnaissance; // sight records offset and grid dimension
+    Vec4 reconnaissance; // sight records offset, grid dimension, wind velocity XZ
     Vec4 weather; // cloud cover, sunlight, settled snow and soil saturation
     Vec4 front; // cloud travel XZ, rainfall and snowfall
     Vec4 limits; // active lamps, DX shadow texel size, shadows disabled, scene reflections disabled
@@ -65,8 +65,8 @@ struct SpriteVertex {
 };
 static_assert(sizeof(SpriteVertex)==32);
 struct Atlas {
-    static constexpr int width = 4096, height = 2304;
-    static constexpr int portraitsY = 1280;
+    static constexpr int width = 4096, height = 2560;
+    static constexpr int portraitsY = 1536;
     std::vector<uint32_t> pixels;
 };
 struct Frame {

@@ -1,3 +1,44 @@
+// A two-sided phased array sits over a concrete equipment vault. The
+// assembly turns around the bearing at the centre of one build cell.
+void launchDetector(Kit& base,Kit& head) {
+    const auto [hull,stripe,lamp]=base.paint;
+    const auto concrete=tinted(Material::Concrete,{.29f,.33f,.34f});
+    base.plate(concrete,{0,.94f,0},{4.14f,.95f,3.98f},.69f);
+    base.plate(navy,{0,1.98f,0},{4.28f,.22f,4.11f},.66f);
+    base.plate(hull,{0,2.29f,0},{4.06f,.15f,3.94f},.57f);
+    base.turntable(black,2.4f,3.36f,2.08f,1.77f);
+    base.turntable(stripe,3.35f,3.58f,1.79f,1.78f);
+    base.turntable(steel,3.57f,7.88f,1.45f,.85f);
+    base.turntable(black,7.64f,8.02f,1.23f,1.33f);
+    base.turntable(lamp,8.01f,8.14f,1.32f,1.32f);
+    for(int i=0;i<4;i++) base.at(ry(i*pi*.5f),[&]{
+        base.plate(hull,{0,1.03f,3.98f},{1.68f,.78f,.15f},.094f);
+        for(int j=-2;j<=2;j++) base.plate(black,{0,1.04f+.23f*j,4.14f},{1.32f,.068f,.047f});
+        base.plate(steel,{0,2.61f,3.15f},{1.37f,.19f,.44f},.14f);
+        for(float s:sides) {
+            base.stack(hazard,{s*2.56f,2.39f,3.17f},.42f,.17f,.17f,8);
+            base.pipe(steel,{s*2.51f,2.41f,2.5f},{s*.72f,7.67f,.72f},.19f);
+            base.pipe(hull,{s*2.51f,2.41f,2.5f},{s*1.98f,3.98f,1.97f},.26f);
+            base.pipe(black,{s*2.f,3.97f,2.f},{0,5.51f,1.17f},.09f);
+        }
+    });
+    base.cable(copper,{{-3.54f,2.6f,1.83f},{-3.11f,3.37f,1.71f},{-1.42f,3.75f,.39f},
+                       {-1.06f,7.39f,.39f},{0,7.92f,0}},.14f);
+    head.turntable(hull,8.12f,8.63f,1.37f,1.01f);
+    head.plate(navy,{0,9.98f,0},{3.99f,1.59f,.46f},.19f);
+    for(float side:sides) {
+        head.plate(hull,{3.91f*side,9.99f,0},{.23f,1.72f,.67f},.11f);
+        head.stack(tinted(Material::SignalAmber),{side*3.89f,11.67f,0},.36f,.15f,.12f,8);
+        head.plate(stripe,{0,9.98f+side*1.52f,0},{3.73f,.11f,.58f});
+        for(int j=-3;j<=3;j++) for(int row=-1;row<=1;row++) {
+            const Vec3 module{1.045f*j,9.98f+row*.91f,side*.54f};
+            head.plate((j+row)%2?steel:metal({.095f,.156f,.228f}),module,{.49f,.423f,.098f},.047f);
+            head.plate(silver,module+Vec3{0,.23f,side*.108f},{.34f,.038f,.024f});
+        }
+        head.plate(lamp,{0,8.42f,side*.61f},{1.32f,.059f,.064f});
+    }
+}
+
 // The standard concrete shell and Union exoskeleton share their floor plan.
 // Keep the full set of ports, ventilators and hatches on a one-cell site.
 void fixedBunker(Kit& b,bool reinforced) {

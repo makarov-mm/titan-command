@@ -18,7 +18,9 @@ Vec3 linear(Ink ink) {
 Vec3 dustOf(Arena arena,float snow) {
     constexpr Vec3 soils[]{{.30f,.285f,.265f},{.46f,.265f,.155f},{.80f,.84f,.90f},{.21f,.165f,.115f},
                            {.29f,.275f,.245f},{.60f,.46f,.30f},{.26f,.19f,.15f},{.40f,.25f,.12f},
-                           {.17f,.20f,.16f},{.34f,.33f,.31f},{.56f,.40f,.18f},{.55f,.49f,.31f}};
+                           {.17f,.20f,.16f},{.34f,.33f,.31f},{.56f,.40f,.18f},{.55f,.49f,.31f},
+                           {.27f,.25f,.19f},{.68f,.48f,.23f},{.17f,.16f,.105f},{.70f,.86f,.91f},
+                           {.28f,.27f,.20f}};
     static_assert(std::size(soils)==titan::arenaCount);
     return lerp(soils[int(arena)],soils[2],smoothstep(.2f,.7f,snow));
 }
@@ -544,7 +546,7 @@ bool reveal(const Battle& battle,Effect& e) {
     if(battle.allied(0,e.team)) return true;
     if(!battle.canSee(0,e.to)) return false;
     if(battle.canSee(0,e.from)) return true;
-    if(e.kind==Fx::Service) return false;
+    if(e.kind==Fx::Service || e.kind==Fx::CounterPing) return false;
     const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon ||
                      e.kind==Fx::Rocket || e.kind==Fx::Flame;
     if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
@@ -605,6 +607,7 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
             for(const auto p:{e.from,e.to}) add(p+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-t));
             break;
         case Fx::Bullet: add(e.from+up*.6f,10.f,{1,.66f,.34f},4.5f*fadeOut(t,0.f,.6f)); break;
+        case Fx::CounterPing: break; // HUD only, including through fog.
         case Fx::Service:
             add(servicePoint(e,t),9.f,weldArc,3.3f*flicker*fadeOut(t,.53f,.95f));
             break;
@@ -707,16 +710,24 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
             if(auto u=battle.find(site.worker);u && battle.canSeeUnit(0,*u)) {
                 const float t=battle.time;
                 const float scale=std::clamp((2*plot.half.y-floor.y)/14.3f,.62f,1.7f);
-                const Vec3 source=floor+Vec3{3.4f*.099f*plot.half.x,14.4f*scale,
-                    5.7f*.099f*plot.half.z*std::sin(t*.58f)};
-                const Vec3 tip=centerOfUnit(*u)+radial(4*t)*1.3f+up*2.7f;
-                constexpr Vec3 mint{.20f,1,.62f};
-                fx.ribbon(source,tip,.70f,mint,1.8f,1.f,Sprite::Streak,{.9f,1},{1,1});
-                fx.ribbon(source,tip,.18f,{.75f,1,.90f},11.f,1.f,Sprite::Streak,{.9f,1},{1,1});
-                fx.glow(source,2.f,mint,5.f);
-                fx.glow(tip,3.f,mint,6.f+1.5f*std::sin(t*42));
-                Rng rng(hash32(i,int(t*7)));
-                air.sparks(tip,wrap(t*7,1.f),5.2f,rng,11,mint);
+                if(site.depot==Hospital) {
+                    const auto pulse=.5f+.5f*std::sin(t*6);
+                    const auto cross=centerOfUnit(*u)+up*(3.3f+pulse);
+                    for(auto axis:{camera.down(),camera.right()})
+                        fx.ribbon(cross-axis,cross+axis,.6f,{.20f,1,.62f},2.f,1.f,Sprite::Streak,{.9f,1},{1,1});
+                    fx.glow(cross,2.6f,{.20f,1,.62f},1.f+pulse);
+                } else {
+                    const Vec3 source=floor+Vec3{3.4f*.099f*plot.half.x,(site.stage()==2?9.5f:14.4f)*scale,
+                        5.7f*.099f*plot.half.z*std::sin(t*.58f)};
+                    const Vec3 tip=centerOfUnit(*u)+radial(4*t)*1.3f+up*2.7f;
+                    constexpr Vec3 mint{.20f,1,.62f};
+                    fx.ribbon(source,tip,.70f,mint,1.8f,1.f,Sprite::Streak,{.9f,1},{1,1});
+                    fx.ribbon(source,tip,.18f,{.75f,1,.90f},11.f,1.f,Sprite::Streak,{.9f,1},{1,1});
+                    fx.glow(source,2.f,mint,5.f);
+                    fx.glow(tip,3.f,mint,6.f+1.5f*std::sin(t*42));
+                    Rng rng(hash32(i,int(t*7)));
+                    air.sparks(tip,wrap(t*7,1.f),5.2f,rng,11,mint);
+                }
             }
             if(!site.stage()) continue;
         }
@@ -747,6 +758,27 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
         if(wear>0) air.damage(u,battle.time,wear);
         if(busy) air.work(u,battle);
     }
+    for(const auto& a:battle.wildlife) {
+        if(!a.aquatic() || !frustum.intersects(a.pos,14.f) || camera.clipW(a.pos)<Camera::minW ||
+           !battle.canSee(0,a.pos)) continue;
+        if(a.hp>0) {
+            // Breathing mist peaks at the crest of the same dive used by the flukes.
+            const float phase=wrap(battle.time*.91f+a.home.x-1.24f,tau);
+            if(phase>.92f) continue;
+            const Vec3 direction{std::sin(a.yaw),0,-std::cos(a.yaw)};
+            for(int j=0;j<4;++j) {
+                const float f=phase-.085f*j;
+                if(f<0 || f>.65f) continue;
+                const auto p=a.pos+direction*(2.5f-a.speed*f)+up*(1.71f+6.f*f)+battle.weather.wind*(.11f*f);
+                fx.gas(p,.55f+2.35f*f,steam,.53f*fadeOut(f,.17f,.65f),0,.29f*j);
+            }
+        } else {
+            const float f=float(battle.ticks-a.deathTick)/animalTrailTicks;
+            if(f>=1) continue;
+            fx.ring(a.pos+up*.34f,3.8f+9*f,{.71f,.89f,1},.53f*sq(1-f),0,a.home.z);
+            fx.gas(a.pos+up*.28f,2.4f+5*f,{.32f,.048f,.028f},.62f*(1-f),0,.8f);
+        }
+    }
     for(const auto& e:battle.remains)
         if((battle.allied(0,e.team) || battle.canSee(0,e.to)) && frustum.intersects(e.to,40.f)) {
             Rng rng(hash32(int(e.to.x*80),int(e.to.y*80),seedOf(e)));
@@ -771,6 +803,7 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
         case Fx::Shell: case Fx::Rocket: pen.missile(e,t,rng); break;
         case Fx::Explosion: case Fx::Wreck: pen.explosion(e,rng); break;
         case Fx::Impact: pen.impact(e,rng); break;
+        case Fx::CounterPing: break;
         case Fx::Service: pen.service(e,t,rng); break;
         case Fx::Spawn: case Fx::Refit: pen.spawn(e,t,rng); break;
         }

@@ -41,7 +41,7 @@ bool RoomRelay::join(const std::string& endpoint,const std::string& invite) {
     return connect(endpoint,"JOIN "+version+" "+invite);
 }
 bool RoomRelay::host(const std::string& endpoint,bool listed,int map,int players,int humans) {
-    if(map<0 || map>14 || players<2 || players>8 || humans<2 || humans>players) return false;
+    if(map<0 || map>customMapCode || players<2 || players>8 || humans<2 || humans>players) return false;
     return connect(endpoint,"HOST "+version+(listed?" 1 ":" 0 ")+std::to_string(map)+" "+
                    std::to_string(players)+" "+std::to_string(humans));
 }
@@ -162,7 +162,7 @@ bool RoomRelay::parse(std::vector<std::uint8_t>& frame) {
             Room room;
             std::string tail;
             if(!(fields>>room.code>>room.map>>room.players>>room.humans>>room.joined) ||
-               fields>>tail || !validCode(room.code) || room.map<0 || room.map>14 ||
+               fields>>tail || !validCode(room.code) || room.map<0 || room.map>customMapCode ||
                room.players>8 || room.humans>room.players || room.humans<2 ||
                room.joined<1 || room.joined>room.humans || listings.size()>=64) return false;
             listings.push_back(std::move(room));

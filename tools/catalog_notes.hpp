@@ -110,6 +110,9 @@ inline Notes notes(Structure site) {
     case Structure::SalvageYard:
         return {"Unlocks Half-tracks and the Recovery crane. A powered yard doubles the salvage payment from 12.5% to 25% of a vehicle's price.",
                 "Открывает полугусеницы и ремонтный кран. При наличии энергии плата за сбор обломков вырастает с 12,5% до 25% цены машины."};
+    case Structure::CounterBattery:
+        return {"A powered detector marks enemy artillery launches within 320 m for five seconds. Allies share the last firing position. The contact grants no sight and cannot track a moving gun.",
+                "При наличии энергии на пять секунд отмечает позиции стрелявшей артиллерии в радиусе 320 м. Метку видят союзники. Она не даёт обзора и не следует за целью."};
     case Structure::Count:
         return {};
     }
@@ -194,8 +197,11 @@ inline Notes notes(Role role) {
         return {"Press R to raise a missile in 2.5 seconds. Range is 45–185 m. The blast deals up to 800 damage within 22 m. Reload takes eight seconds.",
                 "Нажмите R, чтобы за 2,5 секунды поднять ракету. Дальность 45–185 м. Взрыв наносит до 800 урона в радиусе 22 м. Перезарядка длится восемь секунд."};
     case Role::Surveyor:
-        return {"Press R to deploy the antenna and reveal terrain within 265 m. While deployed it improves your Strider howitzers. Multiple dishes do not stack.",
-                "Нажмите R, чтобы развернуть антенну и открыть местность в радиусе 265 м. Развёрнутый радар усиливает гаубицы ваших шагоходов. Бонусы нескольких радаров не суммируются."};
+        return {"Press R to deploy. Reveals terrain within 265 m, boosts your Strider howitzers and marks enemy artillery launches within 320 m for five seconds. Multiple dishes do not stack.",
+                "Нажмите R для развёртывания. Открывает местность в радиусе 265 м, усиливает гаубицы ваших шагоходов и на пять секунд отмечает выстрелы артиллерии в радиусе 320 м. Бонусы не суммируются."};
+    case Role::Listener:
+        return {"Press R to raise the mast in 2.5 seconds. Marks enemy artillery launches within 320 m for five seconds. Unarmed, with normal vehicle sight and no howitzer bonus.",
+                "Нажмите R, чтобы за 2,5 секунды поднять мачту. На пять секунд отмечает позиции стрелявшей артиллерии в радиусе 320 м. Безоружен, имеет обычный обзор и не усиливает гаубицы."};
     case Role::Tank:
         return {"Tracked tank with a 100-damage cannon firing every 1.08 seconds. Union armor trades speed for HP and Caravan does the reverse.",
                 "Гусеничный танк наносит 100 урона каждые 1,08 секунды. У Союза усилена броня, а у Каравана выше скорость."};

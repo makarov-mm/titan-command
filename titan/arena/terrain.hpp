@@ -26,7 +26,7 @@ struct Terrain {
             const float dx=std::abs(std::remainder(x-13.f*int(arena),200.f));
             const float dz=std::abs(z)>400 ? std::abs(z-std::copysign(460.f,z)-13.f)
                                           : std::abs(std::remainder(z-roadOffsetZ(arena),160.f));
-            const float verge=smoothstep(12.f,37.f,std::min(dx,dz));
+            const float verge=roadDistrict(arena,x)?smoothstep(12.f,37.f,std::min(dx,dz)):1.f;
             const float u=.8f*x+.6f*z,v=.8f*z-.6f*x;
             // The urban ground is graded into shallow embankments. Glacial
             // hills, loess and volcanic ridges break up the rural horizons.
@@ -42,6 +42,21 @@ struct Terrain {
                 return verge*(1.8f+1.57f*titan::syncmath::cos(.019f*u+.012f*v)+1.2f*fbm(u/78,v/81,3,71));
             if (arena==Arena::Archipelago)
                 return verge*(.81f+7.4f*ridged(u/65,v/53,3,29));
+            if (arena==Arena::Blossom)
+                return verge*(1.3f+9.1f*ridged(v/94,u/42,4,511)+1.4f*fbm(x/63,z/75,3,58));
+            if (arena==Arena::Giza)
+                return verge*(2.45f+2.1f*titan::syncmath::cos(.078f*v+.6f*titan::syncmath::sin(x*.07f))
+                              +1.4f*ridged(u/129,v/59,3,77));
+            if (arena==Arena::Timberland)
+                return verge*(2.6f+5.9f*fbm(u/94,v/58,4,741)+1.8f*ridged(x/56,z/62,3,14));
+            if (arena==Arena::Icebreaker) {
+                // Leave a graded factory apron on the inland side of the pass.
+                const float yard=std::max(std::abs(x+170),std::abs(z+260));
+                return verge*smoothstep(22.f,50.f,yard)*
+                    (1.2f+5.8f*ridged(u/48,v/99,4,887)+.7f*titan::syncmath::cos(v*.13f));
+            }
+            if (arena==Arena::Pripyat)
+                return verge*(.52f+1.25f*fbm(x/59,z/47,3,66));
             if (arena==Arena::Polar)
                 return verge*(2.25f+4.4f*fbm(u/96,v/28,3,259)+.68f*titan::syncmath::cos(v*.23f));
             if (arena==Arena::Wind) return verge*(1.9f+3.2f*fbm(x/63,z/47,3,14));
@@ -106,12 +121,13 @@ struct Terrain {
         }
         // Grade the earth beneath the paired approach ramps. Their deck
         // ends must line up across the gap, including on the desert dunes.
-        for (const auto& c:cover) if(c.kind==CoverKind::WestApproach) {
-            const auto [left,right]=bounds(c.center.x+34,55+20);
-            const auto [top,bottom]=bounds(c.center.z,13+20);
+        for (const auto& c:cover) if(c.kind==CoverKind::NorthApproach) {
+            const auto p=crossing::center(c);
+            const auto [left,right]=bounds(p.x,55+20);
+            const auto [top,bottom]=bounds(p.z,13+20);
             for (int j=top;j<=bottom;++j) for (int i=left;i<=right;++i) {
                 const float x=i*step-kLimit,z=j*step-kLimit;
-                float outside=std::max(std::abs(x-c.center.x-34)-55,std::abs(z-c.center.z)-13);
+                float outside=std::max(std::abs(x-p.x)-55,std::abs(z-p.z)-13);
                 grid[j][i]*=smoothstep(0.f,20.f,outside);
             }
         }
@@ -167,6 +183,11 @@ inline const Terrain& terrainFor(Arena arena) {
         case Arena::Concrete: { static const Terrain t(Arena::Concrete); return t; }
         case Arena::Breadbasket: { static const Terrain t(Arena::Breadbasket); return t; }
         case Arena::Archipelago: { static const Terrain t(Arena::Archipelago); return t; }
+        case Arena::Blossom: { static const Terrain t(Arena::Blossom); return t; }
+        case Arena::Giza: { static const Terrain t(Arena::Giza); return t; }
+        case Arena::Timberland: { static const Terrain t(Arena::Timberland); return t; }
+        case Arena::Icebreaker: { static const Terrain t(Arena::Icebreaker); return t; }
+        case Arena::Pripyat: { static const Terrain t(Arena::Pripyat); return t; }
         default: { static const Terrain t(Arena::Desert); return t; }
     }
 }

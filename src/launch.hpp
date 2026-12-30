@@ -337,7 +337,16 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         if(opts.internet) c.activate(InternetTab);
     }
     if(opts.editor) c.openEditor();
-    if(opts.fieldEditor) c.openField(opts.terrainEditor);
+    if(opts.fieldEditor) {
+        c.openField(opts.terrainEditor);
+        if(offscreen && c.charts.field) {
+            // Map portraits use the field editor's complete terrain and
+            // the unchanged gameplay lens. Do not pan the live match.
+            c.hideUI=opts.clean;
+            if(opts.turn>=0) c.charts.view.turn=opts.turn;
+            if(opts.focus) c.charts.view.center(onGround(c.charts.field->ground(),*opts.focus));
+        }
+    }
     if(opts.options) c.showSettings();
     if(opts.archiveView) tc::archive::open(c);
     if(offscreen) {

@@ -32,6 +32,7 @@ void roundTrip() {
         auto rules=preset(i%2?8:2);
         rules.night=true;
         rules.weatherMode=WeatherMode(i%int(WeatherMode::Count));
+        rules.wildlifeSeed=0xf043ffa0u+unsigned(i);
         rules.doctrine[0]=Doctrine::Caravan;
         Battle before,after;
         SectorMap read;
@@ -41,18 +42,28 @@ void roundTrip() {
         // The old effect sentinel for a vehicle shares the new station's
         // in-memory ordinal. Both kinds must survive the same snapshot.
         const auto p=before.bases[0];
+        before.effects.push_back({Fx::CounterPing,p,p,0,.7f,counterSeconds});
+        before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Grenadier,Structure::CounterBattery});
+        before.effects.push_back({Fx::Spawn,p,p,0,0,2,Role::Listener});
         before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Rifleman,Structure::RelayPost});
         before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Custom,Structure::Count,signature(Doctrine::Caravan)});
         before.effects.push_back({Fx::Service,p,p,0,0,.42f,Role::Custom});
         const auto bytes=archive::encode(before,map);
         check(!bytes.empty(),"encode a running match");
         check(archive::decode(bytes,after,read),"read a snapshot");
+        check(!after.wildlife.empty() && after.wildlife.size()==before.wildlife.size() &&
+              after.settings.wildlifeSeed==rules.wildlifeSeed &&
+              after.wildlife.front().pos==before.wildlife.front().pos,"restore wildlife and seed");
         check(read.terrain==map.terrain &&
               (map.terrain.empty() || after.currentSurface(map.terrain[0].pos())==Surface::Water),
               "restore the authored shore before rebuilding the live match");
         check(after.night && after.settings.weatherMode==rules.weatherMode && after.settings.doctrine==rules.doctrine && read.rich==map.rich &&
               read.name==map.name,"restore authored layer and settings");
         const auto n=after.effects.size();
+        check(n>=6 && after.effects[n-6].kind==Fx::CounterPing && after.effects[n-6].age==.7f &&
+              after.effects[n-5].role==Role::Grenadier && after.effects[n-5].structure==Structure::CounterBattery &&
+              after.effects[n-4].role==Role::Listener && after.effects[n-2].role==Role::Custom,
+              "counter-battery contacts and stable legacy role tags");
         check(n>=3 && after.effects[n-3].structure==Structure::RelayPost &&
               after.effects[n-2].structure==Structure::Count &&
               after.effects[n-2].design==signature(Doctrine::Caravan) &&
@@ -96,6 +107,14 @@ void restoreInvariants() {
     SectorMap chart;
     const auto map=stockMap(Arena::Pier);
     b.reset(map.arena,preset(2),&map);
+    auto old=b;
+    for(auto& site:old.city) {
+        if(site.depot==Hospital) site.depot=Garage;
+        if(site.depot==DryDock) site={};
+    }
+    check(archive::decode(archive::encode(old,map),copy,chart),"read old workshop flags");
+    for(int i=0;i<citySiteCount;++i)
+        check(copy.city[i].depot==b.city[i].depot && copy.city[i].hp==b.city[i].hp,"migrate service lots");
     const auto initial=archive::encode(b,map);
     check(archive::decode(initial,copy,chart),"read valid two-player roster");
     auto reject=[&](const char* why) {
@@ -121,9 +140,10 @@ void restoreInvariants() {
     badHealth(b.buildings.front(),0);
     badHealth(b.city[0],-1);
     auto& depot=b.city[0].depot;
-    depot=!depot;
+    const auto saved=depot;
+    depot=depot?NoService:Garage;
     reject("reject depot flag inconsistent with map");
-    depot=!depot;
+    depot=saved;
     check(archive::encode(copy,chart)==initial,"invalid roster changed current match");
 
     bool placed=false;

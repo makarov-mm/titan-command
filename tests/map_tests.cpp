@@ -125,8 +125,38 @@ void verifyMap(Arena arena,int players) {
     if(players==2) {
         int approaches=0, cityBlocks=0, depots=0, towers=0, eastWest=0, northSouth=0;
         const auto& lots=titan::coverFor(arena);
+        auto landmark=[&](float x,float z) {
+            return std::any_of(lots.begin(),lots.end(),[&](const auto& lot) {
+                return lot.kind==titan::CoverKind::Local && lot.center.x==x && lot.center.z==z;
+            });
+        };
+        if(arena==Arena::Giza)
+            check(landmark(35,76) && landmark(271,73) && landmark(307,-60),"missing pyramid terraces");
+        if(arena==Arena::Pripyat) check(landmark(-311,110),"missing fairground");
+        if(arena==Arena::Icebreaker) {
+            check(landmark(450,-415),"missing stranded survey ship");
+            for(const auto& floe:titan::coasts[int(arena)].islands) if(floe.y>0) {
+                const Vec3 center{floe.x,0,floe.z};
+                check(titan::waterDepth(arena,center)<0 && !titan::touchesRoad(arena,center) &&
+                      surfaceAt(arena,center)!=Surface::Road,"missing floe or road on pack ice");
+            }
+        }
         for(int i=0;i<citySiteCount;++i) {
             const auto& site=lots[i];
+            if(titan::crossing::approach(site.kind)) {
+                if(site.kind==titan::CoverKind::SouthApproach) continue;
+                ++approaches;
+                const auto p=titan::crossing::center(site);
+                const auto a=p-Vec3{0,0,23},d=p+Vec3{0,0,23};
+                check(lots[i+1].kind==titan::CoverKind::SouthApproach &&
+                      titan::crossing::center(lots[i+1])==p,"misaligned abutments");
+                check(surfaceAt(arena,a)==Surface::Road && surfaceAt(arena,d)==Surface::Road &&
+                      b.passable(a) && b.passable(d),"road missing at bridge approach");
+                check(!b.traversable(a,d) && !b.passable(p),"road open through broken bridge");
+                for(float x:{-46.f,-18.f,18.f,46.f})
+                    check(!b.passable(p+Vec3{x,0,0},Mobility::Walker),"drive around missing bridge");
+                continue;
+            }
             check(!titan::touchesRoad(arena,site.center,site.half),"cover overlaps a paved route");
             for(float x=-site.half.x;x<=site.half.x;x+=1.f)
                 for(float z=-site.half.z;z<=site.half.z;z+=1.f)
@@ -141,7 +171,7 @@ void verifyMap(Arena arena,int players) {
                 }
                 if(b.city[i].depot) {
                     ++depots;
-                    check(shape==titan::CityForm::Compact,"service post in a tower or housing row");
+                    check(site.dock || shape==titan::CityForm::Compact,"service post in a tower or housing row");
                 }
                 if(shape==titan::CityForm::Tower) ++towers;
                 if(shape==titan::CityForm::Row) {
@@ -149,23 +179,20 @@ void verifyMap(Arena arena,int players) {
                     else ++northSouth;
                 }
                 for(int j=0;j<citySiteCount;++j) if(i!=j) {
-                    const auto gap=site.center-lots[j].center;
-                    const auto span=site.half+lots[j].half;
+                    const auto lot=titan::crossing::reserve(lots[j]);
+                    const auto gap=site.center-lot.center;
+                    const auto span=site.half+lot.half;
                     check(std::abs(gap.x)>=span.x+15 || std::abs(gap.z)>=span.z+15,"blocked city alley");
                 }
                 const auto damaged=titan::damagedPlot(arena,site,1,false);
                 const auto ruin=titan::damagedPlot(arena,site,2,false);
                 check(site.half.y>damaged.half.y && damaged.half.y>ruin.half.y,"missing roof damage stage");
             }
-            if(site.kind==titan::CoverKind::WestApproach) {
-                ++approaches;
-                const auto gap=site.center+Vec3{34,0,0};
-                check(surfaceAt(arena,gap)==Surface::Road,"viaduct misses road");
-                check(b.traversable(gap-Vec3{0,0,13},gap+Vec3{0,0,13},Mobility::Land),"blocked viaduct");
-            }
+
         }
         check(approaches>0 && cityBlocks>=12,"missing ruined district");
-        check(depots==2 && towers>=2 && eastWest>=2 && northSouth>=2,"missing city variety");
+        const bool quay=std::any_of(lots.begin(),lots.end(),[](const auto& plot){return plot.dock;});
+        check(depots==2+int(quay) && towers>=2 && eastWest>=2 && northSouth>=2,"missing city variety");
     }
     check(b.settings.players==players,"wrong number of players");
     check(int(b.units.size())==5*players,"incomplete starting force");
@@ -240,11 +267,27 @@ void verifyMap(Arena arena,int players) {
         check(!b.move({scout.id},target->pos) && !scout.path.empty(),"isolated base",t);
         Vec3 from=scout.pos;
         for (auto next:scout.path) {
-            check(b.traversable(from,next),"impassable route",t);
+            check(b.traversable(from,next,mobility(scout)),"impassable route",t);
             from=next;
         }
         check(length(from-target->pos)<20,"route ended short of the base",t);
         b.stop({scout.id});
+    }
+    if(players==2) {
+        auto opened=stockMap(arena);
+        const auto& lots=titan::coverFor(arena);
+        for(int i=0;i<citySiteCount;++i)
+            if(lots[i].kind==titan::CoverKind::NorthApproach) opened.altered.set(i);
+        check(opened.valid(),"editor rejected bridge state");
+        b.reset(arena,preset(2),&opened);
+        for(const auto& site:lots) if(site.kind==titan::CoverKind::NorthApproach) {
+            const auto p=titan::crossing::center(site);
+            for(auto m:{Mobility::Land,Mobility::Tracks,Mobility::Walker,Mobility::Hover}) {
+                check(b.traversable(p-Vec3{0,0,23},p+Vec3{0,0,23},m),"deck closed after editor restore");
+                check(!b.passable(p+Vec3{25,0,0},m) && !b.passable(p-Vec3{25,0,0},m),
+                      "repair filled in the entire trench");
+            }
+        }
     }
 }
 } // namespace

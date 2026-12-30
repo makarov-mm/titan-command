@@ -11,6 +11,15 @@ constexpr float pitch=2*titan::kLimit/N;
 int cell(float x) {return std::clamp(int((x+titan::kLimit)/pitch),0,N-1);}
 int indexOf(Vec3 p) {return cell(p.z)*N+cell(p.x);}
 
+template<class Emit>
+void eachJammer(const Battle& battle,Emit emit) {
+    for(const auto& site:battle.buildings)
+        if(site.type==Structure::Jammer && site.hp>0 && site.progress>=1 &&
+           !site.disabled && !battle.lowPower(site.team)) emit(site.team,site.pos,jammerRadius);
+    for(const auto& u:battle.units) if(u.hp>0 && mobileJammer(u))
+        emit(u.team,u.pos,mobileJammerRadius);
+}
+
 // Rasterize in runs, including cells touched by a sensor on the boundary.
 void disk(std::vector<unsigned char>& bits,Vec3 p,float radius,unsigned char viewers) {
     const float x=(p.x+titan::kLimit)/pitch-.5f,z=(p.z+titan::kLimit)/pitch-.5f;
@@ -76,19 +85,12 @@ void Battle::updateSight() {
             viewers|=static_cast<unsigned char>(1u<<p);
         if(viewers) for(auto& mask:friends) mask|=viewers;
     }
-    const auto jam=[&](int owner,Vec3 p,float radius) {
-        disk(interference,p,radius,static_cast<unsigned char>(~friends[owner]));
-    };
     interference.assign(sightCells,0);
     bool active=false;
-    for(const auto& site:buildings)
-        if(site.type==Structure::Jammer && site.hp>0 && site.progress>=1 && !site.disabled &&
-           power[site.team]>=demand[site.team]) {
-            jam(site.team,site.pos,jammerRadius); active=true;
-        }
-    for(const auto& u:units) if(u.hp>0 && mobileJammer(u)) {
-        jam(u.team,u.pos,mobileJammerRadius); active=true;
-    }
+    eachJammer(*this,[&](int owner,Vec3 p,float radius) {
+        disk(interference,p,radius,static_cast<unsigned char>(~friends[owner]));
+        active=true;
+    });
     auto& current=sightBuffer;
     auto& close=closeBuffer;
     seedDrillSight(current,friends);
@@ -166,6 +168,41 @@ void Battle::updateSight() {
     sight.swap(current);
     knownOre.resize(fields.size(),-1);
     for(size_t i=0;i<fields.size();i++) if(canSee(0,fields[i].pos)) knownOre[i]=fields[i].amount;
+}
+
+void Battle::traceLaunch(const Unit& shooter) {
+    // Snapshot one origin per listening alliance. Only the ground position
+    // survives in the event stream, never the shooter's identity or course.
+    // Close visual contact overrides fog jamming but cannot repair a radio
+    // link. Sample the raw fields once per launch, only if a receiver exists.
+    struct Field { int owner; Vec3 pos; float radius; };
+    std::vector<Field> fieldsInUse;
+    bool sampled=false;
+    const auto near=[](Vec3 a,Vec3 b,float r) {
+        const Vec3 delta=a-b;
+        return delta.x*delta.x+delta.z*delta.z<=r*r;
+    };
+    unsigned heard=0;
+    const auto listen=[&](int owner,Vec3 receiver) {
+        const unsigned side=1u<<settings.alliance[owner];
+        if((heard&side) || allied(owner,shooter.team)) return;
+        if(!near(receiver,shooter.pos,counterRadius)) return;
+        if(!sampled) {
+            eachJammer(*this,[&](int team,Vec3 p,float r){fieldsInUse.push_back({team,p,r});});
+            sampled=true;
+        }
+        for(const auto& emitter:fieldsInUse)
+            if(!allied(owner,emitter.owner) && (near(emitter.pos,receiver,emitter.radius) ||
+               near(emitter.pos,shooter.pos,emitter.radius))) return;
+        heard|=side;
+        effects.push_back({Fx::CounterPing,shooter.pos,shooter.pos,owner,0,counterSeconds});
+    };
+    for(const auto& site:buildings)
+        if(site.type==Structure::CounterBattery && site.hp>0 && site.progress>=1 &&
+           !site.disabled && !lowPower(site.team)) listen(site.team,site.pos);
+    for(const auto& truck:units)
+        if(counterTruck(truck.role) && truck.hp>0 && truck.deployment>=1 && truck.deploying)
+            listen(truck.team,truck.pos);
 }
 
 bool Battle::canSee(int team,Vec3 p) const {

@@ -1,4 +1,5 @@
 #include "battle.hpp"
+#include "obstacle_grid.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -29,22 +30,59 @@ Surface landSurface(Arena arena,Vec3 p,float saturation) {
     const float dx=std::abs(std::remainder(p.x-13*a,200.f));
     const float dz=std::abs(p.z)>400.f ? std::abs(p.z-std::copysign(460.f,p.z)-13.f)
                                        : std::abs(std::remainder(p.z-titan::roadOffsetZ(arena),160.f));
-    if (std::min(dx,dz)<9) return Surface::Road;
+    if (titan::roadDistrict(arena,p.x) && std::min(dx,dz)<9) return Surface::Road;
     const float wet=titan::syncmath::sin(.051f*p.x+.033f*p.z+2*a)+.65f*titan::syncmath::cos(.063f*p.z-.024f*p.x+a)
                      +.36f*titan::syncmath::sin(.119f*p.x+.105f*p.z);
     return wet+1.12f*saturation>1.08f ? Surface::Mud : Surface::Soil;
 }
 
+// Refine the paint surface for locomotion only. Radar, ore placement and
+// shoreline decals must still agree on the underlying land/water mask.
+Surface Battle::travelSurface(Vec3 p) const {
+    const auto base=currentSurface(p);
+    if(base==Surface::Water)
+        return waterDepth(ground(),p)<=bankLimit(arena,Mobility::Walker)?Surface::Shallows:Surface::Water;
+    if(base==Surface::Road) return base;
+    for(const auto& ruin:rubble)
+        if(std::abs(p.x-ruin.center.x)<ruin.half.x && std::abs(p.z-ruin.center.z)<ruin.half.z)
+            return Surface::Rubble;
+    if(!movementBins.empty()) {
+        using namespace obstacle_grid;
+        const auto& binsHere=movementBins[obstacle_grid::bin(p.z)*binCount+obstacle_grid::bin(p.x)];
+        const int rockEnd=citySiteCount+int(titan::cliffsFor(ground()).size());
+        for(int i:binsHere) {
+            if(i<citySiteCount || (i>=rockEnd && (i<slopeFirst || i>=slopeEnd))) continue;
+            const auto& c=obstacles[i];
+            if(std::abs(p.x-c.center.x)<=c.half.x+5.8f &&
+               std::abs(p.z-c.center.z)<=c.half.z+5.8f)
+                return i>=slopeFirst?Surface::Slope:Surface::Scree;
+        }
+    }
+    // The permanent shelf regains its slick surface when the snow thins.
+    if(arena==Arena::Icebreaker && weather.snow<.60f) return Surface::Ice;
+    if(weather.snow>=.35f) return Surface::Snow;
+    if(arena==Arena::Giza || arena==Arena::Desert) return Surface::Sand;
+    if(groundNormal(ground(),p).y<.969f) return Surface::Slope;
+    return base;
+}
+
 float speedFactor(const Unit& u,Surface ground) {
-    if (mobility(u)==Mobility::Air || mobility(u)==Mobility::Water) return 1;
-    if (ground==Surface::Water) return mobility(u)==Mobility::Hover ? 1.08f : 0;
-    if (infantry(u.role)) return ground==Surface::Mud?.88f:1.f;
-    // Wheels, tracks, legs, hover. A road favors wheels but a cross-country
-    // tracked scout should narrowly beat its wheeled counterpart on soil.
-    constexpr float factors[4][3]{
-        {1.25f,.88f,.38f}, {1.f,1.14f,1.05f}, {1.f,1.f,1.f}, {.98f,.95f,.89f}
+    const auto mode=mobility(u);
+    if(mode==Mobility::Air || mode==Mobility::Water) return 1;
+    if(infantry(u.role)) {
+        if(ground==Surface::Water || ground==Surface::Shallows) return 0;
+        return ground==Surface::Mud || ground==Surface::Snow || ground==Surface::Ice ? .88f : 1.f;
+    }
+    // Rows follow Surface, columns are wheels, tracks, legs and hover.
+    // Shore permissions are tested by the route graph before movement.
+    constexpr float factors[][4]{
+        {1.25f,1.f,1.f,.98f}, {.88f,1.14f,1.f,.95f}, {.38f,1.05f,1.f,1.04f},
+        {0,0,0,1.08f}, {.70f,.97f,.96f,1.06f}, {.53f,.82f,.95f,1.02f},
+        {.45f,.79f,1.04f,.67f}, {.52f,.74f,.98f,.64f}, {0,.45f,.78f,1.08f},
+        {.38f,.71f,1.f,.77f}, {.42f,.76f,.93f,1.08f}
     };
-    return factors[baseDrive(u.design.drive)][int(ground)];
+    static_assert(std::size(factors)==int(Surface::Ice)+1);
+    return factors[int(ground)][baseDrive(u.design.drive)];
 }
 
 // Resolve the included truck after movement, damage and ownership changes.
@@ -388,8 +426,8 @@ const char* Battle::approachDepot(const std::vector<int>& ids,int index) {
     bool accepted=false;
     for(int id:ids) {
         const auto* u=find(id);
-        if(!u || u->team || mobility(*u)==Mobility::Air || mobility(*u)==Mobility::Water) continue;
-        auto path=serviceRoute(*u,center,depotRadius);
+        if(!u || u->team || !canClaim(city[index].depot,*u)) continue;
+        auto path=serviceRoute(*u,center,depotRadius(city[index].depot));
         if(path.empty()) continue;
         stop({id});
         units[u-units.data()].path=std::move(path);
@@ -400,17 +438,17 @@ const char* Battle::approachDepot(const std::vector<int>& ids,int index) {
 
 const char* Battle::sendToRepair(int unitId) {
     const auto* u=find(unitId);
-    if(winner>=0 || !u || u->team || unitSize(*u)<=2 || u->hp>=u->maxHp) return "Invalid order";
+    if(winner>=0 || !u || u->team || u->hp>=u->maxHp) return "Invalid order";
     struct Site { float radius; Vec3 pos; int pad; };
     std::vector<Site> sites;
-    for(const auto& site:buildings)
+    const auto kind=serviceFor(*u);
+    if(!infantry(u->role) && kind!=DryDock) for(const auto& site:buildings)
         if(!site.team && site.type==Structure::Repair && site.hp>0 && site.progress==1 &&
            !site.disabled && power[0]>=demand[0]) sites.push_back({20.f,site.pos,site.id});
-    if(mobility(*u)!=Mobility::Air && mobility(*u)!=Mobility::Water)
-        for(int i=0;i<citySiteCount;++i)
-            if(city[i].depot && city[i].hp>0 && allied(0,city[i].owner) && !city[i].contested &&
-               city[i].capturing<0)
-                sites.push_back({depotServiceRadius,titan::coverFor(ground())[i].center,-1});
+    if(kind!=NoService) for(int i=0;i<citySiteCount;++i)
+        if(city[i].depot==kind && city[i].hp>0 && allied(0,city[i].owner) && !city[i].contested &&
+           city[i].capturing<0)
+            sites.push_back({depotServiceRadius(kind),titan::coverFor(ground())[i].center,-1});
     std::sort(sites.begin(),sites.end(),[&](const auto& a,const auto& b) {
         const auto da=distanceXZ(u->pos,a.pos),db=distanceXZ(u->pos,b.pos);
         if(da!=db) return da<db;

@@ -74,6 +74,7 @@ void bakePortraits(Atlas& atlas) {
                     d={n/payloads,0,n%payloads,0,0,false,id<drones?1:2};
                 }
                 u.design=d;u.cargo=cargoCapacity;u.bombs=3;
+                if(u.role==Role::Listener) u.deployment=1.f;
                 if(d.roof==3) u.target=0; // Hold the optics forward for the purchase portrait.
                 u.kit=(id<rigs?spec(u.role):spec(d)).kit;
                 u.phase=.54f;u.elevation=.74f;

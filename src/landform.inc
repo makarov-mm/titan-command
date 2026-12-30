@@ -31,6 +31,7 @@ bool brushClear(const SectorMap& map,Stamp s,std::span<const Stamp> earlier) {
     for(int l=0;l<(map.compact?1:2);++l)
         for(int i=0;i<map.deposits();++i) if(overlaps(map.ore[l][i],6,6)) return false;
     const auto& lots=coverFor(map.arena);
+    if(titan::crossing::overlaps(lots,p,{r+2,0,r+2})) return false;
     for(const auto& lot:lots) if(overlaps(lot.center,lot.half.x+2,lot.half.z+2)) return false;
     int houses=0;
     for(const auto& t:earlier) {

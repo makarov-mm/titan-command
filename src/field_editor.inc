@@ -4,13 +4,14 @@ namespace {
 constexpr Structure fieldSites[]{
     Structure::HQ,Structure::Power,Structure::Refinery,Structure::Barracks,Structure::Factory,Structure::Silo,
     Structure::Radar,Structure::Repair,Structure::Helipad,Structure::Tech,Structure::Reactor,Structure::Jammer,
-    Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret,Structure::Bunker,Structure::Wall
+    Structure::Turret,Structure::Cannon,Structure::Missile,Structure::FlameTurret,Structure::Bunker,Structure::Wall,
+    Structure::CounterBattery
 };
 constexpr Role fieldUnits[]{
     Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::LaserBot,
     Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,Role::Artillery,Role::Strider,Role::FlameTank,
     Role::Bastion,Role::Minelayer,Role::APC,Role::Harvester,Role::RepairTruck,Role::Crawler,Role::BunkerTruck,
-    Role::Gunboat,Role::Corvette,Role::LandingCraft,Role::Submarine,Role::Helicopter,Role::Bomber,Role::Dropship
+    Role::Gunboat,Role::Corvette,Role::LandingCraft,Role::Submarine,Role::Helicopter,Role::Bomber,Role::Dropship,Role::Listener
 };
 constexpr Rect fieldMap{14,54,332,184},fieldUndo{14,714,162,39},fieldRedo{184,714,162,39};
 constexpr Rect fieldBack{14,762,162,44},fieldSave{184,762,162,44};
@@ -286,9 +287,20 @@ void Client::drawField() {
             for(int i=0;i<citySiteCount;++i) if(e.draft.editableLot(i) || e.draft.depot(i)) {
                 const auto& lot=coverFor(b.ground())[i];
                 const auto p=cam.screen(onGround(b.ground(),lot.center));
-                hud.circle(p,s*9,chrome::well);
-                hud.text(p.x,p.y-7*s,14*s,e.draft.depot(i)?"+":e.draft.altered[i]?"x":"o",
-                         e.draft.depot(i)?rgb(0x65d4a0):white,.5f);
+                if(lot.kind==CoverKind::NorthApproach) {
+                    const auto middle=titan::crossing::center(lot);
+                    const Vec3 arm{0,0,titan::crossing::halfSpan};
+                    const auto a=cam.screen(middle-arm),d=cam.screen(middle+arm);
+                    const bool open=e.draft.altered[i];
+                    hud.line(a,d,s*5,chrome::well);
+                    if(open) hud.line(a,d,s*2,ice);
+                    for(auto end:{a,d}) hud.ring(end,s*5,s*2,open?ice:red);
+                } else if(const auto service=e.draft.depot(i)) {
+                    serviceMarker(hud,p,13*s,service,serviceInk(service));
+                } else {
+                    hud.circle(p,s*9,chrome::well);
+                    hud.text(p.x,p.y-7*s,14*s,e.draft.altered[i]?"x":"o",white,.5f);
+                }
             }
         } else {
             const auto sites=markers(e);

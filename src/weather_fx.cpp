@@ -58,15 +58,56 @@ void impacts(const Battle& b,const Sprites& fx) {
     });
 }
 
+// Match the travelling envelope in windPose, even as the camera turns.
+float gustAt(Vec3 p,float seconds) {
+    return .5f+.5f*std::sin(.037f*p.x+.022f*p.z-.83f*seconds);
+}
+
+// Petals start on the actual upper branches. The breeze sheds a few at a
+// time. Evaluate a finite flight analytically so pauses and camera jumps
+// never accumulate particles or make them change identity.
+int fallingPetals(const Battle& b,const WorldData& world,const Sprites& fx,float breeze) {
+    int count=0;
+    for(std::size_t i=0;i<world.blossoms.size() && count<88;++i) {
+        const auto crown=world.blossoms[i];
+        if(!fx.visible(crown,48.f) || !b.canSee(0,crown)) continue;
+        Rng rng(hash32(unsigned(i)+8403u));
+        const float period=rng.range(4.2f,6.6f);
+        const float phase=wrap(b.time/period+rng.unit(),1.f);
+        const float angle=rng.range(0,6.28f)+b.time*2.7f;
+        const float age=period*phase;
+        const float gust=gustAt(crown,b.time-age);
+        const float opacity=(.36f+.61f*gust)*smoothstep(0.f,.14f,phase)*
+                            (1-smoothstep(.71f,1.f,phase))*(1-.56f*b.weather.rain);
+        if(opacity<.04f) continue;
+        // The small lateral eddy lets two adjacent trees shed separate
+        // sprays while the dominant drift still follows the local wind.
+        auto p=crown+b.weather.wind*(age*(.57f+.14f*gust));
+        p.x+=1.17f*std::cos(angle);
+        p.z+=1.94f*std::sin(.69f*angle);
+        if(!onScreen(fx.camera,p) || !b.canSee(0,p)) continue;
+        const float ground=std::max(0.f,groundHeight(b.ground(),p));
+        p.y=lerp(crown.y+.54f,ground,phase)+.61f*std::sin(.93f*angle)+1.2f*gust*breeze;
+        const auto hue=lerp(Vec3{1.f,.31f,.46f},Vec3{1.f,.87f,.9f},rng.unit());
+        const float face=.59f+.41f*std::abs(std::cos(angle*1.52f));
+        fx.billboard(Sprite::Chip,p,.39f*face,hue,opacity,0,rng.unit(),angle);
+        ++count;
+    }
+    return count;
+}
+
 // Ground-hugging material travels more slowly than the high cloud layer.
 // Maritime fog gathers along the banks. Dry winds lift soil in the fields
 // and dunes, but never over the water or after the ground is saturated.
 void banks(const Battle& b,const Sprites& fx,float gust) {
     const auto& w=b.weather;
-    const bool arid=b.arena==Arena::Desert || b.arena==Arena::Canyon || b.arena==Arena::Breadbasket;
-    const bool humid=b.arena==Arena::Flooded || b.arena==Arena::Autumn || b.arena==Arena::Jungle;
-    const bool maritime=b.arena==Arena::Archipelago || b.arena==Arena::Wind;
-    const float dust=arid?gust*(1-w.water)*(1-w.snow)*(1-w.rain):0.f;
+    const bool arid=b.arena==Arena::Desert || b.arena==Arena::Canyon || b.arena==Arena::Breadbasket ||
+                    b.arena==Arena::Giza;
+    const bool humid=b.arena==Arena::Flooded || b.arena==Arena::Autumn || b.arena==Arena::Jungle ||
+                     b.arena==Arena::Timberland || b.arena==Arena::Pripyat || b.arena==Arena::Blossom;
+    const bool maritime=b.arena==Arena::Archipelago || b.arena==Arena::Wind || b.arena==Arena::Icebreaker;
+    const bool yard=b.arena==Arena::Industrial || b.arena==Arena::Concrete || b.arena==Arena::Pripyat;
+    const float dust=(arid?1.f:yard?.49f:0.f)*gust*(1-w.water)*(1-w.snow)*(1-w.rain);
     const float spray=maritime?gust:0.f;
     const float mist=(humid?.29f:0.f)+.38f*w.clouds+.37f*w.rain+.25f*w.water;
     const float spindrift=w.snow*gust;
@@ -78,11 +119,11 @@ void banks(const Battle& b,const Sprites& fx,float gust) {
         const float distance=waterDepth(b.ground(),p);
         const float bank=1-smoothstep(5.f,55.f,std::abs(distance));
         const float cycle=.5f+.5f*std::sin(b.time*rng.range(.21f,.54f)+rng.unit()*6.28f);
-        const float dry=dust*smoothstep(0.f,20.f,-distance);
+        const float dry=dust*smoothstep(0.f,20.f,-distance)*(.41f+1.12f*gustAt(p,b.time));
         const float wet=(mist*(humid?.55f:.22f)+bank*(mist*.47f+spray*.65f)+spindrift*.65f);
         const float opacity=std::max(wet,dry)*cycle*.17f;
         if(opacity<.012f) return false;
-        const Vec3 tint=dry>wet?Vec3{.63f,.44f,.24f}:Vec3{.67f,.76f,.81f};
+        const Vec3 tint=dry>wet?(yard?Vec3{.42f,.39f,.344f}:Vec3{.63f,.44f,.24f}):Vec3{.67f,.76f,.81f};
         fx.gas(p,radius,tint,opacity,0,rng.unit());
         return true;
     });
@@ -120,26 +161,39 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
     banks(active,fx,strength);
     const bool autumn=active.arena==Arena::Autumn;
     const bool straw=active.arena==Arena::Breadbasket;
-    const float breeze=autumn?.33f+.67f*strength:strength;
+    const bool blossom=active.arena==Arena::Blossom;
+    const bool city=active.arena==Arena::Concrete || active.arena==Arena::Industrial ||
+                    active.arena==Arena::Pier || active.arena==Arena::Pripyat;
+    const bool sand=active.arena==Arena::Canyon || active.arena==Arena::Desert || active.arena==Arena::Giza;
+    const bool icy=active.arena==Arena::Icebreaker || active.arena==Arena::Polar || w.snow>.7f;
+    const float breeze=autumn || blossom?.33f+.67f*strength:city?.12f+.88f*strength:strength;
     if(breeze<.04f) return;
-    const bool organic=active.arena==Arena::Jungle || active.arena==Arena::Canyon;
-    parcels(cam,w.drift*.81f,autumn?32.f:straw?39.f:48.f,24.f,160,[&](Vec3 p,Rng& rng) {
+    const int petals=blossom?fallingPetals(active,world,fx,breeze):0;
+    const float spacing=blossom?34.f:autumn?29.f:straw?35.f:city?41.f:43.f;
+    parcels(cam,w.drift*.81f,spacing,24.f,160-petals,[&](Vec3 p,Rng& rng) {
         const float t=seconds*rng.range(1.34f,2.68f)+rng.unit()*16;
-        p.z+=std::sin(t*.72f)*1.8f;
+        const float gust=gustAt(p,seconds);
+        p.x+=std::cos(t)*(.58f+gust*1.17f);
+        p.z+=std::sin(t*.72f)*(1.8f+gust*2.3f);
         if(!onScreen(cam,p) || !active.canSee(0,p) || waterDepth(active.ground(),p)>0 ||
            active.sheltered(p)) return false;
         const auto floor=onGround(active.ground(),p);
         const float loft=.5f+.5f*std::sin(t*.84f);
-        p=floor+up*(.43f+loft*loft*(1.f+breeze*7.7f));
-        const float visibility=breeze*(1-.45f*precip)*(.51f+.45f*loft);
+        const float lift=icy || sand?1.52f:straw?3.5f:7.7f;
+        p=floor+up*(.31f+loft*loft*(.8f+breeze*lift*(.35f+.81f*gust)));
+        const float visibility=breeze*(1-.55f*precip)*(.58f+.4f*loft)*(.44f+.56f*gust);
         const float size=rng.range(.44f,.98f);
-        const bool leaf=organic || rng.unit()<.34f;
-        const Vec3 tint=autumn?lerp(Vec3{.45f,.053f,.009f},Vec3{.91f,.52f,.044f},rng.unit()):
-            straw?Vec3{.77f,.54f,.22f}:leaf?Vec3{.36f,.22f,.06f}:
-            rng.unit()<.64f?Vec3{.62f,.60f,.54f}:Vec3{.24f,.32f,.36f};
+        const bool paper=city && (active.arena!=Arena::Pripyat || rng.chance(.38f));
+        const Vec3 tint=blossom?lerp(Vec3{1.f,.32f,.48f},Vec3{1.f,.86f,.91f},rng.unit()):
+            icy?Vec3{.76f,.91f,.98f}:
+            sand?lerp(Vec3{.39f,.24f,.069f},Vec3{.82f,.62f,.36f},rng.unit()):
+            paper?(rng.chance(.67f)?Vec3{.65f,.63f,.57f}:Vec3{.24f,.32f,.36f}):
+            autumn || city?lerp(Vec3{.45f,.053f,.009f},Vec3{.91f,.52f,.044f},rng.unit()):
+            straw?Vec3{.77f,.54f,.22f}:lerp(Vec3{.095f,.177f,.047f},Vec3{.38f,.25f,.062f},rng.unit());
         // A tumbling leaf or scrap of paper turns its edge to the viewer.
         const float face=.35f+.65f*std::abs(std::sin(t*2.51f));
-        fx.billboard(Sprite::Chip,p,(autumn?.58f:straw?.32f:.42f)*size*face,tint,visibility,0,rng.unit(),t*1.7f);
+        const float radius=paper?.73f:autumn?.59f:sand || icy?.23f:straw?.32f:.44f;
+        fx.billboard(Sprite::Chip,p,radius*size*face,tint,visibility,0,rng.unit(),t*1.7f);
         return true;
     });
 }

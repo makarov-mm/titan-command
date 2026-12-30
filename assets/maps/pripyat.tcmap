@@ -1,0 +1,64 @@
+TCMAP 1 pripyat
+name pripyat
+start 230 460
+start -430 460
+start 320 180
+start -430 180
+start 260 -460
+start -430 -460
+start 200 -140
+start -430 -140
+drill -444 20
+drill -205 258
+drill -72 -12
+drill 62 -246
+drill 226 -46
+duel 150 470 0
+duel 170 -450 0
+duel 120 550 0
+duel 140 -540 0
+duel 250 560 0
+duel 280 -560 0
+duel 180 320 1
+duel 200 -320 1
+duel -110 410 0
+duel -110 -410 0
+duel -360 490 0
+duel -360 -490 0
+duel -520 310 0
+duel -520 -310 0
+duel -390 120 0
+duel -390 -110 0
+duel -250 190 1
+duel -250 -190 1
+duel -100 100 0
+duel -100 -100 0
+duel 70 150 0
+duel 70 -150 0
+duel 200 100 1
+duel 200 -100 1
+squad 140 470 0
+squad -520 470 0
+squad 230 190 0
+squad -520 190 0
+squad 170 -450 0
+squad -520 -450 0
+squad 110 -130 0
+squad -520 -130 0
+squad 140 560 0
+squad -520 560 0
+squad 230 280 0
+squad -520 280 0
+squad 170 -560 0
+squad -520 -560 0
+squad 110 -240 0
+squad -520 -240 0
+squad -80 410 0
+squad -80 100 1
+squad -240 410 0
+squad -240 100 1
+squad -80 -400 0
+squad -80 -100 1
+squad -240 -400 0
+squad -240 -100 1
+end

@@ -202,7 +202,7 @@ bool Client::internetAction(int a) {
             return true;
         }
         const int map=charts.chosenFile.empty() && charts.choice==stockMap(arenaChoice,setup.compact)?
-                      stockIndex(arenaChoice,setup.compact):14;
+                      stockIndex(arenaChoice,setup.compact):customMapCode;
         service->host(hub.url,a==HostLan,map,roster.rules.players,std::popcount(unsigned(roster.humans)));
     } else if(a==BrowseLan) service->browse(hub.url);
     else if(a==ConnectDirect) service->join(hub.url,hub.code);

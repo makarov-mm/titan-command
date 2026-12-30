@@ -20,6 +20,26 @@ vec3 unitOrUp(vec3 v) {
     float squared=dot(v,v);
     return squared>1.e-16?v/sqrt(max(squared,1.e-16)):vec3(0.,1.,0.);
 }
+// Foliage uses the unused [-1,-.5) part of the signed AO channel as a
+// flex weight (see Yard::wind). Move all faces meeting at a point together,
+// including the reflected image and depth pass. Time stops with the game.
+vec4 windPose(vec4 p,float ao) {
+    if(ao>=-.5) return p;
+    float flex=-2.*ao-1.;
+    vec2 wind=scene.reconnaissance.zw;
+    float t=scene.eye.w;
+    // Broad gusts run through adjacent crowns together. Smaller branches
+    // spring back faster, with a second ripple across the outer leaves.
+    float phase=dot(p.xz,vec2(.094,-.046))-t*1.63;
+    float gust=.5+.5*sin(dot(p.xz,vec2(.037,.022))-t*.83);
+    float sway=.31+(.32+.57*gust)*sin(phase)+.17*sin(phase*1.59-.46*t);
+    float flutter=sin(dot(p.xyz,vec3(.69,.85,.39))+t*4.3);
+    float bend=flex*(.085+.035*gust);
+    p.xz+=bend*(wind*sway+vec2(-wind.y,wind.x)*(.18*sin(phase*.75)+.10*flex*flutter));
+    p.y-=bend*length(wind)*(.11*sway*sway+.06*flutter);
+    return p;
+}
+float ambientWeight(float ao) { return ao<-.5?1.:ao; }
 // Transform a normal by the columns of the model matrix. Cofactors avoid an
 // inverse on thin geometry. The sign handles mirrored parts.
 vec3 surfaceNormal(vec3 x,vec3 y,vec3 z,vec3 normal) {

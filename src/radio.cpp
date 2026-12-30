@@ -182,7 +182,7 @@ Line Radio::construction(Structure site) {
         BuildHQ,BuildPower,BuildRefinery,BuildBarracks,BuildFactory,BuildSilo,BuildRadar,BuildPad,
         BuildPort,BuildAir,BuildTech,BuildReactor,BuildJammer,
         BuildGun,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker,
-        BuildMany,BuildMany,BuildMany,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker
+        BuildMany,BuildMany,BuildMany,BuildGun,BuildGun,BuildGun,BuildWall,BuildBunker,BuildBunker,BuildRadar
     };
     static_assert(lines.size()==unsigned(Structure::Count));
     return unsigned(site)<lines.size() ? lines[unsigned(site)] : Count;

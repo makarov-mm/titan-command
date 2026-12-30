@@ -32,7 +32,9 @@ struct ForwardSite { Vec3 pos{}; int claimant{-1},heldTicks{}; bool active{}; };
 inline constexpr int claimTicks=5*tickRate;
 inline constexpr int campaignCount=17, trainingMission=campaignCount+1;
 inline constexpr float claimRange=33.f;
-inline constexpr float depotRadius=30.f, depotServiceRadius=36.f;
+inline constexpr float depotRadius(ServiceKind kind) {return kind==DryDock?42.f:30.f;}
+inline constexpr float depotServiceRadius(ServiceKind kind) {return depotRadius(kind)+6.f;}
+inline constexpr float depotHealth=1400.f, depotRate=70.f;
 struct Skirmish {
     int players{2};
     std::array<int,maxPlayers> alliance{0,1,2,3,4,5,6,7}, colors{0,1,2,3,4,5,6,7};
@@ -55,6 +57,7 @@ struct Skirmish {
     int mission{};
     bool night{};
     WeatherMode weatherMode{WeatherMode::Dynamic};
+    std::uint32_t wildlifeSeed{};
     bool valid() const;
 };
 Skirmish preset(int players,int teamSize=1);
@@ -63,7 +66,7 @@ inline constexpr float buildCell = 10.f;
 inline constexpr float jammerRadius = 126.f, mobileJammerRadius = 94.f, relayPostRadius = 180.f;
 inline constexpr Vec3 relayLabel{0,15,0};
 inline constexpr float relayRadius = 18.f, unitRadius = 4.35f, buildRadius = 54.f;
-enum class Surface { Road, Soil, Mud, Water };
+enum class Surface { Road, Soil, Mud, Water, Sand, Snow, Rubble, Slope, Shallows, Scree, Ice };
 Surface surfaceAt(Arena arena, Vec3 point, float saturation=0);
 Surface landSurface(Arena arena, Vec3 point, float saturation=0);
 struct Weather {
@@ -73,12 +76,24 @@ struct Weather {
     float clouds{}, sun{}, snow{}, water{}, snowfall{}, rain{};
 };
 Weather weatherAt(Arena arena,int ticks,WeatherMode mode=WeatherMode::Dynamic);
-enum class Mobility { Land, Water, Hover, Air };
+// The non-flying modes index the cached route graph. Keep Air last.
+enum class Mobility { Land, Water, Hover, Tracks, Walker, Air };
+inline constexpr int routeModes=int(Mobility::Air);
+constexpr bool isLand(Mobility m) {
+    return m==Mobility::Land || m==Mobility::Tracks || m==Mobility::Walker;
+}
+// Shore distance is horizontal. Only natural, gently sloping banks allow
+// fording. The deep channel and the vertical walls of ports stay intact.
+constexpr float bankLimit(Arena a,Mobility m) {
+    if(a==Arena::Pier || a==Arena::Industrial || a==Arena::Flooded || a==Arena::Concrete)
+        return -unitRadius;
+    return m==Mobility::Walker ? 10.f : m==Mobility::Tracks ? 5.f : -unitRadius;
+}
 enum class Structure { HQ, Power, Refinery, Barracks, Factory, Silo, Radar, Repair,
                        Shipyard, Helipad, Tech, Reactor, Jammer,
                        Turret, Cannon, Missile, FlameTurret, Wall, Bunker, FieldBunker,
                        RelayPost, Forge, SalvageYard,
-                       RotaryBattery, Flak, LaserTower, WireWall, SteelBunker, SandbagBunker, Count };
+                       RotaryBattery, Flak, LaserTower, WireWall, SteelBunker, SandbagBunker, CounterBattery, Count };
 constexpr bool factionSite(Structure type) {
     return type>=Structure::RelayPost && type<=Structure::SalvageYard;
 }
@@ -126,7 +141,7 @@ enum class Role { Brawler, Flanker, Marksman, Artillery, Rifleman, Rocketeer, En
                   Harvester, Gunboat, Helicopter, RepairTruck, FlameTank,
                   Corvette, Bomber, Strider, Carrier, APC, Dropship, LandingCraft,
                   Submarine, Bastion, Tank, Medic, GunnerBot, Minelayer, Crawler, FlameBot, LaserBot, BunkerTruck,
-                  Grenadier, AtlasLauncher, Surveyor, GatlingBoat, FlakBoat, Rotorcraft, Custom };
+                  Grenadier, AtlasLauncher, Surveyor, GatlingBoat, FlakBoat, Rotorcraft, Listener, Custom };
 constexpr Role specialistBot(Doctrine d) {
     return d==Doctrine::Union?Role::GunnerBot:d==Doctrine::Caravan?Role::FlameBot:Role::LaserBot;
 }
@@ -141,6 +156,8 @@ constexpr Role aircraftFor(Doctrine d) {return d==Doctrine::Caravan?Role::Rotorc
 constexpr int navalWeapon(Doctrine d) {return d==Doctrine::Standard?1:d==Doctrine::Union?3:4;}
 constexpr bool escort(Role r) {return r==Role::Corvette || r==Role::GatlingBoat || r==Role::FlakBoat;}
 constexpr bool siegeVehicle(Role r) {return r==Role::Bastion || r==Role::AtlasLauncher;}
+constexpr bool counterTruck(Role r) {return r==Role::Listener || r==Role::Surveyor;}
+inline constexpr float counterRadius=320.f, counterSeconds=5.f;
 inline constexpr float atlasMinimum=45, atlasRange=185, surveyRadius=265;
 inline constexpr int atlasReload=8*tickRate;
 constexpr Structure deploymentType(Role role) {
@@ -159,6 +176,7 @@ constexpr bool infantry(Role role) {
     return humanInfantry(role) || robotInfantry(role);
 }
 constexpr bool availableTo(Doctrine d,Role r) {
+    if(r==Role::Listener) return d!=Doctrine::Caravan;
     if(robotInfantry(r)) return r==specialistBot(d);
     if(r==Role::Rocketeer || r==Role::Grenadier) return r==heavyInfantry(d);
     if(siegeVehicle(r) || r==Role::Surveyor) return r==deployableFor(d);
@@ -368,7 +386,7 @@ struct Unit {
 };
 inline bool siegeWalker(const Unit& u) {return u.role==Role::Custom && u.design.drive==5;}
 inline bool fieldWorkshop(const Unit& u) {return u.role==Role::Custom && u.design.roof==5;}
-inline bool canEntrench(const Unit& u) {return siegeVehicle(u.role) || u.role==Role::Surveyor || siegeWalker(u) || fieldWorkshop(u);}
+inline bool canEntrench(const Unit& u) {return siegeVehicle(u.role) || counterTruck(u.role) || siegeWalker(u) || fieldWorkshop(u);}
 inline constexpr std::array<float,3> rankThresholds{2000.f,6000.f,12000.f};
 inline float firepower(const Unit& u) {return 1.f+.1f*u.stars;}
 constexpr int transportCapacity(Role role) {
@@ -396,6 +414,28 @@ int refitCost(const Unit& u, Design target);
 bool canService(const Unit& helper,const Unit& target);
 float speedFactor(const Unit& u,Surface surface);
 Mobility mobility(const Unit& u);
+// Scale articulated meshes around the ground contact. Navigation radii
+// remain independent so heavy vehicles still fit a one-cell street.
+inline float modelScale(const Unit& u) {
+    switch(u.role) {
+    case Role::LandingCraft: return 1.24f;
+    case Role::Submarine: return 1.22f;
+    case Role::Crawler: return 1.16f;
+    case Role::Strider: return 1.14f;
+    case Role::Bastion: case Role::AtlasLauncher: return 1.12f;
+    case Role::Custom: return siegeWalker(u) ? 1.14f : u.design.hull ? 1.07f : 1.f;
+    default: return 1.f;
+    }
+}
+inline ServiceKind serviceFor(const Unit& u) {
+    if(humanInfantry(u.role)) return Hospital;
+    const auto m=mobility(u);
+    return m==Mobility::Water?DryDock:m==Mobility::Air?NoService:Garage;
+}
+inline bool canClaim(ServiceKind kind,const Unit& u) {
+    const auto m=mobility(u);
+    return m!=Mobility::Air && (kind==DryDock || m!=Mobility::Water);
+}
 float unitSize(const Unit& u);
 Vec3 centerOfUnit(const Unit& u);
 
@@ -407,7 +447,7 @@ struct Relay {
     int capturing{-1};
     bool contested{};
 };
-enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact, Service };
+enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact, Service, CounterPing };
 struct Effect {
     Fx kind{};
     Vec3 from{}, to{};
@@ -450,7 +490,8 @@ struct CitySite {
     float hp{},maxHp{},progress{},incoming{};
     int worker{-1},owner{-1},capturing{-1};
     int lastThreat{}; // Time of entry, local contact or combat, in simulation ticks.
-    bool bridge{},open{},depot{},contested{};
+    bool bridge{},open{},contested{};
+    ServiceKind depot{};
     // Remember visible changes until a scout returns.
     unsigned char knownStage{};
     unsigned char stage() const {
@@ -462,6 +503,29 @@ struct CitySite {
 inline constexpr int cityTargetBase=0x40000000;
 inline constexpr int citySiteCount=int(std::tuple_size_v<titan::Layout>);
 inline constexpr int streetTargetBase=cityTargetBase+citySiteCount;
+
+// A dedicated, bounded target range keeps animals out of army ownership,
+// production, fog emitters, victory checks and the human casualty ledger.
+inline constexpr int animalTargetBase=0x41000000, wildlifeLimit=12, animalTrailTicks=9*tickRate;
+enum class AnimalKind : unsigned char { Deer,Bear,Orca,Boar,Gazelle,PolarBear,Tapir,Count };
+struct AnimalSpec {const char* name; float hp,speed,height,scale;};
+inline constexpr AnimalSpec wildlifeSpecies[]={
+    {"Deer",85,15,2.4f,1.f}, {"Brown bear",260,12,2.2f,1.22f},
+    {"Orca",360,10,.64f,1.f}, {"Wild boar",135,11,1.35f,.86f},
+    {"Gazelle",65,17,2.f,.87f}, {"Polar bear",295,12,2.2f,1.28f},
+    {"Tapir",120,10,1.7f,.98f}
+};
+static_assert(std::size(wildlifeSpecies)==int(AnimalKind::Count));
+struct Animal {
+    AnimalKind kind{};
+    Vec3 pos{},home{};
+    float hp{},incoming{},yaw{},heading{},speed{},stride{};
+    int threat{-1},decision{},biteReady{},deathTick{-1};
+    const AnimalSpec& stats() const {return wildlifeSpecies[int(kind)];}
+    bool aquatic() const {return kind==AnimalKind::Orca;}
+    bool predator() const {return kind==AnimalKind::Bear || kind==AnimalKind::PolarBear;}
+    Vec3 aim() const {return pos+Vec3{0,stats().height,0};}
+};
 inline constexpr float crossingHealth=720.f;
 struct StreetSite {
     titan::StreetProp prop;
@@ -479,6 +543,7 @@ public:
     titan::Ground ground() const { return {arena,landform.get()}; }
     Weather weather{};
     bool night{};
+    Surface travelSurface(Vec3 p) const;
     Surface currentSurface(Vec3 p) const {
         if(waterDepth(ground(),p)>0) return Surface::Water;
         return landform && landform->road(p)?Surface::Road:landSurface(arena,p,weather.water);
@@ -486,6 +551,12 @@ public:
     int ticks{};
     float time{};
     std::vector<Unit> units;
+    // Do not reorder after deployment. Dead slots remain valid for queued orders.
+    std::vector<Animal> wildlife;
+    const Animal* animal(int id) const {
+        return id>=animalTargetBase && id-animalTargetBase<int(wildlife.size())?
+               &wildlife[id-animalTargetBase]:nullptr;
+    }
     std::vector<Building> buildings;
     std::vector<Mineral> fields;
     std::vector<Mine> mines;
@@ -653,7 +724,7 @@ private:
     // against continuous shore distances and the actual obstacle footprints.
     std::vector<unsigned char> navigation;
     // Component labels depend only on the current graph and travel mode.
-    mutable std::array<std::vector<unsigned short>,3> regions;
+    mutable std::array<std::vector<unsigned short>,routeModes> regions;
     mutable std::vector<int> flood;
     const std::vector<unsigned short>& components(int mode) const;
     std::vector<unsigned char> sightBuffer,closeBuffer,drillCoverage;
@@ -661,14 +732,19 @@ private:
     void seedDrillSight(std::vector<unsigned char>& bits,const std::array<unsigned char,maxPlayers>& friends);
     mutable std::vector<titan::Vec4> packedFog;
     mutable int packedAt{-1};
-    std::vector<std::array<unsigned char,3>> links;
+    std::vector<std::array<unsigned char,routeModes>> links;
     std::vector<std::vector<int>> movementBins;
     std::vector<titan::Cover> obstacles;
+    // Indices of steep terrain tiles. They limit movement, not visibility.
+    int slopeFirst{},slopeEnd{};
+    std::vector<titan::Cover> rubble;
     std::array<int,maxPlayers> productionCycle{}, nextRaid{};
     static constexpr int binWidth=16, bins=int(2*titan::kLimit)/binWidth+1;
     std::vector<std::vector<int>> cells;
     std::vector<int> activeCells;
     int nextId{1}, nextOrder{1};
+    void spawnWildlife();
+    void updateWildlife();
     void initDepots(const SectorMap& map);
     void updateDepots();
     void cancelRefit(Unit& u);
@@ -728,7 +804,8 @@ private:
     void updateBoarding();
     void embarkUnit(Unit& u,std::vector<Unit>& passengers);
     std::vector<Vec3> boardingRoute(const Unit& infantry,const Unit& transport) const;
-    void positionSurveyor(Unit& u);
+    void positionSensor(Unit& u);
+    void traceLaunch(const Unit& shooter);
     bool updateSiege(Unit& u);
     void fieldService(Unit& u);
     void reclaim(const Unit& wreck);

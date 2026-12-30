@@ -226,8 +226,8 @@ constexpr std::string_view subtitleKey(Line line) {
     case BaseHit:return "Our base is under attack!";
     case StorageFull:return "Storage full. We need silos.";
     case DrillLost:return "Drill lost";
-    case DepotTaken:return "Repair depot captured";
-    case DepotLost:return "Repair depot lost";
+    case DepotTaken:return "Garage captured";
+    case DepotLost:return "Garage lost";
     case FundsLow:return "Insufficient credits";
     case MissionWin:return "Victory";
     case MissionLoss:return "Defeat";

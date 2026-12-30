@@ -118,8 +118,8 @@ struct Metal final:Backend {
             attr(3,MTLVertexFormatFloat2,offsetof(SpriteVertex,gain));
         } else {
             attr(0,MTLVertexFormatFloat3,0);
+            attr(1,MTLVertexFormatShort4Normalized,12);
             if(name!="shadow") {
-                attr(1,MTLVertexFormatShort4Normalized,12);
                 attr(2,MTLVertexFormatFloat2,20);
                 attr(3,MTLVertexFormatUChar4Normalized,28);
             }
@@ -504,7 +504,6 @@ struct Metal final:Backend {
         auto drawable=[layer nextDrawable];
         if(layer && !drawable) return DrawResult::Skipped;
         Texture output=layer?drawable.texture:offscreen;
-        if(!f.ground.empty()) view.reconnaissance={f.ground.front().z,f.ground.front().w,0,0};
         auto cmd=[queue commandBuffer];
         traced=false;
         if(rayPipeline) {

@@ -29,7 +29,7 @@ void editableLots() {
                 invalid.altered.set(i);
                 check(!invalid.valid(),"protected depot record");
             }
-            if(lots[i].kind==CoverKind::WestApproach)
+            if(lots[i].kind==CoverKind::NorthApproach)
                 check(map.visibleLot(i)==map.visibleLot(i+1),"crossing endpoints share visibility");
             if(map.visibleLot(i) || lots[i].kind==CoverKind::Local) continue;
             auto invalid=map;
@@ -37,7 +37,8 @@ void editableLots() {
             check(!invalid.valid(),"no out-of-bounds alterations");
             if(cap && lots[i].kind==CoverKind::Tenement) ++hidden;
         }
-        check(yards==2,"two reserved service depots");
+        const bool dock=!cap && std::any_of(lots.begin(),lots.end(),[](const auto& lot){return lot.dock;});
+        check(yards==2+int(dock),"land services and any visible dry dock are protected");
     }
     check(hidden>0,"compact maps have excluded lots");
 }
@@ -306,6 +307,21 @@ void fieldEditing(const fs::path& folder) {
     game.reset(Arena::Pier,swap,&e.draft);
     check(game.units.size()==11 && game.units.front().team==0 &&
           game.buildings.back().team==1 && !game.passable(at),"placements follow swapped ownership");
+    // Both detector types survive a saved map. The same mobile slot must
+    // become a Surveyor when a Caravan player takes this starting pad.
+    auto sensors=e.draft;
+    sensors.pieces.front().kind=int(Structure::CounterBattery);
+    sensors.pieces.front().pos=freePoint(false,int(Structure::CounterBattery),0);
+    sensors.pieces.back().kind=int(Role::Listener);
+    const auto sensorPath=folder/"detectors.tcmap";
+    check(sensors.save(sensorPath) && SectorMap::read(sensorPath)==sensors,"detector map round trip");
+    game.reset(Arena::Pier,swap,&sensors);
+    check(game.units.front().role==Role::Listener && game.buildings.back().type==Structure::CounterBattery,
+          "station and Listener available in map editor");
+    swap.doctrine[0]=Doctrine::Caravan;
+    game.reset(Arena::Pier,swap,&sensors);
+    check(game.units.front().role==Role::Surveyor,"Caravan receives its dual-purpose Surveyor");
+    fs::remove(sensorPath);
     auto invalid=e.draft;
     invalid.pieces.front().kind=9999;
     check(!invalid.valid(),"invalid object catalog entry");
@@ -422,7 +438,8 @@ int main(int argc,char** argv) try {
     press(PageForward);
     check(e.current==8 && e.choice.arena==Arena::Industrial,"second map page");
     for(int i=8;i<standardCount;++i) {
-        press(Change+i-8);
+        if(i%Client::Cartography::pageSize==0 && i!=8) press(PageForward);
+        press(Change+i%Client::Cartography::pageSize);
         check(e.current==i && e.chosenFile.empty() && stockIndex(e.choice.arena,0)==i,"biome card");
     }
     for(auto mode:{WeatherMode::Clear,WeatherMode::Rain,WeatherMode::Snow}) {
@@ -431,12 +448,12 @@ int main(int argc,char** argv) try {
     }
     press(NightMode);
     press(StartMatch);
-    check(c.battle.arena==Arena::Archipelago && c.battle.night &&
-          c.battle.weather.snow>0 && c.battle.settings.weatherMode==WeatherMode::Snow,"night snowfall on islands");
+    check(c.battle.arena==Arena::Pripyat && c.battle.night &&
+          c.battle.weather.snow>0 && c.battle.settings.weatherMode==WeatherMode::Snow,"night snowfall in Pripyat");
     c.togglePanel(Panel::Maps);
     press(WeatherChoice);
     press(NightMode);
-    press(PageBack);
+    for(int page=(standardCount-1)/Client::Cartography::pageSize;page>0;--page) press(PageBack);
     check(e.current==0 && !c.setup.night && c.setup.weatherMode==WeatherMode::Dynamic,"return to dynamic weather");
     for(int cap:{2,4}) {
         const int index=cap==2?6:7;
@@ -519,7 +536,7 @@ int main(int argc,char** argv) try {
     int tenement=-1,bridge=-1;
     for(int i=0;i<citySiteCount;++i) {
         if(lots[i].kind==CoverKind::Tenement && original.editableLot(i)) tenement=i;
-        if(lots[i].kind==CoverKind::WestApproach) bridge=i;
+        if(lots[i].kind==CoverKind::NorthApproach) bridge=i;
     }
     check(tenement>=0 && bridge>=0,"missing urban lots");
     c.key('5',false,false);
@@ -529,9 +546,11 @@ int main(int argc,char** argv) try {
     for(auto ch:std::wstring_view(L"Pier / 02")) c.character(ch);
     c.key(VK_RETURN,false,false);
     c.key('S',true,false);
-    check(c.panel==Panel::Maps && e.library.size()==standardCount+1 && e.current==standardCount && e.firstCard()==8 &&
+    constexpr int finalPage=standardCount/Client::Cartography::pageSize;
+    check(c.panel==Panel::Maps && e.library.size()==standardCount+1 && e.current==standardCount &&
+          e.firstCard()==finalPage*Client::Cartography::pageSize &&
           e.choice.name=="Pier / 02" && e.writable(),"save and show the custom card");
-    // Match the exact team marker drawn on page two to the edited start.
+    // Match the exact team marker drawn on the new card to the edited start.
     c.hud.vertices=&c.frame.overlay;
     c.drawPanel();
     const LayoutUI layout(c);
@@ -554,7 +573,7 @@ int main(int argc,char** argv) try {
     c.key(VK_ESCAPE,false,false);
     check(c.panel==Panel::Maps && !e.choice.rich[1][0],"discard isolated changes");
     check(file.parent_path()==folder && fs::is_regular_file(file),"safe path");
-    c.key(VK_LEFT,true,false);
+    for(int page=finalPage; page>0; --page) c.key(VK_LEFT,true,false);
     c.activate(Change+1);
     check(e.choice.arena==Arena::Canyon && e.chosenFile.empty(),"numbered card on first page");
     c.activate(MapLeft);
@@ -590,9 +609,10 @@ int main(int argc,char** argv) try {
     check(variant.save(installed/mapFiles[0]),"replace stock fixture");
     c.togglePanel(Panel::Maps);
     check(e.library.size()==standardCount+1 && e.choice.arena==Arena::Polar,"removed maps leave no cards");
-    c.key(VK_RIGHT,true,false);
+    for(int page=0;page<(standardCount-2)/Client::Cartography::pageSize;++page) c.key(VK_RIGHT,true,false);
     c.key('1'+(standardCount-2)%Client::Cartography::pageSize,false,false);
     check(e.chosenFile==installed/mapFiles[0] && !c.directSetup(),"modified stock treated as local");
+    if((standardCount-1)%Client::Cartography::pageSize==0) c.key(VK_RIGHT,true,false);
     c.key('1'+(standardCount-1)%Client::Cartography::pageSize,false,false);
     check(e.chosenFile==extra && !e.writable() && e.choice.name=="West Wharf","installed variant selected");
     c.activate(EditorOpen);

@@ -6,6 +6,11 @@ vec3 localClay(int arena) {
     if(arena==9) return vec3(.10,.10,.099);
     if(arena==10) return vec3(.164,.089,.036);
     if(arena==11) return vec3(.271,.215,.136);
+    if(arena==12) return vec3(.128,.087,.063);
+    if(arena==13) return vec3(.334,.216,.122);
+    if(arena==14) return vec3(.056,.035,.017);
+    if(arena==15) return vec3(.15,.24,.31);
+    if(arena==16) return vec3(.076,.073,.047);
     return arena==2?vec3(.215,.235,.255):arena==3?vec3(.058,.040,.026):
            arena==1?vec3(.180,.090,.050):arena==5?vec3(.250,.172,.105):vec3(.105,.088,.070);
 }
@@ -221,6 +226,31 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         s.albedo=mix(sand,scrub,cover)*(.83+.31*grain.x)*(1.-.48*coral.y);
         s.albedo=mix(s.albedo,vec3(.27,.204,.149),coral.x);
         s.slope=(.18+.23*cover)*grain.yz+.11*wide.yz+.65*coral.zw;
+    } else if(arena==12 || arena==14) {
+        // Fallen petals on short turf or dark pine duff under mossy boulders.
+        float fringe=smoothstep(.35,.71,.56*wide.x+.37*broad+.13*fine.x);
+        vec3 moss=relief(.64*p+V2(.83*grain.x));
+        float growth=smoothstep(.34,.63,.36*moss.x+.48*mottling+.16*grit.x+.13*grad);
+        vec3 turf=arena==12?vec3(.171,.221,.067):vec3(.046,.089,.034);
+        vec3 loam=arena==12?vec3(.146,.117,.075):vec3(.095,.062,.032);
+        vec4 flake=fragments(p+V2(.56*moss.x),.77,.16+.79*fringe,.29);
+        vec3 fleck=arena==12?mix(vec3(.71,.219,.308),vec3(.97,.766,.75),fine.x):
+                             mix(vec3(.129,.082,.041),vec3(.278,.193,.085),fine.x);
+        s.albedo=mix(loam,turf,growth)*(.46+.49*broad+.56*moss.x);
+        s.albedo=mix(s.albedo,fleck,(arena==12?.32:.61)*flake.x+.012*fringe)*(1.-.22*flake.y);
+        s.slope=.24*grain.yz+.29*moss.yz+.19*flake.zw;
+        s.rough=.95;
+    } else if(arena==16) {
+        // Cracked concrete in the abandoned courtyards, grass in the joints.
+        hardstand(s,p,grain,fine,mottling,false);
+        vec2 seams=abs(fract(p/5.+V2(.5))-V2(.5))*5.;
+        float split=1.-smoothstep(.10,.51,min(seams.x,seams.y));
+        float cover=smoothstep(.41,.70,.41*wide.x+.33*broad+.26*grain.x+.16*split+.15*grad);
+        vec3 weed=mix(vec3(.05,.074,.022),vec3(.187,.174,.059),fine.x);
+        s.albedo=mix(s.albedo*vec3(.64,.66,.55),weed*(.62+.58*mottling),cover);
+        s.rough=mix(.72,.93,cover);
+        s.paved=1.-cover;
+        s.slope+=.16*grain.yz*cover;
     } else if(arena==0 || arena==4) {
         hardstand(s,p,grain,fine,mottling,arena==0);
         if(arena==4) {
@@ -236,11 +266,12 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
             s.wet*=1.-turf;
         }
         s.slope+=.030*grain.yz;
-    } else if(arena==2) {
+    } else if(arena==2 || arena==15) {
         // Wind-carved snow over patches of bare blue ice.
         vec3 carve=relief(uv*vec2(.050,.34)+V2(wide.x*2.1+grain.x*.22));
         vec3 swell=relief(uv*vec2(.017,.049)+V2(5.1));
         float ice=smoothstep(.60,.72,.55*swell.x+.30*wide.x+.15*grain.x);
+        if(arena==15) ice=smoothstep(.40,.63,.43*swell.x+.39*wide.x+.18*grain.x);
         float trough=1.-smoothstep(.22,.60,carve.x);
         vec3 snow=mix(vec3(.70,.755,.835),vec3(.60,.67,.77),trough);
         snow*=.93+.10*broad+.05*(grain.x-.5);
@@ -266,7 +297,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         s.albedo=mix(s.albedo,vec3(.145,.092,.038),litter*.55);
         s.slope=mix(.34*tuft.yz*vec2(.5,.5)+.22*grain.yz,.20*grain.yz,root)+.16*fromWind(wide.yz);
         s.rough=.90;
-    } else if(arena==5) {
+    } else if(arena==5 || arena==13) {
         // Long dunes with finer ripples on the windward side. Iron sand
         // settles in the troughs.
         vec3 dune=relief(uv*vec2(.021,.061)+V2(wide.x*.5));
@@ -274,6 +305,10 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         float mask=smoothstep(.30,.66,dune.x+.25*(wide.x-.5))*resolved(1.4);
         float wave=sin(w)+.30*sin(w*1.94+1.3);
         s.albedo=mix(vec3(.455,.290,.155),vec3(.610,.440,.262),.55*mottling+.45*dune.x);
+        if(arena==13) {
+            float gravel=smoothstep(.38,.72,.43*wide.x+.37*broad+.20*fine.x);
+            s.albedo=mix(vec3(.358,.222,.111),vec3(.685,.532,.286),.34*mottling+.66*gravel);
+        }
         s.albedo*=1.+.055*wave*mask+.10*(grain.x-.5)+.10*(broad-.5);
         s.slope=fromWind(vec2(.05,1.)*(.17*cos(w)*mask))+.33*fromWind(dune.yz*vec2(.021,.061)*6.)+.045*grain.yz;
         s.rough=.88;
@@ -293,13 +328,13 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         s.albedo*=1.-.42*crack;
         s.rough=.87;
     }
-    if(arena==1 || arena==5 || arena==3) {
+    if(arena==1 || arena==5 || arena==3 || arena==13) {
         // Loose stones and their contact shadows.
         vec2 bent=p+2.2*V2(wide.x)+1.1*vec2(grain.x,-grain.x);
         float amount=arena==1?.34f:arena==5?.09f:.10f;
         vec4 big=fragments(bent,3.4,amount*(.4+1.2*mottling),.66);
         vec4 small=fragments(bent*vec2(1.,-1.)+V2(13.),1.25,.55*amount*close,.26);
-        vec3 stone=arena==1?vec3(.335,.180,.108):arena==5?vec3(.430,.318,.205):vec3(.150,.150,.128);
+        vec3 stone=arena==1?vec3(.335,.180,.108):arena==5 || arena==13?vec3(.430,.318,.205):vec3(.150,.150,.128);
         s.albedo*=(1.-.55*big.y)*(1.-.42*small.y);
         s.albedo=mix(s.albedo,stone*(.80+.45*fine.x),max(big.x,.85*small.x));
         s.slope+=.95*big.zw+.7*small.zw;
@@ -311,6 +346,8 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
 // Keep hard road edges in sync with surfaceAt. Shallow roadside aggregate,
 // worn tarmac and muddy ruts soften the boundary without hiding the lanes.
 void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
+    // The survey road ends before the fast ice. Match titan::roadDistrict.
+    if(arena==15 && p.x>=280.) return;
     float a=float(arena);
     vec2 span=vec2(200.,160.);
     vec2 axis=p-vec2(13.*a,9.*(a-6.*floor(a/6.)));
@@ -369,7 +406,7 @@ void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     s.albedo=mix(s.albedo,s.albedo*.62+vec3(.030,.026,.020),loose);
     // Pedestrian crossings and scored curb stones survive in the urban
     // sectors. Pavement markings wear away in larger, connected patches.
-    bool district=arena==0 || arena==2 || arena==4 || arena==6 || arena==8 || arena==9;
+    bool district=arena==0 || arena==2 || arena==4 || arena==6 || arena==8 || arena==9 || arena==16;
     if(district) {
         float gap=max(abs(offset.x),abs(offset.y));
         float crossingFade=smoothstep(.22,.62,.48*broad+.52*noise(p*.34));

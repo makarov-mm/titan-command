@@ -103,7 +103,7 @@ void rejectBadRoster() {
         if(server.connected() && !sent) {
             std::vector<std::uint8_t> offer{0x42,Duel::protocolVersion,std::uint8_t(Arena::Pier),0,0,3,3,1,
                                             0,1,0,0,0, 0,2,0,0,0, 1,3,0,0,255, 0,1,2,3,4,5,6,7};
-            offer.resize(offer.size()+12);
+            offer.resize(offer.size()+16);
             sent=server.send(offer);
         }
         c->tick();

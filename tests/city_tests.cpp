@@ -288,7 +288,7 @@ void exercise(Arena map) {
     int house=-1,ramp=-1,total=0;
     for(int i=0;i<citySiteCount;++i) {
         if(lots[i].kind==titan::CoverKind::Tenement && !b.city[i].depot) house=i;
-        if(lots[i].kind==titan::CoverKind::WestApproach) {
+        if(lots[i].kind==titan::CoverKind::NorthApproach) {
             ++total;
             check(b.city[i].bridge && b.city[i+1].bridge,"missing span");
             ramp=i;
@@ -340,9 +340,9 @@ void exercise(Arena map) {
         return e.kind==Fx::Explosion && e.phase==3 && e.team==-1;
     }),"host visibility suppressed a remote collapse");
 
-    const auto west=lots[ramp].center, east=lots[ramp+1].center;
-    const auto a=onGround(map,west-Vec3{23,0,0}), d=onGround(map,east+Vec3{23,0,0});
-    check(!b.traversable(a,d) && !b.passable(east),"broken crossing");
+    const auto north=lots[ramp].center, south=lots[ramp+1].center;
+    const auto a=onGround(map,north-Vec3{0,0,14}), d=onGround(map,south+Vec3{0,0,14});
+    check(!b.traversable(a,d) && !b.passable(south),"broken crossing");
     Unit engineer;
     engineer.id=222;
     engineer.team=0;
@@ -352,7 +352,8 @@ void exercise(Arena map) {
     engineer.speed=9;
     b.units={engineer};
     b.updateSight();
-    check(b.cityAt(west)==ramp && b.cityOrder({engineer.id},ramp),"begin restoration");
+    check(b.cityAt(north)==ramp && b.cityOrder({engineer.id},ramp+1) && b.units.front().path.empty(),
+          "begin restoration from the near bank after a click on the far fragment");
     advance(b,2*tickRate);
     auto& left=b.city[ramp];
     auto& right=b.city[ramp+1];
@@ -383,15 +384,16 @@ void exercise(Arena map) {
     b.units={engineer};
     b.units.front().pos=onGround(map,a-Vec3{0,0,24});
     b.updateSight();
-    check(b.cityOrder({engineer.id},ramp),"route engineer to ramp");
+    check(b.passable(b.units.front().pos) && b.cityOrder({engineer.id},ramp) &&
+          !b.units.front().path.empty(),"route engineer to ramp");
     advance(b,14*tickRate);
     check(left.open && right.open && !left.contested,"restore crossing");
-    check(b.traversable(a,d) && b.traversable(d,a,Mobility::Hover) && b.passable(west) &&
-          b.passable(east) && b.cityAt(east)<0,"new direct route");
+    check(b.traversable(a,d) && b.traversable(d,a,Mobility::Hover) && b.passable(north) &&
+          b.passable(south) && b.cityAt(south)<0,"new direct route");
     check(b.find(engineer.id) && b.find(engineer.id)->crossing<0,"crew survives repair");
     check(left.hp==crossingHealth && right.hp==crossingHealth,"restored plates have health");
-    b.units={soldier(301,Role::Tank,a),soldier(302,Role::Tank,onGround(map,west)),
-             soldier(303,Role::Engineer,onGround(map,east))};
+    b.units={soldier(301,Role::Tank,a),soldier(302,Role::Tank,onGround(map,north)),
+             soldier(303,Role::Engineer,onGround(map,south))};
     b.updateSight();
     check(b.attack({301},cityTargetBase+ramp),"attack open crossing");
     advance(b,tickRate);

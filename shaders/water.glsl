@@ -36,7 +36,7 @@ Water channel(vec2 p,float d,int arena,float broadCloud) {
     w.shoal=0.;
     w.shore=false;
     w.bank=V3(0.);
-    bool quay=arena==0 || arena==4 || arena==6 || arena==8 || arena==9;
+    bool quay=arena==0 || arena==4 || arena==6 || arena==8 || arena==9 || arena==16;
     float t=scene.eye.w;
     float detail=1.-smoothstep(.21,.88,footing);
     float grit=(noise(p*.61)+.26*noise(p*2.7)-.63)*detail;
@@ -52,6 +52,8 @@ Water channel(vec2 p,float d,int arena,float broadCloud) {
         } else {
             vec3 stone=arena==2?vec3(.62,.70,.78):arena==3?vec3(.21,.165,.095):arena==5?vec3(.56,.43,.27):vec3(.40,.235,.135);
             if(arena==11) stone=vec3(.546,.457,.283);
+            if(arena==13) stone=vec3(.52,.365,.202);
+            if(arena==15) stone=vec3(.54,.77,.88);
             if(arena==7 || arena==10) stone=vec3(.259,.177,.083);
             w.bank=stone*(.46+.54*smoothstep(.05,1.9,-bank)+.24*grit);
         }
@@ -87,6 +89,11 @@ Water channel(vec2 p,float d,int arena,float broadCloud) {
         if(arena==9) {deep=vec3(.007,.028,.046); shallow=vec3(.083,.135,.158);}
         if(arena==10) {deep=vec3(.020,.054,.041); shallow=vec3(.162,.194,.081);}
         if(arena==11) {deep=vec3(.004,.062,.105); shallow=vec3(.059,.343,.285);}
+        if(arena==12) {deep=vec3(.009,.051,.072); shallow=vec3(.111,.299,.243);}
+        if(arena==13) {deep=vec3(.015,.072,.077); shallow=vec3(.219,.255,.121);}
+        if(arena==14) {deep=vec3(.008,.035,.038); shallow=vec3(.078,.158,.104);}
+        if(arena==15) {deep=vec3(.004,.033,.066); shallow=vec3(.080,.302,.395);}
+        if(arena==16) {deep=vec3(.022,.035,.026); shallow=vec3(.104,.139,.068);}
         float depth=max(0.,bank+4.2*(broadCloud-.5)+2.2*grit);
         w.shoal=exp(-depth*(arena==11?.047f:.085f));
         float crest=.49*swell.x+.39*cross_.x+.58*chop.x;

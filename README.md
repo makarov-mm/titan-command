@@ -18,7 +18,11 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 **Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 21. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**Wildlife and crossings.** Watch for [seven wild species](docs/field-guide.md#wildlife) in the field. Deer flee, orcas dive away from boats and bears can kill isolated infantry. Hover to identify an animal. Use **T** and left-click to attack it. Each new skirmish rolls its own positions. In network play the host shares them with every commander.
+
+Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
+
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 23. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -40,7 +44,7 @@ In network games, click once to place a wall segment and click farther along the
 
 **Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. Quitting the game normally finishes an active recording. Switching away pauses playback. Press **Space** to resume. [Local saves and replays](docs/archive.md)
 
-**Map editor.** Use **F8** in the editor to check land routes, then **F5** to play the draft. Return through **Back to editor** or **F2**. Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose any starting pad, including vacant ones, and paint buildings or units directly on the terrain. Use the terrain palette to raise or lower the ground, cut waterways, lay roads and add rocks or houses. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. If a save fails, the editor stays open with your changes. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
+**Map editor.** Use **F8** in the editor to check land routes, then **F5** to play the draft. Return through **Back to editor** or **F2**. Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose any starting pad, including vacant ones, and paint buildings or units directly on the terrain. Use the terrain palette to raise or lower the ground, cut waterways, lay roads and add rocks or houses. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. If a save fails, the editor stays open with your changes. **F2** reads the nineteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
 
 ![Map editor on Pier 07](preview/Editor.png)
 
@@ -95,7 +99,7 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 
 **Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the `assets` and `shaders` folders beside the EXE.
 
-**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Press **T** for Training or **F2** for Skirmish. The demo includes all 14 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
+**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
 
 The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
 
@@ -105,7 +109,7 @@ The main menu runs its own skirmish. Two columns approach from opposite corners,
 
 **Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, unit voices, interface, ambience and music levels are independent. The menu opens with *Steel Run* and alternates with the original command theme. Battles rotate through three mission tracks, *Switchyard*, *Long Winter* and *Voltage*. Both playlists crossfade and resume where they left off. Camera-relative machinery blends field recordings with synthesized suspension and drive sounds. Nearby facades return delayed gunfire and impacts. [Audio and recording credits](docs/engineering.md#audio) **M** mutes the game.
 
-**Unit voices.** Six characters speak [173 original German radio lines](docs/radio.md). The command post identifies completed buildings and reports power cuts, restoration, base attacks, full storage, lost drills, depot changes and the match result. A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). Crews call for cover during a retreat, warn when surrounded and confirm kills. The voices play offline in German with any interface language. [Replace an individual line](docs/radio.md#recordings) or [combat sound](docs/sound-effects.md) with a WAV or Ogg file and restart the game.
+**Unit voices.** Six characters speak [173 original German radio lines](docs/radio.md). The command post identifies completed buildings and reports power cuts, restoration, base attacks, full storage, lost drills, Garage changes and the match result. A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). Crews call for cover during a retreat, warn when surrounded and confirm kills. The voices play offline in German with any interface language. [Replace an individual line](docs/radio.md#recordings) or [combat sound](docs/sound-effects.md) with a WAV or Ogg file and restart the game.
 
 **Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, other settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
@@ -113,7 +117,7 @@ Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset 
 
 | Victory condition | When a commander is eliminated |
 | --- | --- |
-| **All bases** (default) | They lose their last original Base building, including HQs deployed from crawlers. Construction sites count. Defenses, garrisons, captured buildings, drills and depots do not count. |
+| **All bases** (default) | They lose their last original Base building, including HQs deployed from crawlers. Construction sites count. Defenses, garrisons, captured buildings, drills and service sites do not count. |
 | **Headquarters only** | The commander loses control of their last completed HQ. A second completed HQ protects them, including one taken by an Engineer. |
 
 **Losing your last HQ.** Players and computer commanders need a completed HQ under their control to build. In **All bases**, losing it blocks new construction and pauses unfinished sites. Surviving factories can still produce units. Deploy an **HQ crawler** or capture a completed HQ with an Engineer to resume construction. On every difficulty the computer looks for an existing crawler first. If it needs one, it saves 1,050 credits, orders it at a surviving Factory and drives it to a clear site. Destroying the crawler before it deploys interrupts the recovery.
@@ -368,15 +372,17 @@ Watch the ground for paired tire marks, track impressions and alternating footpr
 
 ## Fight for the streets
 
-Every map has two neutral **Repair depots**. Right-click one with ground forces or hovercraft and hold the 30 m ring uncontested for five seconds to capture it. Halt wounded vehicles within 36 m. The depot restores 70 HP per second to one allied vehicle at a time for free. Enemy troops inside the ring interrupt repairs and can take over. **T** then click a hostile or neutral depot to demolish it permanently.
+**Forward service.** Capture a Garage for vehicles and infantry bots, a Hospital for human infantry or a Dry Dock for ships. Hold the site for five seconds and stop in its service area. One allied unit receives 70 HP/s. Enemy presence interrupts the crew. [Capture and service ranges](docs/field-guide.md#forward-service-sites)
+
+**Counter-battery detection.** Build a Radar, then order a station in Defense or deploy a Listener (Standard and Foundry Union) or Surveyor (Caravan) with **R**. A powered station or deployed vehicle marks artillery launches within 320 m for five seconds. A gun that relocates can evade the reply. [Detection and jamming](docs/field-guide.md#counter-battery-detection)
 
 ![Two occupied apartment rows and an office tower exchanging fire on Pier 07](preview/District.png)
 
 Streets now run between compact housing, long residential wings in both directions and towers up to ten stories high. Infantry fire through windows at their usual range. Destroying their cover scatters them and costs them 15% of their remaining health. To cut a lane through an empty block with infantry, press **T** and click the building. As floors collapse, the roof stops blocking higher shots. The rubble becomes passable after the last wall falls. Select an **Engineer**, right-click a damaged viaduct approach and protect both ends for eight seconds. Damage to the worker or a nearby enemy patrol resets progress. A hidden submarine cannot interrupt the work. Both sides can use the reopened road or destroy the 720 HP crossing. An Engineer can rebuild it again.
 
-| [Forward repairs](preview/Depot.png) | [Rebuilding a junction](preview/Crossing.png) |
+| [Garage and Hospital at Giza Plateau](preview/Depot.png) | [Rebuilding a junction](preview/Crossing.png) |
 |---|---|
-| ![An allied repair crew working on a vehicle](preview/Depot.png) | ![Engineer protected by an escort at Wind Cape](preview/Crossing.png) |
+| ![Look for the wrench on the Garage and the cross on the Hospital](preview/Depot.png) | ![Engineer protected by an escort at Wind Cape](preview/Crossing.png) |
 
 [Urban warfare guide with destruction stages](docs/city.md)
 
@@ -390,7 +396,7 @@ Streets now run between compact housing, long residential wings in both directio
 | Right-click a transport with infantry / U | Board / unload into free space. |
 | Right-click a Repair pad / Ctrl + right-click | Queue damaged vehicles / refit one compatible vehicle. |
 | J / N | Deploy a mobile Headquarters / lay mines at the selected vehicles. |
-| R in battle | Deploy or pack up Bastions, walkers with Siege legs and vehicles with a Recovery crane. |
+| R in battle | Deploy or pack up a Bastion, Atlas launcher, Surveyor, Listener, Siege legs or Recovery crane. |
 | Shift + right-click | Append an attack-move or focus attack. Ctrl + Shift appends travel. |
 | T then click | Immediate attack-move or forced attack. |
 | P / K / L | Patrol to the pointer, change stance or change formation. |
@@ -415,6 +421,8 @@ Streets now run between compact housing, long residential wings in both directio
 
 ## Battlefields
 
+All 19 maps include a Hospital and a Garage. Thirteen also have a Dry Dock. Try a walker on a steep pass, send tracked vehicles across a shallow inlet or take a hovercraft straight across open water. The [surface table](docs/field-guide.md#terrain-and-speed) lists traction and wading limits.
+
 | Sector | Tactical feature | Launch code |
 |---|---|---|
 | Pier 07 | Eastern dock basins, a projecting quay and a container island | `pier` |
@@ -431,12 +439,17 @@ Streets now run between compact housing, long residential wings in both directio
 | [Concrete Jungle](preview/Concrete.png) | Tall residential blocks, garages and two canal cuts frame the western waterfront | `concrete` |
 | [Breadbasket](preview/Breadbasket.png) | Barns and silos break up cultivated fields along the river terraces | `breadbasket` |
 | [Archipelago](preview/Archipelago.png) | Three sounds separate four headlands. Navy and hovercraft can bypass the inland road | `archipelago` |
+| [Blossom Pass](preview/Blossom.png) | A temple lake, blossom-lined mountain roads and spring showers | `blossom` |
+| [Giza Plateau](preview/Giza.png) | Three pyramids, sandbars and a river along the western desert | `giza` |
+| [Timberland](preview/Timberland.png) | Sawmills and forest roads around a western logging inlet | `timberland` |
+| [Icebreaker](preview/Icebreaker.png) | A navigable sound winds around nine islands in the pack ice | `icebreaker` |
+| [Pripyat](preview/Pripyat.png) | Overgrown estates, a disused cooling canal and the old amusement park | `pripyat` |
 
 In a two-player game on Fern Basin, the first two markers now face each other along the eastern shore. Both can open with a shipyard. The two inland positions remain selectable. In a four-player game each side has a coastal and an inland yard. See the [duel results](docs/verification.md#starting-positions-on-macos--protocol-18) for the other stock maps.
 
-The twelve full-size maps cover 1200 × 1200 m. The two smaller battlefields have their own starts, drills, mineral fields and playable boundaries within the canyon and jungle landscapes. Aircraft can fly over rock ridges. Ground troops and hovercraft have to find a pass. Ridges also block construction and lines of fire. Ruined buildings and broken viaducts provide cover. Roads pass through the gaps between collapsed spans. Engineers can reopen the blocked approaches at road level. Surface type affects traction. Wheels excel on roads, tracks handle mud and hovercraft can take water shortcuts. Water shading combines reflections, wakes and overlapping wave patterns at different scales and directions.
+The seventeen full-size maps cover 1200 × 1200 m. The two smaller battlefields have their own starts, drills, mineral fields and playable boundaries within the canyon and jungle landscapes. Aircraft can fly over rock ridges. Ground troops and hovercraft have to find a pass. Ridges also block construction and lines of fire. Ruined buildings and broken viaducts provide cover. Roads pass through the gaps between collapsed spans. Engineers can reopen the blocked approaches at road level. Surface type affects traction. Wheels excel on roads, tracks wade up to 5 m from natural banks and walkers handle steep slopes and the first 10 m of shallows. Hovercraft can take deep-water shortcuts. [Chassis guide](docs/field-guide.md#terrain-and-speed) Water shading combines reflections, wakes and overlapping wave patterns at different scales and directions.
 
-The battlefield always spans **208 m vertically at the focus plane**. Wider windows show more to either side. Use the same fixed height for all gameplay recordings.
+The battlefield always spans **184 m vertically at the focus plane**. The angle and perspective stay fixed. Wider windows show more to either side. Landing craft, submarines and heavy ground units have larger silhouettes. All land vehicles still fit through a one-cell street. Use the same fixed height for all gameplay recordings.
 
 [See an attack on an allied base in Jungle Ruins](preview/Jungle.png)
 
@@ -504,7 +517,7 @@ Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime swit
 .\tools\package.ps1 -Demo
 ```
 
-Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. It includes English and Russian playtest instructions and credits. The packager checks the executable's edition, includes only the 14 standard map filenames and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
+Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. It includes English and Russian playtest instructions and credits. The packager checks the executable's edition, includes only the 19 standard map filenames and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
 
 On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The [verification record](docs/verification.md#offline-demo-on-windows-x64) covers Windows.
 

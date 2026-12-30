@@ -301,7 +301,8 @@ elseif(BUILD_TESTING)
         add_test(NAME allies COMMAND TitanCommand --teams 1122 --colors 3471 --air --ticks 450 --width 3440 --height 1369 --capture "${CMAKE_BINARY_DIR}/allies.png")
         add_test(NAME outnumbered COMMAND TitanCommand --teams 1222 --arena desert --ticks 800 --defense --capture "${CMAKE_BINARY_DIR}/outnumbered.png")
         add_test(NAME free_for_all COMMAND TitanCommand --players 8 --arena canyon --demo --vehicles --ticks 410 --capture "${CMAKE_BINARY_DIR}/ffa.png")
-        foreach(map IN ITEMS pier canyon polar jungle wind desert industrial autumn flooded concrete breadbasket archipelago)
+        foreach(map IN ITEMS pier canyon polar jungle wind desert industrial autumn flooded concrete breadbasket archipelago
+                             blossom giza timberland icebreaker pripyat)
             add_test(NAME capture_${map} COMMAND TitanCommand --arena ${map} --demo
                 --ticks 610 --capture "${CMAKE_BINARY_DIR}/${map}.png")
         endforeach()
@@ -310,7 +311,8 @@ elseif(BUILD_TESTING)
             set_tests_properties(title options editor_view field_editor_view terrain_editor_view internet_view training_view archive_view workshop production_sidebar shipyard fleet jungle_relief
                 setup lobby_view allies outnumbered free_for_all capture_pier capture_canyon capture_polar
                 capture_jungle capture_wind capture_desert capture_industrial capture_autumn capture_flooded
-                capture_concrete capture_breadbasket capture_archipelago PROPERTIES
+                capture_concrete capture_breadbasket capture_archipelago capture_blossom capture_giza
+                capture_timberland capture_icebreaker capture_pripyat PROPERTIES
                 FAIL_REGULAR_EXPRESSION "retrying with OpenGL;falling back to raster lighting")
         endif()
     endif()

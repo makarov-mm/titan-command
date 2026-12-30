@@ -1,0 +1,64 @@
+TCMAP 1 giza
+name giza
+start -210 460
+start 430 460
+start -280 160
+start 430 160
+start -240 -460
+start 430 -460
+start -240 -160
+start 430 -160
+drill -266 20
+drill -62 -246
+drill 72 -12
+drill 205 258
+drill 444 20
+duel -130 470 0
+duel -150 -450 0
+duel -100 550 0
+duel -120 -540 0
+duel -230 560 0
+duel -260 -560 0
+duel -160 320 1
+duel -180 -320 1
+duel 110 410 0
+duel 110 -410 0
+duel 360 490 0
+duel 360 -490 0
+duel 520 310 0
+duel 520 -310 0
+duel 390 120 0
+duel 390 -110 0
+duel 250 190 1
+duel 250 -190 1
+duel 100 100 0
+duel 100 -100 0
+duel -70 150 0
+duel -70 -150 0
+duel -270 100 1
+duel -230 -100 1
+squad -120 470 0
+squad 520 470 0
+squad -190 170 0
+squad 520 170 0
+squad -150 -450 0
+squad 520 -450 0
+squad -150 -150 0
+squad 520 -150 0
+squad -120 560 0
+squad 520 560 0
+squad -190 260 0
+squad 520 260 0
+squad -150 -560 0
+squad 520 -560 0
+squad -150 -260 0
+squad 520 -260 0
+squad 80 410 0
+squad 80 100 1
+squad 250 410 0
+squad 250 100 1
+squad 80 -400 0
+squad 80 -100 1
+squad 250 -400 0
+squad 250 -100 1
+end

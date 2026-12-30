@@ -10,7 +10,7 @@ namespace art {
 // All panels use paint-role materials, so both fleets can share the same
 // joint meshes. Draw and debris keep only ranges into the immutable atlas.
 struct ArsenalParts {
-    Assembly atlas,surveyor,gear,rotary,flak,heli;
+    Assembly atlas,surveyor,listener,gear,rotary,flak,heli;
     titan::MeshRange ram,panniers,grenade;
 };
 struct SpecialistParts {
@@ -51,7 +51,13 @@ private:
     titan::MeshRange beam{}, tooling{};
     titan::MeshRange flywheel{}, generator{}, fieldKit{}, deployedBay{};
     void buildFittings(titan::WorldData& world);
-    art::Assembly depotModels[2]{};
+    struct Creature {
+        titan::MeshRange body,head,tail,leg[2];
+    };
+    Creature fauna[int(AnimalKind::Count)]{};
+    void buildWildlife(titan::WorldData& world);
+    void drawAnimal(Frame&,const Animal&,titan::Ground,int ticks) const;
+    art::Assembly depotModels[3][2]{};
     titan::MeshRange concreteShard;
     void buildDepot(titan::WorldData& world);
     void drawDepot(Frame& frame,const titan::WorldData& world,const Battle& b,int index) const;

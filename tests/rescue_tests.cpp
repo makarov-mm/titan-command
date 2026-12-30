@@ -88,7 +88,7 @@ void convoy() {
         require(!b.queueRepair(ids,pad) && b.repairQueue(pad)==6,"six members");
         until(b,90,[&] {return !b.repairQueue(pad);},"convoy cleared the pad");
         for(const auto& u:b.units)
-            require(u.hp==u.maxHp && b.passable(u.pos),"six members repaired");
+            require(u.hp==u.maxHp && b.passable(u.pos,mobility(u)),"six members repaired");
         std::printf("map %d convoy in %.1f s\n",m,b.time-spec(Structure::Repair).buildTime);
     }
 }

@@ -16,7 +16,7 @@ constexpr int side=int(2*limit/spacing+.5f)+1, nodeCount=side*side;
 using obstacle_grid::bin;
 using obstacle_grid::binCount;
 constexpr float tau=2*titan::kPi<float>;
-using Links=std::array<unsigned char,3>;
+using Links=std::array<unsigned char,routeModes>;
 // Clockwise, starting east. Opposite headings differ by four.
 constexpr int strides[]={1,1+side,side,side-1,-1,-1-side,-side,1-side};
 static_assert((side-1)*spacing==2*limit && spacing<unitRadius);
@@ -36,7 +36,13 @@ bool inBounds(Vec3 p,float r,float extent) {
 bool surfaceOK(titan::Ground arena,Vec3 p,Mobility m) {
     if(m==Mobility::Hover || m==Mobility::Air) return true;
     const float d=waterDepth(arena,p);
-    return m==Mobility::Land?d<=-unitRadius:d>=boatRadius;
+    return m==Mobility::Water?d>=boatRadius:d<=bankLimit(arena.arena,m);
+}
+
+bool shorePath(titan::Ground g,Vec3 a,Vec3 b,Mobility m) {
+    if(m==Mobility::Hover) return true;
+    const bool wet=m==Mobility::Water;
+    return titan::clearsShore(g,a,b,wet?1.f:-1.f,wet?boatRadius:-bankLimit(g.arena,m));
 }
 
 // Cache the fixed parts of a sector. Rebuilding after construction only
@@ -44,28 +50,41 @@ bool surfaceOK(titan::Ground arena,Vec3 p,Mobility m) {
 struct CoastGrid {
     std::vector<unsigned char> mask;
     std::vector<Links> edges;
+    std::vector<titan::Cover> slopes;
     CoastGrid(titan::Ground arena,float extent):mask(nodeCount),edges(nodeCount) {
         for(int i=0;i<nodeCount;++i) {
             Vec3 p=cell(i);
             if(!inBounds(p,unitRadius,extent)) continue;
             const float depth=waterDepth(arena,p);
             mask[i]=bit(Mobility::Hover);
-            if(depth<=-unitRadius) mask[i]|=bit(Mobility::Land);
+            for(auto m:{Mobility::Land,Mobility::Tracks,Mobility::Walker})
+                if(depth<=bankLimit(arena.arena,m)) mask[i]|=bit(m);
             if(depth>=boatRadius && inBounds(p,boatRadius,extent)) mask[i]|=bit(Mobility::Water);
+        }
+        // Survey steep, unpaved faces once per terrain mesh. Each patch
+        // covers two terrain triangles per axis. The mesh remains the sole
+        // source of ballistic cover. Solid cliffs are distinct obstacles.
+        if(hasTerrain(arena)) {
+            constexpr float pitch=8.f;
+            for(float z=-extent+4;z<extent;z+=pitch) for(float x=-extent+4;x<extent;x+=pitch) {
+                const Vec3 p{x,0,z};
+                if(groundNormal(arena,p,4.f).y>.933f) continue;
+                if((arena.layer && arena.layer->road(p)) || titan::touchesRoad(arena.arena,p,{4,0,4})) continue;
+                slopes.push_back(titan::block(x,z,4,4,0));
+            }
         }
         // A nonempty mask implies a full ring of in-bounds indices around
         // this node. Only the four forward edges need a shoreline query.
         for(int i=0;i<nodeCount;++i) if(mask[i]) {
             const Vec3 p=cell(i);
-            const bool nearBank=std::abs(waterDepth(arena,p))<=boatRadius+2*spacing;
+            const bool nearBank=std::abs(waterDepth(arena,p))<=std::max(boatRadius,bankLimit(arena.arena,Mobility::Walker))+2*spacing;
             for(int d=0;d<4;++d) {
                 const int j=i+strides[d];
                 int common=mask[i]&mask[j];
                 while(common) {
                     const int m=std::countr_zero(unsigned(common));
                     common&=common-1;
-                    if(nearBank && m!=int(Mobility::Hover) &&
-                       !titan::clearsShore(arena,p,cell(j),m?1.f:-1.f,radius(Mobility(m)))) continue;
+                    if(nearBank && !shorePath(arena,p,cell(j),Mobility(m))) continue;
                     edges[i][m]|=1<<d;
                     edges[j][m]|=1<<(d+4);
                 }
@@ -75,7 +94,7 @@ struct CoastGrid {
 };
 
 const CoastGrid& coastGrid(Arena a,int compact,const std::shared_ptr<const titan::TerrainLayer>& layer) {
-    if(layer && layer->water) {
+    if(layer) {
         static thread_local std::weak_ptr<const titan::TerrainLayer> last;
         static thread_local std::unique_ptr<CoastGrid> overlay;
         static thread_local int extent{};
@@ -118,7 +137,12 @@ struct Search {
 Mobility mobility(const Unit& u) {
     if(u.role==Role::Helicopter || u.role==Role::Rotorcraft || u.role==Role::Bomber || u.role==Role::Carrier || u.role==Role::Dropship) return Mobility::Air;
     if(u.role==Role::Gunboat || escort(u.role) || u.role==Role::LandingCraft || u.role==Role::Submarine) return Mobility::Water;
-    if((u.role==Role::Custom || u.role==Role::Harvester) && u.design.drive==3) return Mobility::Hover;
+    if(!infantry(u.role)) {
+        const auto drive=baseDrive(u.design.drive);
+        if(drive==3) return Mobility::Hover;
+        if(drive==2) return Mobility::Walker;
+        if(drive==1) return Mobility::Tracks;
+    }
     return Mobility::Land;
 }
 
@@ -149,6 +173,7 @@ bool Battle::passable(Vec3 p,Mobility m) const {
     if(!surfaceOK(ground(),p,m)) return false;
     if(movementBins.empty()) return true;
     for(int id:movementBins[bin(p.z)*binCount+bin(p.x)]) {
+        if(id>=slopeFirst && id<slopeEnd && m==Mobility::Walker) continue;
         const auto& box=obstacles[id];
         if(std::abs(p.x-box.center.x)<=box.half.x+r &&
            std::abs(p.z-box.center.z)<=box.half.z+r) return false;
@@ -166,6 +191,7 @@ bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
     const Vec3 delta=b-a;
     const float ax=std::abs(delta.x),az=std::abs(delta.z);
     const bool clear=obstacle_grid::clear(movementBins,a,b,[&](int id) {
+        if(id>=slopeFirst && id<slopeEnd && m==Mobility::Walker) return false;
         const auto& box=obstacles[id];
         const float dx=a.x-box.center.x,dz=a.z-box.center.z;
         const float w=box.half.x+r,h=box.half.z+r;
@@ -176,21 +202,55 @@ bool Battle::traversable(Vec3 a,Vec3 b,Mobility m) const {
                std::abs(dx*delta.z-dz*delta.x)<=w*az+h*ax;
     });
     if(!clear) return false;
-    return m==Mobility::Hover || titan::clearsShore(ground(),a,b,m==Mobility::Water?1.f:-1.f,r);
+    return shorePath(ground(),a,b,m);
 }
 
 void Battle::buildGraph() {
     const auto& cover=titan::coverFor(ground());
     obstacles.assign(cover.begin(),cover.end());
+    rubble.clear();
+    for(int i=0;i<citySiteCount;++i)
+        if(city[i].maxHp>0 && !city[i].bridge && city[i].hp<=0) rubble.push_back(cover[i]);
     for(int i=0;i<citySiteCount;++i)
         obstacles[i]=titan::damagedPlot(arena,cover[i],city[i].stage(),city[i].depot);
     const auto& cliffs=titan::cliffsFor(ground());
     obstacles.insert(obstacles.end(),cliffs.begin(),cliffs.end());
     for(const Relay& r:relays) obstacles.push_back({r.pos+Vec3{0,3,0},{2,3,2}});
     for(int i=0;i<2;++i) if(works[i].active) obstacles.push_back(worksLot(works[i],i));
-    for(const auto& b:buildings) obstacles.push_back(foundation(b));
-
     const auto& coast=coastGrid(arena,settings.compact,landform);
+    // The banks of the cut never disappear. Only the two roadway spans
+    // are removed from the movement graph when the crew pins the deck.
+    for(const auto& ramp:cover) if(ramp.kind==titan::CoverKind::NorthApproach) {
+        using namespace titan::crossing;
+        const auto p=titan::crossing::center(ramp);
+        for(float bankSide:{-1.f,1.f})
+            obstacles.push_back(titan::block(p.x+bankSide*(reach+halfLane)*.5f,p.z,
+                                             (reach-halfLane)*.5f,halfCut,0.f));
+    }
+    slopeFirst=int(obstacles.size());
+    for(const auto& bank:coast.slopes) {
+        // Keep both ends of a restored crossing and the construction
+        // apron around a drill accessible to every land chassis.
+        // Compact battlefields and custom starts can use different
+        // aprons from the eight pads graded into the stock landscape.
+        const auto yard=[&](Vec3 start) {
+            return (start.x!=0 || start.z!=0) && std::abs(start.x-bank.center.x)<76 &&
+                   std::abs(start.z-bank.center.z)<66;
+        };
+        if(std::any_of(startSites.begin(),startSites.end(),yard)) continue;
+        const auto near=[&](const auto& r){return distance2(bank.center,r.pos)<36.f*36.f;};
+        // Keep the apron after capture or destruction. Otherwise vehicles
+        // inside the claim ring could be trapped by a newly blocked cell.
+        if(std::any_of(relays.begin(),relays.end(),near) ||
+           std::any_of(works.begin(),works.end(),[&](const auto& w){return w.pos.x!=0 && near(w);})) continue;
+        const auto approach=[&](const auto& lot) {
+            return (lot.kind==titan::CoverKind::NorthApproach || lot.kind==titan::CoverKind::SouthApproach) &&
+                    std::abs(lot.center.x-bank.center.x)<36 && std::abs(lot.center.z-bank.center.z)<36;
+        };
+        if(std::none_of(cover.begin(),cover.end(),approach)) obstacles.push_back(bank);
+    }
+    slopeEnd=int(obstacles.size());
+    for(const auto& b:buildings) obstacles.push_back(foundation(b));
     navigation=coast.mask;
     links=coast.edges;
     movementBins.resize(binCount*binCount);
@@ -213,7 +273,8 @@ void Battle::buildGraph() {
             const int i=row*side+col;
             if(!navigation[i]) continue;
             const Vec3 p=cell(i);
-            for(int m=0;m<3;++m) {
+            for(int m=0;m<routeModes;++m) {
+                if(id>=slopeFirst && id<slopeEnd && m==int(Mobility::Walker)) continue;
                 const float r=radius(Mobility(m));
                 if(!(navigation[i]&(1<<m)) || std::abs(p.x-x)>box.half.x+r ||
                    std::abs(p.z-z)>box.half.z+r) continue;

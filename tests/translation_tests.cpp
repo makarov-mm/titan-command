@@ -59,16 +59,19 @@ void checkDictionary() {
     for (int i = 0; i < int(Structure::Count); ++i) requireKey(spec(Structure(i)).name);
     for (int i = 0; i <= int(Role::Custom); ++i) requireKey(spec(Role(i)).name);
     requireKey(spec(Design{}).name);
+    for(const auto& species:wildlifeSpecies) requireKey(species.name);
     for(const auto* key:{"Field editor","Overview","Buildings","Units","Erase","Owner",
             "Select a starting pad","Place on the battlefield","Click to remove an object",
-            "Map object limit reached","WASD to pan","Objects","Redo","Invalid position","Repair depot",
+            "Map object limit reached","WASD to pan","Objects","Redo","Invalid position","Garage","Hospital","Dry Dock","Service sites",
+            "Garage captured","Garage lost","Hospital captured","Hospital lost","Dry Dock captured","Dry Dock lost",
+            "Ships and submarines","Vehicles and bots","Human infantry",
             "T + LMB","Ctrl+Shift+RMB","Queued","Power balance","s","m"}) requireKey(key);
     for(int i=1;i<int(Language::Count);++i) {
         const auto lang=Language(i);
         check(tr("T + LMB",lang).find("LMB")==std::string_view::npos &&
               tr("Ctrl+Shift+RMB",lang).find("RMB")==std::string_view::npos,
               "Help uses untranslated mouse buttons",languageName(lang));
-        check(tr("Repair pad",lang)!=tr("Repair depot",lang),
+        check(tr("Repair pad",lang)!=tr("Garage",lang),
               "Repair buildings must have distinct names",languageName(lang));
     }
     for(const auto* key:{"Internet","Host public","Host private","Open rooms","Refresh","Room code",
@@ -79,7 +82,8 @@ void checkDictionary() {
     for(const auto* key:{"Network","Network game","LAN games","Find LAN games","Host on LAN",
             "Host by IP","Ally connected","Ally left","Continue with AI","Leave match",
             "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket",
-            "Archipelago","Dynamic weather","Clear skies","Rain","Snow",
+            "Archipelago","Blossom Pass","Giza Plateau","Timberland","Icebreaker","Pripyat",
+            "Dynamic weather","Clear skies","Rain","Snow",
             "Knife Pass","Fern Basin","2 humans","4 humans","Click two circles to move or swap players.",
             "Choose a second start or click again to cancel.","Game speed","Chat","Send to all","Message not sent","Pause requested","Paused by player",
             "Only you can resume","Only that player can resume",
@@ -102,7 +106,7 @@ void checkDictionary() {
                      "Disable", "Enable", "Repairing", "Stop repair", "2 HP per credit", "Keep one headquarters",
                      "Base", "Defense", "Designs", "Infantry", "Vehicles", "Naval", "Air",
                      "Heals human infantry", "Machine gun vs. ground targets", "Flame cone at close range",
-                     "Long-range laser", "Repaired by Engineers and repair trucks",
+                     "Long-range laser", "Engineers, repair trucks or Garages",
                      "Under construction", "Full health", "No power demand",
                      "Game over", "Invalid order", "Insufficient credits", "Outside map", "Site blocked",
                      "Build near your base or a held drill", "Mineral field", "Drill site", "Requires barracks",
@@ -113,7 +117,8 @@ void checkDictionary() {
                      "Gunboats stay on water. Hovercraft can cross the shoreline.",
                      "Combat", "Harvester", "Building captured", "Repair - uses engineer",
                      "Capture - uses engineer", "Road", "Soil", "Mud", "Water",
-                     "Fast on roads, slow in mud", "Traction on soil and mud", "Steady on all land surfaces",
+                     "Fast on roads, slow in mud", "Traction on soil and mud", "Climbs slopes and wades",
+                     "Sand", "Snow", "Ice", "Rubble", "Slope", "Shallows", "Scree",
                      "Change drive and hull in Workshop", "Repair vehicles or enter buildings",
                      "Right-click a damaged vehicle", "Right-click a mineral field to harvest.",
                      "Unload automatically at the refinery.",
@@ -144,10 +149,19 @@ void checkRadar(const Atlas& atlas) {
             if(depth>2.f) check(paper==ink,"Preview coast does not match radar",arenaCodes[i]);
             if(std::abs(depth)<2.f) continue;
             auto ridge=[](Ink c) {return c==rgb(0x9b9a91) || c==rgb(0x1b2022) || c==rgb(0x494544);};
-            const bool blocked=titan::touchesCliff(Arena(i),point);
-            check(ridge(ink)==blocked && ridge(paper)==blocked,"Radar ridge footprint",arenaCodes[i]);
+            const auto& lots=titan::coverFor(Arena(i));
+            const bool channel=std::any_of(lots.begin(),lots.end(),[&](const auto& c) {
+                if(c.kind!=titan::CoverKind::NorthApproach) return false;
+                const auto cut=titan::crossing::reserve(c);
+                return std::abs(point.x-cut.center.x)<=cut.half.x && std::abs(point.z-cut.center.z)<=cut.half.z;
+            });
+            const bool cliff=titan::touchesCliff(Arena(i),point);
+            const bool blocked=cliff || channel;
+            check(ridge(ink)==blocked && ridge(paper)==blocked,"Radar ridge or channel footprint",arenaCodes[i]);
             if(blocked) {
-                check(depth<0 && surfaceAt(Arena(i),point)!=Surface::Road,"Ridge on road or water",arenaCodes[i]);
+                // Roads deliberately cross repairable channels, never solid cliffs.
+                check(!cliff || (depth<0 && surfaceAt(Arena(i),point)!=Surface::Road),
+                      "Ridge on road or water",arenaCodes[i]);
                 ++dry;
                 continue;
             }

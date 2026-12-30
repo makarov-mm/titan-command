@@ -125,7 +125,7 @@ void openings(Arena arena) {
 }
 void construction() {
     constexpr int health[]={13000,3600,5400,3200,6200,2500,2600,3500,4900,3800,4600,7100,3500,
-                            1350,1750,1500,1450,1800,4200,2600,2900,4700,3700,2100,1150,1700,900,6300,2100};
+                            1350,1750,1500,1450,1800,4200,2600,2900,4700,3700,2100,1150,1700,900,6300,2100,1550};
     static_assert(std::size(health)==int(Structure::Count));
     for (int i=0;i<int(Structure::Count);++i) {
         Battle b;

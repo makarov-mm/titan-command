@@ -10,7 +10,7 @@ constexpr float approachRadius=20.f;
 constexpr float deck=1.24f;
 float distanceXZ(Vec3 a,Vec3 b) { return titan::syncmath::hypot(a.x-b.x,a.z-b.z); }
 bool groundUnit(const Unit& u) {
-    return mobility(u)==Mobility::Land || mobility(u)==Mobility::Hover;
+    return isLand(mobility(u)) || mobility(u)==Mobility::Hover;
 }
 bool critical(const Unit& u) {
     return u.hp>0 && u.hp<=.30f*u.maxHp && u.hp!=u.rescueDeclinedAt && groundUnit(u) &&

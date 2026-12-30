@@ -29,15 +29,17 @@ bool SectorMap::visibleLot(int index) const {
         return std::abs(b.center.x)+b.half.x<=limit && std::abs(b.center.z)+b.half.z<=limit;
     };
     if(!insideLot(index)) return false;
+    if(titan::crossing::approach(lots[index].kind) &&
+       std::abs(lots[index].center.x)+titan::crossing::reach>limit) return false;
     using enum titan::CoverKind;
-    if(lots[index].kind==WestApproach) return insideLot(index+1) && lots[index+1].kind==EastApproach;
-    if(lots[index].kind==EastApproach) return insideLot(index-1) && lots[index-1].kind==WestApproach;
+    if(lots[index].kind==NorthApproach) return insideLot(index+1) && lots[index+1].kind==SouthApproach;
+    if(lots[index].kind==SouthApproach) return insideLot(index-1) && lots[index-1].kind==NorthApproach;
     return true;
 }
 bool SectorMap::editableLot(int index) const {
     if(!visibleLot(index) || depot(index)) return false;
     const auto kind=titan::coverFor(arena)[index].kind;
-    return kind==titan::CoverKind::Tenement || kind==titan::CoverKind::WestApproach;
+    return kind==titan::CoverKind::Tenement || kind==titan::CoverKind::NorthApproach;
 }
 
 namespace {
@@ -51,7 +53,8 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
     if(v.pad<0 || v.pad>=maxPlayers || !m.hasPad(v.pad) || !inside(v.pos) || v.kind<0) return false;
     if(v.unit) {
         if(v.kind>=int(Role::Custom) || v.kind==int(Role::Carrier)) return false;
-    } else if(v.kind>=int(Structure::FieldBunker) || v.kind==int(Structure::Shipyard)) return false;
+    } else if((v.kind>=int(Structure::FieldBunker) && v.kind!=int(Structure::CounterBattery)) ||
+              v.kind==int(Structure::Shipyard)) return false;
     const auto p=v.pos;
     const float h=halfSize(v);
     if(!same(p,snapBuild(v.unit?Structure::Silo:Structure(v.kind),p)) ||
@@ -76,7 +79,7 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
         if(overlaps(home,15,15) || overlaps(home+Vec3{0,0,home.z<0?30.f:-30.f},17,13)) return false;
     }
     if(air) return true;
-    if(stampBlocks(m,p,h,v.unit)) return false;
+    if(stampBlocks(m,p,h,v.unit) || titan::crossing::overlaps(titan::coverFor(m.arena),p,{h,0,h})) return false;
     const auto depth=paintedDepth(m,p);
     if(ship?depth<h:depth>-(v.unit?h:1.42f*h)) return false;
     if(titan::touchesCliff(m.arena,p,{h,0,h})) return false;
@@ -88,6 +91,7 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
             const auto dock=p+Vec3{0,0,13};
             if(dock.z+unitRadius>sectorLimit(m.compact) || paintedDepth(m,dock)>-unitRadius ||
                stampBlocks(m,dock,unitRadius,true) ||
+               titan::crossing::overlaps(titan::coverFor(m.arena),dock,{unitRadius,0,unitRadius}) ||
                titan::touchesCliff(m.arena,dock,{unitRadius,0,unitRadius})) return false;
             const auto blocked=[&](Vec3 center,float half) {
                 return std::abs(dock.x-center.x)<half+unitRadius && std::abs(dock.z-center.z)<half+unitRadius;
@@ -122,6 +126,7 @@ bool SectorMap::valid() const {
     auto clear=[&](Vec3 p,float half) {
         if(std::max(std::abs(p.x),std::abs(p.z))>limit-half-8 || titan::touchesCliff(arena,p,{half,0,half}) ||
            waterDepth(arena,p)>-1.42f*half-4) return false;
+        if(titan::crossing::overlaps(lots,p,{half,0,half})) return false;
         for(const auto& box:lots)
             if(std::abs(p.x-box.center.x)<box.half.x+half &&
                std::abs(p.z-box.center.z)<box.half.z+half) return false;

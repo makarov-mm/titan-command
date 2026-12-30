@@ -81,7 +81,7 @@ tbody th small,.faction{display:block;color:var(--dim);font-size:13px;line-heigh
 .faction{color:var(--blue);font-weight:600}
 .note{width:21%;font-size:14px;line-height:1.48;color:#c5d0d6;hyphens:auto}
 .note[lang=ru]{width:23%}
-#sites .note{width:31%}
+:is(#sites,#wildlife) .note{width:31%}
 #part-help{margin:18px 0 0;color:#c5d0d6;display:grid;grid-template-columns:1fr 1fr;gap:18px;font-size:14px}
 #part-help strong{color:var(--blue)}
 .picture{width:116px;padding:8px 10px}
@@ -145,11 +145,11 @@ tbody th{grid-column:2/-1;min-width:0;width:100%}
 tbody th small,.faction{display:inline-block;margin:4px 10px 0 0}
 tbody td:not(.note,.picture){text-align:left;font-size:14px}
 tbody td[data-label]::before{content:attr(data-label);display:block;font:12px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--dim)}
-tbody td.note,#sites .note,[data-family=workshop] .note{grid-column:2/span 3;width:auto;font-size:14px;align-self:start}
-tbody td.note[lang=ru],#sites .note[lang=ru]{grid-column:5/-1}
+tbody td.note,:is(#sites,#wildlife) .note,[data-family=workshop] .note{grid-column:2/span 3;width:auto;font-size:14px;align-self:start}
+tbody td.note[lang=ru],:is(#sites,#wildlife) .note[lang=ru]{grid-column:5/-1}
 tbody td.note::before{display:block;color:var(--blue);font:12px var(--mono);letter-spacing:.07em;margin-bottom:6px;content:"EN"}
 tbody td.note[lang=ru]::before{content:"RU"}
-#sites td[data-label]{grid-column:2/-1}
+:is(#sites,#wildlife) td[data-label]{grid-column:2/-1}
 }
 @media(max-width:760px){
 header span:not(.version),.showcase{display:none}
@@ -169,7 +169,7 @@ tbody tr{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .picture{grid-row:1;grid-column:1/3}
 tbody th{grid-column:3/-1}
 tbody td[data-label]{grid-column:span 2}
-tbody td.note,#sites .note,#sites td[data-label],tbody td.note[lang=ru],#sites .note[lang=ru],[data-family=workshop] .note{grid-column:1/-1}
+tbody td.note,:is(#sites,#wildlife) .note,:is(#sites,#wildlife) td[data-label],tbody td.note[lang=ru],:is(#sites,#wildlife) .note[lang=ru],[data-family=workshop] .note{grid-column:1/-1}
 #part-help{grid-template-columns:1fr;gap:10px}
 #stats{grid-template-columns:repeat(2,1fr)}
 #close{background:var(--deck)}
@@ -202,6 +202,7 @@ TITAN COMMAND <span> / FIELD MANUAL</span><span class="version">v@VERSION@</span
 <a href="#navy">Naval units</a>
 <a href="#air">Aircraft</a>
 <a href="#sites">Map objectives</a>
+<a href="#wildlife">Wildlife</a>
 <h2>Workshop</h2>
 <a href="#workshop">All parts</a>
 <a href="#drives">Ground chassis</a>
@@ -234,7 +235,7 @@ TITAN COMMAND <span> / FIELD MANUAL</span><span class="version">v@VERSION@</span
 </div>
 <details class="help">
 <summary>How to read the tables</summary>
-<p><b>Field roster</b> lists ready-made units, buildings and neutral sites. <b>Workshop</b> shows individual components. Select a part to inspect it without the rest of the vehicle.</p>
+<p><b>Field roster</b> lists ready-made units, buildings, neutral sites and wildlife. <b>Workshop</b> shows individual components. Select a part to inspect it without the rest of the vehicle.</p>
 <p>The lines under a name list the factions, producer and required buildings. Select a faction to include everything available to that side. <b>Faction exclusives</b> lists equipment unique to one faction and the Line tank variants. <b>Shared only</b> shows equipment available to all three.</p>
 <p>Prices use credits. HP means full health. Build time uses seconds at normal power. A positive power value adds to the grid. Speed is in metres per second before terrain effects. Grid size uses build cells. Range is the base weapon or designator reach in metres before Radar, deployment or other bonuses. A dash means no listed value. A Field bunker costs nothing extra after purchasing its truck.</p>
 <p>Choose a portrait to inspect the model. On desktop, select a column heading to sort each table. Search the selected section by name, requirement or description in English or Russian.</p>

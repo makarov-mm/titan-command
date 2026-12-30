@@ -36,7 +36,10 @@ void Battle::initWorks() {
                 else second=std::min(second,d);
             }
             if(closest<140 || titan::touchesCliff(ground(),p,{h+13,0,h+14})) continue;
-            for(const auto& l:titan::coverFor(ground())) if(overlap(l.center,l.half.x+13,l.half.z+14)) free=false;
+            for(const auto& l:titan::coverFor(ground())) {
+                const auto lot=titan::crossing::reserve(l);
+                if(overlap(lot.center,lot.half.x+13,lot.half.z+14)) free=false;
+            }
             for(const auto& r:relays) if(overlap(r.pos,34,34)) free=false;
             if(!free) continue;
             for(const auto& b:buildings) if(b.type!=Structure::HQ || b.pos!=bases[b.team]) {
@@ -47,8 +50,14 @@ void Battle::initWorks() {
             if(!free) continue;
             for(const auto& ore:fields) if(overlap(ore.pos,13,13)) {free=false;break;}
             if(!free) continue;
-            if(!passable(p+Vec3{22,0,0}) || !passable(p-Vec3{22,0,0}) ||
-               !passable(p+Vec3{0,0,22}) || !passable(p-Vec3{0,0,22})) continue;
+            // The chosen yard gets a graded apron in buildGraph. Ignore
+            // steep-ground masks here, but still require four dry exits.
+            const auto exitClear=[&](Vec3 exit) {
+                return waterDepth(ground(),exit)<=bankLimit(arena,Mobility::Land) &&
+                       passable(exit,Mobility::Walker);
+            };
+            if(!exitClear(p+Vec3{22,0,0}) || !exitClear(p-Vec3{22,0,0}) ||
+               !exitClear(p+Vec3{0,0,22}) || !exitClear(p-Vec3{0,0,22})) continue;
             const auto at=onGround(ground(),p);
             float slope=0;
             for(float dx:{-h,h}) for(float dz:{-h,h})

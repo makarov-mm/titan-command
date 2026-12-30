@@ -324,9 +324,44 @@ void garage(Yard& b,const Site& lot,bool office) {
 
 // A broken line of glacial boulders or chalk outcrops makes a real barrier
 // below the tree line. Roots conform to the relief rather than a square pad.
+// A crooked, low fork and broad, uneven fans of blossom distinguish
+// cherry trees from the tight crowns on the neighbouring evergreen slopes.
+void cherryTree(Yard& b,Vec3 root,float h,float spread,Rng& rng) {
+    const auto first=b.mesh.vertices.size();
+    const float spin=rng.range(0,2*pi);
+    const auto lean=radial(spin)*(.24f*spread);
+    const Vec3 bark{.102f,.046f,.039f};
+    const auto elbow=root+up*(.23f*h)+lean;
+    const auto fork=root+up*(.44f*h)+lean*.36f;
+    const float thick=std::min(.47f,.102f*spread);
+    b.paint(bark,M::Concrete);
+    b.cylinder(root,elbow,thick,thick*.81f,7,false);
+    b.cylinder(elbow,fork,thick*.89f,thick*.71f,7,false);
+    const auto hue=lerp(Vec3{.71f,.204f,.302f},Vec3{1.f,.686f,.73f},rng.unit());
+    const Vec3 tips{1.f,.85f,.88f};
+    for(int i=0;i<4;i++) {
+        const auto axis=radial(spin+i*2.39f);
+        const float reach=spread*(i? rng.range(.69f,1.12f):.29f);
+        const auto knee=lerp(elbow,fork,i?rng.range(.36f,.81f):1.f);
+        const auto mid=knee+axis*(reach*.81f)+up*(h*.135f);
+        const auto end=root+axis*reach+up*(h*(i?rng.range(.55f,.81f):.9f));
+        b.paint(bark*.74f,M::Concrete);
+        b.cylinder(knee,mid,thick*.54f,thick*.32f,5,false);
+        b.cylinder(mid,end,thick*.36f,.046f,5,false);
+        const auto edge=mid+cross(axis,up)*(spread*.5f)+up*(.12f*h);
+        b.cylinder(mid,edge,thick*.26f,.047f,4,false);
+        const float r=spread*rng.range(.61f,.81f);
+        leafCrown(b,end,r,rng,20,lerp(hue,tips,i?.08f:.34f),tips);
+        if(i) leafCrown(b,edge,r*.61f,rng,9,hue*.87f,tips);
+        if(i<2) b.blossoms.push_back(transformPoint(b.transform,end));
+    }
+    b.wind(first,root,h,.9f);
+}
+
 void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
-    const bool palms=arena==Arena::Archipelago;
+    const bool palms=arena==Arena::Archipelago || arena==Arena::Giza;
     const bool autumn=arena==Arena::Autumn;
+    const bool cherry=arena==Arena::Blossom;
     const Vec3 stone=palms?Vec3{.31f,.293f,.221f}:Vec3{.147f,.129f,.092f};
     const auto point=[&](float u,float v) {
         return onGround(arena,c.center+Vec3{u*c.half.x,0,v*c.half.z});
@@ -352,7 +387,15 @@ void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
             continue;
         }
         const float r=std::min(hi*.32f,rng.range(2.4f,3.96f));
-        if(i && rng.chance(.18f)) { spruce(b,root,hi,r,rng,false);continue; }
+        if(arena==Arena::Timberland || (i && rng.chance(.18f))) {
+            spruce(b,root,hi,r,rng,false);
+            continue;
+        }
+        if(cherry) {
+            cherryTree(b,root,hi,r,rng);
+            continue;
+        }
+        const auto first=b.mesh.vertices.size();
         const bool silver=rng.chance(.44f);
         const Vec3 bark=silver?cement*1.45f:oxide*.54f;
         const Vec3 fork=root+up*(hi*.47f);
@@ -372,8 +415,10 @@ void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
             const auto tip=root+radial(i+2.1f*k)*(r*.56f)+up*(hi-r*(.66f+.44f*k));
             b.paint(bark*.68f,M::Concrete);
             b.cylinder(fork,tip,.151f,.056f,5,false);
-            leafCrown(b,tip,r*.82f,rng,24,tint*rng.range(.81f,1.16f),autumn?ochre:fern);
+            leafCrown(b,tip,r*.82f,rng,24,tint*rng.range(.81f,1.16f),
+                      autumn?ochre:fern);
         }
+        b.wind(first,root,hi);
     }
 }
 
@@ -409,12 +454,17 @@ void lightStation(Yard& b,const Site& lot,Rng& rng) {
     palm(b,{x*.61f,0,.54f*z},.59f*h,rng,true);
     fronds(b,{-x*.53f,.73f,z*.61f},2.87f,11,4,rng);
 }
+#include "regional.inc"
 } // namespace landmark
 
-void localLandmark(Yard& b,Arena arena,const Cover& c,int id) {
+void localLandmark(WorldData& world,Yard& b,Arena arena,const Cover& c,int id) {
     Rng rng(hash32(id,int(arena),65237));
     const auto floor=district::slab(arena,c);
     const float height=2*c.half.y-floor;
+    if(arena>=Arena::Blossom) {
+        landmark::regional(world,b,arena,c,id,rng,floor,height);
+        return;
+    }
     const bool rural=arena==Arena::Autumn || arena==Arena::Breadbasket;
     const bool island=arena==Arena::Archipelago;
     const bool landmarkLot=id<=8;
@@ -442,12 +492,28 @@ void localLandmark(Yard& b,Arena arena,const Cover& c,int id) {
     else landmark::barn(b,site,true);
 }
 
+// Alternate compact stands and open rock along the skyline. A low
+// branch leans over the face without obscuring units in the pass.
+void ridgeGrowth(Yard& b,Arena arena,Vec3 crest,Vec3 axis,Rng& rng) {
+    const auto foot=crest-up*.64f;
+    if(arena==Arena::Timberland || rng.chance(.29f)) {
+        const float h=rng.range(5.2f,13.4f);
+        spruce(b,foot,h,h*rng.range(.19f,.32f),rng,false);
+        if(h>9.f && rng.chance(.46f))
+            spruce(b,foot+axis*1.94f-up*.58f,h*.52f,h*.161f,rng,false);
+        return;
+    }
+    const float h=rng.range(5.2f,9.3f);
+    landmark::cherryTree(b,foot,h,h*.41f,rng);
+}
+
 // Short tufts never close a lane. Follow the plot edges of Breadbasket,
 // the wet margins of the flood channels and the understory of wooded cuts.
 // Bound work by tile so the camera can reject all but a few strips at once.
 void vergeGrowth(WorldData& w,Arena arena) {
     if(arena!=Arena::Breadbasket && arena!=Arena::Autumn && arena!=Arena::Flooded &&
-       arena!=Arena::Archipelago) return;
+       arena!=Arena::Archipelago && arena!=Arena::Timberland && arena!=Arena::Blossom &&
+       arena!=Arena::Pripyat) return;
     const bool wet=arena==Arena::Flooded;
     const bool crop=arena==Arena::Breadbasket;
     const bool fall=arena==Arena::Autumn;
@@ -478,6 +544,7 @@ void vergeGrowth(WorldData& w,Arena arena) {
                 b.paint(hue*rng.range(.9f,1.45f),M::Concrete);
                 b.vertex(head+side*.22f,n,{});
                 b.vertex(head-side*.22f,n,{});
+                b.wind(k,foot,size,1.55f);
                 for(auto tri:{std::array{0,1,2},std::array{0,2,3},std::array{2,1,0},std::array{3,2,0}})
                     b.triangle(k+tri[0],k+tri[1],k+tri[2]);
             }

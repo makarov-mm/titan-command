@@ -78,6 +78,36 @@ void setDaylight(int arena) {
         skyHorizon=vec3(.54,.77,.84);
         skyBounce=vec3(.25,.33,.31);
     }
+    if(arena==12) {
+        sunBeam=vec3(3.43,2.95,2.62);
+        skyZenith=vec3(.36,.52,.78);
+        skyHorizon=vec3(.85,.76,.73);
+        skyBounce=vec3(.23,.248,.17);
+    }
+    if(arena==13) {
+        sunBeam=vec3(3.87,3.21,2.24);
+        skyZenith=vec3(.27,.44,.69);
+        skyHorizon=vec3(.89,.76,.53);
+        skyBounce=vec3(.55,.40,.239);
+    }
+    if(arena==14) {
+        sunBeam=vec3(3.39,2.79,1.98);
+        skyZenith=vec3(.23,.42,.67);
+        skyHorizon=vec3(.58,.68,.72);
+        skyBounce=vec3(.13,.185,.092);
+    }
+    if(arena==15) {
+        sunBeam=vec3(2.94,3.06,3.19);
+        skyZenith=vec3(.21,.39,.66);
+        skyHorizon=vec3(.65,.78,.85);
+        skyBounce=vec3(.35,.52,.65);
+    }
+    if(arena==16) {
+        sunBeam=vec3(2.65,2.47,2.07);
+        skyZenith=vec3(.34,.42,.49);
+        skyHorizon=vec3(.69,.72,.68);
+        skyBounce=vec3(.21,.218,.14);
+    }
 }
 vec3 skyRadiance(vec3 direction,float rough) {
     vec3 above=mix(skyHorizon,skyZenith,smoothstep(.02,.70,direction.y));
@@ -93,7 +123,8 @@ vec4 reflectionMaterial(vec4 tint,float ao,vec4 params) {
     if(m==40 || m==42) tint.rgb*=.6;
     // Rays can also hit the terrain excluded by the planar pass.
     if(m==16 && params.x==0.) tint.rgb=skyBounce*.65;
-    return vec4(tint.rgb*ao,signal?1.0f:0.0f);
+    // Ray hits sample packed mesh attributes before the vertex shader.
+    return vec4(tint.rgb*ambientWeight(ao),signal?1.0f:0.0f);
 }
 // One reversed-depth comparison at the ray hit with the main pass's bias.
 vec3 reflectionShadowUV(vec3 p,vec3 normal) {

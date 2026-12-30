@@ -46,19 +46,29 @@ void neutralSites(Emit emit) {
     Battle match;
     match.reset(arena);
     scene.city=match.city;
-    const auto post=std::find_if(scene.city.begin(),scene.city.end(),[](const auto& c){return c.depot;});
-    if(post==scene.city.end()) throw std::runtime_error("Missing repair depot");
-    const int depot=int(post-scene.city.begin());
-    world.cityLots.emplace_back().index=depot;
-    camera.focus=titan::onGround(arena,plots[depot].center);
-    frame.draws.clear();
-    models.draw(frame,world,scene,camera);
-    for(auto& draw:frame.draws) draw.model=art::T(-camera.focus)*draw.model;
-    const auto hp=std::to_string(int(post->maxHp));
-    emit(world,frame,"Repair depot",hp.c_str(),"Hold 30 m for 5 s",
-         "Restores 70 HP per second to one stationary allied vehicle within 36 m. An enemy entering the capture zone interrupts service.",
-         "Чинит одну неподвижную союзную машину в радиусе 36 м со скоростью 70 ОЗ/с. Когда враг входит в зону захвата, ремонт прекращается.");
-    world.cityLots.clear();
+    const auto service=[&](ServiceKind kind,const char* en,const char* ru) {
+        const auto post=std::find_if(scene.city.begin(),scene.city.end(),[&](const auto& c){return c.depot==kind;});
+        if(post==scene.city.end()) throw std::runtime_error("Missing service lot");
+        const int index=int(post-scene.city.begin());
+        world.cityLots.emplace_back().index=index;
+        camera.focus=titan::onGround(arena,plots[index].center);
+        frame.draws.clear();
+        models.draw(frame,world,scene,camera);
+        for(auto& draw:frame.draws) draw.model=art::T(-camera.focus)*draw.model;
+        const auto hp=std::to_string(int(post->maxHp));
+        const auto hold="Hold "+std::to_string(int(depotRadius(kind)))+" m for 5 s";
+        emit(world,frame,serviceName(kind),hp.c_str(),hold.c_str(),en,ru);
+        world.cityLots.clear();
+    };
+    service(Garage,
+         "Repairs one stationary allied ground vehicle, hovercraft or infantry bot within 36 m at 70 HP/s. Enemy presence interrupts service.",
+         "Ремонтирует одну неподвижную союзную машину, технику на воздушной подушке или робота-пехотинца в радиусе 36 м со скоростью 70 ОЗ/с. Враг в зоне захвата прерывает ремонт.");
+    service(Hospital,
+         "Heals one stationary allied human soldier within 36 m at 70 HP/s. The most severely wounded take priority. Treatment stops during a contest.",
+         "Лечит одного неподвижного союзного солдата в радиусе 36 м со скоростью 70 ОЗ/с. Приоритет у тяжелораненых. Враг в зоне захвата прерывает лечение.");
+    service(DryDock,
+         "Capture from land or sea. Repairs one stationary allied ship or submarine within 48 m at 70 HP/s. Hostile units in the capture area interrupt repairs.",
+         "Можно захватить с суши или с воды. Ремонтирует один неподвижный союзный корабль или подлодку в радиусе 48 м со скоростью 70 ОЗ/с. Враг в зоне захвата прерывает ремонт.");
 
     // City meshes already use world coordinates. Join both approaches of
     // the same crossing and remove the shared ground offset only once.
@@ -74,16 +84,16 @@ void neutralSites(Emit emit) {
          "Holds 4–10 troops. A building has 510 HP plus 90 per floor. Survivors lose 15% of their current health when it collapses.",
          "Вмещает от 4 до 10 бойцов. Прочность дома равна 510 ОЗ плюс 90 за этаж. При обрушении бойцы теряют 15% оставшегося здоровья.");
 
-    const auto& west=lot([&](int i){return plots[i].kind==titan::CoverKind::WestApproach;});
-    const auto& east=lot([&](int i){return i==west.index+1 && plots[i].kind==titan::CoverKind::EastApproach;});
-    const auto mid=(plots[west.index].center+plots[east.index].center)*.5f;
+    const auto& north=lot([&](int i){return plots[i].kind==titan::CoverKind::NorthApproach;});
+    const auto& south=lot([&](int i){return i==north.index+1 && plots[i].kind==titan::CoverKind::SouthApproach;});
+    const auto mid=(plots[north.index].center+plots[south.index].center)*.5f;
     const auto origin=art::T(-titan::onGround(arena,mid));
     frame.draws.clear();
-    for(const auto* half:{&west,&east}) frame.draws.push_back({half->stages[3],origin,{}});
+    for(const auto* half:{&north,&south}) frame.draws.push_back({half->stages[3],origin,{}});
     const auto bridgeHp=std::to_string(int(crossingHealth));
     emit(world,frame,"Bridge",bridgeHp.c_str(),"Engineer · 8 s",
-         "Restore a route through the ruins. Hostile troops near either approach or damage to the Engineer reset progress.",
-         "Открывает путь через руины. Если противник подойдёт к одному из въездов или ранит инженера, ремонт придётся начинать заново.");
+         "Reconnect a road across a drainage cut from either bank. Hostile troops near either approach or damage to the Engineer reset progress.",
+         "Восстанавливает дорогу через канал с любого берега. Если противник подойдёт к одному из въездов или ранит инженера, ремонт придётся начинать заново.");
 }
 
 } // namespace tc::catalog

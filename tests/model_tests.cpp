@@ -654,6 +654,37 @@ void visibility(const Fixture& f) {
     check(visible.draws.size()>2*drillCount,"Camera recenter skipped visible structures");
 }
 
+void fairground(const Fixture& f) {
+    WorldData park;
+    auto& w=park.wheel;
+    w.radius=12;
+    w.axle=art::T({-311,15,110})*art::ry(.31f);
+    w.rim={31,6};
+    w.car={37,6};
+    Camera camera;
+    camera.focus=w.axle.col[3].xyz();
+    Battle b;
+    b.arena=Arena::Pripyat;
+    b.weather.wind={6,0,-1};
+    Vec3 previous{};
+    for(int second:{0,5,39}) {
+        b.time=float(second);
+        Frame frame;
+        f.models.draw(frame,park,b,camera);
+        int cars=0;
+        for(const auto& part:frame.draws) if(part.mesh.firstIndex==w.car.firstIndex) {
+            const auto pin=part.model.col[3].xyz();
+            check(std::abs(length(pin-camera.focus)-w.radius)<.001f,"floating wheel basket");
+            check(part.model.col[1].y>.96f,"inverted basket");
+            if(!cars++) {
+                if(second) check(length(previous-pin)>1.f,"frozen fairground wheel");
+                previous=pin;
+            }
+        }
+        check(cars==FerrisWheel::seats-2,"abandoned wheel lost its damaged silhouette");
+    }
+}
+
 void largeArmy(const Fixture& f) {
     Battle b;
     Camera camera;
@@ -690,6 +721,7 @@ int main() try {
     debris(f);
     visibility(f);
     shipyardFacing(f);
+    fairground(f);
     largeArmy(f);
     std::cout << "Structures, debris, vehicles and 288 combat designs passed for all eight player slots.\n";
 } catch (const std::exception& e) {

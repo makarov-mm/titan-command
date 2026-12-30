@@ -1,6 +1,6 @@
 # Fighting in ruined districts
 
-Every sector contains four pairs of broken road approaches and two neutral Repair depots. Scouts reveal the sites and their current condition. Both banks of a crossing share progress. A destroyed apartment or depot leaves a traversable rubble lot.
+Each full-size sector contains four road bridges and several neutral service sites. Scouts reveal the sites and their current condition. Both banks of a crossing share progress. A destroyed apartment or service site leaves a traversable rubble lot.
 
 ## Hold a building
 
@@ -33,7 +33,7 @@ An empty bunker has no weapon. It stays yours when evacuated. Unload the crew be
 
 ![Long apartment rows, compact buildings and towers on Wind Cape](../preview/WindDistrict.png)
 
-Counts exclude the two Repair depots on each map. Long rows follow either world axis. Towers reach eight to ten stories.
+Counts exclude the fixed service buildings on each map. Long rows follow either world axis. Towers reach eight to ten stories.
 
 | Sector | Compact | Rows along X | Rows along Z | Towers | Total |
 |---|---:|---:|---:|---:|---:|
@@ -43,6 +43,17 @@ Counts exclude the two Repair depots on each map. Long rows follow either world 
 | Jungle Ruins | 15 | 6 | 8 | 7 | 36 |
 | Wind Cape | 15 | 50 | 10 | 16 | 91 |
 | Sahara | 14 | 11 | 5 | 6 | 36 |
+| Industrial Wasteland | 11 | 4 | 3 | 11 | 29 |
+| Autumn Frontier | 4 | 8 | 6 | 10 | 28 |
+| Flooded District | 18 | 9 | 7 | 12 | 46 |
+| Concrete Jungle | 24 | 9 | 11 | 20 | 64 |
+| Breadbasket | 8 | 4 | 6 | 8 | 26 |
+| Archipelago | 11 | 5 | 2 | 7 | 25 |
+| Blossom Pass | 9 | 7 | 4 | 10 | 30 |
+| Giza Plateau | 4 | 7 | 6 | 9 | 26 |
+| Timberland | 10 | 6 | 4 | 6 | 26 |
+| Icebreaker | 7 | 6 | 6 | 7 | 26 |
+| Pripyat | 24 | 9 | 14 | 10 | 57 |
 
 ## Clear a line of fire
 
@@ -55,7 +66,7 @@ Select armed units and use **T** then **left-click**, or **Shift + right-click**
 | At most one third | The remaining shell is reduced to its lower stories. Smoke and fire mark the breach. |
 | Zero | The structure collapses. Infantry, vehicles and hovercraft can cross the plot. A clear path also exposes forces that were sheltering behind it. |
 
-Apartment blocks and Repair depots are destructible. Rocks, shipping containers, industrial scenery and other local landmarks remain fixed. A building's solid footprint blocks ground movement until the last stage. A passage through rubble can still be closed by another obstacle or a newly constructed building.
+Apartment blocks and service buildings are destructible. Rocks, shipping containers, industrial scenery and other local landmarks remain fixed. A building's solid footprint blocks ground movement until the last stage. A passage through rubble can still be closed by another obstacle or a newly constructed building.
 
 ### One block on Wind Cape
 
@@ -70,27 +81,31 @@ The firing position and camera stay fixed. The same building loses floors in two
 ## Restore an assault route
 
 1. Select an Engineer. In sight, each damaged approach displays **Rebuild crossing**.
-2. **Right-click either approach**. The Engineer walks to a work position outside its footprint. Keep both approaches clear of enemy patrols.
-3. Protect the Engineer for **eight uninterrupted seconds**. The workers clear broken concrete, lay rails and install a temporary deck. Only one Engineer is required.
+2. **Right-click either approach**. The Engineer can start from the near bank even if you clicked the far end. Keep both approaches clear of enemy patrols.
+3. Protect the Engineer for **eight uninterrupted seconds**. One Engineer can clear the broken concrete, assemble the trusses and lay the steel deck.
 4. Green edge lights signal that the route is open. Issue a move order across the repaired span. The Engineer survives and can start the next job.
 
 An enemy ground patrol within 12 m of either approach stops work and resets progress. Hitting the Engineer also resets progress. If the Engineer survives and keeps the order, work resumes when the area is safe. Moving the Engineer away, pressing **B**, giving another service order or losing the Engineer cancels the job.
 
-The repair opens an east-west lane through both formerly solid approaches. A low field deck crosses the existing road at grade, so traffic from all directions shares the junction. Both approaches share **720 HP** when restored. Press **T** and click either visible ramp to cut the east-west route again. Artillery and bombs can also damage it. A collapse breaks both ramps and moves stranded ground units to separate nearby positions. The north-south road stays open. An Engineer can repeat the repair. A normal right-click on the open deck remains a move order.
+Each bridge follows an existing north–south road across a 102 m long drainage cut. While the bridge is out, ground units must find a way around the ends of the cut. The restored 22 m wide crossing lets infantry, vehicles and hovercraft follow the asphalt straight across. The open trench on either side remains impassable.
+
+The two halves share **720 HP**. Press **T** and click either visible end to attack the deck. Artillery and bombs can also damage it. Collapse closes the road and moves stranded units to safe positions nearby. An Engineer can restore the crossing again. A normal right-click on the open deck remains a move order.
 
 | [Blocked approaches](../preview/Closed.png) | [Work in progress](../preview/Crossing.png) | [Column crossing](../preview/Open.png) |
 |---|---|---|
 | ![Broken viaduct](../preview/Closed.png) | ![The Engineer lays the deck](../preview/Crossing.png) | ![Vehicles taking the new road](../preview/Open.png) |
 
-## Control a Repair depot
+## Control a service site
 
-Look for a wrench on the roof and a cross above the building. **Right-click the depot** to send troops toward it. Ground units or hovercraft within 30 m of the center can capture or recapture it after five uncontested seconds. Enemy presence interrupts service. A captured depot grants 76 m of allied sight.
+Hold a neutral site for five uncontested seconds. A **Garage** services ground vehicles, hovercraft and infantry bots. A **Hospital** treats human infantry. Look for a **Dry Dock** on selected coasts to repair ships and submarines. Ground units and hovercraft can capture all three. Ships can also claim a dock.
 
-Stop a damaged vehicle within 36 m of an allied depot. The crew restores 70 HP per second to one stationary vehicle at a time, prioritizing the lowest fraction of remaining health. A mint beam and sparks identify the vehicle being repaired. No Engineer or credits are consumed. A depot can service your allies as well. Aircraft and ships cannot use it.
+| Service | Capture radius | Service radius |
+|---|---:|---:|
+| Garage | 30 m | 36 m |
+| Hospital | 30 m | 36 m |
+| Dry Dock | 42 m | 48 m |
 
-If the enemy controls the route, select armed units, press **T** and click a visible hostile or neutral depot to demolish it. Each depot has 1,400 HP. Destruction ends repairs and removes the capture point permanently. An allied depot cannot be deliberately targeted.
-
-[Capturing the post](../preview/Claim.png) · [Repairing a vehicle](../preview/Depot.png)
+Stop within range. Each site restores 70 HP per second to one stationary allied unit, starting with the lowest percentage of health. Service is free and stops during a contest. A captured site grants 76 m of shared sight. None can refit equipment. Each has 1,400 HP. Press **T** and click a neutral or hostile site to destroy it permanently.
 
 ## Neutral production sites
 
@@ -109,7 +124,7 @@ The [roadside layout](../titan/arena/street.hpp) avoids deployment yards, drill 
 - [City simulation](../src/city.cpp) keeps the cover index stable as a building takes damage. Attack orders, area damage, Engineer work and movement clearance use the same site state.
 - [Street geometry](../titan/arena/city.inc) builds the original block, damaged variants and debris. [Floor heights](../titan/arena/district.hpp) are shared with ballistics. The renderer uses the last visible stage until the site is scouted again.
 - [Movement](../src/navigation.cpp) removes opened plots from obstacle buckets and rebuilds route connectivity. Demolishing multiple buildings on one tick requires a single city graph refresh.
-- [Depot control](../src/skirmish.cpp) handles contest, recapture and repairs. [Visual effects](../src/effects.cpp) and [debris](../src/models.cpp) use the simulation clock.
+- [Service site control](../src/skirmish.cpp) handles contest, recapture and repairs. [Visual effects](../src/effects.cpp) and [debris](../src/models.cpp) use the simulation clock.
 - [Garrisons](../src/garrison.cpp) reserve seats, resolve entry, aim at visible targets and find separate landing positions after a collapse. [Command tests](../tests/new_orders_tests.cpp) cover entry and exit with the mouse, deployment and the evacuation shortcut.
 - [Neutral site placement](../src/works.cpp) reserves clear lots after deploying bases, oil drills and mineral cells.
-- [City tests](../tests/city_tests.cpp) cover all twelve full-size sectors, direct fire, blast damage, missing upper floors, repeated crossing collapse and restoration, interrupted repairs, broken power lines and contested neutral sites.
+- [City tests](../tests/city_tests.cpp) cover all seventeen full-size sectors, direct fire, blast damage, missing upper floors, repeated crossing collapse and restoration, interrupted repairs, broken power lines and contested neutral sites.

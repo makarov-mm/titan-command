@@ -244,15 +244,15 @@ bool Battle::updateSiege(Unit& u) {
         u.deploying=std::any_of(units.begin(),units.end(),[&](const Unit& other){
             return other.id!=u.id && other.team==u.team && other.hp>0 && other.hp<other.maxHp &&
                    !infantry(other.role) && !other.onPad && other.path.empty() &&
-                   mobility(other)==Mobility::Land && gap(u.pos,other.pos)<=36.f;
+                   isLand(mobility(other)) && gap(u.pos,other.pos)<=36.f;
         });
         if(u.deploying) u.path.clear();
     }
     // Computer-controlled siege crews extend their outriggers against
     // distant contacts and retract them when rushed or out of targets.
-    if(autoplay[u.team] && u.role==Role::Surveyor && u.repairPad<0 && u.refitPad<0 && u.path.empty() &&
-       !u.deploying) positionSurveyor(u);
-    if(autoplay[u.team] && !workshop && u.role!=Role::Surveyor && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
+    if(autoplay[u.team] && counterTruck(u.role) && u.repairPad<0 && u.refitPad<0 && u.path.empty() &&
+       !u.deploying) positionSensor(u);
+    if(autoplay[u.team] && !workshop && !counterTruck(u.role) && u.repairPad<0 && u.refitPad<0 && (ticks+u.id)%24==0) {
         bool near=false,far=false;
         const float reach=(walker?u.range+32.f:u.role==Role::AtlasLauncher?atlasRange:siegeRange)+sensorBonus(u.team);
         const auto observe=[&](float d) {

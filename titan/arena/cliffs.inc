@@ -8,7 +8,7 @@ struct CliffPlan {
 
 CliffPlan surveyCliffs(Arena arena) {
     CliffPlan plan;
-    constexpr float elevation[]={11,19,16,17,13,16,11,15,9,10,8,16};
+    constexpr float elevation[]={11,19,16,17,13,16,11,15,9,10,8,16,23,12,14,18,8};
     static_assert(std::size(elevation)==arenaCount);
     auto fold=[&](std::initializer_list<Vec2> trace) {
         const auto first=plan.sections.size();
@@ -213,6 +213,80 @@ CliffPlan surveyCliffs(Arena arena) {
         fold({{-485,280},{-485,335}});
         fold({{-515,105},{-515,155}});
         break;
+    case Arena::Blossom:
+        fold({{330,220},{215,220},{185,250}});
+        fold({{-215,215},{-120,215},{-90,185}});
+        fold({{-415,-560},{-315,-560},{-270,-515}});
+        fold({{-415,-295},{-305,-295},{-270,-260}});
+        fold({{-270,560},{-385,560},{-415,530}});
+        fold({{-215,-60},{-80,-60}});
+        fold({{-400,25},{-310,25},{-270,65}});
+        fold({{-180,-185},{-95,-185},{-70,-210}});
+        fold({{-295,345},{-340,390},{-415,390}});
+        fold({{320,-240},{195,-240}});
+        fold({{125,395},{75,445},{20,445}});
+        fold({{105,-385},{65,-345},{10,-345}});
+        fold({{-470,-100},{-525,-100},{-560,-135}});
+        break;
+    case Arena::Giza:
+        fold({{-5,-180},{120,-180},{140,-200}});
+        fold({{-5,195},{80,195},{115,230}});
+        fold({{335,-20},{200,-20}});
+        fold({{200,-560},{265,-560},{325,-500}});
+        fold({{240,225},{275,260},{340,260}});
+        fold({{430,-90},{495,-90},{540,-45}});
+        fold({{405,90},{540,90}});
+        fold({{505,530},{425,530},{395,560}});
+        fold({{250,-245},{275,-270},{340,-270}});
+        fold({{395,390},{460,390},{495,355}});
+        fold({{-5,525},{60,525},{95,560}});
+        fold({{-160,-105},{-160,-40},{-140,-20}});
+        fold({{395,-390},{515,-390}});
+        break;
+    case Arena::Timberland:
+        fold({{-45,70},{-150,70},{-190,110}});
+        fold({{-190,-390},{-70,-390},{-45,-365}});
+        fold({{-45,365},{-165,365},{-190,390}});
+        fold({{240,225},{275,260},{355,260}});
+        fold({{355,-85},{320,-50},{215,-50}});
+        fold({{-115,-270},{-115,-230},{-175,-170}});
+        fold({{70,-275},{70,-210},{110,-170}});
+        fold({{-45,205},{-105,205},{-145,245}});
+        fold({{150,510},{100,560},{35,560}});
+        fold({{410,390},{500,390},{525,365}});
+        fold({{410,-390},{545,-390}});
+        fold({{95,205},{95,285},{120,310}});
+        fold({{460,-30},{500,-70},{555,-70}});
+        break;
+    case Arena::Icebreaker:
+        fold({{-380,0},{-250,0},{-230,-20}});
+        fold({{-380,270},{-260,270},{-235,295}});
+        fold({{-125,-245},{-85,-205},{-30,-205}});
+        fold({{-230,560},{-350,560},{-380,530}});
+        fold({{165,375},{55,375},{20,410}});
+        fold({{-145,-560},{-100,-515},{-30,-515}});
+        fold({{-265,-265},{-350,-265},{-380,-235}});
+        fold({{55,-385},{125,-385},{165,-345}});
+        fold({{60,-85},{60,-35},{95,0}});
+        fold({{-560,-105},{-560,-25},{-535,0}});
+        fold({{-90,320},{-90,255},{-70,235}});
+        fold({{-560,-320},{-560,-395},{-535,-420}});
+        fold({{-435,375},{-495,375},{-515,395}});
+        break;
+    case Arena::Pripyat:
+        fold({{-365,-40},{-255,-40},{-220,-5}});
+        fold({{-220,560},{-345,560},{-365,540}});
+        fold({{60,-95},{85,-70},{175,-70}});
+        fold({{175,275},{85,275},{60,300}});
+        fold({{-250,330},{-250,260},{-285,225}});
+        fold({{165,-310},{55,-310},{35,-330}});
+        fold({{-560,330},{-560,245},{-540,225}});
+        fold({{-270,-420},{-320,-420},{-365,-375}});
+        fold({{350,-255},{350,-180},{330,-160}});
+        fold({{-560,-420},{-560,-310}});
+        fold({{-80,-560},{-80,-510},{-115,-475}});
+        fold({{-505,-530},{-450,-530},{-420,-560}});
+        break;
     default:break;
     }
     return plan;
@@ -246,7 +320,12 @@ void escarpments(WorldData& w,Ground ground) {
         {{.16f,.165f,.159f},{.11f,.15f,.083f}},
         {{.15f,.169f,.175f},{.29f,.30f,.29f}},
         {{.245f,.168f,.094f},{.253f,.235f,.083f}},
-        {{.22f,.206f,.194f},{.12f,.217f,.066f}}
+        {{.22f,.206f,.194f},{.12f,.217f,.066f}},
+        {{.154f,.137f,.15f},{.18f,.26f,.104f}},
+        {{.52f,.31f,.176f},{.748f,.57f,.352f}},
+        {{.156f,.164f,.139f},{.072f,.14f,.056f}},
+        {{.207f,.435f,.56f},{.77f,.924f,.984f}},
+        {{.15f,.144f,.123f},{.16f,.166f,.079f}}
     };
     static_assert(std::size(stone)==arenaCount);
     // The eroded ledge below the cap casts a narrow shadow. Wider bands
@@ -314,6 +393,7 @@ void escarpments(WorldData& w,Ground ground) {
     for(const auto end:plan.ends) {
         Yard b;
         Rng rng(hash32(int(arena),int(first),693));
+        Rng trees(hash32(int(arena),int(first),1637));
         Profile prev{},next{};
         const Vec3 tint=palette.face*rng.range(.79f,1.16f);
         const auto point=[&](std::size_t i) {
@@ -374,6 +454,13 @@ void escarpments(WorldData& w,Ground ground) {
                         b.paint(base*(beds[bed].light*fault*rng.range(.91f,1.09f)),M::Concrete);
                         b.quad(prev[j],prev[j+1],next[j+1],next[j]);
                     }
+                }
+                // Grow trees inside the existing rock footprint. Use a
+                // separate stream so adding vegetation cannot change a cut.
+                if(!start && !finish && (arena==Arena::Blossom || arena==Arena::Timberland) &&
+                   trees.chance(arena==Arena::Timberland?.72f:.40f)) {
+                    const auto edge=next[mid+(trees.chance(.5f)?1:-1)];
+                    ridgeGrowth(b,arena,lerp(next[mid],edge,trees.range(.05f,.97f)),axis,trees);
                 }
                 prev=next;
             }

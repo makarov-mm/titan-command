@@ -20,6 +20,11 @@ constexpr Climate climate(Arena arena) {
         case Arena::Concrete:    return {271,41,.92f,184,0,.77f,.24f};
         case Arena::Breadbasket: return {307,51,.77f,168,0,1.19f,.12f};
         case Arena::Archipelago: return {241,47,1,170,.92f,1.3f,.14f};
+        case Arena::Blossom:     return {272,31,.74f,196,0,.93f,.18f};
+        case Arena::Giza:        return {289,43,0,180,0,1.4f,.12f};
+        case Arena::Timberland:  return {263,25,.86f,215,.46f,1.03f,.25f};
+        case Arena::Icebreaker:  return {284,28,0,226,0,1.29f,.19f};
+        case Arena::Pripyat:     return {253,18,.96f,228,.37f,.87f,.39f};
         default:                 return {251,38,1,201,0,1,.18f};
     }
 }
@@ -35,9 +40,9 @@ Weather weatherAt(Arena arena,int ticks,WeatherMode mode) {
     const auto front=[&](float a,float b,float c,float d) {
         return smoothstep(a,b,t)*(1-smoothstep(c,d,t));
     };
-    const bool polar=arena==Arena::Polar, cape=arena==Arena::Wind;
+    const bool polar=arena==Arena::Polar || arena==Arena::Icebreaker, cape=arena==Arena::Wind;
     const bool cold=polar || cape;
-    const bool desert=arena==Arena::Desert;
+    const bool desert=arena==Arena::Desert || arena==Arena::Giza;
     Weather w;
     const float overcast=front(std::max(0.f,local.arrival-25),60,78,123);
     const float broken=front(152,176,183,224);

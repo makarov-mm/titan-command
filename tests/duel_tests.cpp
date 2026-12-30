@@ -227,6 +227,7 @@ void play(bool deliberateLeave) {
     };
     advance(0);
     require(guest.arena==Arena::Pier && guest.night && guest.settings.weatherMode==WeatherMode::Snow &&
+            guest.settings.wildlifeSeed!=0 && guest.settings.wildlifeSeed==host.settings.wildlifeSeed &&
             guest.weather.snowfall>0 && guest.settings.doctrine[0]==Doctrine::Union &&
             host.settings.doctrine[0]==Doctrine::Caravan && !guest.autoplay[1] && !host.autoplay[1],"negotiation");
     require(guest.settings.colors[0]==5 && host.settings.colors[1]==5,"colors");

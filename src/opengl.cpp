@@ -394,7 +394,6 @@ struct GL final:Backend {
             gpuLog(std::format("OpenGL: resizing to {}x{} + reflection",w,h));
             target(1,(w+1)/2,(h+1)/2);sceneTarget();
         }
-        if(!f.ground.empty())view.reconnaissance={f.ground.front().z,f.ground.front().w,0,0};
         BindBuffer(uniformBuffer,buffers[3]);BufferData(uniformBuffer,sizeof(view),&view,0x88e0);
         BindBufferBase(uniformBuffer,0,buffers[3]);
         const Vec4 empty{};

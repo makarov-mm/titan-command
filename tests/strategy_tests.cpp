@@ -15,6 +15,61 @@ void check(bool pass,const char* why) {
 void run(Battle& b,int n) {
     for(int i=0;i<n;++i) b.step();
 }
+void wildlife() {
+    Battle b;
+    auto settings=preset(4);
+    settings.wildlifeSeed=0xceb71011u;
+    for(int m=0;m<titan::arenaCount;++m) {
+        b.reset(Arena(m),settings);
+        check(!b.wildlife.empty() && b.wildlife.size()<=wildlifeLimit,"bounded wildlife deployment");
+        b.autoplay={};
+        run(b,30);
+        for(const auto& a:b.wildlife) {
+            check(b.passable(a.pos,a.aquatic()?Mobility::Water:Mobility::Land),"species stays in habitat");
+            if(a.predator()) for(int t=0;t<settings.players;++t)
+                check(length(a.pos-b.bases[t])>80,"opening yards safe from wildlife");
+        }
+    }
+    b.reset(Arena::Timberland,settings);
+    const auto first=b.wildlife.front().pos;
+    b.reset(Arena::Timberland,settings);
+    check(first==b.wildlife.front().pos,"repeatable wildlife seed");
+    ++settings.wildlifeSeed;
+    b.reset(Arena::Timberland,settings);
+    check(first!=b.wildlife.front().pos,"independent wildlife rolls");
+    b.autoplay={};
+    const auto tank=b.units[0];
+    auto infantry=b.units[2];
+    infantry.role=Role::Engineer;
+    infantry.range=0;
+    b.units={infantry};
+    auto setAnimal=[&](AnimalKind kind,Vec3 p) {
+        Animal a;
+        a.kind=kind;
+        a.hp=a.stats().hp;
+        a.pos=a.home=onGround(b.ground(),p);
+        a.decision=5000;
+        b.wildlife={a};
+        b.updateSight();
+    };
+    setAnimal(AnimalKind::Deer,infantry.pos-Vec3{0,0,6});
+    const auto initial=length(b.wildlife.front().pos-infantry.pos);
+    run(b,24);
+    check(length(b.wildlife.front().pos-infantry.pos)>initial+1,"deer bolts from infantry");
+    setAnimal(AnimalKind::Bear,infantry.pos-Vec3{0,0,3});
+    run(b,5*tickRate);
+    check(!b.find(infantry.id) && b.stats[0].lost==1 && !b.stats[1].kills,"bear can kill a lone soldier");
+    b.units={tank};
+    setAnimal(AnimalKind::PolarBear,tank.pos-Vec3{0,0,14});
+    run(b,tickRate);
+    check(b.wildlife.front().threat<0 && b.units[0].target<0,"wildlife and armor ignore each other");
+    check(b.attack({tank.id},animalTargetBase),"explicit fire at wildlife");
+    run(b,7*tickRate);
+    check(b.wildlife.front().deathTick>0 && !b.attack({tank.id},animalTargetBase) &&
+          b.units.front().damageDealt==0 && !b.stats[0].kills,"dead animal, no veteran farming");
+    check(!b.attack({tank.id},animalTargetBase+wildlifeLimit),"reject invalid wildlife slot");
+}
+
 Battle idle() {
     Battle b;
     developed(b,Arena::Pier);
@@ -92,8 +147,12 @@ void factionArsenals() {
         b.settings.doctrine[0]=side;
         b.credits[0]=3000;
         check(b.techIssue(Structure::LaserTower),"laser tower needs a station");
+        check(b.techIssue(Structure::CounterBattery) && b.techIssue(Role::Listener),
+              "both launch detectors require Radar");
         add(b,Structure::Power);
         add(b,Structure::Radar);
+        check(!b.techIssue(Structure::CounterBattery) &&
+              (!b.techIssue(Role::Listener))==(side!=Doctrine::Caravan),"counter-battery roster by faction");
         add(b,Structure::Tech);
         add(b,factionBuilding(side));
         add(b,Structure::Barracks);
@@ -505,35 +564,58 @@ void depots() {
         g.role=a.role=foe.role=Role::RepairTruck;
         g.range=a.range=foe.range=0;
         b.units.clear();
-        int count=0;
+        std::array<int,4> count{};
         for(int i=0;i<citySiteCount;++i) if(b.city[i].depot) {
-            ++count;
             auto& site=b.city[i];
+            ++count[site.depot];
+            g.role=site.depot==DryDock?Role::Gunboat:Role::RepairTruck;
+            a.role=site.depot==Hospital?Role::Rifleman:site.depot==DryDock?Role::Submarine:Role::GunnerBot;
             const auto center=titan::coverFor(b.arena)[i].center;
             check(site.owner<0 && site.hp==1400,"neutral repair post");
-            const auto position=[&](float start) {
+            const auto position=[&](float start,const Unit& unit,float radius=27) {
                 for(int j=0;j<64;++j) {
                     const float angle=start+6.283185f*j/64;
-                    const auto p=onGround(b.arena,center+Vec3{27*std::cos(angle),0,27*std::sin(angle)});
-                    if(!b.passable(p)) continue;
+                    const auto p=onGround(b.arena,center+Vec3{radius*std::cos(angle),0,radius*std::sin(angle)});
+                    if(!b.passable(p,mobility(unit))) continue;
                     if(std::none_of(b.units.begin(),b.units.end(),[&](const Unit& u){return length(p-u.pos)<12;}))
                         return p;
                 }
                 check(false,"accessible capture area");
                 return Vec3{};
             };
-            g.pos=position(0);
+            if(site.depot==DryDock) {
+                // Both maritime approaches must connect to the capture ring,
+                // even on coasts split by canals, peninsulas and islands.
+                site.owner=0;
+                for(float end:{-550.f,550.f}) {
+                    g.pos={575*titan::coasts[map].side,0,end};
+                    b.units={g};
+                    b.updateSight();
+                    check(b.passable(g.pos,Mobility::Water) && !b.approachDepot({g.id},i) &&
+                          !b.units.front().path.empty(),"open sea reaches the dry dock");
+                }
+                site.owner=-1;
+                b.units.clear();
+            }
+            g.pos=position(0,g,site.depot==DryDock?41.f:27.f);
             b.units.push_back(g);
             b.updateSight();
             check(!b.approachDepot({g.id},i),"move to capture");
             run(b,5*tickRate);
             check(site.owner==0 && b.canSee(1,center),"capture and share");
-            a.pos=position(2);
+            // An ineligible patient with more severe damage must not
+            // steal the one bay from an allied unit of the correct type.
+            auto& wrong=b.units[0];
+            wrong.role=site.depot==Garage?Role::Rifleman:Role::RepairTruck;
+            wrong.pos=position(0,wrong);
+            wrong.hp=50;
+            a.pos=position(2,a,site.depot==DryDock?44.f:27.f);
             a.hp=320;
             b.units.push_back(a);
             run(b,tickRate);
             check(b.units[1].hp>389 && b.units[1].hp<391 && site.owner==0,"ally repairs in field");
-            foe.pos=position(4);
+            check(b.units[0].hp==50 && site.worker==a.id,"service class filters and patient tracking");
+            foe.pos=position(4,foe);
             b.units.push_back(foe);
             const float hp=b.units[1].hp;
             run(b,2*tickRate);
@@ -546,7 +628,9 @@ void depots() {
             check(site.hp<=0 && site.owner<0 && b.passable(center),"destruction clears site");
             b.units.clear();
         }
-        check(count==2,"two forward repair posts per sector");
+        check(count[Garage]==1 && count[Hospital]==1,"both land services per sector");
+        const bool maritime=map==int(Arena::Pier) || map>=int(Arena::Blossom);
+        check(count[DryDock]<=1 && (!maritime || count[DryDock]==1),"naval service capacity");
     }
 }
 Battle automated(Tactic tactic,Difficulty difficulty,int seconds,Doctrine faction=Doctrine::Standard) {
@@ -949,6 +1033,7 @@ void releaseIdleGuards() {
 }
 
 int main() {
+    wildlife();
     factionOrders();
     factionArsenals();
     factionField();

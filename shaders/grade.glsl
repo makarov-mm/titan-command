@@ -19,6 +19,11 @@ vec3 develop(vec3 c,int arena) {
     if(arena==9) {exposure=.44; saturation=.93;}
     if(arena==10) {exposure=.39; saturation=.97;}
     if(arena==11) {exposure=.37; saturation=1.03;}
+    if(arena==12) {exposure=.42; saturation=1.01;}
+    if(arena==13) {exposure=.27; saturation=.94;}
+    if(arena==14) {exposure=.52; saturation=.98;}
+    if(arena==15) {exposure=.27; saturation=.95; cool=vec3(-.009,.013,.028);}
+    if(arena==16) {exposure=.39; saturation=.86; cool=vec3(.005,.013,-.009);}
     c=filmic(c*exposure);
     c=pow(c,V3(1./2.2));
     float l=dot(c,vec3(.2126,.7152,.0722));

@@ -1,5 +1,6 @@
 #include "battle.hpp"
 #include "convoy.hpp"
+#include "core/random.hpp"
 #include "obstacle_grid.hpp"
 #include "battery.hpp"
 #include "gunboat.hpp"
@@ -175,7 +176,8 @@ const StructureSpec& spec(Structure type) {
         {"Laser tower",        395, -35,13,1700,{4,5,4},84},
         {"Wire wall",           18,   0, 2, 900,{4,2,4},0},
         {"Steel bunker",       390,   0,15,6300,{4.5f,2.9f,4.5f},0},
-        {"Sandbag bunker",     130,   0, 5,2100,{4.5f,2.3f,4.5f},0}
+        {"Sandbag bunker",     130,   0, 5,2100,{4.5f,2.3f,4.5f},0},
+        {"Counter-battery station",275,-20,10,1550,{4,6,4},0}
     };
     static_assert(std::size(catalog)==int(Structure::Count));
     return catalog[int(type)];
@@ -217,6 +219,7 @@ const Blueprint& spec(Role role) {
         {"Gatling boat",320,16,13.f,  1850, 72, {2,0,0,0}, {1,0,3,0,0,false,1}},
         {"Flak boat",  175, 10, 17.f,  1100, 78, {2,0,0,0}, {0,0,4,0,0,false,1}},
         {"Rotorcraft", 310,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
+        {"Listener",  160,  8, 17.f,   930,  0, {2,0,0,0}},
         {"Custom",     80,  6, 19.f,   820, 40, {2,0,0,0}}
     };
     static_assert(std::size(catalog)==int(Role::Custom)+1);
@@ -297,7 +300,7 @@ Vec3 centerOfUnit(const Unit& u) {
     if (u.role==Role::Submarine) height=1.3f;
     if (u.role==Role::Harvester && u.design.drive==2) height=7.5f;
     if (u.role==Role::RepairTruck || u.role==Role::BunkerTruck) height=3.5f;
-    return u.pos+up*height;
+    return u.pos+up*(height*modelScale(u));
 }
 
 void Battle::deploy(Role role,int team,Vec3 position,Design d,std::string planName) {
@@ -356,6 +359,7 @@ bool Battle::clearFire(Vec3 a,Vec3 b,int source,int target) const {
     const Vec3 mid=(a+b)*.5f;
     const float spanX=.5f*std::abs(a.x-b.x)+.001f,spanZ=.5f*std::abs(a.z-b.z)+.001f;
     const bool clear=obstacle_grid::clear(movementBins,a,b,[&](size_t i) {
+        if(i>=size_t(slopeFirst) && i<size_t(slopeEnd)) return false;
         auto box=obstacles[i];
         if(i>=countStatic) {
             const auto& site=buildings[i-countStatic];
@@ -378,7 +382,7 @@ bool Battle::clearFire(Vec3 a,Vec3 b,int source,int target) const {
 }
 bool Battle::formation(std::vector<Unit*> squad,Vec3 dest,bool engage,Formation shape,March command) {
     if (squad.empty()) return false;
-    const auto m=mobility(*squad.front());
+    const auto groupMode=mobility(*squad.front());
     bool assigned=false;
     const int size = int(squad.size());
     const int columns=shape==Formation::Line?size:shape==Formation::Column?1:
@@ -405,13 +409,17 @@ bool Battle::formation(std::vector<Unit*> squad,Vec3 dest,bool engage,Formation 
             const int rank=(i+1)/2;
             offset=side*float(i%2?-rank:rank)+face*(float(size/2)*.5f-rank);
         }
-        const Vec3 p = slot(dest+offset*(m==Mobility::Water?13.f:11.f),taken,m);
-        taken.push_back(p);
+        const Vec3 aim=dest+offset*(groupMode==Mobility::Water?13.f:11.f);
         auto nearest = std::min_element(squad.begin(),squad.end(),[&](Unit* a, Unit* b) {
-            return range(from(a),p)<range(from(b),p);
+            return range(from(a),aim)<range(from(b),aim);
         });
         Unit& u = **nearest;
         squad.erase(nearest);
+        // Share formation spacing across mixed drives, but solve each
+        // destination and route with that vehicle's own shore clearance.
+        const auto m=mobility(u);
+        const Vec3 p=slot(aim,taken,m);
+        taken.push_back(p);
         if(command==March::Queue && !u.pursuing && (u.busy() || !u.orders.empty())) {
             if(u.orders.size()>=fieldOrderLimit || route(from(&u),p,m).empty()) continue;
             u.orders.push_back({p,-1,engage});
@@ -460,14 +468,15 @@ const char* Battle::move(const std::vector<int>& ids,Vec3 dest,bool attackMove,F
         if(!site.team && site.type==Structure::Repair && range(site.pos,dest)<1 &&
            !queueRepair(ids,site.id)) return nullptr;
     std::array<std::vector<Unit*>,4> groups;
-    const bool wet=waterDepth(ground(),dest)>0;
+    const float depth=waterDepth(ground(),dest);
+    const bool wet=depth>0;
     bool accepted=false,compatible=false;
     for(auto& u:units) if(selected(ids,u)) {
         if(command==March::Patrol && u.role==Role::Harvester) continue;
         const auto m=mobility(u);
-        if((m==Mobility::Water && !wet) || (m==Mobility::Land && wet)) continue;
+        if((m==Mobility::Water && !wet) || (isLand(m) && wet && depth>bankLimit(arena,m))) continue;
         compatible=true;
-        groups[int(m)].push_back(&u);
+        groups[isLand(m)?0:m==Mobility::Hover?1:m==Mobility::Water?2:3].push_back(&u);
     }
     if(!compatible) return command==March::Patrol?"Invalid order":wet?"Land route only":"Water route only";
     for(auto& group:groups) if(!group.empty() && formation(std::move(group),dest,attackMove || command==March::Patrol,shape,command))
@@ -499,7 +508,8 @@ bool Battle::attackFor(int owner,const std::vector<int>& ids,int target,bool app
     const Building* base=building(target);
     if(winner>=0 || !((foe && !allied(owner,foe->team)) || (base && !allied(owner,base->team)) ||
                       cityHostile(owner,target))) return false;
-    const Vec3 seen=foe?foe->pos:base?base->pos:target>=streetTargetBase?
+    const auto* wild=animal(target);
+    const Vec3 seen=foe?foe->pos:base?base->pos:wild?wild->pos:target>=streetTargetBase?
         street[target-streetTargetBase].prop.pos:titan::coverFor(ground())[target-cityTargetBase].center;
     if(foe ? !canSeeUnit(owner,*foe) : base ? !canSee(owner,seen) : !cityContact(owner,target)) return false;
     bool ordered=false;
@@ -635,10 +645,13 @@ const char* Battle::canPlace(Structure type,Vec3 p,int team,bool remote,int craw
         const auto lot=worksLot(works[i],i);
         if(overlap(lot.center,lot.half,1.f)) return "Site blocked";
     }
+    for(int i=slopeFirst;i<slopeEnd;++i)
+        if(overlap(obstacles[i].center,obstacles[i].half,1.f)) return "Site blocked";
     for (const auto& f:fields) if (f.amount && overlap(f.pos,{},buildCell*.5f)) return "Mineral field";
     for (const auto& r:relays) if (overlap(r.pos,{},5.f)) return "Drill site";
     if(titan::touchesCliff(ground(),p,h+Vec3{1,0,1})) return "Site blocked";
     const auto& plots=titan::coverFor(ground());
+    if(titan::crossing::overlaps(plots,p,h+Vec3{1,0,1})) return "Site blocked";
     for (int i=0;i<citySiteCount;++i) if ((city[i].bridge || coverActive(i)) &&
         overlap(plots[i].center,plots[i].half,1.f)) return "Site blocked";
     for (const auto& u:units)
@@ -680,7 +693,8 @@ const char* Battle::techIssue(Structure type,int team) const {
         if(!online(*this,team,Structure::Factory)) return "Requires factory";
     }
     if(type==Structure::LaserTower && !online(*this,team,Structure::RelayPost)) return "Requires signal station";
-    if(type==Structure::Tech || type==Structure::Missile || type==Structure::RotaryBattery) return needRadar(*this,team);
+    if(type==Structure::Tech || type==Structure::Missile || type==Structure::RotaryBattery ||
+       type==Structure::CounterBattery) return needRadar(*this,team);
     if(type==Structure::Reactor || type==Structure::Jammer) return needTech(*this,team);
     return nullptr;
 }
@@ -718,7 +732,7 @@ const char* Battle::techIssue(Role role,int team,Design design) const {
        (design.platform==2 && role!=Role::Helicopter && role!=Role::Rotorcraft && role!=Role::Bomber))) return "Invalid order";
     if(!validDesign(design)) return "Invalid order";
     if(role==Role::Carrier && !online(*this,team,Structure::Repair)) return "Requires repair pad";
-    if(role==Role::Surveyor && !online(*this,team,Structure::Radar)) return "Requires radar";
+    if(counterTruck(role) && !online(*this,team,Structure::Radar)) return "Requires radar";
     if(role==Role::Strider || siegeVehicle(role)) {
         if(const auto* issue=needTech(*this,team)) return issue;
     }
@@ -900,7 +914,7 @@ bool Battle::launch(Building& b,Job& job) {
     auto& u=units.back();
     if(boat) u.baseYaw=u.yaw=b.yaw;
     if(dispatchToRally(b,u)) return true;
-    if(b.type==Structure::Factory && u.role!=Role::Harvester && u.role!=Role::Surveyor &&
+    if(b.type==Structure::Factory && u.role!=Role::Harvester && !counterTruck(u.role) &&
        (b.queue.size()>1 || range(dest,productionExit(b))>1.f)) {
         // Keep the doorway open for this batch. Move only the vehicle that
         // just rolled out, leaving previous orders and parked guards alone.
@@ -935,7 +949,7 @@ bool Battle::launch(Building& b,Job& job) {
     return true;
 }
 
-void Battle::positionSurveyor(Unit& u) {
+void Battle::positionSensor(Unit& u) {
     // Stay mobile in a factory launch lane, even if the first route is blocked.
     for(const auto& site:buildings) {
         if(site.team!=u.team || site.type!=Structure::Factory || site.hp<=0) continue;
@@ -1021,7 +1035,7 @@ constexpr int scoutLane=-5, flankLane=-6, loadingLane=-7, landingLane=-8;
 
 struct Contacts {
     int aircraft{}, infantry{}, armour{}, batteries{};
-    bool flak{};
+    bool flak{}, indirect{};
 
     Role response(Role fallback) const {
         if(aircraft>=2) return Role::Flanker;
@@ -1300,6 +1314,7 @@ void Battle::think(int team) {
     for(const auto& u:units) {
         if(allied(team,u.team) || !canSeeUnit(team,u) || u.range<=0) continue;
         if(!air(u)) {
+            if(u.kit.secondary) seen.indirect=true;
             if(infantry(u.role)) ++seen.infantry;
             else if(mobility(u)!=Mobility::Water) ++seen.armour;
             continue;
@@ -1400,6 +1415,8 @@ void Battle::think(int team) {
         else if (time>=30 && !has(Structure::Radar)) order=Structure::Radar;
         else if (buildup>=(rush?90:44) && !has(Structure::Cannon)) order=Structure::Cannon;
         else if (time>=65 && !has(Structure::Repair)) order=Structure::Repair;
+        else if (seen.indirect && turtle && !has(Structure::CounterBattery) && reserve>=20 &&
+                 !techIssue(Structure::CounterBattery,team)) order=Structure::CounterBattery;
         else if (time>=125 && !has(Structure::LaserTower) && !techIssue(Structure::LaserTower,team) &&
                  credits[team]>=spec(Structure::LaserTower).cost+400) order=Structure::LaserTower;
         else if (time>=80 && !has(factionBuilding(settings.doctrine[team])) &&
@@ -1470,6 +1487,10 @@ void Battle::think(int team) {
         // next siege slot to a combat walker when the budget allows it.
         if(doctrine==Doctrine::Caravan && time>=135 && cycle==5 && r!=Role::Surveyor &&
            !canProduce(Role::Strider,team)) r=Role::Strider;
+        if(seen.indirect && !turtle && cycle==4 && time>=100 && !canProduce(Role::Listener,team) &&
+           std::find(orders.begin(),orders.end(),Role::Listener)==orders.end() &&
+           std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && counterTruck(u.role);}))
+            r=Role::Listener;
         if(robotInfantry(r)) r=specialistBot(doctrine);
         if(r==Role::Rocketeer) r=heavyInfantry(doctrine);
         if(time>=115 && cycle==7 && !techIssue(Role::Bomber,team)) {
@@ -1491,7 +1512,7 @@ void Battle::think(int team) {
             const auto response=seen.response(r);
             if(!normal && (cycle==0 || cycle==3) && response!=r &&
                !canProduce(response,team)) r=response;
-            const bool skim=cycle==4;
+            const bool skim=cycle==4 && r!=Role::Listener;
             if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
                 produce(r,team) || (techIssue(r,team) && (produce(Role::Flanker,team) ||
                 (producer(r)==Structure::Factory && produce(heavyInfantry(doctrine),team))))) ++productionCycle[team];
@@ -1624,7 +1645,15 @@ void Battle::think(int team) {
             if(!scout || u.speed>scout->speed) scout=&u;
         }
         if(scout) {
-            const auto point=searchSector(*this,team,scout->pos,wave+scouts+1);
+            auto point=searchSector(*this,team,scout->pos,wave+scouts+1);
+            // A bearing gives the scout a place to investigate without
+            // revealing the shooter or following it through the fog.
+            for(auto it=effects.rbegin();it!=effects.rend();++it) {
+                if(it->kind!=Fx::CounterPing || !allied(team,it->team) ||
+                   canSee(team,it->from) || jammed(team,it->from)) continue;
+                point=it->from;
+                break;
+            }
             if(range(point,scout->pos)>20 && formation({scout},point,false)) scout->lane=scoutLane;
         }
     }
@@ -1659,6 +1688,35 @@ void Battle::think(int team) {
                 if(std::any_of(shelters.begin(),shelters.end(),[&](const auto& candidate) {
                     return enter({u.id},candidate.second,team);
                 })) continue;
+            }
+        }
+        // A service stop must be reachable and useful to this unit. Give a
+        // damaged ship a chance to dock before assigning its coastal patrol.
+        if(veryHard && !air(u) && u.focus<0 && !raid) {
+            const bool retreat=u.hp<u.maxHp*.35f || (u.lane==-4 && u.hp<u.maxHp*.85f);
+            const auto kind=serviceFor(u);
+            const float radius=depotRadius(kind);
+            if(retreat || u.id%6==0 || kind==DryDock) {
+                bool assigned=false;
+                for(int i=0;i<citySiteCount;++i) {
+                    const auto& yard=city[i];
+                    if(yard.depot!=kind || yard.hp<=0 || yard.contested) continue;
+                    const auto p=titan::coverFor(ground())[i].center;
+                    if(!canSee(team,p) || allied(team,yard.owner)!=retreat) continue;
+                    const float distance=range(u.pos,p);
+                    if(distance>(retreat?165.f:120.f)) continue;
+                    if(distance<=radius) u.path.clear();
+                    else if(u.lane!=-4 || u.path.empty()) {
+                        auto path=serviceRoute(u,p,radius);
+                        if(path.empty()) continue;
+                        u.path=std::move(path);
+                        u.attackMove=false;
+                    }
+                    u.lane=-4;
+                    assigned=true;
+                    break;
+                }
+                if(assigned) continue;
             }
         }
         if(u.role==Role::Gunboat || u.role==Role::Submarine) {
@@ -1751,34 +1809,6 @@ void Battle::think(int team) {
                 if(directed) break;
             }
             if(directed) continue;
-        }
-        // Nearby repair posts make a useful rally point. Very Hard commanders
-        // scout a known post, secure it and withdraw battered vehicles there.
-        if(veryHard && !air(u) && u.focus<0 && !raid && isVehicle(u.role)) {
-            const bool retreat=u.hp<u.maxHp*.35f || (u.lane==-4 && u.hp<u.maxHp*.85f);
-            if(retreat || column%6==0) {
-                float best=retreat?165.f:120.f;
-                int post=-1;
-                for(int i=0;i<citySiteCount;++i) {
-                    const auto& yard=city[i];
-                    if(!yard.depot) continue;
-                    const auto p=titan::coverFor(ground())[i].center;
-                    if(!canSee(team,p) || yard.hp<=0 || yard.contested ||
-                       (allied(team,yard.owner)!=retreat)) continue;
-                    const float distance=range(u.pos,p);
-                    if(distance<best) {post=i;best=distance;}
-                }
-                if(post>=0) {
-                    if(best>depotRadius && (u.lane!=-4 || u.path.empty())) {
-                        auto path=serviceRoute(u,titan::coverFor(ground())[post].center,depotRadius);
-                        if(path.empty()) continue;
-                        u.path=std::move(path);
-                        u.attackMove=false;
-                    } else if(best<=depotRadius) u.path.clear();
-                    u.lane=-4;
-                    continue;
-                }
-            }
         }
         const bool press=clearOutposts && u.lane<0 && u.focus<0 && range(u.pos,targetBase->pos)<2*buildRadius;
         if (press || (raid && (rush || column%5!=0))) {
@@ -1946,7 +1976,9 @@ void Battle::advance(Unit& u) {
     }
     // Drop an automatic contact when a civilian house becomes neutral.
     // A player's deliberate demolition order still targets the structure.
+    const auto* beast=animal(u.target);
     if(u.target>=0 && (!spotted(u.target) || (u.target>=cityTargetBase && u.focus!=u.target &&
+        !(beast && beast->predator() && beast->threat==u.id) &&
         (u.target>=streetTargetBase || city[u.target-cityTargetBase].owner<0)))) {
         u.target=-1;
         u.nextScan=ticks;
@@ -1985,6 +2017,17 @@ void Battle::advance(Unit& u) {
                 nearest=d;
             }
         }
+        // Only a threatened soldier fires in self-defence. Neutral wildlife
+        // never draws a whole column away from its objective.
+        if(u.target<0 && humanInfantry(u.role)) for(int i=0;i<int(wildlife.size());++i) {
+            const auto& a=wildlife[i];
+            if(!a.predator() || a.threat!=u.id || a.hp<=0) continue;
+            const float d=range(a.pos,u.pos);
+            if(d<nearest && inSight(a.aim(),animalTargetBase+i,d)) {
+                u.target=animalTargetBase+i;
+                nearest=d;
+            }
+        }
         if(u.target<0 && u.stance==Stance::Aggressive && !emplaced) pursue(u,reach);
     }
     const auto* enemy=u.target<0 ? nullptr : find(u.target);
@@ -2013,11 +2056,11 @@ void Battle::advance(Unit& u) {
             if (air(u)) u.path={surface(ground(),u,bomber(u)?hit:point)};
             else {
                 const bool coastal=mode==Mobility::Water ||
-                    (mode==Mobility::Land && (waterDepth(ground(),hit)>0 || (base && base->type==Structure::Shipyard)));
+                    (isLand(mode) && (waterDepth(ground(),hit)>0 || (base && base->type==Structure::Shipyard)));
                 // Once in range, find a clear angle around the obstruction
                 // instead of driving straight at the target.
                 if(coastal || block>=0 || distance<=reach) {
-                    if(u.path.empty() || (enemy && ticks%120<24))
+                    if(u.path.empty() || ((enemy || animal(u.target)) && ticks%120<24))
                         u.path=firingPosition(u,hit,u.target,reach);
                 } else {
                     const Vec3 destination=slot(point,{},mode);
@@ -2077,7 +2120,7 @@ void Battle::advance(Unit& u) {
         }
         if (!u.path.empty()) {
             const Vec3 delta=flat(u.path.front()-u.pos);
-            const float factor=mode==Mobility::Air || mode==Mobility::Water ? 1.f : speedFactor(u,currentSurface(u.pos));
+            const float factor=mode==Mobility::Air || mode==Mobility::Water ? 1.f : speedFactor(u,travelSurface(u.pos));
             const float step=std::min(u.speed*factor*dt,length(delta));
             const Vec3 movement=normalize(delta,{})*step;
             // A rounded waypoint must never leave the hull wedged on the
@@ -2255,6 +2298,10 @@ struct DamagePool {
     bool wall{};
 };
 DamagePool damagePool(Battle& b,int id) {
+    if(b.animal(id)) {
+        auto& a=b.wildlife[id-animalTargetBase];
+        return {&a.incoming,a.hp,-1};
+    }
     if(id>=streetTargetBase && id-streetTargetBase<int(b.street.size())) {
         auto& s=b.street[id-streetTargetBase];
         return {&s.incoming,s.hp,-1};
@@ -2474,6 +2521,9 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
     const bool arcing=u.role==Role::Bastion ? u.deployment>=1 : u.kit.secondary!=0 || u.role==Role::Grenadier;
     if(!arcing && !clearFire(origin,hit,u.id,target)) return lines;
     auto test=[&](int i,Vec3 tip,bool indirect=false) {
+        // Keep muzzle flashes, arcing shells and obstruction tests attached
+        // to the enlarged heavy models. The sight origin is already scaled.
+        if(tip!=origin && modelScale(u)!=1.f) tip=u.pos+(tip-u.pos)*modelScale(u);
         lines.muzzle[i]=tip;
         // A barrel cannot protrude through cover. For a high-angle shot
         // lob() checks the full trajectory from the muzzle to first impact.
@@ -2496,7 +2546,7 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         case Role::GunnerBot:
         case Role::FlameBot:
         case Role::LaserBot: test(0,u.pos+up*2.8f+axis*2.4f); break;
-        case Role::Submarine: test(0,origin+axis*4.8f); break;
+        case Role::Submarine: test(0,u.pos+up*1.3f+axis*4.8f); break;
         case Role::FlameTank: test(0,origin+axis*6.8f); break;
         case Role::Grenadier:
             test(0,origin+up*.9f,true);
@@ -2508,7 +2558,7 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
             break;
         case Role::Bastion:
             if(u.deployment==1) test(0,u.pos+up*6.6f+forward(yaw)*7.7f,true);
-            else test(0,origin+axis*6.9f);
+            else test(0,u.pos+up*4.2f+axis*6.9f);
             break;
         case Role::Gunboat:
         case Role::Corvette:
@@ -2743,6 +2793,7 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
         }
         prev=p;
     }
+    if(!grenade) traceLaunch(u);
     effects.push_back(shell);
 }
 
@@ -2795,6 +2846,12 @@ void Battle::updateEffects() {
             const float dist=titan::syncmath::hypot(distanceTo(e.to,b),vertical);
             if (dist<radius && clearFire(e.to,center(b),origin,b.id))
                 dealDamage(e.shooter,e.team,b.id,damage*(1-dist/radius));
+        }
+        for(int i=0;i<int(wildlife.size());++i) {
+            const auto& a=wildlife[i];
+            const float d=length(a.pos-e.to);
+            if(a.hp>0 && d<radius && clearFire(e.to,a.aim(),origin,animalTargetBase+i))
+                dealDamage(e.shooter,e.team,animalTargetBase+i,damage*(1-d/radius));
         }
         blastCity(e.to,radius,damage,e.team,e.shooter,origin);
         e={Fx::Explosion,e.to,e.to,e.team,0,2.1f};
@@ -2855,6 +2912,8 @@ void Battle::wreck(const Building& b) {
         Role::Rifleman,b.type,{},b.yaw,0.f,b.progress});
 }
 
+#include "wildlife.inc"
+
 void Battle::step() {
     if (winner>=0) return;
     time=float(++ticks)*dt;
@@ -2873,6 +2932,7 @@ void Battle::step() {
     economy();
     for (Unit& u:units) advance(u);
     defendShelters();
+    updateWildlife();
     // End-of-tick damage lets opposing units destroy each other simultaneously.
     creditDamage();
     for (Unit& u:units) if (u.incoming>0) {

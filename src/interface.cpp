@@ -13,9 +13,10 @@ std::string sizeLabel(Structure type) {
     const auto n=std::to_string(footprint(type));
     return n+"x"+n;
 }
-constexpr const char* surfaces[]={"Road","Soil","Mud","Water"};
+constexpr const char* surfaces[]={"Road","Soil","Mud","Water","Sand","Snow","Rubble","Slope","Shallows","Scree","Ice"};
+static_assert(std::size(surfaces)==int(Surface::Ice)+1);
 constexpr const char* traction[]={"Fast on roads, slow in mud","Traction on soil and mud",
-                                    "Steady on all land surfaces","Land and water"};
+                                    "Climbs slopes and wades","Land and water"};
 constexpr const char* factionHints[]={"Marks targets for friendly artillery.", "R to anchor for siege fire.",
                                       "R to repair units and recover scrap."};
 Role portraitRole(Role r,Doctrine side) {
@@ -173,14 +174,15 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
         const auto& lot=lots[i];
         if(!map.visibleLot(i)) continue;
         const Vec2 p=radar.project(lot.center);
-        if(lot.kind==CoverKind::WestApproach) {
+        if(lot.kind==CoverKind::NorthApproach) {
             const Vec2 q=radar.project(lots[i+1].center);
             h.line(p,q,2*s,map.altered[i]?mineral:rgb(0x332927));
             continue;
         }
-        if(lot.kind==CoverKind::EastApproach || map.altered[i]) continue;
+        if(lot.kind==CoverKind::SouthApproach || map.altered[i]) continue;
         const Vec2 a=radar.east*lot.half.x,b=radar.south*lot.half.z;
-        const auto ink=map.depot(i)?rgb(0x65d4a0):lot.kind==CoverKind::Local?rgb(0x253137):rgb(0x202426);
+        const auto kind=map.depot(i);
+        const auto ink=kind?serviceInk(kind):lot.kind==CoverKind::Local?rgb(0x253137):rgb(0x202426);
         h.tri(p-a-b,p+a-b,p+a+b,ink);
         h.tri(p-a-b,p+a+b,p-a+b,ink);
     }
@@ -225,6 +227,11 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
         if(!vacant && humans>=0) ui.fit({q.x-radius,q.y-radius,2*radius,2*radius},1.42f*radius,
                              std::to_string(i+1),rgb(0x080c10));
     }
+}
+
+bool bearingVisible(const Battle& battle,const Effect& e) {
+    return e.kind==Fx::CounterPing && e.age<e.duration &&
+           battle.allied(0,e.team) && !battle.jammed(0,e.from);
 }
 
 void minimapContent(Client& c, HudPaint& ui) {
@@ -297,13 +304,11 @@ void minimapContent(Client& c, HudPaint& ui) {
         const Vec2 p=radar.project(terrain[i].center)/s;
         if(site.depot && b.coverActive(i,true)) {
             const auto ink=seen && site.owner>=0?ui.team(site.owner):white;
-            ui.diamond(p,9,bg);
-            ui.rect({p.x-1.6f,p.y-5,3.2f,10},ink);
-            ui.rect({p.x-5,p.y-1.6f,10,3.2f},ink);
+            serviceMarker(ui.g,p*s,9*s,site.depot,ink);
         } else if(!site.bridge && site.owner>=0 && seen) {
             ui.diamond(p,5,bg);
             ui.diamond(p,3.8f,ui.team(site.owner));
-        } else if(site.bridge && terrain[i].kind==CoverKind::WestApproach && i+1<citySiteCount) {
+        } else if(site.bridge && terrain[i].kind==CoverKind::NorthApproach && i+1<citySiteCount) {
             const auto q=radar.project(terrain[i+1].center)/s;
             const auto center=(p+q)*.5f;
             const auto ink=b.coverActive(i,true)?chrome::hint:mineral;
@@ -370,6 +375,33 @@ void minimapContent(Client& c, HudPaint& ui) {
         ui.diamond(end/s,6,bg);
         ui.diamond(end/s,4.5f,ink);
         ui.diamond(end/s,2,bg);
+    }
+    // A long-range detector often covers the entire viewport. The minimap
+    // keeps its actual reach visible while placing a site or moving a truck.
+    const auto footprintRing=[&](Vec3 origin,bool online) {
+        auto prev=origin+Vec3{counterRadius,0,0};
+        const auto inside=[&](Vec3 p){return std::max(std::abs(p.x),std::abs(p.z))<=extent;};
+        for(int i=1;i<=96;i++) {
+            const float a=i*(2.f*titan::kPi<float>/96.f);
+            const auto next=origin+Vec3{std::cos(a),0,std::sin(a)}*counterRadius;
+            if(inside(prev) && inside(next) && (online || (i/2)%2))
+                h.line(radar.project(prev),radar.project(next),1.25f*s,online?mineral:dim);
+            prev=next;
+        }
+    };
+    if(c.placing==Structure::CounterBattery && c.action(c.cursor)==None)
+        footprintRing(c.buildPoint(),!b.lowPower() && !b.canBuild(c.placing,c.buildPoint()));
+    else if(const auto* sensor=b.building(c.selectedBuilding);sensor && sensor->type==Structure::CounterBattery)
+        footprintRing(sensor->pos,!sensor->disabled && sensor->progress>=1 && !b.lowPower(sensor->team));
+    else if(c.selected.size()==1)
+        if(const auto* truck=b.find(c.selected.front());truck && counterTruck(truck->role))
+            footprintRing(truck->pos,truck->deployment>=1 && truck->deploying);
+    for(const auto& e:b.effects) if(bearingVisible(b,e)) {
+        const auto p=radar.project(e.from);
+        const float radius=(4.f+5.f*std::fmod(e.age,1.f))*s;
+        h.ring(p,radius,3.f*s,shade);
+        h.ring(p,radius,1.5f*s,red);
+        h.circle(p,1.65f*s,white);
     }
     // The map stays unobstructed. Bearing ticks are confined to the rim.
     h.outline(map,rgb(0x465b5c));
@@ -530,7 +562,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         // Both approaches share one operation. Show a single progress label
         // above the hovered side or the one occupied by the Engineer.
         if(site.bridge && !hot) {
-            const int paired=i+(box.kind==CoverKind::WestApproach?1:-1);
+            const int paired=i+(box.kind==CoverKind::NorthApproach?1:-1);
             if(focus==paired) continue;
             const auto* worker=b.find(site.worker);
             if(worker && worker->crossing==paired && b.cityVisible(0,paired)) continue;
@@ -542,9 +574,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         if(p.x<12 || p.x>ui.side-12 || p.y<64 || p.y>ui.h-20) continue;
         const auto owner=site.owner>=0?ui.team(site.owner):white;
         if(site.depot) {
-            ui.diamond(p,13,bg);
-            ui.rect({p.x-2,p.y-7,4,14},owner);
-            ui.rect({p.x-7,p.y-2,14,4},owner);
+            serviceMarker(ui.g,p*ui.s,13*ui.s,site.depot,owner);
             if(site.contested) ui.label({p.x+14,p.y-11,14,20},20,"!",red,0);
         }
         const bool capacity=!site.depot && !site.bridge && (occupied || hot);
@@ -560,21 +590,26 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         }
         if(!hot && !(site.bridge && !site.open && (site.worker>=0 || engineer))) continue;
         std::string name(c.t(site.bridge?(site.open?"Crossing open":"Rebuild crossing"):
-                             site.depot?"Repair depot":occupied?"Garrison":"Civilian building"));
+                             site.depot?serviceName(site.depot):occupied?"Garrison":"Civilian building"));
         if(!site.bridge || site.open) name+="   "+value(site.hp);
         if((site.bridge && site.worker>=0) || site.capturing>=0) name+="   "+value(100*site.progress)+"%";
         if(site.contested) name+="   !";
         const bool friendly=site.depot && b.allied(0,site.owner);
-        const float width=std::clamp(ui.g.measure(15,name)+24.f,142.f,245.f);
+        const float width=std::clamp(ui.g.measure(15,name)+24.f,site.depot?192.f:142.f,245.f);
         const float left=std::clamp(p.x-width/2,4.f,ui.side-4-width);
-        const float height=site.depot?(friendly?49.f:71.f):28.f;
+        const float height=site.depot?(friendly?71.f:92.f):28.f;
         const float top=std::max(68.f,bar-height-(capacity?24.f:13.f));
         ui.label({left+5,top+2,width-10,24},15,name,site.contested?red:site.depot || occupied?owner:ice);
         if(site.depot) {
-            const char* status=friendly?(site.worker>=0?"Repairing":"Send for repair"):
-                site.capturing>=0?"Capture":"Right-click to capture";
-            ui.label({left+5,top+25,width-10,20},14,c.t(status),mineral);
-            if(!friendly) ui.label({left+5,top+46,width-10,20},14,c.bindingHint("T + click to demolish"),chrome::hint);
+            const auto group=site.depot==Hospital?"Human infantry":
+                             site.depot==DryDock?"Ships and submarines":"Vehicles and bots";
+            const float distance=friendly?depotServiceRadius(site.depot):depotRadius(site.depot);
+            const auto status=friendly?(site.worker>=0?(site.depot==Hospital?"Healing":"Repairing"):"Right click"):
+                              site.capturing>=0?"Capture":"Right-click to capture";
+            ui.label({left+5,top+25,width-10,20},14,c.t(group),ice);
+            const auto lineText=std::string(c.t(status))+"  "+value(distance)+" "+std::string(c.t("m"));
+            ui.label({left+5,top+46,width-10,20},14,lineText,mineral);
+            if(!friendly) ui.label({left+5,top+67,width-10,20},14,c.bindingHint("T + click to demolish"),chrome::hint);
         }
     }
 }
@@ -636,6 +671,22 @@ void selection(Client& c,HudPaint& ui) {
     const float s=ui.s, mid=ui.mid;
     const int hover=c.action(c.cursor);
     const auto& activeSelection=c.selectionIndex();
+    // A hollow pulsing bearing cannot be mistaken for a tracked target.
+    for(const auto& e:c.battle.effects) if(bearingVisible(c.battle,e)) {
+        if(c.camera.clipW(e.from)<Camera::minW) continue;
+        const auto p=c.camera.screen(e.from)/s;
+        if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h) continue;
+        const float r=13.f+10.f*std::fmod(e.age,1.f);
+        const float opacity=saturate(e.duration-e.age);
+        hud.ring(p*s,r*s,3.8f*s,alpha(shade,opacity));
+        hud.ring(p*s,r*s,1.9f*s,alpha(red,opacity));
+        for(float x:{-1.f,1.f}) for(float y:{-1.f,1.f}) {
+            const Vec2 arm{x,y};
+            ui.stroke(p+arm*4,p+arm*9,3.5f,alpha(shade,opacity));
+            ui.stroke(p+arm*4,p+arm*9,1.6f,alpha(white,opacity));
+        }
+        if(e.age<1.6f) ui.label({p.x-90,p.y-52,180,22},14,c.t("Launch site"),red);
+    }
     // Restrict the sight and fire checks to actual designator targets.
     std::vector<int> locks;
     for(const auto& u:c.battle.units) if(u.role==Role::Custom && u.design.roof==3 &&
@@ -679,8 +730,8 @@ void selection(Client& c,HudPaint& ui) {
             if(c.battle.explored(0,previous)) hud.ring(c.camera.screen(previous),4*s,1.5f*s,ice);
         }
         // Keep the health bar and deployment state above the raised rail or dish.
-        const float extension=u.role==Role::AtlasLauncher?10.f:u.role==Role::Surveyor?8.f:0.f;
-        auto p=c.camera.screen(centerOfUnit(u)+Vec3{0,unitSize(u)+u.deployment*extension,0})/s;
+        const float extension=u.role==Role::AtlasLauncher?10.f:u.role==Role::Surveyor?8.f:u.role==Role::Listener?12.f:0.f;
+        auto p=c.camera.screen(centerOfUnit(u)+Vec3{0,(unitSize(u)+u.deployment*extension)*modelScale(u),0})/s;
         if(p.x<-50 || p.x>ui.w+50 || p.y<-50 || p.y>ui.h+50) continue;
         float ratio=saturate(u.hp/u.maxHp);
         // Keep the command target visible through high cover and steep slopes.
@@ -730,7 +781,7 @@ void selection(Client& c,HudPaint& ui) {
             const bool changing=u.deployment>0 && u.deployment<1;
             const auto ink=changing?chrome::hint:ice;
             const char* state=fieldWorkshop(u)?"Field workshop":u.role==Role::Surveyor?"Radar online":
-                              u.role==Role::AtlasLauncher?"Missile ready":"Siege mode";
+                              u.role==Role::Listener?"Listening":u.role==Role::AtlasLauncher?"Missile ready":"Siege mode";
             std::string mode(c.t(u.deployment==1?state:u.deploying?"Deploy":"Pack up"));
             if(changing) mode+="  "+value(100*(u.deploying?u.deployment:1-u.deployment))+"%";
             else if(u.role==Role::AtlasLauncher && u.rearmTicks>0)
@@ -770,9 +821,21 @@ void selection(Client& c,HudPaint& ui) {
     const auto buildingHover=hover||c.hoverId>=0?-1:c.hitBuilding(c.cursor,-1);
     const auto cityHover=hover||c.hoverId>=0||buildingHover>=0||c.tool||c.dragging||c.buildingMode()?-1:c.hitCity(c.cursor);
     cityOverlay(c,ui,cityHover);
+    for(const auto& a:c.battle.wildlife) {
+        if(a.hp<=0 || !c.battle.canSee(0,a.pos)) continue;
+        const auto center=c.camera.screen(a.aim());
+        const bool hot=!hover && !c.dragging && c.hoverId<0 && buildingHover<0 &&
+            length(center-c.cursor)<=std::max(9.f*s,c.camera.ppm()*(a.aquatic()?4.f:2.6f));
+        const bool charging=a.predator() && a.threat>=0;
+        if(!hot && !charging && a.hp>=a.stats().hp) continue;
+        const auto p=center/s-Vec2{0,23};
+        if(p.x<0 || p.x>ui.side || p.y<65 || p.y>ui.h-20) continue;
+        ui.meter(p,38,a.hp/a.stats().hp,charging?red:chrome::hint,2.f);
+        if(hot) ui.label({p.x-70,p.y-22,140,20},14,c.t(a.stats().name),white);
+    }
     if(c.attackMode && !hover && c.hoverId<0 && buildingHover<0 && !c.dragging) {
         const auto target=c.aim(c.cursor,false,true);
-        if(target.enemy>=streetTargetBase) {
+        if(target.enemy>=streetTargetBase && target.enemy<animalTargetBase) {
             const auto& site=c.battle.street[target.enemy-streetTargetBase];
             const auto p=c.camera.screen(site.prop.pos+Vec3{0,2*site.prop.half.y+1,0})/s;
             ui.meter(p,40,saturate(site.hp/site.prop.durability()),chrome::hint,2.f);
@@ -962,8 +1025,8 @@ void selectionStrip(Client& c,HudPaint& ui,int hover) {
             else if(bomber(u)) info+="    "+std::string(c.t("Bombs"))+"  "+std::to_string(u.bombs)+"/3";
             else if(mobileJammer(u)) info+="    "+std::string(c.t("Range"))+"  "+value(mobileJammerRadius);
             else if(u.range) info+="    "+std::string(c.t("Range"))+"  "+value(c.battle.unitRange(u));
-            if(mobility(u)==Mobility::Land || mobility(u)==Mobility::Hover) {
-                const auto surface=c.battle.currentSurface(u.pos);
+            if(isLand(mobility(u)) || mobility(u)==Mobility::Hover) {
+                const auto surface=c.battle.travelSurface(u.pos);
                 name+="   /   "+std::string(c.t(surfaces[int(surface)]))+" "+value(100*speedFactor(u,surface))+"%";
             }
         }
@@ -984,7 +1047,7 @@ void controls(Client& c,HudPaint& ui,int hover) {
                                  (actionUnit->role==Role::BunkerTruck?"Deploy bunker":"Deploy HQ"):a==Disembark?
                                  (c.selected.empty()?"Evacuate":"Unload"):
                                  actionUnit->deploying?"Pack up":fieldWorkshop(*actionUnit)?"Field workshop":
-                                 actionUnit->role==Role::Surveyor?"Deploy radar":
+                                 actionUnit->role==Role::Listener?"Deploy antenna":actionUnit->role==Role::Surveyor?"Deploy radar":
                                  actionUnit->role==Role::AtlasLauncher?"Deploy launcher":"Siege mode"));
         if(loading) text+="   "+value(std::ceil((actionUnit->ready[0]-c.battle.ticks)/float(tickRate)));
         const auto* blocked=a==DeployHQ?c.battle.deployIssue(actionUnit->id):nullptr;
@@ -1227,7 +1290,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         // Keep statistics visible even when the order is locked. Widen long
         // translations before reducing the type size, and fit above the bottom edge.
         const auto detail=note?c.bindingHint(note):std::string{};
-        const auto repair=bot?c.t("Repaired by Engineers and repair trucks"):std::string_view{};
+        const auto repair=bot?c.t("Engineers, repair trucks or Garages"):std::string_view{};
         const auto cancel=orders?c.t("Right-click to cancel"):std::string_view{};
         const auto batch=orders?c.t("Ctrl + click to add or remove five"):std::string_view{};
         std::string warning=issue?std::string(c.t(issue)):std::string{};
@@ -1419,10 +1482,14 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 if(unit && role==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
                     std::to_string(b.carrierReady(0))+"/"+std::to_string(b.carrierCount(0));
                 if(!unit && type==Structure::Jammer) more+="     "+std::string(c.t("Range"))+" "+meters(jammerRadius);
+                if(unit?counterTruck(role):type==Structure::CounterBattery)
+                    more+="     "+std::string(c.t("Range"))+" "+meters(counterRadius);
                 if(!unit && spec(type).range>0) more+="     "+std::string(c.t("Range"))+" "+meters(b.defenseRange(type));
                 const char* note=unit && role==Role::Custom?factionHints[int(doctrine)]:
                     unit && role==Role::Grenadier?"Throws grenades at surface targets":
-                    unit && role==Role::Surveyor?"R  /  Deploy for sight and Strider support":
+                    unit && role==Role::Surveyor?"R  /  Sight, Strider support and launch detection":
+                    unit && role==Role::Listener?"R  /  Deploy to mark artillery launches":
+                    !unit && type==Structure::CounterBattery?"Marks artillery launch sites for 5 s":
                     unit && role==Role::Strider && doctrine==Doctrine::Caravan?"Deploy a Surveyor to boost the howitzer":
                     unit && role==Role::AtlasLauncher?"R  /  Deploy launcher":
                     (unit?role==Role::GatlingBoat:type==Structure::RotaryBattery)?"Rapid fire against air and surface targets":
@@ -1759,7 +1826,7 @@ void Client::drawWorkshop() {
         const auto partLabel=d.platform?(i?"Weapon":d.platform==1?"Deck":"Airframe"):parts[i];
         ui.fit({x+32,y-29,i?420.f:185.f,24},17,t(partLabel),dim,0);
         if(i==0 && !d.platform)
-            ui.fit({x+218,y-29,240,24},16,t(drive==3?"Land and water":"Land route only"),
+            ui.fit({x+218,y-29,240,24},16,t(drive==3?"Land and water":baseDrive(drive)?"Shallows":"Land route only"),
                 drive==3?mineral:dim,1);
     }
     // A blueprint can be drawn up before its prerequisites exist. Keep the
@@ -1915,7 +1982,7 @@ void Client::drawLobby() {
             const auto& entry=(*rooms)[lanPage*lanRows+i];
             const auto r=ui.box(LanRow+i);
             ui.rect(r,hub.code==entry.code?chrome::selected:chrome::button(hover==LanRow+i));
-            const auto title=entry.map==14?t("Custom map"):entry.map==6?t("Knife Pass"):entry.map==7?
+            const auto title=entry.map==customMapCode?t("Custom map"):entry.map==6?t("Knife Pass"):entry.map==7?
                              t("Fern Basin"):t(maps[entry.map-(entry.map>=8?2:0)]);
             ui.fit({r.x+16,r.y+6,296,29},19,title,white,0);
             ui.fit({r.x+16,r.y+35,296,24},16,entry.code,dim,0);
@@ -2296,7 +2363,7 @@ void Client::drawPanel() {
             {"Repair pad","Repair queue"},{"Ctrl + RMB","Refit"},{"Engineer","Rebuild crossing"},
             {"Transport","Right-click to board"},{"U","Unload"},{"R","Siege mode"},{"N","Lay mine"},{"J","Deploy HQ"},
             {"J","Deploy bunker"},{"Garrison","Right-click to garrison"},{"U","Evacuate"},
-            {"Repair depot","Right-click to capture"},{"Repair depot","T + click to demolish"},
+            {"Service sites","Right-click to capture"},{"Service sites","T + click to demolish"},
             {"Production","Right-click to set a rally point"},{"B","Clear rally point"},
             {"T + LMB","Attack-move"},{"Ctrl+Shift+RMB","Queue move"},{"P","Patrol to cursor"},
             {"K","Cycle stance"},{"L","Cycle formation"}};

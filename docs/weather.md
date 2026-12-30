@@ -24,14 +24,25 @@ Wind carries patches of shade and sunlight across the map. Watch for airborne le
 | Concrete Jungle | A heavy shower hits the streets. | The urban surface drains relatively quickly. |
 | Breadbasket | Dry gusts lift dust and chaff before a late shower. | The fields dry quickly and stay clear longer. |
 | Archipelago | Coastal spray accompanies a short squall. | A second squall arrives as the first puddles drain. |
+| Blossom Pass | A spring shower crosses the temple lake. | Petals drift over the roads as the hillside dries. |
+| Giza Plateau | Dry wind lifts sand from the dunes. | The river valley stays dry in dynamic weather. |
+| Timberland | Rain wets the tracks by the sawmills. | A second shower slows drainage. |
+| Icebreaker | Snow sweeps across the sound. | The snow thins during the thaw. |
+| Pripyat | Showers sweep past the canal. | A second band passes over the apartments. |
 
 Use roads to move wheeled vehicles through a wet district. Rain and meltwater turn patches of soil to mud, where wheels lose more speed than tracks. Paved roads retain their normal traction even when covered in puddles. Water routes and shorelines stay in place. Select one ground unit and hover over its portrait in the bottom strip to check the surface and speed multiplier.
 
 Snow records individual boots and walker feet, wheel marks and parallel tread impressions. A fresh print in deep snow lasts up to 24 seconds. Thawing shortens that interval toward the usual nine seconds. A new snowfall cannot bring back an expired track. Fog of war hides tracks and airborne debris outside friendly vision.
 
+## Wind across the landscape
+
+Watch the line of trees along a ridge. Gusts reach neighbouring crowns in sequence. Tall branches lean farther than the lower ones, and snow-laden spruce trees move less. The same wind bends reeds and grass. In Pripyat it rocks the yellow baskets as the abandoned fairground wheel slowly turns.
+
+In Blossom Pass the upper branches shed petals that spin and drift downwind. On Autumn Frontier the wind carries copper and ochre leaves. In the factory yards it lifts scraps of paper and, when the ground is dry, low clouds of dust. Chaff rises over Breadbasket, sand skims the ground at Giza, and loose snow stays low over Icebreaker.
+
 ## Timing and verification
 
-The [weather clock](../src/weather.cpp) uses the same 60 simulation ticks per second as movement. Pausing freezes it, and replaying the same map and forecast at a given tick reproduces the conditions. Dynamic mode preserves starting traction through the first minute. In the colder sectors, snowfall starts around 38 seconds, reaches full strength by 61 seconds and ends at 100 seconds. Thaw starts at 102 seconds. The surface dries by 226 seconds. In the three sectors with a second shower, rain returns between 158 and 199 seconds. Fronts repeat every 241–307 seconds depending on the map. Wind continues to vary across cycles.
+The [weather clock](../src/weather.cpp) uses the same 60 simulation ticks per second as movement. Pausing freezes it, and replaying the same map and forecast at a given tick reproduces the conditions. Dynamic mode preserves starting traction through the first minute. In the colder sectors, snowfall starts around 38 seconds, reaches full strength by 61 seconds and ends at 100 seconds. Thaw starts at 102 seconds. The surface dries by 226 seconds. In sectors with a second shower, rain returns between 158 and 199 seconds. Fronts repeat every 241–307 seconds depending on the map. Wind continues to vary across cycles.
 
 After a Release build, run these PowerShell commands from the repository root to compare three stages on Wind Cape at the gameplay camera height.
 
@@ -41,4 +52,4 @@ After a Release build, run these PowerShell commands from the repository root to
 .\run.bat --arena wind --demo --ticks 14040 --clean --width 1440 --height 810 --capture DryWind.png
 ```
 
-The [weather test](../tests/weather_tests.cpp) samples ten minutes per sector and checks all four forecasts, wind displacement, surface changes, footprints, tread marks, pause behavior and visibility. The [particle pass](../src/weather_fx.cpp) reconstructs visible parcels from their positions in moving air. Each frame draws at most 2,480 snowflakes or raindrops, 240 impact rings, 48 wisps of mist or dust and 160 scraps of debris, using at most 17,568 sprite vertices. They are depth-tested against the scene, so a roof hides the rain below it. No particle history carries over to the next frame. Footprints share the [ground contact budget](effects.md#storage-and-lifetime).
+The [weather test](../tests/weather_tests.cpp) samples ten minutes per sector and checks all four forecasts, wind displacement, surface changes, footprints, tread marks, falling petals, pause behavior and visibility. The [particle pass](../src/weather_fx.cpp) reconstructs visible parcels from their positions in moving air. Each frame draws at most 2,480 snowflakes or raindrops, 240 impact rings, 48 wisps of mist or dust and 160 airborne scraps, leaves and petals, using at most 17,568 sprite vertices. Up to 88 petals originate directly on cherry branches and count towards that last limit. A roof hides particles behind it. No particle history carries over to the next frame. Footprints share the [ground contact budget](effects.md#storage-and-lifetime).

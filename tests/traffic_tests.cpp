@@ -224,8 +224,8 @@ void baseLayout(Arena arena) {
         const auto muster=b.bases[t]+Vec3{0,0,b.bases[t].z<0?160.f:-160.f};
         const auto target=BattleFixture::slot(b,muster);
         for(const auto& u:b.units) {
-            if(u.team!=t || mobility(u)!=Mobility::Land || u.onPad || u.repairPad>=0) continue;
-            require(b.passable(u.pos) && BattleFixture::connected(b,u.pos,target),"no unit is walled in");
+            if(u.team!=t || !isLand(mobility(u)) || u.onPad || u.repairPad>=0) continue;
+            require(b.passable(u.pos,mobility(u)) && BattleFixture::connected(b,u.pos,target,mobility(u)),"no unit is walled in");
         }
     }
 }

@@ -36,9 +36,10 @@ static_assert(previewWidth + Atlas::width/2 <= Atlas::width);
 // corners rotates the entire radar surface without rebuilding the atlas.
 constexpr int radarW=321, radarH=241, radarTop=704;
 static_assert(radarTop >= sheetHeight + sheetHeight/2 && radarTop+radarH<=Atlas::height);
-// A second strip below the glyphs holds one row of paired charts and radars.
-static_assert(extraTop+std::max(chartH,radarH)<=Atlas::portraitsY);
-static_assert((arenaCount-firstSheet)*(chartW+radarW)<=Atlas::width);
+// Additional landscapes share two rows of full-resolution chart/radar pairs.
+constexpr int pairW=chartW+radarW,pairH=std::max(chartH,radarH);
+constexpr int pairsPerRow=Atlas::width/pairW;
+static_assert(extraTop+(arenaCount-firstSheet+pairsPerRow-1)/pairsPerRow*pairH<=Atlas::portraitsY);
 
 // A brushed, dark enamel sheet in the free strip beside the radar atlas.
 // One texel of padding keeps filtered samples off the neighboring imagery.
@@ -54,7 +55,7 @@ void makeEnamel(Atlas& atlas) {
     }
 }
 
-// Sample only the texels used by the twelve preview charts. Match the
+// Sample only the texels used by the preview charts. Match the
 // one-metre bilinear field without allocating it for unplayed maps.
 float chartDepth(Arena arena,Vec3 p) {
     const auto& coast=coasts[int(arena)];
@@ -91,7 +92,8 @@ Ink radarColor(Arena arena,Vec3 point,float depth) {
 Ink reliefColor(Arena arena,Vec3 p) {
     constexpr Ink soil[]={rgb(0x697980),rgb(0xb16c49),rgb(0xb1c4cb),rgb(0x477450),
                           rgb(0x79865b),rgb(0xc69e65),rgb(0x79675a),rgb(0xac733c),
-                          rgb(0x668174),rgb(0x788088),rgb(0xbd9e54),rgb(0x70a666)};
+                          rgb(0x668174),rgb(0x788088),rgb(0xbd9e54),rgb(0x70a666),
+                          rgb(0x779459),rgb(0xc8aa72),rgb(0x466948),rgb(0xaccad9),rgb(0x798263)};
     static_assert(std::size(soil)==arenaCount);
     const float depth=chartDepth(arena,p);
     if(depth>=-.65f) return radarColor(arena,p,depth);
@@ -112,7 +114,7 @@ void stampRidges(Atlas& atlas,Arena arena,Rect uv) {
     const int width=int(uv.w)+1,height=int(uv.h)+1,stride=width+2;
     std::vector<unsigned char> rock((height+2)*stride);
     auto world=[](int i,float span) {return kLimit*(2.f*i/span-1.f);};
-    for(const auto& block:cliffsFor(arena)) {
+    auto stamp=[&](const titan::Cover& block) {
         const auto axis=[](float v,float scale) {
             return int(std::round((v/kLimit+1.f)*.5f*scale));
         };
@@ -126,7 +128,10 @@ void stampRidges(Atlas& atlas,Arena arena,Rect uv) {
                 if(std::abs(world(x,uv.w)-block.center.x)<=block.half.x)
                     rock[(z+1)*stride+x+1]=1;
         }
-    }
+    };
+    for(const auto& block:cliffsFor(arena)) stamp(block);
+    for(const auto& lot:coverFor(arena))
+        if(lot.kind==titan::CoverKind::NorthApproach) stamp(titan::crossing::reserve(lot));
     for(int z=0;z<height;++z) {
         auto* row=atlas.pixels.data()+(int(uv.y)+z)*Atlas::width+int(uv.x);
         for(int x=0;x<width;++x) {
@@ -311,14 +316,18 @@ std::vector<Vec2> RadarProjection::footprint(const Camera& camera) const {
 }
 
 Rect Hud::radarUV(Arena arena) {
-    if(int(arena)>=firstSheet)
-        return {(int(arena)-firstSheet)*(chartW+radarW)+chartW+.5f,extraTop+.5f,radarW-1.f,radarH-1.f};
+    if(int(arena)>=firstSheet) {
+        const auto chart=terrainUV(arena);
+        return {chart.x+chartW,chart.y,radarW-1.f,radarH-1.f};
+    }
     return {previewWidth+int(arena)*radarW+.5f,radarTop+.5f,radarW-1.f,radarH-1.f};
 }
 
 Rect Hud::terrainUV(Arena arena) {
-    if(int(arena)>=firstSheet)
-        return {(int(arena)-firstSheet)*(chartW+radarW)+.5f,extraTop+.5f,chartW-1.f,chartH-1.f};
+    if(int(arena)>=firstSheet) {
+        const int index=int(arena)-firstSheet;
+        return {index%pairsPerRow*pairW+.5f,extraTop+index/pairsPerRow*pairH+.5f,chartW-1.f,chartH-1.f};
+    }
     return {int(arena)%chartCols*chartW+.5f,chartTop+int(arena)/chartCols*chartH+.5f,chartW-1.f,chartH-1.f};
 }
 
@@ -824,6 +833,11 @@ void Stencil::roleIcon(int role) {
     case int(Role::AtlasLauncher):
         bar(3,34,36,5);bar(16,13,10,19);
         plate({{16,11},{21,2},{26,11}});stroke({10,31},{16,23},4);stroke({32,31},{26,23},4);break;
+    case int(Role::Listener):
+        bar(2,27,38,5);bar(4,17,10,9);bar(23,8,4,19);
+        for(float x:{8.f,23.f,34.f}) dot({x,36},3);
+        for(float x:{13.f,20.f,27.f,34.f}) bar(x,3,4,10);
+        bar(11,7,28,3);break;
     case int(Role::Surveyor):
         bar(3,30,36,6);bar(18,16,6,15);
         plate({{4,5},{34,18},{22,23},{10,19}});stroke({20,16},{25,5},3);dot({25,5},3);break;
@@ -856,6 +870,10 @@ void Stencil::buildingIcon(int index) {
             bar(4,35,34,4);bar(8,10,5,25);
             stroke({3,14},{30,4},5);bar(28,5,3,13);
             stroke({29,17},{22,23},3);stroke({30,17},{36,23},3);bar(20,28,18,6);return;
+        case Structure::CounterBattery:
+            bar(4,34,34,5);bar(19,15,4,19);
+            stroke({8,32},{21,15},3);stroke({34,32},{21,15},3);
+            bar(5,4,32,5);bar(5,11,32,5);return;
         case Structure::LaserTower:
             bar(5,34,32,5);bar(15,21,12,13);dot({21,17},7);stroke({22,16},{38,3},3);return;
         case Structure::RotaryBattery:

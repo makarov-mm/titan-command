@@ -24,6 +24,7 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t wildlifeTag=0x36534354; // TCS6, neutral wildlife and match seed
 constexpr std::uint32_t terrainTag=0x35534354; // TCS5, authored terrain
 constexpr std::uint32_t objectsTag=0x34534354; // TCS4, authored units and structures
 constexpr std::uint32_t weatherTag=0x33534354; // TCS3, explicit weather plus sector and pads
@@ -73,13 +74,18 @@ struct Codec {
             require(v.find('\0')==std::string::npos);
         } else if constexpr(std::is_same_v<U,bool> || std::is_enum_v<U> || std::is_same_v<U,unsigned char>) {
             auto byte=std::uint8_t(v);
-            // Preserve the on-disk ID of Workshop units in existing saves.
-            const auto stableRole=[](std::uint8_t code) {
-                return code==29?std::uint8_t(Role::Custom):code==std::uint8_t(Role::Custom)?std::uint8_t(29):code;
-            };
-            if constexpr(!read && std::is_same_v<U,Role>) byte=stableRole(byte);
+            // TCS saves already use 29 for Workshop and 35 for Grenadier.
+            if constexpr(!read && std::is_same_v<U,Role>) {
+                if(v==Role::Custom) byte=29;
+                else if(v==Role::Grenadier) byte=35;
+                else if(v==Role::Listener) byte=36;
+            }
             raw(&byte,1);
-            if constexpr(read && std::is_same_v<U,Role>) byte=stableRole(byte);
+            if constexpr(read && std::is_same_v<U,Role>) {
+                if(byte==29) byte=std::uint8_t(Role::Custom);
+                else if(byte==35) byte=std::uint8_t(Role::Grenadier);
+                else if(byte==36) byte=std::uint8_t(Role::Listener);
+            }
             if constexpr(std::is_same_v<U,bool>) require(byte<=1);
             if constexpr(read) v=static_cast<U>(byte);
         } else if constexpr(std::is_arithmetic_v<U>) {
@@ -127,10 +133,10 @@ struct Codec {
         }
     }
 
-    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0,std::uint32_t first=0) {
+    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0,std::uint32_t first=0,std::uint32_t oldest=0) {
         unsigned id=tag;
         field(id);
-        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback) || (first && id==first));
+        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback) || (first && id==first) || (oldest && id==oldest));
         if constexpr(read) {
             std::uint32_t sum{};
             field(sum);
@@ -202,7 +208,7 @@ View unpack(View data,Bytes& buffer) {
     Reader reader(data);
     unsigned tag{},size{};
     reader(tag,size);
-    if(tag==snapshotTag || tag==placementTag || tag==weatherTag || tag==objectsTag) return data;
+    if(tag>=snapshotTag && tag<=wildlifeTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
     require(tag==packedTag && size<=archive::maxBytes && size<=data.size()*44);
     unsigned sum{};
     reader(sum);
@@ -289,12 +295,9 @@ struct Snapshot {
     template<class IO,class B,class Map>
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
-        // Continue writing the smallest compatible snapshot for older maps.
-        const auto tag=IO::reading || !map.terrain.empty()?terrainTag:!map.pieces.empty()?objectsTag:
-                       s.weatherMode!=WeatherMode::Dynamic?weatherTag:
-                       s.compact || s.positions!=Skirmish{}.positions?placementTag:snapshotTag;
-        const auto version=io.seal(tag,objectsTag,weatherTag,placementTag,snapshotTag);
-        if(version==terrainTag || version==objectsTag || version==weatherTag) io(s.weatherMode);
+        // Legacy snapshots replay with no wildlife, exactly as recorded.
+        const auto version=io.seal(wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
+        if(version>=weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
             if constexpr(IO::reading) map.compact=s.compact;
@@ -306,10 +309,10 @@ struct Snapshot {
             io(altered);
             if constexpr(IO::reading) map.altered[i]=altered;
         }
-        if(version==terrainTag || version==objectsTag)
+        if(version>=objectsTag)
             io.list(map.pieces,maxMapPieces,[&](auto& p){io(p.pad,p.unit,p.kind,p.pos);});
         if constexpr(IO::reading) for(auto& p:map.pieces) upgradeBunker(p);
-        if(version==terrainTag)
+        if(version>=terrainTag)
             io.list(map.terrain,maxTerrainStamps,[&](auto& stamp){io(stamp.tool,stamp.x,stamp.z);});
         require(map.valid());
         // Check the embedded layout on every checkpoint and replay frame,
@@ -350,6 +353,18 @@ struct Snapshot {
             for(const auto& prop:titan::streetPlan(b.arena)) b.street.push_back({prop});
         }
         for(auto& site:b.street) io(site.hp,site.incoming,site.knownGone);
+        if(version>=wildlifeTag) {
+            io(s.wildlifeSeed);
+            io.list(b.wildlife,wildlifeLimit,[&](auto& a){
+                io(a.kind,a.pos,a.home,a.hp,a.incoming,a.yaw,a.heading,a.speed,a.stride,
+                   a.threat,a.decision,a.biteReady,a.deathTick);
+                checkPoint(a.pos); checkPoint(a.home);
+                require(a.kind<AnimalKind::Count && a.hp>=0 && a.hp<=a.stats().hp && a.incoming>=0);
+                require(a.speed>=0 && a.speed<=a.stats().speed && std::abs(a.yaw)<=4 &&
+                        std::abs(a.heading)<=7 && std::abs(a.stride)<=4 && a.threat>=-1);
+                require(a.hp>0?a.deathTick==-1:a.deathTick>=0 && a.deathTick<=b.ticks);
+            });
+        }
         io.list(b.fields,65536,[&](auto& m){
             io(m.pos,m.amount,m.initial,m.deposit,m.rich);
             require(m.initial>0 && m.amount>=0 && m.amount<=m.initial);
@@ -383,7 +398,7 @@ struct Snapshot {
                e.yaw,e.baseYaw,e.phase,e.extent,e.arc,e.shooter,e.shotPower);
             if constexpr(IO::reading)
                 e.structure=site==noSite?Structure::Count:Structure(site-(site>noSite));
-            require(e.kind<=Fx::Service && e.role<=Role::Custom && e.structure<=Structure::Count &&
+            require(e.kind<=Fx::CounterPing && e.role<=Role::Custom && e.structure<=Structure::Count &&
                     e.duration>0 && e.duration<600 && e.age>=0);
             owner(e.team);
             checkPoint(e.from);checkPoint(e.to);
@@ -420,7 +435,7 @@ struct Snapshot {
             require(id>0 && id<b.nextId && team>=0 && team<players && ids.insert(id).second);
         };
         auto target=[&](int id) {
-            require(id>=-1 && (id<cityTargetBase || id<streetTargetBase+int(b.street.size())));
+            require(id>=-1 && (id<cityTargetBase || id<streetTargetBase+int(b.street.size()) || b.animal(id)));
         };
         // Both lookup tables must be ordered before resolving any shelter IDs.
         // Passengers and garrison crews keep boarding order instead.
@@ -464,9 +479,17 @@ struct Snapshot {
         const auto& plots=titan::coverFor(b.ground());
         for(std::size_t i=0;i<plots.size();++i) {
             const auto kind=plots[i].kind;
-            const bool bridge=kind==titan::CoverKind::WestApproach || kind==titan::CoverKind::EastApproach;
-            const auto& site=b.city[i];
-            require(site.bridge==bridge && site.depot==map.depot(int(i)));
+            const bool bridge=kind==titan::CoverKind::NorthApproach || kind==titan::CoverKind::SouthApproach;
+            auto& site=b.city[i];
+            const auto expected=map.depot(int(i));
+            // Old snapshots stored a one-byte service flag. The second
+            // workshop is now the hospital, and quays were immutable props.
+            if(expected==Hospital && site.depot==Garage) site.depot=Hospital;
+            if(expected==DryDock && !site.depot && site.hp==0 && site.maxHp==0 && site.owner<0) {
+                site.depot=DryDock;
+                site.hp=site.maxHp=depotHealth;
+            }
+            require(site.bridge==bridge && site.depot==expected);
             require(site.hp>=0 && site.hp<=site.maxHp);
         }
         for(int p=0;p<players;++p) {

@@ -8,7 +8,7 @@ using namespace titan;
 struct Camera {
     Vec3 focus{};
     int turn = 0;
-    static constexpr float fieldHeight=208.f;
+    static constexpr float fieldHeight=184.f;
     float width=1600, height=900, sidebar=0;
     Vec2 scrollSpeed{};
     Vec2 origin() const { return {(width-sidebar)*.5f,height*.5f}; }
@@ -19,14 +19,17 @@ struct Camera {
     }
     Vec3 right() const { return normalize(cross(Vec3{0,1,0}, eyeDir())); }
     Vec3 down() const { return -cross(eyeDir(), right()); }
-    // The battle always spans 208 m vertically at the focus plane. A
+    // The battle always spans 184 m vertically at the focus plane. A
     // wider window reveals more ground without changing the map scale.
     float span() const { return studioWidth>0 ? studioWidth : fieldHeight*width/height; }
     float ppm() const { return width/span(); }
     float inverseDistance() const {
         if(studioWidth>0) return 0.f;
         // Keep the original long lens, with less edge distortion on ultrawide displays.
-        return std::min(.47f,.265f*width/height)*(1-smoothstep(360.f,900.f,span()))/span();
+        // Lens falloff belongs to the aspect ratio. Keep all rays at the
+        // same screen positions parallel to their original 208 m view.
+        const float aspect=width/height;
+        return std::min(.47f,.265f*aspect)*(1-smoothstep(360.f,900.f,208.f*aspect))/span();
     }
     float clipW(Vec3 p) const { return 1-inverseDistance()*dot(p-focus,eyeDir()); }
     // Keep off-screen markers finite and on their own side of the screen

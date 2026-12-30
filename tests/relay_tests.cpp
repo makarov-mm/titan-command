@@ -81,7 +81,7 @@ struct Match {
         auto& guest=open();
         list(guest);
         const auto& rooms=guest.internetLobby.service->rooms();
-        check(rooms.size()==1 && rooms[0].map==14 && rooms[0].code==code && rooms[0].players==4 &&
+        check(rooms.size()==1 && rooms[0].map==customMapCode && rooms[0].code==code && rooms[0].players==4 &&
               rooms[0].humans==3 && rooms[0].joined==1,"public room metadata");
         click(guest,LanRow);
         click(guest,ConnectDirect);

@@ -7,7 +7,11 @@ int main() {
     Camera c;
     for(Vec2 size:{Vec2{1600,900},Vec2{960,540},Vec2{2560,1080},Vec2{3440,1369},Vec2{1920,1080}}) {
         c.resize(size.x,size.y);
-        if(std::abs(c.span()*c.height/c.width-208.f)>.001f || std::abs(c.height/c.ppm()-208.f)>.001f) return 2;
+        if(std::abs(c.span()*c.height/c.width-184.f)>.001f || std::abs(c.height/c.ppm()-184.f)>.001f) return 2;
+        const float oldSpan=208.f*size.x/size.y;
+        const float lens=std::min(.47f,.265f*size.x/size.y)*(1-smoothstep(360.f,900.f,oldSpan));
+        if(std::abs(c.inverseDistance()*c.span()-lens)>.00001f ||
+           std::abs(c.eyeDir().y-1.f/std::sqrt(3.f))>.00001f) return 11;
         const auto preview=c.workshop(true,false,493.f);
         if(c.inverseDistance()<=0 || preview.inverseDistance()!=0 || preview.span()>=c.span()) return 3;
         c.sidebar=330*std::min(c.width/1390,c.height/820);

@@ -135,7 +135,7 @@ struct Manual {
         const auto head=[&](const char* title,const char* key) {
             html<<"<th scope=\"col\" data-key=\""<<key<<"\">"<<title<<"</th>";
         };
-        head(kind==Kind::Building?"Structure":kind==Kind::Site?"Site":workshop?"Part":"Unit","name");
+        head(kind==Kind::Building?"Structure":kind==Kind::Site?(string_view(id)=="wildlife"?"Animal":"Site"):workshop?"Part":"Unit","name");
         if(kind!=Kind::Site) head("Credits","credits");
         head("HP","health");
         if(kind!=Kind::Site) {
@@ -212,7 +212,7 @@ struct Manual {
         u.elevation=.74f;
         if(u.design.roof==3) u.target=0;
         if(role==Role::AtlasLauncher) { u.deployment=1.f; u.baseYaw=-.25f; }
-        if(role==Role::Surveyor) u.deployment=1.f;
+        if(counterTruck(role)) u.deployment=1.f;
         models.drawUnit(frame,world,u,Arena::Pier,.57f,true,team);
         return frame;
     }
@@ -259,6 +259,37 @@ struct Manual {
             cell(string(hp));
             finish({en,ru});
         });
+
+        section("wildlife","Wildlife",Kind::Site);
+        static constexpr Notes encounters[]={
+            {"Bolts when troops approach. Look for antlers in the orchards and forests.", "Убегает при приближении войск. Ищите ветвистые рога среди деревьев."},
+            {"Charges human infantry within 27 m. A bite deals 110 damage every second.", "Атакует пехоту в пределах 27 м. Наносит 110 урона укусом раз в секунду."},
+            {"Swims away from boats and hovercraft. Watch for its wake and breath above the water.", "Уплывает от кораблей и техники на воздушной подушке. Заметна по кильватерному следу и фонтанчику пара."},
+            {"Runs from ground troops in overgrown districts, woods and farmland.", "Убегает от наземных отрядов. Встречается в заросших кварталах, лесах и на полях."},
+            {"Sprints away from passing armor in deserts and canyons.", "В пустынях и каньонах спасается бегством при приближении бронетехники."},
+            {"Hunts infantry on ice and snow. Has more health than the brown bear and the same bite.", "Охотится на пехоту среди снега и льда. Живучее бурого медведя, кусает с той же силой."},
+            {"Retreats into cover when troops approach on tropical maps.", "На тропических картах убегает при приближении войск."}
+        };
+        static_assert(std::size(encounters)==std::size(wildlifeSpecies));
+        for(unsigned i=0;i<std::size(encounters);++i) {
+            const auto& animal=wildlifeSpecies[i];
+            string portrait;
+            if(write) {
+                Battle scene;
+                scene.arena=Arena::Pier;
+                for(auto& drill:scene.relays) drill.pos={4*titan::kLimit,0,0};
+                auto& a=scene.wildlife.emplace_back();
+                a.kind=AnimalKind(i);
+                a.hp=animal.hp;
+                a.yaw=.35f;
+                Frame frame;
+                models.draw(frame,world,scene,Camera{});
+                portrait=capture<352>(world,frame,false);
+            }
+            start(animal.name,allSides,number(animal.speed)+" m/s",portrait);
+            stat(animal.hp);
+            finish(encounters[i]);
+        }
     }
 
     enum class Slot { Drive, Hull, Arm, Roof, Platform, Payload };
@@ -337,18 +368,18 @@ struct Manual {
         constexpr Notes movement[]{
             {"The cheapest and fastest shared chassis. Excels on roads but struggles in mud.",
              "Самое дешёвое и быстрое из общих шасси. Хорошо идёт по дорогам, но буксует в грязи."},
-            {"Better traction on dirt and mud. A good choice for crossing soft ground under fire.",
-             "Лучше держатся на земле и в грязи. Подходят для наступления по бездорожью под огнём."},
-            {"A durable biped. Its broad feet keep a steady pace across different land surfaces.",
-             "Прочная двуногая платформа. Широкие ступни помогают сохранять скорость на разных грунтах."},
+            {"High traction on dirt and mud. Wades up to 5 m from natural banks at 45% speed.",
+             "Хорошо идут по земле и грязи. Заходят в воду на 5 м от естественного берега со скоростью 45%."},
+            {"Climbs steep banks, steps over rubble and wades up to 10 m from natural shores at 78% speed.",
+             "Преодолевают крутые склоны и завалы. Заходят в воду на 10 м от естественного берега со скоростью 78%."},
             {"Crosses water without a bridge. Use it for coastal raids or to reach ore on an island.",
              "Пересекает воду без моста. Подходит для налётов на побережье и добычи кристаллов на островах."},
-            {"The Kestrel's light running gear. Sees 184 m and can carry any compatible roof module.",
-             "Лёгкие ноги «Пустельги» дают обзор на 184 м. Сверху можно установить любой совместимый модуль."},
-            {"The Rampart's four legs. Press R to anchor for 32 m of extra reach and better protection.",
-             "Четыре ноги «Редута». Нажмите R, чтобы закрепиться, увеличить дальность стрельбы на 32 м и усилить защиту."},
-            {"The Wayfarer's front wheels and rear tracks combine off-road traction with a sturdy frame.",
-             "Передние колёса и задние гусеницы «Странника» обеспечивают хорошую проходимость. Рама выдерживает сильный обстрел."}
+            {"Light climbing legs for slopes and shallows. Sees 184 m and can carry any compatible roof module.",
+             "Лёгкие ноги «Пустельги» преодолевают склоны и мелководье. Обзор 184 м. Сверху можно установить любой совместимый модуль."},
+            {"Four climbing legs for slopes and shallows. Press R to anchor for 32 m of extra reach and better protection.",
+             "Четыре ноги «Редута» для склонов и мелководья. Нажмите R, чтобы закрепиться, увеличить дальность стрельбы на 32 м и усилить защиту."},
+            {"The Wayfarer's front wheels and rear tracks handle mud and wade up to 5 m from a natural bank.",
+             "Колёса и гусеницы «Странника» проходят по грязи и заходят в воду на 5 м от естественного берега."}
         };
         constexpr const char* drives[]{"Wheels","Tracks","Legs","Hover","Scout legs","Siege legs","Half-tracks"};
         static_assert(std::size(drives)==std::size(movement));

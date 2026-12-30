@@ -23,16 +23,61 @@ void movementClasses() {
         u.role=Role(r);
         u.design=spec(u.role).design;
         const auto expected=producer(u.role)==Structure::Helipad ? Mobility::Air :
-                            producer(u.role)==Structure::Shipyard ? Mobility::Water : Mobility::Land;
+                            producer(u.role)==Structure::Shipyard ? Mobility::Water :
+                            baseDrive(u.design.drive)==1 ? Mobility::Tracks :
+                            baseDrive(u.design.drive)==2 ? Mobility::Walker : Mobility::Land;
         check(mobility(u)==expected,"wrong movement class for standard unit");
     }
     u.role=Role::Custom;
     for (int i=0;i<64;++i) {
         u.design={i%4,i/4%2,i/8%2,i/16%2,i/32%2};
         u.kit=spec(u.design).kit;
-        check(mobility(u)==(u.design.drive==3?Mobility::Hover:Mobility::Land),
-              "only hover designs can cross a shoreline");
+        constexpr Mobility modes[]{Mobility::Land,Mobility::Tracks,Mobility::Walker,Mobility::Hover};
+        check(mobility(u)==modes[u.design.drive],"wrong route graph for custom chassis");
     }
+}
+
+void shoreAndGrade() {
+    Battle b;
+    b.reset(Arena::Desert);
+    bool shore=false,grade=false;
+    for(int z=-530;z<=530 && (!shore || !grade);z+=4) for(int x=-540;x<=520;++x) {
+        const Vec3 p{float(x),0,float(z)};
+        if(!shore && std::abs(waterDepth(b.ground(),p)-3.f)<.51f) {
+            const Vec3 land=p+Vec3{14,0,0},deeper=p-Vec3{5,0,0};
+            if(!b.passable(land) || !b.traversable(land,deeper,Mobility::Walker) ||
+                waterDepth(b.ground(),deeper)<6 || !b.traversable(land,p,Mobility::Tracks)) continue;
+            check(!b.passable(p) && b.travelSurface(p)==Surface::Shallows,"wheel crossed a shoal");
+            check(!b.passable(deeper,Mobility::Tracks) && b.passable(deeper,Mobility::Hover),
+                  "wrong bank clearance");
+            check(BattleFixture::connected(b,land,deeper,Mobility::Walker) &&
+                  !BattleFixture::connected(b,land,deeper,Mobility::Tracks),"drive route permissions");
+            auto& walker=b.units[0];
+            auto& tank=b.units[1];
+            auto& foot=b.units[2];
+            walker.role=Role::Brawler;
+            walker.design=spec(walker.role).design;
+            walker.pos=tank.pos=foot.pos=land;
+            check(mobility(walker)==Mobility::Walker && mobility(tank)==Mobility::Tracks &&
+                  mobility(foot)==Mobility::Land,"shore squad drives");
+            const std::vector<int> squad{tank.id,foot.id,walker.id};
+            check(!b.move(squad,p) && !walker.path.empty() && !tank.path.empty() && foot.path.empty(),
+                  "mixed squad ignores units without a ford");
+            const auto orders=tank.path;
+            check(!b.move(squad,deeper) && !walker.path.empty() && length(walker.path.back()-deeper)<.1f &&
+                  tank.path==orders && foot.path.empty(),"a deeper order only redirects the walker");
+            shore=true;
+        }
+        if(!grade && waterDepth(b.ground(),p)<-30 && b.passable(p,Mobility::Walker) &&
+           !b.passable(p,Mobility::Tracks)) {
+            check(!b.passable(p,Mobility::Hover) && !b.passable(p),"steep hillside open to wheels");
+            check(b.traversable(p,p,Mobility::Walker) && !b.traversable(p,p,Mobility::Tracks),
+                  "point and sweep disagree on a slope");
+            grade=true;
+        }
+    }
+    check(shore && grade,"no natural shoal or walker shortcut");
+    check(bankLimit(Arena::Pier,Mobility::Walker)<0,"vertical quay cannot be forded");
 }
 
 void obstacleQueries(const Battle& b) {
@@ -106,7 +151,7 @@ void advance(Battle& b, int ticks) {
             check(b.passable(u.pos,m),"a moving unit left its navigation surface");
             const float depth=titan::waterDepth(b.arena,u.pos);
             if (m==Mobility::Water) check(depth>0,"gunboat on land");
-            if (m==Mobility::Land) check(depth<0,"ground unit in water");
+            if (isLand(m)) check(depth<=bankLimit(b.arena,m),"vehicle left its wading band");
             if (depth>0 && m!=Mobility::Air) check(std::abs(u.pos.y)<.001f,"waterline height");
         }
     }
@@ -290,7 +335,7 @@ void amphibious(Battle b, const Ports& p) {
     check(b.units.size()==2,"factory did not complete both jobs");
     const int skimmer=b.units[0].id, tank=b.units[1].id;
     const Vec3 home=b.find(skimmer)->pos;
-    check(mobility(*b.find(skimmer))==Mobility::Hover && mobility(*b.find(tank))==Mobility::Land,
+    check(mobility(*b.find(skimmer))==Mobility::Hover && mobility(*b.find(tank))==Mobility::Tracks,
           "drive assignment");
     check(titan::waterDepth(b.arena,home)<0 && b.passable(p.exit[0],Mobility::Hover),
           "hover must have a land start and an open water destination");
@@ -309,6 +354,7 @@ void amphibious(Battle b, const Ports& p) {
 
 int main() {
     movementClasses();
+    shoreAndGrade();
     for (int i=0;i<titan::arenaCount;++i) {
         std::printf("Testing %s\n",titan::arenaCodes[i].data());
         Battle b;

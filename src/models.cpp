@@ -1003,6 +1003,7 @@ std::vector<MeshRange> splitSite(MeshData& mesh, MeshRange body, Structure type)
 } // namespace
 
 #include "doctrine.inc"
+#include "wildlife_models.inc"
 
 void Models::build(WorldData& world) {
     const auto first=world.mesh.vertices.size();
@@ -1010,6 +1011,7 @@ void Models::build(WorldData& world) {
     tagRigPaint(std::span(world.mesh.vertices).subspan(first));
     outpost=art::buildOutpost(world);
     buildDepot(world);
+    buildWildlife(world);
     Kit concrete(2);
     concrete.plate(tinted(Material::FacadeConcrete,{.273f,.25f,.212f}),{},{1.4f,.35f,.86f},.12f);
     concrete.plate(tinted(Material::FacadeBrick,{.42f,.163f,.067f}),{-.59f,.61f,0},{.58f,.26f,.58f});
@@ -1024,7 +1026,7 @@ void Models::build(WorldData& world) {
             box.add(world.mesh.vertices[world.mesh.indices[i]].position);
     };
     arsenalArt::outfit(world,arsenal);
-    for(const auto& craft:{arsenal.atlas,arsenal.surveyor,arsenal.gear,arsenal.rotary,arsenal.flak,arsenal.heli}) {
+    for(const auto& craft:{arsenal.atlas,arsenal.surveyor,arsenal.listener,arsenal.gear,arsenal.rotary,arsenal.flak,arsenal.heli}) {
         measure(craft.body);measure(craft.moving);measure(craft.barrel);
     }
     measure(arsenal.ram); measure(arsenal.panniers); measure(arsenal.grenade);
@@ -1122,6 +1124,7 @@ void Models::build(WorldData& world) {
 
 void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
                       titan::Ground arena, float time, bool fine, Doctrine doctrine) const {
+    const auto firstPart=frame.draws.size();
     const auto& f=fleet[variant(u.team)];
     const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber || u.role==Role::Rotorcraft;
     const bool ship=u.role==Role::Gunboat || escort(u.role);
@@ -1139,8 +1142,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const bool transport=u.role==Role::Harvester;
     const bool burner=u.role==Role::FlameTank;
     const auto& fittings=fittingsFor(doctrine);
-    if(u.role==Role::AtlasLauncher || u.role==Role::Surveyor) {
-        if(u.role==Role::Surveyor) {
+    if(u.role==Role::AtlasLauncher || counterTruck(u.role)) {
+        if(counterTruck(u.role)) {
             const auto body=groundFrame(u.pos,u.baseYaw,arena);
             emit(frame,f.wheels,body,tint);
             axleSet(frame,f.tire,body,u.phase/1.25f,tint);
@@ -1324,6 +1327,12 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             emit(frame,robot?f.robotBoot:f.boot,hip*T(-up*.9f)*rx(-bend),tint);
         }
     }
+    const float size=modelScale(u);
+    if(size!=1.f) {
+        const auto scale=T(u.pos)*Mat4::scale({size,size,size})*T(-u.pos);
+        for(auto i=firstPart;i<frame.draws.size();++i)
+            frame.draws[i].model=scale*frame.draws[i].model;
+    }
 }
 
 void Models::setColors(Frame& frame, const Battle& battle) const {
@@ -1357,6 +1366,28 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
     const float time=battle.time;
     const Frustum frustum=Frustum::fromMatrix(camera.matrix());
     const auto& plots=coverFor(battle.ground());
+    for(const auto& a:battle.wildlife) {
+        if(a.deathTick>=0 && battle.ticks-a.deathTick>=animalTrailTicks) continue;
+        if(frustum.intersects(a.pos,11.f) && battle.canSee(0,a.pos))
+            drawAnimal(frame,a,battle.ground(),battle.ticks);
+    }
+    // A derelict wheel coasts on its axle. Only its pivot follows the
+    // rotating rim. Each gondola hangs vertically and swings independently.
+    const auto& wheel=world.wheel;
+    if(wheel.rim.indexCount && frustum.intersects(wheel.axle.col[3].xyz(),wheel.radius+48.f)) {
+        const auto spin=rz(.047f*time+.043f*std::sin(.22f*time));
+        emit(frame,wheel.rim,wheel.axle*spin,{});
+        const float wind=dot(battle.weather.wind,wheel.axle.col[0].xyz());
+        for(int i=0;i<FerrisWheel::seats;++i) {
+            if(FerrisWheel::missing(i)) continue;
+            const float a=2*pi*i/FerrisWheel::seats;
+            const auto hinge=transformVector(spin,Vec3{std::cos(a),std::sin(a),0}*wheel.radius);
+            const float gust=.5f+.5f*std::sin(.74f*time+hinge.y*.15f);
+            const float sway=std::sin((2.12f+.14f*std::cos(3*a))*time+7*a);
+            const float tilt=wind*.009f*gust+sway*(.05f+.011f*std::abs(wind)*gust);
+            emit(frame,wheel.car,wheel.axle*T(hinge)*rz(tilt),{});
+        }
+    }
     // Spin broken concrete and protruding steel along short ballistic paths.
     for(const auto& e:battle.effects) if(e.kind==Fx::Explosion && e.phase>0 &&
        battle.canSee(0,e.from) && frustum.intersects(e.to,56.f)) {
@@ -1416,7 +1447,8 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         const Vec3 p=building.pos;
         const bool complete=building.progress>=1.f;
         const bool powered=complete && !building.disabled && !battle.lowPower(team);
-        const bool dark=building.disabled || (complete && (type.range>0 || factionSite(building.type)) && !powered);
+        const bool dark=building.disabled || (complete && (type.range>0 || factionSite(building.type) ||
+            building.type==Structure::CounterBattery) && !powered);
         const Vec4 tint{3,0,float(team),dark?-1.f:1.f};
         const Mat4 origin=siteTransform(p,building.type,building.yaw);
         // As each floor clears the site, the lattice gantry rises with it.
@@ -1454,6 +1486,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
             case Structure::Jammer: case Structure::Reactor: case Structure::Tech:
             case Structure::Radar: motion=ry(powered?phase*1.34f:0); break;
             case Structure::RelayPost: motion=ry(powered?phase*.76f:0); break;
+            case Structure::CounterBattery: motion=ry(powered?phase*1.16f:0); break;
             case Structure::Forge:
                 if(powered) motion=T(-up*(.96f*(1.f-std::cos(phase*2.15f))));
                 break;
@@ -1606,7 +1639,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         u.yaw=e.yaw;
         u.baseYaw=e.baseYaw;
         u.phase=e.phase;
-        if(u.role==Role::AtlasLauncher || u.role==Role::Surveyor) {
+        if(u.role==Role::AtlasLauncher || counterTruck(u.role)) {
             u.deployment=e.extent.x;
             u.rearmTicks=e.extent.y>0?1:0;
         }

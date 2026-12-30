@@ -49,7 +49,7 @@ void Battle::pursue(Unit& u,float reach) {
         const auto& v=*find(contacts[i].second);
         if(m!=Mobility::Air) {
             const auto hit=centerOfUnit(v);
-            if(m==Mobility::Water || (m==Mobility::Land && titan::waterDepth(ground(),hit)>0))
+            if(m==Mobility::Water || (isLand(m) && titan::waterDepth(ground(),hit)>0))
                 u.path=firingPosition(u,hit,v.id,reach);
             else u.path=route(u.pos,slot(hit,{},m),m);
             if(u.path.empty()) continue;

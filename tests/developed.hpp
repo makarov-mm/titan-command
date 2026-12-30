@@ -27,7 +27,7 @@ struct BattleFixture {
     static bool clearFire(const Battle& b,const Unit& from,const Unit& to) {
         return b.clearFire(centerOfUnit(from),centerOfUnit(to),from.id,to.id);
     }
-    static bool connected(const Battle& b,Vec3 from,Vec3 to) { return !b.route(from,to).empty(); }
+    static bool connected(const Battle& b,Vec3 from,Vec3 to,Mobility mode=Mobility::Land) { return !b.route(from,to,mode).empty(); }
     static float routeLength(const Battle& b,Vec3 from,Vec3 to) {
         float distance=0;
         for(auto point:b.route(from,to)) {

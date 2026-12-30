@@ -39,7 +39,8 @@ foreach ($track in 'engine','tracks','hydraulics') {
 if ($Demo) {
     # Other TCMap files in a developer's installation may be private.
     foreach ($map in 'pier','canyon','polar','jungle','wind','desert','cut','basin',
-                     'industrial','autumn','flooded','concrete','breadbasket','archipelago') {
+                     'industrial','autumn','flooded','concrete','breadbasket','archipelago',
+                     'blossom','giza','timberland','icebreaker','pripyat') {
         $files += "assets\maps\$map.tcmap"
     }
 } else {

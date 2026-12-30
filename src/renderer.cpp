@@ -587,7 +587,7 @@ VkPipeline Vulkan::pipeline(const std::string& vertex,const std::string& fragmen
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vi.vertexBindingDescriptionCount=post?0:1;
     vi.pVertexBindingDescriptions=&binding;
-    vi.vertexAttributeDescriptionCount=post?0:overlay?3:light?1:4;
+    vi.vertexAttributeDescriptionCount=post?0:overlay?3:light?2:4;
     vi.pVertexAttributeDescriptions=overlay?hudAttrs:effect?spriteAttrs:attributes;
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -897,10 +897,7 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         if(got==VK_ERROR_OUT_OF_DATE_KHR) { extent={}; return DrawResult::Skipped; }
         if(got!=VK_SUBOPTIMAL_KHR) check(got,"Acquire swapchain image");
     }
-    auto view=frame.scene;
-    if(!frame.ground.empty())
-        view.reconnaissance={frame.ground.front().z,frame.ground.front().w,0,0};
-    memcpy(uniforms.cpu,&view,sizeof(Uniforms));
+    memcpy(uniforms.cpu,&frame.scene,sizeof(Uniforms));
     // The fence above covers every previous reader of this growable storage buffer.
     const size_t markBytes=frame.ground.size()*sizeof(Vec4);
     if(!marks.handle || markBytes>marks.size) {

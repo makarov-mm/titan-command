@@ -547,7 +547,6 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     sceneData.grid.w*=shadow?float(shadowSize)/shadow:0;
     sceneData.limits.y=shadow?1.f/shadow:0;
     if(!full) sceneData.limits.x=std::min(sceneData.limits.x,reducedLamps);
-    if(!f.ground.empty()) sceneData.reconnaissance={f.ground.front().z,f.ground.front().w,0,0};
     // The camera snaps its light matrix to the default shadow size.
     // Re-align to this device's coarser texels to keep shadows stable.
     if(shadow && shadow!=shadowSize) {

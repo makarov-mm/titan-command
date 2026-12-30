@@ -58,6 +58,7 @@ void railway(WorldData& w,Arena arena) {
         };
         for(float z=start;z<std::min(start+80,kLimit-4);z+=2) {
             if(arena>=Arena::Industrial && waterDepth(arena,{x,0,z+1})>-3.f) continue;
+            if(titan::crossing::overlaps(coverFor(arena),{x,0,z+1},{2,0,1})) continue;
             // Test the transverse road at a point outside the central shoulder.
             const bool crossing=touchesRoad(arena,{x+39,0,z+1});
             if(!crossing) {
@@ -515,6 +516,7 @@ void yardPaths(WorldData& world,Arena arena,const Cover* stationLot,const std::v
         for(const auto& c:lots) {
             if(c.kind!=CoverKind::Local && c.kind!=CoverKind::Tenement) continue;
             if(int(std::floor(c.center.z/300))!=tile) continue;
+            if(!roadDistrict(arena,c.center.x)) continue;
             Rng rng(hash32(int(c.center.x),int(c.center.z),4544));
             const bool yard=c.kind==CoverKind::Local;
             if(yard && arena==Arena::Canyon && &c!=stationLot &&
@@ -560,11 +562,12 @@ void yardPaths(WorldData& world,Arena arena,const Cover* stationLot,const std::v
                     const auto q=p+v*gap;
                     const float road=axis?(std::abs(q.z)>400.f?std::abs(q.z-std::copysign(460.f,q.z)-13):
                         std::abs(std::remainder(q.z-roadOffsetZ(arena),160.f))):std::abs(std::remainder(q.x-13.f*int(arena),200.f));
-                    if(road<9.5f) break;
+                    if(road<9.5f && roadDistrict(arena,q.x)) break;
                     auto touches=[&](Vec3 pos,float dx,float dz) {
                         return std::abs(q.x-pos.x)<dx+width && std::abs(q.z-pos.z)<dz+width;
                     };
-                    bool blocked=waterDepth(arena,q)>-width || std::abs(q[axis])>=kLimit-13;
+                    bool blocked=waterDepth(arena,q)>-width || std::abs(q[axis])>=kLimit-13 ||
+                                 titan::crossing::overlaps(lots,q,{width,0,width});
                     for(const auto& lot:lots) if(&lot!=&c && touches(lot.center,lot.half.x,lot.half.z)) blocked=true;
                     for(auto rig:rigs) if(touches(rig,10,10)) blocked=true;
                     for(auto seam:seams) if(touches(seam,18,18)) blocked=true;
@@ -628,13 +631,14 @@ struct District {
 
     District(WorldData& world,Arena arena) {
         if(arena==Arena::Jungle || arena==Arena::Desert || arena==Arena::Archipelago ||
-           arena==Arena::Breadbasket || arena==Arena::Autumn) return;
+           arena==Arena::Breadbasket || arena==Arena::Autumn || arena==Arena::Blossom ||
+           arena==Arena::Giza || arena==Arena::Icebreaker || arena==Arena::Timberland) return;
         const auto& lots=coverFor(arena);
         const bool flooded=arena==Arena::Flooded;
         if(!flooded) railway(world,arena);
         float best=1e6f;
         for(const auto& c:lots) {
-            if(arena>=Arena::Industrial && &c<lots.data()+8) continue;
+            if(arena>=Arena::Industrial && &c<lots.data()+(arena==Arena::Pripyat?9:8)) continue;
             if(c.kind!=CoverKind::Local || c.half.z<7.f || c.half.x<7.f) continue;
             const float dx=trackX(arena)-c.center.x-c.half.x;
             if(dx<2 || dx>24 || c.half.y*2-slab(arena,c)<6.55f) continue;
@@ -644,7 +648,7 @@ struct District {
         // Cluster service buildings beside the tracks and outer freight
         // aprons. Elsewhere retain the location's distinctive local cover.
         for(const auto& c:lots) {
-            if(arena>=Arena::Industrial && &c<lots.data()+8) continue;
+            if(arena>=Arena::Industrial && &c<lots.data()+(arena==Arena::Pripyat?9:8)) continue;
             if(c.kind!=CoverKind::Local || &c==hall || std::min(c.half.x,c.half.z)<7.f ||
                2*c.half.y-slab(arena,c)<5.4f) continue;
             const auto v=c.center;

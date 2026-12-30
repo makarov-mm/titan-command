@@ -406,7 +406,7 @@ void Dx12::buildPipelines() {
         check(device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipelines[pass])),stage);
     };
     auto code=[]<size_t N>(const BYTE(&bytes)[N]) {return D3D12_SHADER_BYTECODE{bytes,N};};
-    make(Shadow,"shadow",code(dx::shadowVS),{},{model,1});
+    make(Shadow,"shadow",code(dx::shadowVS),{},{model,2});
     make(WorldPass,"scene",code(dx::sceneVS),full?code(dx::scenePS):code(dx::sceneLitePS),{model,4});
     make(EffectPass,"effects",code(dx::spriteVS),full?code(dx::spritePS):code(dx::spriteLitePS),{effect,4});
 #ifdef TC_DXR_SHADERS
@@ -649,8 +649,6 @@ void Dx12::populate(const Frame& frame,UINT flight) {
             offset=std::round(offset*halfMap)/halfMap;
         }
     }
-    if(!frame.ground.empty())
-        view.reconnaissance={frame.ground.front().z,frame.ground.front().w,0,0};
     write(f.uniforms,&view,sizeof(view));
     // Reserve a little growth room for new particles and trails. Each
     // in-flight list owns its upload storage and its t2 descriptor.

@@ -6,7 +6,7 @@ The Signal station, Walker forge and Reclamation yard use the shared German cons
 
 ## Radio subtitles
 
-**Settings → Radio subtitles** is on by default. It follows the interface language. The spoken lines remain German. A short, outlined caption appears above the selection strip for construction, power, storage, attacks on the base, lost drills, depot changes and selected field reports such as a vehicle pickup or an encircled crew. Routine selections and movement orders leave this space clear. A matching message already on screen serves as the caption.
+**Settings → Radio subtitles** is on by default. It follows the interface language. The spoken lines remain German. A short, outlined caption appears above the selection strip for construction, power, storage, attacks on the base, lost drills, service site changes and selected field reports such as a vehicle pickup or an encircled crew. Routine selections and movement orders leave this space clear. A matching message already on screen serves as the caption.
 
 The cue starts when the mixer reaches the report, including when a grid alert has to wait for another speaker. A new report can replace the caption. Otherwise it stays for at least 2.5 seconds and for the duration of a longer clip. Timing follows real time even when the simulation is accelerated.
 
@@ -31,7 +31,7 @@ The radio belongs to the local player. The main menu exhibition, computer armies
 
 The crew names the building as it comes online. All four powered weapons share a gun report. A wall run gives a single response. Several different projects finishing together trigger a general completion call. Existing buildings, enemy construction and takeovers do not count as newly built sites.
 
-The grid reports a shortage once and announces recovery when supply meets demand again. Incoming fire on a base building can trigger a voice alarm every 22 seconds. The command post also warns of full storage and insufficient credits, reports a lost drill or a change of control at an allied repair depot, and calls the match result. Repeated purchase failures have a ten-second cooldown. Full-storage reminders require another transition to full and at least 35 seconds since the last call.
+The grid reports a shortage once and announces recovery when supply meets demand again. Incoming fire on a base building can trigger a voice alarm every 22 seconds. The command post also warns of full storage and insufficient credits, reports a lost drill or a change of control at an allied Garage, and calls the match result. Repeated purchase failures have a ten-second cooldown. Full-storage reminders require another transition to full and at least 35 seconds since the last call.
 
 ## Recordings
 

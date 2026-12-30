@@ -28,13 +28,14 @@ void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) 
     const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
     const bool office=tower && plan.chance(arena==Arena::Concrete?.87f:.58f);
     const bool brick=!tower && plan.chance(arena==Arena::Industrial?.88f:.46f);
-    const Vec3 stone=arena==Arena::Polar?Vec3{.63f,.67f,.69f}:
+    const Vec3 stone=arena==Arena::Polar || arena==Arena::Icebreaker?Vec3{.63f,.67f,.69f}:
+        arena==Arena::Pripyat?Vec3{.423f,.426f,.349f}:arena==Arena::Giza?Vec3{.71f,.55f,.342f}:
         arena==Arena::Flooded?Vec3{.39f,.48f,.415f}:arena==Arena::Concrete?Vec3{.47f,.49f,.53f}:
         arena==Arena::Archipelago?Vec3{.84f,.794f,.67f}:Vec3{.63f,.58f,.47f};
     const Vec3 wall=(brick?Vec3{.46f,.19f,.113f}:lerp(stone,steel,plan.range(.04f,.59f)))*(1-.18f*damage);
     const Vec3 accents[]{navy,{.45f,.148f,.061f},{.08f,.28f,.26f},{.57f,.36f,.118f}};
     const Vec3 trim=accents[plan.index(4)];
-    const Vec3 roofing=(arena==Arena::Polar?frost*.62f:steel*.38f)*(1-.23f*damage);
+    const Vec3 roofing=(arena==Arena::Polar || arena==Arena::Icebreaker?frost*.62f:steel*.38f)*(1-.23f*damage);
     b.transform=base;
     b.paint(steel*.66f,M::FacadeConcrete);
     b.box({0,podium*.5f,0},{x+.93f,podium*.5f,z+1.04f});
@@ -184,11 +185,12 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
     const Vec3 h=spin%2?Vec3{c.half.z,c.half.y,c.half.x}:c.half;
     const auto base=yaw({c.center.x,0,c.center.z},spin*pi*.5f);
     const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
-    const bool hotel=id%3==0,polar=arena==Arena::Polar,jungle=arena==Arena::Jungle;
+    const bool hotel=id%3==0,polar=arena==Arena::Polar || arena==Arena::Icebreaker,jungle=arena==Arena::Jungle;
     const Vec3 clay{.54f,.195f,.098f};
     const auto facade=id%3==1?M::FacadeBrick:M::FacadeConcrete;
     const Vec3 concrete=polar?Vec3{.56f,.60f,.61f}:
         arena==Arena::Flooded?Vec3{.29f,.38f,.34f}:arena==Arena::Concrete?Vec3{.45f,.48f,.53f}:
+        arena==Arena::Pripyat?Vec3{.356f,.368f,.295f}:arena==Arena::Giza?Vec3{.65f,.494f,.32f}:
         arena==Arena::Archipelago?Vec3{.69f,.62f,.55f}:Vec3{.46f,.432f,.348f};
     const Vec3 wall=lerp(concrete,clay,id%4==0?.92f:rng.range(.11f,.41f))*(1-.23f*damage);
     const Vec3 enamelBand=hotel?Vec3{.045f,.35f,.34f}:id%2?Vec3{.71f,.275f,.044f}:Vec3{.132f,.186f,.235f};
@@ -387,158 +389,96 @@ void clearing(Yard& b,Arena arena,const Cover& c,int id) {
     }
 }
 
-// Sappers remove the failed ramps, lay transverse rails, then pin approach
-// plates to the existing road. The center stays traversable north to south.
+// Both halves work from the bank towards the road centre. The asphalt
+// ends at the joint with the steel treadway. No ramp is left in the lane
+// when the crossing opens.
+void bridgeHead(Yard& b,Arena arena,const Cover& c,bool open) {
+    b.transform=yaw(crossing::center(c),c.kind==CoverKind::NorthApproach?0.f:pi);
+    const bool polar=arena==Arena::Icebreaker || arena==Arena::Polar;
+    b.paint(polar?frost*.69f:Vec3{.31f,.29f,.253f},M::FacadeConcrete);
+    b.box({0,-2.97f,-9.07f},{10.93f,2.95f,1.15f});
+    for(float side:sides) {
+        b.paint(steel*.52f,M::GalvanizedSteel);
+        b.box({side*9.69f,.25f,-12.5f},{.48f,.34f,3.54f});
+        b.box({side*9.69f,1.27f,-14.5f},{.33f,1.27f,.36f});
+        for(int i=0;i<4;++i) {
+            b.paint(i%2?ochre:ink);
+            b.box({side*9.69f,.76f+i*.41f,-14.5f},{.35f,.2f,.37f});
+        }
+        b.use(open?M::SignalGreen:M::SignalRed);
+        b.box({side*9.69f,2.63f,-14.5f},{.34f,.22f,.33f});
+    }
+}
+
 void fieldCrossing(Yard& b,Arena arena,const Cover& c,int stage) {
-    const bool east=c.kind==CoverKind::EastApproach;
-    const auto point=[&](float x,float z,float lift) {
-        const Vec3 p=c.center+Vec3{east?-x:x,0,z};
-        return Vec3{p.x,groundHeight(arena,p)+lift,p.z};
-    };
-    const float limit=c.half.x+17, width=c.half.z-1.25f;
-    // At full progress the halves meet the asphalt in the middle.
-    const float length=limit+c.half.x;
-    for(int k=0;k<34;++k) {
-        const float x=-c.half.x+k*length/34.f, next=x+length/34.f;
-        const bool middle=x>c.half.x;
-        const bool plate=stage==3 || (stage==2 && !middle);
-        if(plate) {
-            auto strip=[&](float a,float d,float h){
-                auto p=point(x,a,h),q=point(x,d,h),r=point(next,d,h),s=point(next,a,h);
-                if(east) b.quad(s,r,q,p); else b.quad(p,q,r,s);
-            };
-            b.paint(k%2?Vec3{.103f,.136f,.138f}:Vec3{.116f,.152f,.149f},M::GalvanizedSteel);
-            strip(-width,width,.098f);
-            for(float way:sides) {
-                b.paint(k%4<2?ochre:ink);
-                float edge=way*(width-.31f);
-                strip(edge-.27f,edge+.27f,.16f);
-                b.paint(steel);
-                strip(way*4-.12f,way*4+.12f,.175f);
-            }
-            if(k%5<3) {
-                b.paint(enamel);
-                strip(-.11f,.11f,.169f);
-            }
+    bridgeHead(b,arena,c,stage==3);
+    for(float side:sides) {
+        const float x=side*9.21f;
+        b.paint(steel*.84f,M::GalvanizedSteel);
+        b.box({x,-.55f,-7.f},{.38f,.62f,7.f});
+        b.box({x,1.74f,-7.f},{.14f,.15f,7.f});
+        for(int j=0;j<4;++j) {
+            const float z=-14.f+j*3.5f;
+            b.box({x,.87f,z},{.13f,.87f,.14f});
+            b.beam({x,.15f,z},{x,1.73f,z+1.75f},.116f,.116f);
+            b.beam({x,1.73f,z+1.75f},{x,.15f,z+3.5f},.116f,.116f);
         }
-        if(middle) continue;
-        if(!plate) {
-            b.paint(steel*.52f,M::GalvanizedSteel);
-            b.beam(point(x,-width,.08f),point(x,width,.08f),.086f,.127f);
+    }
+    for(int k=0;k<16;++k) {
+        const float z=k-15.5f;
+        b.paint(steel*.54f,M::GalvanizedSteel);
+        if(k%2==0) b.box({0,-.27f,z},{9.24f,.21f,.22f});
+        if(stage==1 || (stage==2 && k>=10)) continue;
+        b.paint(k%2?Vec3{.108f,.138f,.152f}:Vec3{.139f,.175f,.179f},M::GalvanizedSteel);
+        b.box({0,-.07f,z},{9.1f,.169f,.498f});
+        for(float sign:sides) {
+            b.paint(k%4<2?ochre:ink);
+            b.box({sign*8.46f,.112f,z},{.34f,.016f,.5f});
+            b.paint(steel*.73f);
+            b.box({sign*4.25f,.111f,z},{.148f,.014f,.49f});
         }
-        for(float way:sides) {
-            const float edge=way*width;
-            b.paint(steel*.82f,M::GalvanizedSteel);
-            b.beam(point(x,edge,.28f),point(next,edge,.28f),.28f,.22f);
-            if(k%4==0) {
-                const Vec3 base=point(x,edge,.87f);
-                b.paint(k%8==0?ochre:ink);
-                b.box(base,{.32f,.74f,.25f});
-                b.use(stage==3?M::SignalGreen:M::SignalRed);
-                b.box(base+up*.84f,{.28f,.13f,.23f});
-            }
+        if(k%6<3) {
+            b.paint(enamel*.67f);
+            b.box({0,.112f,z},{.118f,.013f,.49f});
         }
     }
 }
 
 void viaduct(Yard& b,Arena arena,const Cover& c,int id) {
-    const bool east=c.kind==CoverKind::EastApproach;
-    const auto base=yaw({c.center.x,0,c.center.z},east?pi:0.f);
-    const auto width=c.half.z-.6f;
-    const auto span=c.half.x;
-    const Vec3 concrete=arena==Arena::Polar?Vec3{.52f,.56f,.59f}:Vec3{.328f,.303f,.243f};
-    const Vec3 road=arena==Arena::Polar?Vec3{.146f,.185f,.228f}:Vec3{.055f,.069f,.071f};
+    bridgeHead(b,arena,c,false);
     Rng rng(hash32(id,719));
-    b.transform=base;
-    b.paint(ink,M::Concrete);
-    b.box({0,.69f,0},{span,.69f,c.half.z});
+    // A fractured lip of asphalt, snapped handrails and exposed tendons.
+    for(int i=-7;i<=7;++i) {
+        const float x=i*1.16f;
+        const float end=rng.range(-7.3f,-3.57f);
+        const auto tip=Vec3{x,rng.range(-2.2f,-.21f),end};
+        b.paint(ink,M::ConcreteDark);
+        b.box({x,-.24f,-12.38f},{.583f,.31f,3.62f});
+        b.paint(steel*.49f,M::FacadeConcrete);
+        b.beam({x,-.31f,-8.97f},tip,.578f,.32f);
+        b.paint(rust*.74f,M::GalvanizedSteel);
+        b.beam(tip,tip+Vec3{.27f,rng.range(-1.24f,.36f),1.85f},.09f,.09f);
+    }
     for(float side:sides) {
-        b.paint(concrete*.85f,M::Concrete);
-        b.box({-7,1.9f,side*(width-.32f)},{span-7,1.2f,.32f});
-        b.paint(steel*.5f);
-        b.box({-7,2.1f,side*(width+.05f)},{span-7,.21f,.1f});
-        for(float x:{-7.f,5.f}) {
-            float y=4.8f+x*.19f;
-            b.paint(concrete*.56f,M::Concrete);
-            b.box({x,y*.5f,side*5.f},{1.25f,y*.5f,1.28f});
-            b.paint(concrete,M::FacadeConcrete);
-            b.box({x,y,side*5.f},{1.5f,.64f,3.3f});
-        }
-        rubblePile(b,rng,{8,1.53f,side*4.f},{7.1f,2.85f},1.53f,36);
-        b.paint(rust*.46f,M::GalvanizedSteel);
-        b.beam({4,6,side*6.2f},{13,2.1f,side*3.1f},.39f,.48f);
+        b.paint(steel*.68f,M::GalvanizedSteel);
+        const float x=side*9.17f;
+        b.beam({x,1.51f,-14.3f},{x,1.55f,-8.2f},.128f,.15f);
+        b.beam({x,1.55f,-8.2f},{x-side*.47f,-1.23f,-5.f},.128f,.15f);
+        for(float z:{-11.f,-9.f}) b.box({x,.75f,z},{.09f,.83f,.09f});
+        b.paint(ochre*.77f);
+        b.box({side*8.14f,.08f,-12.5f},{.132f,.022f,3.58f});
+        rubblePile(b,rng,{side*5.16f,.12f,-10.61f},{2.44f,1.39f},1.06f,14);
+        b.paint(steel);
+        b.box({side*4.97f,.59f,-14.37f},{.19f,.6f,.19f});
+        b.box({side*4.97f,.16f,-14.37f},{.36f,.15f,.76f});
     }
-
-    auto roadTop=[](float x,float z) { return Vec3{x,6.65f+.219f*x,z}; };
-    const Vec3 thick=up*1.03f;
-    // Divide the torn edge into strips with a different bite out of each.
-    constexpr int cuts=16;
-    std::array<Vec3,cuts+1> fracture{};
-    for(int k=0;k<=cuts;++k) {
-        float z=lerp(-width,width,k/float(cuts));
-        float bite=rng.range(.26f,2.27f)+2.71f*smoothstep(-5.f,4.f,z);
-        fracture[k]=roadTop(span-bite,z);
-    }
-    const auto abut=roadTop(-span,0);
-    for(int k=0;k<cuts;++k) {
-        auto a=fracture[k],v=fracture[k+1],tail=abut+out*a.z,last=abut+out*v.z;
-        b.paint(road,M::Concrete);
-        b.quad(tail,last,v,a);
-        b.paint(concrete*.82f,M::Concrete);
-        b.quad(a-thick,v-thick,v,a);
-        b.paint(ink);
-        b.quad(last-thick,tail-thick,a-thick,v-thick);
-        b.paint(rust*.42f,M::GalvanizedSteel);
-        b.beam(a-up*.43f,a+Vec3{rng.range(.65f,2.44f),rng.range(-2.1f,-.41f),.31f},.062f,.062f);
-        if(k==0||k==cuts-1) {
-            b.paint(concrete,M::Concrete);
-            if(!k) b.quad(tail-thick,tail,a,a-thick);
-            else b.quad(v-thick,v,last,last-thick);
+    b.paint(enamel*.77f);
+    b.box({0,1.14f,-14.37f},{7.91f,.38f,.17f});
+    for(float face:sides) {
+        b.paint(vermilion*.9f);
+        for(int i=-7;i<=7;++i) {
+            const auto v=Vec3{i*1.04f,1.14f,-14.37f+face*.176f};
+            b.beam(v-Vec3{.16f,.36f,0},v+Vec3{.16f,.36f,0},.196f,.02f);
         }
     }
-    b.paint(concrete,M::Concrete);
-    b.box({-span+.63f,1.41f,0},{.63f,1.46f,width});
-    for(float side:sides) {
-        auto a=roadTop(-span,side*(width-.24f));
-        auto v=roadTop(11.9f,side*(width-.24f));
-        b.paint(concrete,M::Concrete);
-        b.beam(a,v,.34f,.23f);
-        b.paint(steel,M::GalvanizedSteel);
-        for(float x=-span+.42f;x<12;x+=3.8f) {
-            const auto post=roadTop(x,a.z);
-            b.box(post+up*.62f,{.078f,.54f,.096f});
-        }
-        b.beam(a+up*1.12f,v+up*1.12f,.068f,.12f);
-        b.beam(v+up*1.12f,v+Vec3{2.25f,-1.69f,-.61f*side},.073f,.11f);
-        b.paint(ochre);
-        b.beam(a-out*side*1.1f,v-out*side*1.1f,.041f,.12f);
-        for(int i=0;i<5;++i){
-            const auto dash=roadTop(i*5.7f-15.7f,side*3.88f);
-            b.paint(enamel*.67f);
-            b.beam(dash,dash+Vec3{2.9f,.635f,0},.041f,.116f);
-        }
-        // Stranded segments of the center divider mark the road direction.
-        b.paint(concrete,M::Concrete);
-        b.beam(roadTop(-span,side*.26f),roadTop(side>0?13.f:10.f,side*.26f),.63f,.22f);
-        b.paint(ochre);
-        b.beam(roadTop(-span,side*.74f),roadTop(12,side*.74f),.041f,.107f);
-    }
-    // The failed ramp ends in a fan of broken slabs, rather than a
-    // freestanding deck with an abrupt straight edge at ground level.
-    for(float side:sides) {
-        rubblePile(b,rng,{-span+.56f,.2f,side*4.4f},{1.37f,2.65f},1.38f,22);
-        b.paint(steel*.56f,M::GalvanizedSteel);
-        b.beam({-span,3.f,side*6.86f},{-span-1.42f,.22f,side*5.12f},.16f,.12f);
-    }
-    b.paint(steel,M::GalvanizedSteel);
-    b.box({-8.5f,6.81f,-7.95f},{.16f,2.41f,.17f});
-    b.box({-8.5f,9.12f,-4.75f},{.14f,.22f,3.41f});
-    b.paint(enamel*.7f);
-    b.box({-8.5f,8.48f,-4.55f},{.12f,1.34f,2.78f});
-    b.paint({.035f,.206f,.177f});
-    b.box({-8.5f,8.48f,-4.55f},{.15f,1.2f,2.63f});
-    b.transform=base*yaw({-8.68f,8.48f,-4.55f},-pi*.5f);
-    b.paint(enamel);
-    b.label("A"+serial(id%100),{},1.69f,.73f);
-    b.transform=base;
 }

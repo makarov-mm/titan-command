@@ -16,7 +16,8 @@ void channelSurface(WorldData& world, Ground ground) {
             const float depth=waterDepth(ground,{x,0,z});
             // Taper into the opaque ground only beyond the shore texture.
             const float y=std::clamp(.025f*(depth+1.65f),-.095f,.04f);
-            water.ao=depth/32.f;
+            // Reserve values below -.5 for wind. Faces end 6 m inland.
+            water.ao=std::max(-.45f,depth/32.f);
             const auto i=water.vertex({x,y,z},up,{});
             if (!row || !col || depth < -6.f) continue;
             water.triangle(i-cells-2,i-1,i-cells-1);
@@ -31,7 +32,7 @@ void channelSurface(WorldData& world, Ground ground) {
 void foreshore(WorldData& world, Arena arena) {
     const auto& coast=coasts[std::size_t(arena)];
     const bool quay=arena==Arena::Pier || arena==Arena::Wind || arena==Arena::Industrial ||
-                    arena==Arena::Concrete || arena==Arena::Flooded;
+                    arena==Arena::Concrete || arena==Arena::Flooded || arena==Arena::Pripyat;
     Yard bank;
     Rng rng(703+int(arena)*349);
     // Keep details in short runs along the bank for camera culling.
@@ -54,7 +55,7 @@ void foreshore(WorldData& world, Arena arena) {
             const Vec3 stem=foot+up*.59f, side=cross(up,sea)*.41f;
             bank.rod(stem-side,stem+side,.135f,8);
         } else {
-            const bool polar=arena==Arena::Polar;
+            const bool polar=arena==Arena::Polar || arena==Arena::Icebreaker;
             const Vec3 rock=polar?frost:(arena==Arena::Jungle || arena==Arena::Archipelago)?limestone:sandstone;
             const int count=1+int(rng.range(0,3.8f));
             for (int j=0;j<count;++j) {
@@ -92,7 +93,17 @@ void foreshore(WorldData& world, Arena arena) {
         const Vec3 center{island.x*coast.side,0,island.z};
         for (float a=0;a<2*pi;a+=(quay?8.f:rng.range(2.f,6.f))/island.y) {
             const Vec3 sea=radial(a);
-            decorate(center+sea*island.y,sea);
+            float radius=island.y;
+            if(coast.floes) {
+                // Reach each fracture face on the same field used for navigation.
+                float lo=0,hi=radius;
+                for(int k=0;k<8;++k) {
+                    const float mid=.5f*(lo+hi);
+                    if(waterDepth(arena,center+sea*mid)>0) hi=mid; else lo=mid;
+                }
+                radius=.5f*(lo+hi);
+            }
+            decorate(center+sea*radius,sea);
         }
     }
     flush();

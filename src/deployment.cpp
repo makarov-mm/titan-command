@@ -192,6 +192,14 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
         }
     }
     buildGraph();
+    // An older map may have placed a vehicle on a hillside that its
+    // chassis cannot now traverse. Reserve every other authored slot.
+    for(auto& u:units) {
+        const auto m=mobility(u);
+        if(m==Mobility::Air || passable(u.pos,m)) continue;
+        u.pos=u.waypoint=slot(u.pos,taken,m);
+        taken.push_back(u.pos);
+    }
     refresh();
     seedMinerals(map);
     initWorks();
@@ -208,12 +216,13 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
         }
     }
     effects.clear();
+    spawnWildlife();
     updateSight();
 }
 
 namespace {
-// Depot selection depends on the local terrain. Do not initialize all
-// twelve terrain meshes just to select two lots on the current map.
+// Reserve the two existing central parcels for different services. Keep
+// their IDs when loading a match made before the land services split.
 std::array<int,2> depotPair(Arena location) {
     const auto& lots=titan::coverFor(location);
     std::array<int,2> pair;
@@ -224,7 +233,7 @@ std::array<int,2> depotPair(Arena location) {
         float score=1.e6f;
         for(int i=0;i<citySiteCount;++i) {
             const auto& lot=lots[i];
-            if(i==pair[0] || lot.kind!=titan::CoverKind::Tenement ||
+            if(i==pair[0] || lot.dock || lot.kind!=titan::CoverKind::Tenement ||
                titan::cityForm(location,lot)!=titan::CityForm::Compact) continue;
             const float size=std::max(lot.half.x,lot.half.z);
             const float distance=length(lot.center-ideal)+std::max(0.f,size-17)*55.f;
@@ -235,16 +244,21 @@ std::array<int,2> depotPair(Arena location) {
 }
 }
 
-bool SectorMap::depot(int index) const {
+ServiceKind SectorMap::depot(int index) const {
+    if(index<0 || index>=citySiteCount || !visibleLot(index)) return NoService;
     const auto& pair=titan::arenaData<depotPair>(arena);
-    return index>=0 && (index==pair[0] || index==pair[1]);
+    if(index==pair[0]) return Garage;
+    if(index==pair[1]) return Hospital;
+    // Cropping Fern Basin cuts the channel in two. A dock would give
+    // ships from just one of the two home ports access to the service.
+    return !compact && titan::coverFor(arena)[index].dock?DryDock:NoService;
 }
 
 void Battle::initDepots(const SectorMap& map) {
-    for(int i=0;i<citySiteCount;++i) if(map.depot(i)) {
+    for(int i=0;i<citySiteCount;++i) if(const auto kind=map.depot(i)) {
         auto& yard=city[i];
-        yard.depot=true;
-        yard.hp=yard.maxHp=1400;
+        yard.depot=kind;
+        yard.hp=yard.maxHp=depotHealth;
     }
 }
 

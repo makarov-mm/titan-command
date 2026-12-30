@@ -11,12 +11,12 @@ layout(location=0) out vec4 radiance;
 layout(location=1) out vec2 groundXZ;
 
 void main() {
-    vec4 pos=obj.model*vec4(p,1.);
+    vec4 pos=windPose(obj.model*vec4(p,1.),normal.w);
     vec3 n=surfaceNormal(obj.model[0].xyz,obj.model[1].xyz,obj.model[2].xyz,normal.xyz);
     vec4 material=livery(color,obj.params);
     int m=int(material.a+.5);
     setDaylight(int(scene.sun.w+.5));
-    vec4 reflected=reflectionMaterial(material,normal.w,obj.params);
+    vec4 reflected=reflectionMaterial(material,ambientWeight(normal.w),obj.params);
     vec3 lit=distantLight(reflected,n,max(0.,dot(n,scene.sun.xyz)),obj.params);
     // Keep reflected geometry above the simulated water line. The fragment
     // stage clips crossing faces so the submerged keel cannot occlude the bow.

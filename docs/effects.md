@@ -14,6 +14,10 @@ Explosions, fires, muzzle flashes and welding light up nearby walls, hulls and g
 
 Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater has a broken rim, a shaded bowl and its own surface normal. Pavement damage and old foundations are drawn in world coordinates through the terrain material. The terrain mesh, pathfinding surface and aiming rules stay unchanged. A collapsed city block uses the last observed damage stage. Ordinary scars and tracks are drawn within current vision.
 
+## Moving scenery
+
+[Gusts](weather.md#wind-across-the-landscape) carry airborne litter through patches of light and shade. Trees, grass and the fairground wheel use the simulation clock, so they stop when a battle pauses. The [vegetation and fairground renderer](engineering.md#animated-vegetation-and-fairground) animates the existing scenery without changing cover, visibility or passable ground.
+
 ## Storage and lifetime
 
 | Data | Limit | Reclamation |

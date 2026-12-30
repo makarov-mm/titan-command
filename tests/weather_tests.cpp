@@ -29,15 +29,16 @@ void fronts(Arena arena) {
     const auto dry=weatherAt(arena,235*tickRate);
     const auto peak=weatherAt(arena,82*tickRate);
     check(dry.sun>peak.sun && dry.water==0,"sun or drainage did not recover");
-    if(arena==Arena::Wind || arena==Arena::Polar) {
+    if(arena==Arena::Wind || arena==Arena::Polar || arena==Arena::Icebreaker) {
         check(peak.snowfall>.99f && peak.snow>.82f && peak.rain==0,"snow front");
         check(wet.snow<peak.snow && wet.water>.8f && wet.sun>.95f,"sunlit thaw");
-    } else if(arena!=Arena::Desert) {
+    } else if(arena!=Arena::Desert && arena!=Arena::Giza) {
         check(peak.rain>.5f && peak.water>.4f && peak.snow==0,"rain front");
     } else check(peak.water==0 && peak.snow==0 && peak.rain==0,"wet desert");
 
     const auto second=weatherAt(arena,179*tickRate);
-    const bool shower=arena==Arena::Autumn || arena==Arena::Flooded || arena==Arena::Archipelago;
+    const bool shower=arena==Arena::Autumn || arena==Arena::Flooded || arena==Arena::Archipelago ||
+                      arena==Arena::Timberland || arena==Arena::Pripyat;
     check((second.rain>.3f)==shower,"second regional rain band");
     for(int tick=0;tick<600*tickRate;tick+=31) {
         const auto clear=weatherAt(arena,tick,WeatherMode::Clear);
@@ -146,6 +147,16 @@ void particles(Client& c) {
     check(c.frame.sprites.size()>1200,"no rain");
     draw(Arena::Autumn,0);
     check(has(Sprite::Chip) && has(Sprite::Gas),"missing autumn leaf litter or low mist");
+    draw(Arena::Blossom,12);
+    const auto loose=c.frame.sprites.size();
+    c.world.blossoms={{1,8,2},{2,10,3},{8,14,2},{-14,11,8},{-7,13,16}};
+    draw(Arena::Blossom,12);
+    check(c.frame.sprites.size()>loose,"visible cherry trees do not shed petals");
+    const auto petals=c.frame.sprites;
+    draw(Arena::Blossom,12);
+    check(petals.size()==c.frame.sprites.size(),"paused petals changed count");
+    for(size_t i=0;i<petals.size();++i)
+        check(petals[i].position==c.frame.sprites[i].position,"paused petals moved");
     c.camera.resize(3440,1440);
     c.camera.focus={530,0,0};
     draw(Arena::Pier,0,WeatherMode::Rain);
@@ -165,6 +176,8 @@ void particles(Client& c) {
     check(c.frame.sprites.empty(),"weather revealed a hidden area");
     draw(Arena::Flooded,77);
     check(c.frame.sprites.empty(),"rain or mist revealed a hidden area");
+    draw(Arena::Blossom,12);
+    check(c.frame.sprites.empty(),"falling petals revealed an unseen grove");
 }
 }
 

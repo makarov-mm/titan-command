@@ -92,6 +92,13 @@ unsigned signature(const Battle& b) {
         if(!b.ticks) {real(field.pos.x);real(field.pos.z);}
     }
     for(const auto& s:b.street) real(s.hp);
+    add(b.settings.wildlifeSeed);
+    add(unsigned(b.wildlife.size()));
+    for(const auto& a:b.wildlife) {
+        add(unsigned(a.kind));point(a.pos);point(a.home);real(a.hp);real(a.incoming);
+        real(a.yaw);real(a.heading);real(a.speed);real(a.stride);
+        add(a.threat);add(a.decision);add(a.biteReady);add(a.deathTick);
+    }
     for(const auto& site:b.city) {add(site.owner);real(site.hp);add(site.open);real(site.progress);}
     return n;
 }
@@ -270,8 +277,10 @@ bool Duel::hostLobby(Client& c) {
             return false;
         }
         if(room) room->seal();
-        start(c);
         std::random_device random;
+        // A preloaded host world must keep the seed used to create its animals.
+        if(fromSetup && !settings.wildlifeSeed) settings.wildlifeSeed=random() | 1u;
+        start(c);
         const auto hash=signature(c.battle);
         for(int i=1;i<settings.players;++i) if(has(humans,i)) {
             auto& key=remotes[i].token;
@@ -285,6 +294,7 @@ bool Duel::hostLobby(Client& c) {
                              std::uint8_t(s.doctrine[p]),std::uint8_t(s.difficulty[p]),std::uint8_t(s.tactic[p])});
             }
             for(int pad:settings.positions) offer.push_back(std::uint8_t(pad));
+            push(offer,settings.wildlifeSeed);
             push(offer,hash);
             push(offer,key[0]);push(offer,key[1]);
             offer.insert(offer.end(),mapText.begin(),mapText.end());
@@ -345,7 +355,7 @@ bool Duel::guestLobby(Client& c) {
     if(data.size()<8 || data[0]!=Offer || data[1]!=protocolVersion ||
        (data[3]>>1)>=int(WeatherMode::Count) || !validMask(data[6],data[5]) || data[7]<1 || data[7]>=data[5] ||
        !has(data[6],data[7])) return invalid();
-    const auto fixed=20u+5u*data[5]+maxPlayers;
+    const auto fixed=24u+5u*data[5]+maxPlayers;
     if(data.size()<fixed || data.size()>fixed+(room?16384u:0u)) return invalid();
     auto rules=preset(data[5]);
     Arena location{};
@@ -362,6 +372,8 @@ bool Duel::guestLobby(Client& c) {
         rules.tactic[p]=Tactic(data[at++]);
     }
     for(auto& pad:rules.positions) pad=data[at++];
+    rules.wildlifeSeed=read32(data,at);
+    at+=4;
     if(!rules.valid()) return invalid();
     if(data.size()>fixed) {
         // Only plain map records. Never install a file chosen by a peer.

@@ -23,6 +23,7 @@ Battle idle(Skirmish s=preset(4,2)) {
 }
 Building& site(Battle& b,int team,Structure type) {
     for(auto& x:b.buildings) if(x.team==team && x.type==type) return x;
+    std::fprintf(stderr,"Missing building %d for team %d at %.1f s on map %d\n",int(type),team,b.time,int(b.arena));
     std::abort();
 }
 Unit member(const Battle& b,int owner,Role role) {

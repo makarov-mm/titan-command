@@ -5,7 +5,8 @@
 
 namespace tc {
 inline constexpr const char* maps[]={"Pier 07","Red Canyon","Polar Station","Jungle Ruins","Wind Cape","Sahara",
-    "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket","Archipelago"};
+    "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket","Archipelago",
+    "Blossom Pass","Giza Plateau","Timberland","Icebreaker","Pripyat"};
 static_assert(std::size(maps)==titan::arenaCount);
 inline constexpr const char* weatherNames[]={"Dynamic weather","Clear skies","Rain","Snow"};
 static_assert(std::size(weatherNames)==int(WeatherMode::Count));
@@ -15,6 +16,33 @@ inline constexpr int unitColumns=4, plansPerPage=2*unitColumns;
 inline constexpr float cardPitch=308.f/unitColumns, portraitSize=cardPitch-6, unitCaption=16.f;
 inline constexpr int tabCount=int(Tab::Count);
 inline constexpr float catalogTop=395.f;
+
+inline Ink serviceInk(ServiceKind kind) {
+    return kind==Hospital?rgb(0x65d4a0):kind==DryDock?rgb(0x71b9dd):rgb(0xcfd4d8);
+}
+// Use the same symbols in the editor, on the radar and over city blocks.
+inline void serviceMarker(Hud& g,Vec2 p,float radius,ServiceKind kind,Ink color) {
+    const float k=radius/13.f;
+    const Vec2 x{radius,0},y{0,radius};
+    g.tri(p-x,p-y,p+x,chrome::panel);
+    g.tri(p-x,p+x,p+y,chrome::panel);
+    if(kind==Garage) {
+        g.wrench(p+Vec2{3,-3}*k,.42f*k,color);
+    } else if(kind==DryDock) {
+        auto mark=[&](Vec2 a,Vec2 b){g.line(p+a*k,p+b*k,2.1f*k,color);};
+        g.circle(p-Vec2{0,6}*k,2.8f*k,color);
+        g.circle(p-Vec2{0,6}*k,1.1f*k,chrome::panel);
+        mark({0,-4},{0,7});
+        mark({-4,-2},{4,-2});
+        for(float sign:{-1.f,1.f}) {
+            mark({0,7},{sign*5,3});
+            mark({sign*5,3},{sign*5,0});
+        }
+    } else {
+        g.rect({p.x-2*k,p.y-7*k,4*k,14*k},color);
+        g.rect({p.x-7*k,p.y-2*k,14*k,4*k},color);
+    }
+}
 
 // A renamed or deleted blueprint can still have paid orders. Keep its old
 // card reachable for cancellation until the last matching job leaves.
@@ -46,7 +74,7 @@ constexpr Structure cardStructure(Tab tab,int i,Doctrine doctrine) {
     if(tab==Tab::Base && i==baseCards) return factionBuilding(doctrine);
     if(tab==Tab::Defense) {
         const Structure types[]{Structure::Turret,Structure::Cannon,defenseFor(doctrine),Structure::FlameTurret,
-                                wallFor(doctrine),fortFor(doctrine),Structure::LaserTower};
+                                wallFor(doctrine),fortFor(doctrine),Structure::CounterBattery,Structure::LaserTower};
         return types[i];
     }
     return Structure(i);
@@ -56,13 +84,13 @@ constexpr Design cardDesign(Role role,Doctrine doctrine) {
 }
 struct Roster {
     std::array<Role,5> infantry;
-    std::array<Role,15> vehicles;
+    std::array<Role,16> vehicles;
     std::array<Role,4> naval,air;
     constexpr explicit Roster(Doctrine side):
         infantry{Role::Rifleman,heavyInfantry(side),Role::Engineer,Role::Medic,specialistBot(side)},
         vehicles{Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,Role::FlameTank,Role::Artillery,
                  deployableFor(side),Role::Strider,Role::Harvester,Role::RepairTruck,Role::APC,Role::Minelayer,
-                 Role::Crawler,Role::BunkerTruck,Role::Custom},
+                 Role::Crawler,Role::BunkerTruck,Role::Custom,Role::Listener},
         naval{Role::Gunboat,escortFor(side),Role::Submarine,Role::LandingCraft},
         air{aircraftFor(side),Role::Bomber,Role::Dropship,Role::Carrier} {}
 };
@@ -71,7 +99,7 @@ constexpr std::span<const Role> tabRoles(Tab tab,Doctrine d=Doctrine::Standard) 
     const auto& roster=rosters[int(d)];
     switch(tab) {
         case Tab::Infantry: return roster.infantry;
-        case Tab::Vehicles: return roster.vehicles;
+        case Tab::Vehicles: return std::span{roster.vehicles}.first(roster.vehicles.size()-(d==Doctrine::Caravan));
         case Tab::Naval: return roster.naval;
         case Tab::Air: return roster.air;
         default: return {};
@@ -89,9 +117,9 @@ constexpr Tab productionTab(Structure type) {
 constexpr int cardCount(Tab tab,Doctrine d=Doctrine::Standard) {
     switch(tab) {
         case Tab::Base: return baseCards+1;
-        case Tab::Defense: return d==Doctrine::Standard?7:6;
+        case Tab::Defense: return d==Doctrine::Standard?8:7;
         case Tab::Designs: return plansPerPage;
-        default: return int(tabRoles(tab).size());
+        default: return int(tabRoles(tab,d).size());
     }
 }
 // Each preset must be available exactly once, independent of Role numbering.

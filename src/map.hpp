@@ -9,6 +9,16 @@
 #include <vector>
 
 namespace tc {
+// The first two values also encode the old save format's service flag.
+enum ServiceKind : unsigned char { NoService, Garage, Hospital, DryDock };
+constexpr const char* serviceName(ServiceKind kind) {
+    return kind==Garage?"Garage":kind==Hospital?"Hospital":kind==DryDock?"Dry Dock":"Service sites";
+}
+constexpr const char* serviceNotice(ServiceKind kind,bool lost) {
+    if(kind==Hospital) return lost?"Hospital lost":"Hospital captured";
+    if(kind==DryDock) return lost?"Dry Dock lost":"Dry Dock captured";
+    return lost?"Garage lost":"Garage captured";
+}
 // Ownership follows a physical starting pad, even when F2 swaps two players.
 struct MapPiece {
     int pad{};
@@ -47,7 +57,7 @@ struct SectorMap {
     bool paint(TerrainTool tool,titan::Vec3 point);
     std::shared_ptr<const titan::TerrainLayer> landform() const;
     bool visibleLot(int index) const;
-    bool depot(int index) const;
+    ServiceKind depot(int index) const;
     bool editableLot(int index) const;
     bool accepts(const MapPiece& piece) const;
     bool operator==(const SectorMap&) const = default;
@@ -64,6 +74,7 @@ constexpr titan::Arena compactArena(int compact) {
     return compact==2?titan::Arena::Canyon:titan::Arena::Jungle;
 }
 // Stable file order and room IDs. Slots 6 and 7 belong to the compact sectors.
+inline constexpr int customMapCode=titan::arenaCount+2;
 constexpr int stockIndex(titan::Arena arena,int compact) {
     return compact?6+(compact==4):int(arena)+(arena>=titan::Arena::Industrial?2:0);
 }
@@ -72,7 +83,8 @@ SectorMap stockMap(titan::Arena arena,int compact=0);
 int deploymentSeat(int players,int slot);
 inline constexpr const char* mapFiles[]={"pier.tcmap","canyon.tcmap","polar.tcmap",
     "jungle.tcmap","wind.tcmap","desert.tcmap","industrial.tcmap","autumn.tcmap",
-    "flooded.tcmap","concrete.tcmap","breadbasket.tcmap","archipelago.tcmap"};
+    "flooded.tcmap","concrete.tcmap","breadbasket.tcmap","archipelago.tcmap",
+    "blossom.tcmap","giza.tcmap","timberland.tcmap","icebreaker.tcmap","pripyat.tcmap"};
 static_assert(std::size(mapFiles)==int(titan::Arena::Count));
 inline const char* stockFilename(const SectorMap& map) {
     return map.compact==2?"cut.tcmap":map.compact==4?"basin.tcmap":mapFiles[int(map.arena)];

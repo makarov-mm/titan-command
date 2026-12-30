@@ -13,7 +13,7 @@ float wallDistance(Vec3 from,const titan::Cover& box) {
                       std::max(0.f,std::abs(from.z-box.center.z)-box.half.z));
 }
 int peer(const titan::Cover& box,int i) {
-    return box.kind==titan::CoverKind::WestApproach?i+1:i-1;
+    return box.kind==titan::CoverKind::NorthApproach?i+1:i-1;
 }
 }
 
@@ -54,11 +54,13 @@ int Battle::cityAt(Vec3 point) const {
 
 bool Battle::cityContact(int team,int id) const {
     if(!cityHostile(team,id)) return false;
+    if(const auto* a=animal(id)) return canSee(team,a->pos);
     return id>=streetTargetBase ? canSee(team,street[id-streetTargetBase].prop.pos) :
                                  cityVisible(team,id-cityTargetBase);
 }
 
 bool Battle::cityHostile(int team,int id) const {
+    if(const auto* a=animal(id)) return a->hp>0;
     if(id>=streetTargetBase) return id-streetTargetBase<int(street.size()) && street[id-streetTargetBase].hp>0;
     if(id<cityTargetBase || id>=cityTargetBase+citySiteCount) return false;
     const auto& c=city[id-cityTargetBase];
@@ -68,6 +70,10 @@ bool Battle::cityHostile(int team,int id) const {
 // Aim just inside the near face. A wall counts as within reach before its
 // center does, particularly for bombers directly over broad apartment blocks.
 Vec3 Battle::cityAim(int index,Vec3 from) const {
+    if(index>=animalTargetBase-cityTargetBase) {
+        const auto* a=animal(index+cityTargetBase);
+        return a?a->aim():from;
+    }
     if(index>=citySiteCount) {
         const auto& p=street[index-citySiteCount].prop;
         return p.pos+Vec3{0,p.half.y,0};
@@ -91,12 +97,13 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
         return attack(ids,cityTargetBase+index);
     }
     if(c.open) return false;
+    const auto& opposite=titan::coverFor(this->ground())[peer(box,index)];
     Unit* worker=nullptr;
     auto best=std::numeric_limits<float>::max();
     for(auto& u:units) {
         if(u.team || u.role!=Role::Engineer || u.hp<=0 ||
             std::find(ids.begin(),ids.end(),u.id)==ids.end()) continue;
-        const float gap=wallDistance(u.pos,box);
+        const float gap=std::min(wallDistance(u.pos,box),wallDistance(u.pos,opposite));
         if(gap<best) {worker=&u;best=gap;}
     }
     if(!worker) return false;
@@ -106,11 +113,11 @@ bool Battle::cityOrder(const std::vector<int>& ids,int index) {
     std::vector<Vec3> path;
     if(best>workDistance) {
         float nearest=std::numeric_limits<float>::max();
-        // Keep the worker outside the expanded footprint until construction ends.
-        for(int axis:{0,2}) for(float sign:{-1.f,1.f}) for(float corner:{-.7f,0.f,.7f}) {
-            auto end=box.center;
-            end[axis]+=sign*(box.half[axis]+5.5f);
-            end[2-axis]+=corner*box.half[2-axis];
+        // A click on either fragment is one repair order. Reach the
+        // closest bank first instead of marching around the entire cut.
+        const auto middle=titan::crossing::center(box);
+        for(float sign:{-1.f,1.f}) for(float corner:{0.f,-.62f,.62f}) {
+            const auto end=middle+Vec3{corner*box.half.x,0,sign*(titan::crossing::halfSpan+5.5f)};
             float gap=length(end-worker->pos);
             if(gap>=nearest || !passable(end)) continue;
             auto trial=route(worker->pos,end);
@@ -156,7 +163,7 @@ void Battle::rerouteCrossings() {
     for(const auto& u:units) if(mobility(u)!=Mobility::Air) taken.push_back(u.pos);
     for(auto& u:units) {
         const auto m=mobility(u);
-        if(m!=Mobility::Hover && m!=Mobility::Land) continue;
+        if(m!=Mobility::Hover && !isLand(m)) continue;
         if(passable(u.pos,m)) continue;
         for(int i=0;i<citySiteCount;++i) {
             const auto& c=city[i];
@@ -195,7 +202,7 @@ void Battle::updateCity() {
     for(int i=0;i<citySiteCount;++i) {
         auto& site=city[i];
         if(site.bridge) {
-            if(!site.open || plots[i].kind!=titan::CoverKind::WestApproach) continue;
+            if(!site.open || plots[i].kind!=titan::CoverKind::NorthApproach) continue;
             auto& other=city[i+1];
             const float damage=site.incoming+other.incoming;
             site.incoming=other.incoming=0;
@@ -243,36 +250,37 @@ void Battle::updateCity() {
     // A work order belongs to one Engineer. Its partner ramp shares the same
     // progress. Death or an explicit order to leave breaks the operation.
     for(int i=0;i<citySiteCount;++i) {
-        auto& west=city[i];
-        if(!west.bridge || west.open || plots[i].kind!=titan::CoverKind::WestApproach) continue;
-        auto& east=city[peer(plots[i],i)];
+        auto& north=city[i];
+        if(!north.bridge || north.open || plots[i].kind!=titan::CoverKind::NorthApproach) continue;
+        auto& south=city[peer(plots[i],i)];
         Unit* worker=nullptr;
         for(auto& u:units) {
             if(u.crossing!=i && u.crossing!=i+1) continue;
-            if(u.hp<=0 || u.role!=Role::Engineer || wallDistance(u.pos,plots[u.crossing])>workDistance) continue;
-            if(!worker || u.id==west.worker) worker=&u;
+            if(u.hp<=0 || u.role!=Role::Engineer ||
+               std::min(wallDistance(u.pos,plots[i]),wallDistance(u.pos,plots[i+1]))>workDistance) continue;
+            if(!worker || u.id==north.worker) worker=&u;
         }
         const int id=worker?worker->id:-1;
-        if(id!=west.worker || !worker) west.progress=0;
-        west.worker=east.worker=id;
-        west.contested=false;
+        if(id!=north.worker || !worker) north.progress=0;
+        north.worker=south.worker=id;
+        north.contested=false;
         if(worker) {
             worker->path.clear();
             for(auto& other:units) {
                 if(other.hp>0 && !allied(worker->team,other.team) && mobility(other)!=Mobility::Air &&
                    (other.role!=Role::Submarine || canSeeUnit(worker->team,other)) &&
                    (wallDistance(other.pos,plots[i])<=12.f || wallDistance(other.pos,plots[i+1])<=12.f)) {
-                    west.contested=true;
+                    north.contested=true;
                     break;
                 }
             }
-            if(west.contested || worker->hurt>0) west.progress=0;
-            else west.progress=std::min(1.f,west.progress+1.f/buildTicks);
-            if(west.progress>.99999f) {
-                west.progress=1;
-                west.open=east.open=true;
-                west.hp=east.hp=crossingHealth;
-                west.worker=east.worker=-1;
+            if(north.contested || worker->hurt>0) north.progress=0;
+            else north.progress=std::min(1.f,north.progress+1.f/buildTicks);
+            if(north.progress>.99999f) {
+                north.progress=1;
+                north.open=south.open=true;
+                north.hp=south.hp=crossingHealth;
+                north.worker=south.worker=-1;
                 for(auto& u:units) if(u.crossing==i || u.crossing==i+1) {
                     u.crossing=-1;
                     u.path.clear();
@@ -280,8 +288,8 @@ void Battle::updateCity() {
                 changed=true;
             }
         }
-        east.contested=west.contested;
-        east.progress=west.progress;
+        south.contested=north.contested;
+        south.progress=north.progress;
     }
     if(changed) {
         buildGraph();

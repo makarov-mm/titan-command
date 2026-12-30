@@ -17,6 +17,70 @@ Unit scout(int id,int owner,Vec3 p) {
     u.id=id; u.team=owner; u.role=Role::Flanker; u.pos=p; u.hp=u.maxHp=820; u.range=50;
     return u;
 }
+void launchBearings() {
+    Battle b;
+    b.settings=preset(4);
+    b.settings.alliance[3]=2;
+    const Vec3 origin{-160,0,10},receiver{160,0,10};
+    b.units={scout(1,0,origin),scout(2,1,origin+Vec3{0,0,65})};
+    Building station;
+    station.type=Structure::CounterBattery;
+    station.team=2;station.hp=station.maxHp=1550;station.progress=1;station.pos=receiver;
+    b.buildings={station};
+    const auto contacts=[&] {
+        b.effects.clear();
+        b.updateSight();
+        BattleFixture::spotterShot(b);
+        std::erase_if(b.effects,[](const Effect& e){return e.kind!=Fx::CounterPing;});
+        return b.effects.size();
+    };
+    check(contacts()==1 && !b.canSeeUnit(2,b.units[0]) && !b.explored(3,origin),
+          "bearing at maximum range never grants vision");
+    const auto& ping=b.effects.front();
+    check(b.allied(3,ping.team) && !b.allied(0,ping.team) && !b.allied(1,ping.team) &&
+          ping.from==origin && ping.shooter<0,"only detector allies get a location, no unit ID");
+    b.units[0].pos.x-=1;
+    for(int t=0;t<4*tickRate;t++) BattleFixture::effectsTick(b);
+    check(b.effects.size()==1 && b.effects.front().from==origin,"launch bearing cannot track retreat");
+    for(int t=0;t<tickRate+1;t++) BattleFixture::effectsTick(b);
+    check(b.effects.empty() && contacts()==0,"bearing expires after five seconds, out of range");
+    b.units[0].pos=origin;
+    b.buildings[0].disabled=true;
+    check(contacts()==0,"station manually disabled");
+    b.buildings[0].disabled=false;
+    b.demand[2]=30;
+    check(contacts()==0,"station brownout");
+    b.demand[2]=0;
+    b.buildings[0].progress=.8f;
+    check(contacts()==0,"incomplete station");
+    b.buildings.clear();
+    auto truck=scout(3,3,receiver);
+    truck.range=0;
+    truck.role=Role::Listener;
+    b.units.push_back(truck);
+    check(contacts()==0,"packed antenna");
+    check(!b.toggleSiege({truck.id}),"cannot deploy an allied bearing finder");
+    b.units.back().deploying=true;
+    for(int t=0;t<siegeTicks-1;t++) BattleFixture::siegeTick(b,b.units.back());
+    check(contacts()==0,"antenna still lifting");
+    BattleFixture::siegeTick(b,b.units.back());
+    check(contacts()==1 && !b.canSee(3,receiver-Vec3{170,0,0}),"Listener has no extended sight");
+    b.units.back().role=Role::Surveyor;
+    check(contacts()==1 && b.canSee(3,receiver-Vec3{170,0,0}),"Surveyor combines radar and launch bearings");
+    b.buildings={station};
+    check(contacts()==1,"overlapping allies share a single marker");
+    Building noise=station;
+    noise.team=0;noise.type=Structure::Jammer;
+    b.buildings.push_back(noise);
+    check(contacts()==0,"jammed receivers");
+    b.buildings.back().pos=origin;
+    check(contacts()==0,"jammed launch point");
+    b.buildings.back().team=2;
+    check(contacts()==1,"friendly jammer does not interfere");
+    b.settings.alliance[0]=2;
+    check(contacts()==0,"allied artillery is excluded");
+}
+
 void reconnaissance() {
     Battle b;
     b.settings=preset(4,2);
@@ -192,6 +256,7 @@ void resources() {
 }
 }
 int main() {
+    launchBearings();
     reconnaissance();
     sectorRadar();
     resources();

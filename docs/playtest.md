@@ -2,6 +2,13 @@
 
 This is a local Windows playtest candidate. The version number tracks the build. Work on later milestones can land before they are complete. No installer, server account or telemetry collector is required.
 
+## Five new skirmish maps
+
+* In Blossom Pass, compare a walker's route across a hillside with a wheeled column's route by road. In Giza Plateau, try breaking line of fire behind a pyramid.
+* Take the Hospital or Garage at Timberland and bring the wrong unit class first. Only the matching unit should receive treatment. At Icebreaker, send a damaged submarine to a held Dry Dock and watch how snow changes traction ashore.
+* In Pripyat, deploy a Listener or Surveyor with **R**. Watch the radar and battlefield when an enemy howitzer fires within 320 m. Check that the mark expires after five seconds even if the enemy moves. Repeat with an active enemy jammer.
+* Compare the opening force with a late-game column at the same camera height. Check one-cell streets, aim points, selection rings and overlapping vehicles at both ends of the screen.
+
 ## Changes since 0.13.1
 
 * Follow the guided first match on Knife Pass. Replay or skip a lesson and resume a checkpoint after restarting.
@@ -39,7 +46,7 @@ Run the [eight-army workload](stress.md) for four to eight hours. Separately run
 * Repeat the full build and the Metal presentation tests on actual macOS hardware. Match a Mac against Windows over a real network and test disconnection, recovery, migration and the pause owner leaving.
 * Review travel times, faction results and late-game combat on all maps after the AI changes. Keep results for each side and starting position. Record incomplete games as well as wins.
 * Test direct connections only on trusted networks. [Internet rooms](../relay/README.md) need a deployment before cross-network play. Test TLS, connection recovery, real-world latency, traffic limits and version upgrades on a staging service. Spectators remain outstanding.
-* Test the terrain brushes across all fourteen templates. Assess the 256-edit limit, the available house slots and editing of built-in terrain. Design custom mission objectives. Review all campaign chapters with human players, including the time budget, unclear objectives, naval access and late-game difficulty.
+* Test the terrain brushes across all nineteen templates. Assess the 256-edit limit, the available house slots and editing of built-in terrain. Design custom mission objectives. Review all campaign chapters with human players, including the time budget, unclear objectives, naval access and late-game difficulty.
 * Publish only after the owner has chosen the distribution channel, approved the build and arranged signing. Keep the release build hash, known issues and a rollback package. Verify the supported system requirements against real devices.
 
 ## Local issue report

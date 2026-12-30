@@ -14,7 +14,7 @@ from http import HTTPStatus
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-VERSION = b"21"
+VERSION = b"23"
 ALPHABET = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_WIRE = 1100 * 1024 + 2
 MAX_QUEUED = 4 * 1024 * 1024
@@ -183,7 +183,7 @@ class Peer:
                 self.send(b"ERR INVALID")
                 return
             public, arena, players, humans = map(int, args[2:])
-            if public > 1 or arena > 14 or not 2 <= humans <= players <= 8:
+            if public > 1 or arena > 19 or not 2 <= humans <= players <= 8:
                 self.send(b"ERR INVALID")
             elif len(self.relay.rooms) >= self.relay.max_rooms:
                 self.send(b"ERR FULL")

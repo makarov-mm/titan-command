@@ -12,7 +12,7 @@ cmake --build build/Release --target simulation_duels
 .\build\Release\simulation_duels.exe fern 2700 > fern.csv
 ```
 
-Choose `knife`, `fern`, `compact`, a full-size map code such as `pier`, or `all` for all fourteen maps. The final parameter is the time limit per game in simulated seconds. The default is 1,200 seconds, with a maximum of 7,200. Use `all 1` to check all 84 starting configurations quickly. [Measured results](verification.md#compact-map-duels)
+Choose `knife`, `fern`, `compact`, a full-size map code such as `pier`, or `all` for all nineteen maps. The final parameter is the time limit per game in simulated seconds. The default is 1,200 seconds, with a maximum of 7,200. Use `all 1` to check all 84 starting configurations quickly. [Measured results](verification.md#compact-map-duels)
 
 ## Build and short run
 

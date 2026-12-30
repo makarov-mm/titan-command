@@ -112,6 +112,30 @@ void chassis() {
     check(speedFactor(light,Surface::Road)>speedFactor(tracked,Surface::Road) &&
           speedFactor(light,Surface::Soil)<speedFactor(tracked,Surface::Soil) &&
           speedFactor(light,Surface::Mud)<.5f*speedFactor(tracked,Surface::Mud),"drive traction");
+    Unit legs=light,hover=light;
+    legs.design.drive=5;
+    hover.design.drive=3;
+    check(speedFactor(legs,Surface::Slope)>speedFactor(tracked,Surface::Slope) &&
+          speedFactor(legs,Surface::Rubble)>speedFactor(hover,Surface::Rubble) &&
+          speedFactor(legs,Surface::Shallows)>speedFactor(tracked,Surface::Shallows) &&
+          speedFactor(hover,Surface::Sand)>speedFactor(light,Surface::Sand) &&
+          speedFactor(light,Surface::Snow)<speedFactor(tracked,Surface::Snow) &&
+          speedFactor(light,Surface::Ice)<speedFactor(tracked,Surface::Ice) &&
+          speedFactor(legs,Surface::Ice)<speedFactor(hover,Surface::Ice) &&
+          speedFactor(legs,Surface::Water)==0 && speedFactor(hover,Surface::Water)>0,
+          "terrain-specific equipment advantages");
+    Battle ice;
+    ice.reset(Arena::Icebreaker);
+    bool shelf=false;
+    for(int z=-400;z<400 && !shelf;z+=10) {
+        const Vec3 point{50,0,float(z)};
+        ice.weather.snow=.45f;
+        if(!ice.passable(point) || ice.travelSurface(point)!=Surface::Ice) continue;
+        ice.weather.snow=.75f;
+        check(ice.travelSurface(point)==Surface::Snow,"fresh snow on the ice shelf");
+        shelf=true;
+    }
+    check(shelf,"ice shelf traction");
 }
 
 int addRefinery(Battle& b,int team) {

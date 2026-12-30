@@ -26,7 +26,7 @@ Allies share vision and appear on your minimap even without a Radar. They help d
 
 ### Victory conditions
 
-**All bases** is the default. Keep at least one of your own Base structures. Construction sites and powered-down buildings count. You can lose every Headquarters and keep fighting from a surviving outpost. Walls, bunkers, gun emplacements, garrisoned houses, captured buildings, drills and repair depots cannot keep you in the match. If an Engineer retakes a building you originally built, it counts again.
+**All bases** is the default. Keep at least one of your own Base structures. Construction sites and powered-down buildings count. You can lose every Headquarters and keep fighting from a surviving outpost. Walls, bunkers, gun emplacements, garrisoned houses, captured buildings, drills and service sites cannot keep you in the match. If an Engineer retakes a building you originally built, it counts again.
 
 **Losing construction access.** If your last completed HQ falls or changes hands, all building projects pause, including a second HQ under construction. You cannot buy a replacement HQ, place defenses or extend walls, even at a held drill. Your troops can still fight and your production buildings can still train units. In **All bases**, deploy an **HQ crawler** from a surviving Factory or use an Engineer to take a completed HQ. Work resumes on existing foundations without a second payment. An ally's HQ only serves its owner.
 
@@ -34,7 +34,7 @@ Allies share vision and appear on your minimap even without a Radar. They help d
 
 **Headquarters only** eliminates a commander who loses their last completed HQ. A captured HQ counts for its current owner under this rule. An unfinished HQ or a traveling crawler offers no protection.
 
-Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and repair depots become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
+Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and service sites become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
 
 ### Factions, light and neutral buildings
 
@@ -59,7 +59,7 @@ Difficulty changes how often a commander gives orders and how many military orde
 
 Choose **Easy** for a first game. This opponent runs one Harvester, leaves the drills to you and maintains up to six basic fighters. Rush waits four minutes before raiding, Balanced five, Economy six and Fortress seven. Each raid can send one tank and one infantry unit. Follow-up raids wait at least two minutes. Try building a Refinery, a Power plant and a Factory, then send four more Line tanks with your starting patrol.
 
-**Normal** is the default. From Normal upwards, a visible air raid within 120 m of home can draw up to two nearby missile units. An opponent without local missile cover can order a rocket vehicle or, for Standard and Union, a Rocketeer. A scouted anti-air emplacement can prompt an artillery purchase instead of a bomber. The following tactics describe Normal through Very Hard. Very Hard commanders also repair damaged buildings, react to nearby threats and use visible forward repair posts to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
+**Normal** is the default. From Normal upwards, a visible air raid within 120 m of home can draw up to two nearby missile units. An opponent without local missile cover can order a rocket vehicle or, for Standard and Union, a Rocketeer. A scouted anti-air emplacement can prompt an artillery purchase instead of a bomber. The following tactics describe Normal through Very Hard. Very Hard commanders also repair damaged buildings, react to nearby threats and use visible service sites to recover wounded vehicles. Tactics set opening priorities and the earliest time for a concerted attack. Patrols can make contact much sooner. Actual departure depends on the decision interval and available forces.
 
 | Tactics | First assault on Hard | What to expect |
 |---|---:|---|
@@ -122,7 +122,7 @@ Choose **Language** to switch the interface. Set **Master volume** for the entir
 
 ## Reading the battlefield
 
-The camera stays at one height. Its vertical span is 208 m at the focus plane, so wider windows show more terrain on either side. Pan with **WASD**, the arrow keys, the screen edges or a middle-button drag. Hold **Shift** to speed up keyboard and edge panning. Edge panning stops while dragging a selection or using a menu. Rotate a quarter turn with **Q** or **E**. **H** centers on a completed HQ, or another surviving base if all your HQs are gone. **F** centers on the selection.
+The camera stays at one height. The current framing enlarges objects near the center by 13% at the same resolution. Landing craft are a further 24% larger, submarines 22%, HQ crawlers 16%, Striders and Siege legs 14%, Bastions and Atlas launchers 12%, and other heavy custom ground hulls 7%. A one-cell street still fits the largest land chassis. Its vertical span is 184 m at the focus plane, so wider windows show more terrain on either side. Pan with **WASD**, the arrow keys, the screen edges or a middle-button drag. Hold **Shift** to speed up keyboard and edge panning. Edge panning stops while dragging a selection or using a menu. Rotate a quarter turn with **Q** or **E**. **H** centers on a completed HQ, or another surviving base if all your HQs are gone. **F** centers on the selection.
 
 Click or drag on the minimap to move the camera. Right-click a point there to send selected units. The five letters above the map jump to individual drills. The coastal drill is **E** on eastern shores and **A** on western shores. A Gunboat can cover its ring from offshore.
 
@@ -135,6 +135,24 @@ On **Industrial Wasteland**, the southern force can approach drill A without cro
 Press **F5** to hide or restore the interface. Hiding it cancels pending placement, building tools and attack targeting. **M** mutes or restores game sound. In a crowded battle, command clicks, captures and match results take priority over weapon sounds.
 
 In a duel, both players start on the coast. In 2v2, each team has one coastal base and one inland base. In 4v4, each team has two of each. The southern and northern teams face each other across the central drills. Changing team letters keeps the same starting positions for each slot.
+
+## Wildlife
+
+Keep an escort near Engineers and Medics when crossing bear country. Brown bears and polar bears charge human infantry within 27 m of a clear approach. Each bite deals 110 damage, once per second within 4.4 m. A lone Rifleman can die in four bites. An armed soldier under attack fires back. Right-click a charging bear to send help, or retreat behind a building. Bears stay within reach of their home range and ignore robots and vehicles.
+
+Hover over a visible animal to see its name and health. To fire deliberately, select armed units, press **T** and left-click the animal. A normal right-click near peaceful wildlife still gives a movement order. Shells and bombs can also hit animals. Killing one earns no experience or kill credit.
+
+| Animal | HP | Where to look |
+|---|---:|---|
+| Deer | 85 | Blossom Pass, Timberland, Pripyat, Autumn Frontier, Breadbasket, Wind Cape |
+| Brown bear | 260 | Blossom Pass, Timberland, Pripyat |
+| Polar bear | 295 | Icebreaker, Polar Station |
+| Gazelle | 65 | Giza Plateau, Sahara, Red Canyon, Knife Pass |
+| Wild boar | 135 | Blossom Pass, Pripyat, Jungle Ruins, Fern Basin, Autumn Frontier, Breadbasket, Flooded District, Industrial Wasteland, Concrete Jungle |
+| Tapir | 120 | Jungle Ruins, Fern Basin, Archipelago |
+| Orca | 360 | Icebreaker, Polar Station, Timberland, Wind Cape, Archipelago, Pier 07 |
+
+Deer, gazelles, boars and tapirs flee approaching ground forces. Orcas turn away from boats and hovercraft. Look for their dorsal fins, wakes and occasional bursts of mist. The animals start at different locations each match. Death leaves a temporary stain on land or a ripple at sea. Both disappear within nine seconds.
 
 ## Selecting and commanding units
 
@@ -171,7 +189,7 @@ With a powered Radar, the minimap tracks enemies your team can currently see. Wi
 | Wall or Wire wall | No sight of its own |
 | Other active buildings and defenses | 94 m or their base firing range plus 30 m, whichever is greater |
 | Captured drill | Its entire sector, including coastal waters |
-| Forward repair post | 76 m |
+| Forward service site | 76 m |
 | Construction site or manually disabled building | 42 m |
 
 Each [drill](../preview/Drill.png) has a rotating radar dish. Its sector contains every map cell closer to that drill than to any other. Capture it to reveal the sector immediately for your whole team, even without a Radar building. Holding a contested drill keeps the feed live. Losing it ends the feed, so leave a scout if you want to keep watching a key road. Enemy jammers can block the drill's signal.
@@ -211,7 +229,7 @@ Use **Base** for structures and **Defense** for fortifications. Hover over any p
 | Signal station | Laser tower, Kestrel, Scout legs and Target designator. |
 | Walker forge | Rampart, Siege legs and Heavy mortar. |
 | Reclamation yard | Wayfarer, Half-tracks and Recovery crane. |
-| Radar | Technology center, Marksman, Artillery, second land laser, howitzer, heavy ship deck and aircraft laser. Standard gains the Missile battery, Corvette and naval missiles. Union gains the Rotary battery, Gatling boat and naval Gatling guns. Caravan gains the Surveyor. |
+| Radar | Technology center, Marksman, Artillery, second land laser, howitzer, heavy ship deck and aircraft laser. Standard gains the Missile battery, Corvette and naval missiles. Union gains the Rotary battery, Gatling boat and naval Gatling guns. Caravan gains the Surveyor. Standard and Union gain the Listener. All three unlock the Counter-battery station. |
 | Radar and Technology center | Reactor, Jammer, Strider, Bomber, Bastion (Standard) and Atlas launcher (Union). Enables mobile jammers on land and at sea, heavy airframes and bomb racks on either airframe. |
 
 Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
@@ -263,7 +281,7 @@ Choose a tool above the **Base** and **Defense** tabs, hover over one of your co
 | **Sell** | Immediately removes the structure and returns half its construction price at full health, less if damaged. Orders move to surviving lines. Selling the last line refunds its pending orders. You cannot sell your last completed HQ or your last building that counts toward victory. |
 | **Power** | Switches a power consumer off or back on. Switching off frees its power demand and suspends its function. A Factory passes work to the remaining lines, a defense stops firing and a Refinery stops accepting deliveries. Repairs can still proceed. |
 
-You can also click a damaged vehicle with the wrench. It goes to a reachable powered Repair pad or an allied forward repair post. If no suitable site is available, an idle Engineer or Repair truck can come to the vehicle. Clicking a damaged infantry bot with the wrench dispatches an idle Engineer or Repair truck directly. Human infantry need a Medic. A Harvester sent for service waits for a new mining order afterward.
+Click a damaged unit with the wrench to seek appropriate help. Vehicles use a reachable powered Repair pad or allied Garage. Infantry bots can visit the Garage, human infantry can visit a Hospital and ships can use a Dry Dock. An available Medic, Engineer or Repair truck can assist a compatible casualty in the field. A Harvester sent for service waits for a new mining order afterward.
 
 For example, if you lose a Power plant, turn off an idle Factory to free 30 power. Switch it back on after replacing the plant.
 
@@ -298,6 +316,7 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 | Cannon | 230 | −15 | 9 s | 1,750 | 63 m | Hits ground targets for 180 every 1.33 s. Pair with your faction's air defense. |
 | Missile battery | 310 | −20 | 11 s | 1,500 | 92 m | Standard, requires Radar. A guided missile follows its target and deals 390 damage to aircraft or 210 to surface targets. Fires every 2.17 s. |
 | Laser tower | 395 | −35 | 13 s | 1,700 | 84 m | Standard, requires a Signal station. Each beam hits for 100 damage every 0.7 s. |
+| Counter-battery station | 275 | −20 | 10 s | 1,550 | 320 m | All factions. Requires Radar. Passive detection only, occupies one cell. |
 | Rotary battery | 340 | −20 | 11 s | 2,100 | 82 m | Union, requires Radar. Twin six-barrel guns fire every 0.1 s with 95% accuracy. A hit deals 22 to aircraft or 13 to surface targets. |
 | Flak battery | 145 | −10 | 7 s | 1,150 | 86 m | Caravan. Fires every 2 s with 70% accuracy. A hit deals 210 to aircraft or 130 to surface targets. |
 | Bunker | 260 | 0 | 10 s | 4,200 | Crew | Standard. Concrete emplacement for five infantry. |
@@ -376,6 +395,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
 | Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Standard tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
 | Atlas launcher | Factory | 520 | 26 s | 3,300 | 10 m/s | 45–185 m | Union. Requires Radar and Technology center. Fires a vertical missile from deployed supports. |
+| Listener | Factory | 160 | 8 s | 930 | 17 m/s | — | Standard and Union. Requires Radar. Deploy to locate artillery launches within 320 m. |
 | Surveyor | Factory | 175 | 9 s | 1,050 | 17 m/s | — | Caravan. Requires Radar. Deploy for 265 m of shared vision and fire control for your Striders. Unarmed. |
 | Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A deployed Caravan Surveyor extends its owner’s Strider howitzers to 140 m with up to 324 damage every 4 s. Extra dishes do not stack. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
 | Harvester | Factory | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
@@ -439,7 +459,7 @@ A powered pad can dispatch an aircraft when a ground or hover vehicle falls to *
 
 Avoid anti-air batteries, Laser towers, naval escorts, rockets and armed aircraft. Losing an aircraft destroys its load. A powered pad can restore one missing Carrier every **30 seconds**, up to the number of completed pads. With two pads and four Carriers, losing two aircraft leaves two and triggers no free replacements. Losing a third restores one after the delay. Buy extra Carriers from **Air** after building a Helipad. Losing the last pad during a flight causes the aircraft to attempt an emergency drop on passable terrain.
 
-Select one or several damaged vehicles and **right-click your completed Repair pad**. Vehicles approach the apron, enter one at a time, heal and leave the bay. A repaired vehicle parks nearby. Click another destination or press **B** to leave the queue. Hover vehicles approach as ground traffic. Ships need water near the pad and aircraft stay alongside it. Loss of power suspends service. Capturable district depots still provide local field repair.
+Select one or several damaged vehicles and **right-click your completed Repair pad**. Vehicles approach the apron, enter one at a time, heal and leave the bay. A repaired vehicle parks nearby. Click another destination or press **B** to leave the queue. Hover vehicles approach as ground traffic. Ships need water near the pad and aircraft stay alongside it. Loss of power suspends service. Allied Garages provide local vehicle repairs.
 
 ## Troop transports
 
@@ -454,6 +474,12 @@ A submerged Submarine can see an enemy submarine within its 120 m sonar range. A
 ## Bastion siege mode
 
 As Standard, select one or more Bastions and press **R** or click **Siege mode**. Deploying the supports takes 2.5 seconds. The mobile cannon deals 162 damage every 1.3 seconds. The stationary howitzer fires a 490-damage shell every 3 seconds. Deployed Bastions cannot fire inside 34 m. A working Radar adds 8 m to the outer reach in either mode. Neither mode attacks aircraft. Press **R** again to pack up or send a move order. Packing takes 2.5 seconds and the tank cannot fire while changing modes.
+
+## Counter-battery detection
+
+Every faction can place a **Counter-battery station** from Defense after building a Radar. Keep it powered. Standard and Foundry Union can also order a **Listener** at the Factory. Press **R** to raise its antenna. Caravan uses its existing Surveyor for the same job. The Listener has no weapon or long-range scouting dish.
+
+A detector listens for heavy launches within 320 m. Howitzers, mortars, the Atlas launcher and the deployed Bastion leave a marker at the firing position for five seconds. Grenades and aircraft bombs do not trigger it. A marker records one shot. It does not expose the unit under fog, follow a retreating launcher or order return fire. Move after firing or jam the detector or launch site.
 
 ## Atlas launcher and Surveyor
 
@@ -481,17 +507,23 @@ Select the shelter and press **U** or use **Evacuate**. A right-click on open gr
 
 The **Bunker truck** leaves the Factory as a vehicle. Move it to a clear 1 × 1 land cell. Select just the truck, point at it and click again with either mouse button when the bunker cursor appears. Red indicates a blocked site. You can also press **J**. It keeps its remaining health percentage and permanently deploys a Field bunker. The Bunker, Steel bunker and Sandbag bunker on **Defense** also take one cell. Each of the four variants holds five troops and relies on its occupants for firepower. See [city combat](city.md#hold-a-building).
 
-### Forward repair posts
+### Forward service sites
 
-Two civilian sites on each map have working service bays. Select ground units or hovercraft and right-click a visible post. Hold the area within **30 m** of its center for five uncontested seconds. You can recapture an enemy post the same way. An ally cannot take it away from you.
+Hold a neutral site for five uncontested seconds. A **Garage** services ground vehicles, hovercraft and infantry bots. A **Hospital** treats human infantry. Look for a **Dry Dock** on selected coasts to repair ships and submarines. Ground units and hovercraft can capture all three. Ships can also claim a dock.
 
-A post has **1,400 HP** and provides allied sight within **76 m**. It restores **70 HP per second** to one stationary allied ground vehicle or hovercraft within **36 m**. The vehicle with the lowest remaining health percentage receives priority. Service is free and stops during a contest or hostile takeover. A post cannot change weapons. Capturing or losing one triggers an audible signal and a message for the alliance.
+All 19 maps have a Garage and a Hospital. The five newest sectors all have a dock. Red Canyon, Polar Station, Wind Cape, Autumn Frontier, Knife Pass and Fern Basin have no shared dock.
 
-Press **T** and click, or use **Shift + right-click** with armed units, to destroy a neutral or hostile post. A destroyed post stays out of service for the rest of the match. If you have units nearby, defending the apron often pays off more than demolishing it.
+| Service | Capture radius | Service radius |
+|---|---:|---:|
+| Garage | 30 m | 36 m |
+| Hospital | 30 m | 36 m |
+| Dry Dock | 42 m | 48 m |
+
+Stop within range. Each site restores 70 HP per second to one stationary allied unit, starting with the lowest percentage of health. Service is free and stops during a contest. A captured site grants 76 m of shared sight. None can refit equipment. Each has 1,400 HP. Press **T** and click a neutral or hostile site to destroy it permanently.
 
 ### Opening a crossing
 
-Select an Engineer and right-click a broken viaduct approach. The Engineer walks into reach and takes **eight uninterrupted seconds** to restore the route. An enemy ground unit near either approach or a hit on the Engineer interrupts work. Guard both ends until the crossing opens. The Engineer survives a successful job. The restored approaches share 720 HP. Destroy the span to close the route until the next repair.
+Select an Engineer and right-click either end of a broken road bridge. The Engineer can work from the near bank. Allow **eight uninterrupted seconds** to open the direct route across the drainage cut. An enemy ground unit near either approach or a hit on the Engineer interrupts work. Guard both ends until the crossing opens. The Engineer survives a successful job. The restored approaches share 720 HP. Destroy the span to close the route until the next repair.
 
 Use **T** and click a neutral or enemy building to order demolition. A collapsing garrison scatters its occupants and costs each 15% of current health. Shells and bombs can damage buildings near an impact. Buildings show two damage stages before collapse. The wreckage becomes traversable after the final collapse.
 
@@ -511,14 +543,23 @@ The price is 20 credits for labor plus the cost of each changed mount. A rotary 
 
 The speed column gives each chassis rating. Multiply it by the surface factor under the vehicle. Select a single vehicle and hover over its portrait to read the current percentage. A faster road route can be worth a detour around mud.
 
-| Chassis | Asphalt | Soil | Mud | Water |
+| Surface | Wheels | Tracks | Legs | Hover |
 |---|---:|---:|---:|---:|
-| Wheels | 125% | 88% | 38% | Blocked |
-| Tracks | 100% | 114% | 105% | Blocked |
-| Legs | 100% | 100% | 100% | Blocked |
-| Hover | 98% | 95% | 89% | 108% |
+| Asphalt | 125% | 100% | 100% | 98% |
+| Soil | 88% | 114% | 100% | 95% |
+| Mud | 38% | 105% | 100% | 104% |
+| Sand | 70% | 97% | 96% | 106% |
+| Settled snow | 53% | 82% | 95% | 102% |
+| Exposed ice | 42% | 76% | 93% | 108% |
+| Rubble | 45% | 79% | 104% | 67% |
+| Slope | 52% | 74% | 98% | 64% |
+| Loose rock | 38% | 71% | 100% | 77% |
+| Shallows | Blocked | 45% | 78% | 108% |
+| Open water | Blocked | Blocked | Blocked | 108% |
 
-Infantry walk at 88% in mud and at full pace on roads and dry soil. Ships and aircraft keep their rated speeds.
+The wading limit is the horizontal distance from shore. Tracks and Half-tracks can enter the first 5 m, legs including Scout and Siege legs the first 10 m. Pier 07, Industrial Wasteland, Flooded District and Concrete Jungle have hard quays. Use hovercraft there. Only walkers can take the steepest surveyed hillside shortcuts. Solid cliffs block all ground chassis. A mixed order to a shoal leaves vehicles that cannot enter on their current orders.
+
+On Icebreaker, exposed ice replaces ordinary ground off road when snow cover drops below 60%. Infantry walk at 88% in mud, on ice or in settled snow and at full pace on other accessible ground. Ships and aircraft keep their rated speeds. Sand applies off road on Sahara and Giza Plateau. Rubble slows traffic after demolition. Paved roads retain their grip.
 
 Wheels leave tire marks, tracked vehicles leave wide tread impressions and walkers and infantry leave individual footprints. The marks are deepest in mud and fade faster on roads. They are visible only on ground currently in sight.
 
@@ -526,7 +567,7 @@ Damaged apartment blocks, broken viaduct approaches, rock outcrops and shipping 
 
 ## Coastal operations
 
-The twelve full-size sectors have a navigable coast connecting the coastal bases. The compact sectors cover only part of the parent shoreline. An inland player can reach the shore by capturing the coastal drill or extending their construction radius. The shoreline is on the **east** of Pier 07, Polar Station, Jungle Ruins, Autumn Frontier, Flooded District and Archipelago. It is on the **west** of Red Canyon, Wind Cape, Sahara, Industrial Wasteland, Concrete Jungle and Breadbasket. Watch for inlets extending inland on both sides of the map center. The minimap rotates with the camera. The white outline marks the camera footprint and clicks outside the diamond have no effect. Blue water, pale shallows and triangular vessel markers help you plot an approach.
+The seventeen full-size sectors have a navigable coast connecting the coastal bases. The compact sectors cover only part of the parent shoreline. An inland player can reach the shore by capturing the coastal drill or extending their construction radius. The shoreline is on the **east** of Pier 07, Polar Station, Jungle Ruins, Autumn Frontier, Flooded District, Archipelago, Blossom Pass, Icebreaker and Pripyat. It is on the **west** of Red Canyon, Wind Cape, Sahara, Industrial Wasteland, Concrete Jungle, Breadbasket, Giza Plateau and Timberland. Watch for inlets extending inland on both sides of the map center. The minimap rotates with the camera. The white outline marks the camera footprint and clicks outside the diamond have no effect. Blue water, pale shallows and triangular vessel markers help you plot an approach.
 
 **Build a port.** Choose **Base → Shipyard**. Green icons suggest valid sites near your completed structures. The camera brings a site into view if needed. The yard faces the water automatically. Its center must be within 5.1 m of the bank. Both ends of the landward platform must be dry and both ends of the slip must reach water. A site still needs the ordinary 54 m build radius, room for its 20 × 20 m footprint and a clear launch point 17 m in front of its center. The shipyard and the arrow turn together as you move the preview.
 

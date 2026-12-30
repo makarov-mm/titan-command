@@ -29,20 +29,20 @@ struct SurfaceVertex {
     float3 face:TEXCOORD5;
     float3 clipXYW:TEXCOORD6;
 };
-float4 shadowVS(float3 p:POSITION):SV_Position {
-    float4 q=mul(scene.light,mul(model,float4(p,1)));
+float4 shadowVS(float3 p:POSITION,float4 n:NORMAL):SV_Position {
+    float4 q=mul(scene.light,windPose(mul(model,float4(p,1)),n.w));
     q.y=-q.y;
     return q;
 }
 SurfaceVertex sceneVS(float3 p:POSITION,float4 n:NORMAL,float2 uv:TEXCOORD,float4 color:COLOR) {
     SurfaceVertex v;
-    float4 w=mul(model,float4(p,1));
+    float4 w=windPose(mul(model,float4(p,1)),n.w);
     float3x3 columns=transpose((float3x3)model);
     v.world=w.xyz;
     v.position=mul(scene.view,w);
     v.clipXYW=v.position.xyw;
     v.position.y*=-1;
-    v.n=float4(surfaceNormal(columns[0],columns[1],columns[2],n.xyz),n.w);
+    v.n=float4(surfaceNormal(columns[0],columns[1],columns[2],n.xyz),ambientWeight(n.w));
     v.tint=livery(color,properties);
     v.params=properties;
     v.local=p;

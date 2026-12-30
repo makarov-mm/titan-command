@@ -17,6 +17,7 @@ struct Coast {
     std::array<Vec2,10> bank;
     std::array<Vec3,10> islands; // Center X, radius, center Z in coastal coordinates.
     std::array<Inlet,5> inlets{};
+    bool floes{};
 };
 // Banks and islands are charted in five-metre units. Inlets use world
 // metres so their ends line up with streets and harbor buildings.
@@ -65,8 +66,28 @@ inline constexpr auto coasts=[] {
           {32,7},{52,28},{55,45},{40,77},{40,120}}},
         {{{78,13,8},{81,18,-41},{76,16,-92},{90,14,-85},{101,9,-11},
           {100,13,34},{80,15,54},{69,10,59},{79,18,95},{95,11,99}}},
-        {{{20,35,245,39,39},{75,-322,170,41,41},{70,335,188,32,32}}}}
+        {{{20,35,245,39,39},{75,-322,170,41,41},{70,335,188,32,32}}}},
+    // Blossom Pass. The temple lake wraps around a rocky island.
+    {1, {{{55,-120},{55,-72},{73,-42},{64,-23},{40,-9},
+          {36,6},{52,19},{77,40},{62,76},{62,120}}}, {{{72,14,0},{94,8,47},{91,7,-54}}}},
+    // Giza Plateau. A channel separates the riverbank from two long sandbars.
+    {-1, {{{62,-120},{62,-80},{69,-57},{64,-35},{57,-17},
+          {60,4},{69,24},{72,50},{57,76},{57,120}}}, {{{87,10,8},{94,8,-33},{79,7,-64},{99,9,47}}}},
+    // Timberland. The western log boom floats in a deep sawmill inlet.
+    {-1, {{{50,-120},{50,-80},{76,-43},{70,-24},{54,-13},
+           {49,8},{77,29},{74,49},{64,73},{64,120}}}, {{{87,12,16},{96,9,-38}}},
+        {{{170,-28,152,23,20}}}},
+    // Icebreaker. A sheltered sound winds through grounded glacier fragments.
+    {1, {{{54,-120},{54,-73},{69,-48},{47,-29},{43,-17},
+          {31,2},{53,19},{64,40},{48,74},{48,120}}},
+        {{{79,11,-4},{90,11,-83},{72,7,-61},{99,8,-28},{65,8,18},
+          {97,10,33},{81,9,59},{96,13,91},{65,6,103}}}},
+    // Pripyat. A disused cooling canal ends below the apartment blocks.
+    {1, {{{66,-120},{66,-75},{74,-58},{74,-28},{52,-27},
+          {52,20},{78,21},{78,55},{61,71},{61,120}}}, {{{85,10,-3},{99,6,57}}},
+        {{{142,36,140,21,5}}}}
     }};
+    result[std::size_t(Arena::Icebreaker)].floes=true;
     for(auto& c:result) {
         for(auto& p:c.bank) p=p*(kLimit/120.f);
         for(auto& p:c.islands) p=p*(kLimit/120.f);
@@ -97,9 +118,23 @@ inline float shoreDistance(const Coast& coast,float x,float z) {
         const float edge=std::min(0.f,std::max(u,v))+length(Vec2{std::max(0.f,u),std::max(0.f,v)});
         distance=std::max(distance,cut.radius-edge);
     }
+    unsigned index=0;
     for(Vec3 island:coast.islands) {
         if(!island.y) break;
-        distance=std::min(distance,length(p-Vec2{island.x,island.z})-island.y);
+        const auto d=p-Vec2{island.x,island.z};
+        float edge=length(d)-island.y;
+        // Fractured ice is clipped from the charted circle. Each fracture
+        // is a unit half-plane so the distance bound in clearsShore holds.
+        // Keep the channel at least as wide as the original survey.
+        if(coast.floes && edge<distance) {
+            constexpr Vec2 axes[]={{1,0},{.8f,.6f},{.28f,.96f},{-.6f,.8f},{-1,0},
+                                   {-.8f,-.6f},{-.28f,-.96f},{.6f,-.8f}};
+            constexpr float extent[]={.87f,.62f,.93f,.74f,.99f,.77f,.68f,.84f,.94f,.7f,.91f};
+            unsigned face=index*5;
+            for(auto axis:axes) edge=std::max(edge,dot(d,axis)-island.y*extent[face++%std::size(extent)]);
+        }
+        ++index;
+        distance=std::min(distance,edge);
     }
     return distance;
 }

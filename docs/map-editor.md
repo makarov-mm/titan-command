@@ -4,7 +4,7 @@
 
 Open **Skirmish** with **F2**. Select a map and the match size. The large preview shows the terrain, ridges, city blocks, crossings, ore and drills of the selected file. A numbered circle represents a commander and a plus marks an empty pad. Click two circles to place a commander on a free pad or exchange two occupied starts. Click the same circle again or press **Esc** to cancel. A color change leaves the deployment alone.
 
-Use the double arrows below the preview or **Ctrl+Left / Right** to turn the page. The second page of the standard catalog holds Industrial Wasteland, Autumn Frontier, Flooded District, Concrete Jungle, Breadbasket and Archipelago. The forecast button controls [weather](weather.md) independently of the daylight switch. These choices set up a match without changing the map file. Click **Map editor** or press **E**. The map uses a top-down view with north at the top and the coordinate origin at the center. The gameplay camera keeps its regular perspective.
+Use the double arrows below the preview or **Ctrl+Left / Right** to turn the page. The last five full-size landscapes are Blossom Pass, Giza Plateau, Timberland, Icebreaker and Pripyat. The forecast button controls [weather](weather.md) independently of the daylight switch. These choices set up a match without changing the map file. Click **Map editor** or press **E**. The map uses a top-down view with north at the top and the coordinate origin at the center. The gameplay camera keeps its regular perspective.
 
 ![Tools and sector preview](../preview/Editor.png)
 
@@ -20,7 +20,7 @@ Use the double arrows below the preview or **Ctrl+Left / Right** to turn the pag
 | 2 | Drills | Move the five lettered income objectives. The game recalculates sensor sectors from the new positions. |
 | 3 | Minerals | Move one of the deposit centers for the chosen layer. The simulation grows each patch into available ground cells at deployment. |
 | 4 | Rich minerals | Click a deposit to switch between ordinary ore and high-value ore. Purple rings mark rich fields. |
-| 5 | City blocks | Switch a residential building between an intact structure and rubble. Click either end of a bridge to change the whole crossing. Green crosses identify fixed repair depots. |
+| 5 | City blocks | Switch a residential building between an intact structure and rubble. Click either end of a bridge to change the whole crossing. A continuous line joins the two banks of an open span. Service markers identify fixed facilities. |
 | 6 or Tab | Field editor | Switch to the actual battlefield and place forces for the selected layout. |
 | F8 | Check routes | Test ground access from the first commander to every other active start. |
 | F5 | Test map | Play the current draft immediately, without saving a file. |
@@ -40,7 +40,7 @@ Both the overview and field view have **Check routes** and **Test map** buttons.
 The editor renders a separate, frozen deployment with full sight. The current battle stays untouched. **WASD** or the arrow keys pan, **Shift** speeds up panning, **Q / E** rotate the view and a click on the minimap moves the camera. The line around a compact sector marks its playable edge.
 
 1. Click a colored commander number to choose an owner and center on that starting pad. Keys **1–8** change the owner without moving the camera. All pads on the map are editable, including vacant ones. Compact maps offer two or four pads.
-2. Select **Buildings** or **Units**. The palette contains 18 building slots and 26 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Aircraft can share a tile with a ground unit or structure. Keep the Refinery unloading bay clear of headquarters and drills. Keep clear of the starting force and reserve room for production exits.
+2. Select **Buildings** or **Units**. The palette contains 19 building slots and 27 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Aircraft can share a tile with a ground unit or structure. Keep the Refinery unloading bay clear of headquarters and drills. Keep clear of the starting force and reserve room for production exits.
 3. In **Buildings** or **Units**, right-click a placed object or drag with **Erase**. This only removes additions. The standard opening force stays in place. **Markers** in the sidebar switches to the five layout tools above. Right-click cancels a marker move or stops an active brush stroke without erasing its last object.
 4. **Ctrl+Z** undoes a stroke and **Ctrl+Y** restores it. Both views share the same 64-edit history. **Tab** or **Overview** returns to the layout. Use **Ctrl+S** or the save button to return to setup with your map selected. A failed save keeps the field open with your changes and undo history intact.
 
@@ -81,7 +81,7 @@ Send the saved `.tcmap` file. Put received maps in the profile's `maps` director
 | Windows | `%LOCALAPPDATA%\TitanCommand\maps` |
 | macOS | `~/Library/Application Support/TitanCommand/maps` |
 
-The game includes fourteen [standard maps](../assets/maps). These appear first in their usual order, followed by extra installed files and then profile files in filename order. Missing and malformed files have no card. If neither folder has a readable map, the game falls back to the fourteen compiled layouts. A modified standard map is a local variant. In [Internet rooms](operations.md#internet-rooms), the host can use any valid layout and the guests play a temporary copy. Direct TCP and LAN hosting require an unchanged standard map. The editor treats installed files as read-only. Display names do not form part of a path. Saves use a temporary sibling file and rename it after the write succeeds.
+The game includes nineteen [standard maps](../assets/maps). These appear first in their usual order, followed by extra installed files and then profile files in filename order. Missing and malformed files have no card. If neither folder has a readable map, the game falls back to the nineteen compiled layouts. A modified standard map is a local variant. In [Internet rooms](operations.md#internet-rooms), the host can use any valid layout and the guests play a temporary copy. Direct TCP and LAN hosting require an unchanged standard map. The editor treats installed files as read-only. Display names do not form part of a path. Saves use a temporary sibling file and rename it after the write succeeds.
 
 ## Format
 
@@ -91,13 +91,13 @@ Use UTF-8 plain text without a byte order mark. The maximum file size is 16 KiB.
 
 | Order | Count | Record |
 |---|---|---|
-| 1 | 1 | `TCMAP 1 pier` selects the version and landscape. Available codes are `pier`, `canyon`, `polar`, `jungle`, `wind`, `desert`, `industrial`, `autumn`, `flooded`, `concrete`, `breadbasket` and `archipelago`. |
+| 1 | 1 | `TCMAP 1 pier` selects the version and landscape. Available codes are `pier`, `canyon`, `polar`, `jungle`, `wind`, `desert`, `industrial`, `autumn`, `flooded`, `concrete`, `breadbasket`, `archipelago`, `blossom`, `giza`, `timberland`, `icebreaker` and `pripyat`. |
 | 2 | 1 | `name Pier 07 II` gives the display name to the end of the line. The UI localizes the stock names separately. |
 | 3 | 8 | `start X Z` gives the eight pad positions in deployment order. Duels default to pads 1 and 5. |
 | 4 | 5 | `drill X Z` places objectives A through E. |
 | 5 | 24 | `duel X Z R` defines two-player ore centers. R is 1 for rich ore or 0 for ordinary ore. |
 | 6 | 24 | `squad X Z R` defines ore centers for 3 to 8 players and duels using other pads. |
-| 7 | 0 or more | `alter N` references a zero-based residential lot or the western half of a bridge in this landscape. Each ID can appear once. |
+| 7 | 0 or more | `alter N` references a zero-based residential lot or the northern half of a bridge in this landscape. Each ID can appear once. |
 | 8 | 1 | `end` terminates the file. Only whitespace may follow. |
 
 X and Z are in metres, within ±600. Z increases southward.
@@ -130,7 +130,7 @@ A map with painted terrain uses `TCMAP 4`, the version 3 layout and up to 256 or
 | 4 | Place a solid 12 m wide outcrop. Ground vehicles and hovercraft must go around it. |
 | 5 | Place a 20 × 16 m apartment building. Infantry can occupy it and other units can destroy it. |
 
-An apartment building borrows an ordinary scenery ID from the end of the template's fixed lot table. The original prop keeps its mesh and collision box. Depots, bridges and other apartment buildings keep their IDs. Brush strokes cannot cover starting formations, drills or ore centers. A channel can reach the map boundary. Removing a brush deletes its record. Removal is blocked if it would strand a placed ship. The 16 KiB file limit still applies.
+An apartment building borrows an ordinary scenery ID from the end of the template's fixed lot table. The original prop keeps its mesh and collision box. The two sides of each 102 m drainage cut are reserved even when the center deck starts open. Service sites, bridges and other apartment buildings keep their IDs. Brush strokes cannot cover starting formations, drills or ore centers. A channel can reach the map boundary. Removing a brush deletes its record. Removal is blocked if it would strand a placed ship. The 16 KiB file limit still applies.
 
 ### Compatibility
 
