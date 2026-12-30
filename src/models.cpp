@@ -940,7 +940,7 @@ void emit(Frame& frame, MeshRange range, Mat4 model, Vec4 params, bool shadow=tr
     if (range.indexCount) frame.draws.push_back({range,model,params,shadow});
 }
 
-Mat4 groundFrame(Vec3 p, float yaw, Arena arena) {
+Mat4 groundFrame(Vec3 p, float yaw, titan::Ground arena) {
     const auto normal=groundNormal(arena,p);
     const auto x=normalize(cross(normal,transformVector(ry(-yaw),back)));
     return Mat4::fromBasis(x,normal,cross(x,normal),p);
@@ -954,6 +954,16 @@ Mat4 groundFrame(Vec3 p, float yaw, Arena arena) {
 void axleSet(Frame& frame, MeshRange tireMesh, const Mat4& basis, float phase, Vec4 tint) {
     for (float x:sides) for(float z:{-2.74f,0.f,2.74f})
         emit(frame,tireMesh,basis*T({x*3.23f,1.25f,z})*rx(-phase),tint);
+}
+
+// The construction lift must start below the highest roof attachment.
+float siteRise(Structure type) {
+    switch(type) {
+        case Structure::HQ:return 20.5f;
+        case Structure::Factory:return 17.f;
+        case Structure::Refinery:return 15.4f;
+        default:return 1.95f*spec(type).half.y;
+    }
 }
 
 Mat4 siteTransform(Vec3 p, Structure type,float yaw) {
@@ -1107,11 +1117,11 @@ void Models::build(WorldData& world) {
     }
     measure(outpost.rotaryDrum);
     buildFittings(world);
-    for(auto part:{foundry.tracks,convoy.tracks,fieldKit}) measure(part);
+    for(auto part:{standard.tracks,foundry.tracks,convoy.tracks,fieldKit}) measure(part);
 }
 
 void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
-                      Arena arena, float time, bool fine, Doctrine doctrine) const {
+                      titan::Ground arena, float time, bool fine, Doctrine doctrine) const {
     const auto& f=fleet[variant(u.team)];
     const bool drone=u.role==Role::Helicopter || u.role==Role::Bomber || u.role==Role::Rotorcraft;
     const bool ship=u.role==Role::Gunboat || escort(u.role);
@@ -1128,7 +1138,7 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     const float gait=smoothstep(.04f,2.f,length(u.velocity));
     const bool transport=u.role==Role::Harvester;
     const bool burner=u.role==Role::FlameTank;
-    const auto* fittings=doctrine==Doctrine::Union?&foundry:doctrine==Doctrine::Caravan?&convoy:nullptr;
+    const auto& fittings=fittingsFor(doctrine);
     if(u.role==Role::AtlasLauncher || u.role==Role::Surveyor) {
         if(u.role==Role::Surveyor) {
             const auto body=groundFrame(u.pos,u.baseYaw,arena);
@@ -1139,13 +1149,13 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
     } else if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
         const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
         drawFieldTank(frame,u,craft,arena,clock,tint);
-        if(fittings && u.role!=Role::Crawler)
-            emit(frame,fittings->tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
+        if(u.role!=Role::Crawler)
+            emit(frame,fittings.tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
     } else if(u.role>=Role::Carrier && u.role<=Role::Bastion) {
         const auto& craft=f.expedition[int(u.role)-int(Role::Carrier)];
         drawExpedition(frame,u,craft,f.stabilizer,tint,arena,clock,gait,time);
-        if(fittings && u.role==Role::APC)
-            emit(frame,fittings->tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
+        if(u.role==Role::APC)
+            emit(frame,fittings.tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
     } else if (isVehicle(u.role) || transport || burner) {
         const auto d=burner?Design{1}:u.design;
         const auto kit=u.role==Role::Custom || transport || burner ? spec(d).kit:u.kit;
@@ -1179,8 +1189,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             emit(frame,part,transform,{1,u.hurt,float(u.team),finish});
         }
         const auto& basis=pose.parts[mech::Crawler];
-        if(fittings && d.drive==1)
-            emit(frame,fittings->tracks,basis*T(up*.46f)*Mat4::scale({.96f,1,.91f}),tint);
+        if(d.drive==1)
+            emit(frame,fittings.tracks,basis*T(up*.46f)*Mat4::scale({.96f,1,.91f}),tint);
         if(d.drive==4 || d.drive==5) {
             const auto& rig=d.drive==4?specialist.kestrel:specialist.rampart;
             specialistArt::walk(frame,u,arena,pose,rig,specialist.anchor,tint);
@@ -1346,7 +1356,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
     setColors(frame,battle);
     const float time=battle.time;
     const Frustum frustum=Frustum::fromMatrix(camera.matrix());
-    const auto& plots=coverFor(battle.arena);
+    const auto& plots=coverFor(battle.ground());
     // Spin broken concrete and protruding steel along short ballistic paths.
     for(const auto& e:battle.effects) if(e.kind==Fx::Explosion && e.phase>0 &&
        battle.canSee(0,e.from) && frustum.intersects(e.to,56.f)) {
@@ -1360,7 +1370,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
             const float age=std::max(0.f,e.age-rng.range(0,.15f));
             const float flight=std::min(age,(lift+std::sqrt(lift*lift+70*std::max(0.f,start.y-e.from.y)))/35);
             auto p=start+dir*(speed*flight)+up*((lift-17.5f*flight)*flight);
-            p.y=std::max(p.y,groundHeight(battle.arena,p)+.3f*size);
+            p.y=std::max(p.y,groundHeight(battle.ground(),p)+.3f*size);
             p.y-=smoothstep(.76f,1.f,e.age/e.duration)*3;
             emit(frame,concreteShard,T(p)*ry(angle+flight*speed)*rz(i+flight*3)*rx(flight*6)*
                  Mat4::scale({size,size,size}),{});
@@ -1410,27 +1420,22 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         const Vec4 tint{3,0,float(team),dark?-1.f:1.f};
         const Mat4 origin=siteTransform(p,building.type,building.yaw);
         // As each floor clears the site, the lattice gantry rises with it.
-        const Mat4 base=origin*T(-up*((1-building.progress)*1.95f*h.y));
+        const float rise=siteRise(building.type);
+        const Mat4 base=origin*T(-up*((1-building.progress)*rise));
         if (!complete) {
-            const float level=std::max(.22f,building.progress);
-            emit(frame,fleet[variant(team)].scaffold,origin*Mat4::scale({h.x,2*h.y*level,h.z}),tint);
+            const float top=rise*std::max(.22f,building.progress);
+            emit(frame,fleet[variant(team)].scaffold,origin*Mat4::scale({h.x,top,h.z}),tint);
+            if(footprint(building.type)==3) {
+                // Use work progress instead of wall time. Loss of a prerequisite
+                // stops the gantry in the same position as the unfinished roof.
+                const float traverse=.87f*h.z*std::sin(building.progress*8*pi);
+                emit(frame,beam,origin*T({0,top+.48f,traverse})*Mat4::scale({h.x,1,1}),tint);
+            }
         }
         emit(frame,model.body,base,tint);
         const auto doctrine=battle.settings.doctrine[team];
-        if(doctrine!=Doctrine::Standard) {
-            // Sink the taller attachments into the pad until their supports
-            // have risen. Keep the existing press and all other pivots intact.
-            const Mat4 deck=base*T(-up*(7.f*(1.f-building.progress)));
-            const auto& fittings=doctrine==Doctrine::Union?foundry:convoy;
-            emit(frame,fittings.sites[int(building.type)],deck,tint);
-            if(doctrine==Doctrine::Union && building.type==Structure::Factory) {
-                const bool generating=complete && building.disabled;
-                const Vec4 live{3,0,float(team),1};
-                const auto rotation=generating?ry(3.1f*time):Mat4{};
-                emit(frame,flywheel,deck*T(wheelHub)*rotation,live);
-                if(generating) emit(frame,generator,deck,live);
-            }
-        }
+        const Mat4 deck=complete?base:base*T(-up*(3.f*(1.f-building.progress)));
+        dressSite(frame,building.type,doctrine,deck,tint,true,complete && building.disabled,time);
         if (!model.moving.indexCount) continue;
         const float phase=time+building.id*.43f;
         Mat4 motion;
@@ -1453,8 +1458,17 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
                 if(powered) motion=T(-up*(.96f*(1.f-std::cos(phase*2.15f))));
                 break;
             case Structure::SalvageYard: motion=ry(powered?1.15f*std::sin(phase*.55f):0.f); break;
+            case Structure::Refinery:
+                if(powered) motion=T(impeller)*ry(phase*2.35f)*T(-impeller);
+                break;
             case Structure::Factory:
-                if (powered && !building.queue.empty()) motion=T(up*(1.72f*std::sin(phase*3.3f)));
+                if(complete && !building.disabled && !building.queue.empty()) {
+                    // The slide crosses the bay once per job. A blocked exit
+                    // leaves it at the far end. Backup power slows both axes.
+                    const float job=saturate(building.queue.front().progress);
+                    motion=T(up*(1.72f*std::sin(job*10*pi)));
+                    emit(frame,tooling,base*T({11.64f*(job-.5f),9.78f,-7.12f}),tint);
+                }
                 break;
             case Structure::Shipyard:
                 if (powered) motion=T(right*(3.52f*std::sin(phase*.82f)));
@@ -1495,7 +1509,7 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
     for (const auto& ore:battle.fields) {
         if (!frustum.intersects(ore.pos,16.f)) continue;
         const float yaw=float(hash32(int(ore.pos.x),int(ore.pos.z))&3)*(.5f*pi);
-        const auto site=groundFrame(ore.pos,yaw,battle.arena);
+        const auto site=groundFrame(ore.pos,yaw,battle.ground());
         const auto i=size_t(&ore-battle.fields.data());
         const int amount=i<battle.knownOre.size()?battle.knownOre[i]:ore.amount;
         if(amount>=0 && battle.explored(0,ore.pos))
@@ -1506,22 +1520,22 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         if (!frustum.intersects(u.pos,48.f)) continue;
         if (!battle.allied(0,u.team) && !battle.canSeeUnit(0,u)) continue;
         const auto doctrine=battle.settings.doctrine[u.team];
-        drawUnit(frame,world,u,battle.arena,time,camera.ppm()>10 && frustum.intersects(u.pos,18.f),doctrine);
+        drawUnit(frame,world,u,battle.ground(),time,camera.ppm()>10 && frustum.intersects(u.pos,18.f),doctrine);
         if(doctrine==Doctrine::Caravan && u.refitPad>=0) {
             const auto* truck=battle.find(u.refitPad);
             if(truck && truck->role==Role::RepairTruck && battle.canSeeUnit(0,*truck))
-                emit(frame,deployedBay,groundFrame(truck->pos,truck->baseYaw,battle.arena),
+                emit(frame,deployedBay,groundFrame(truck->pos,truck->baseYaw,battle.ground()),
                      {3,truck->hurt,float(truck->team),2});
         }
         if(u.role==Role::Carrier) if(const auto* load=battle.airlift(u.id)) {
             // Assemble the carried rig on its normal footing first. Raise the
             // entire set of parts, including independently grounded wheels.
             Unit suspended=*load;
-            suspended.pos=onGround(battle.arena,u.pos);
+            suspended.pos=onGround(battle.ground(),u.pos);
             suspended.yaw=suspended.baseYaw=u.baseYaw;
             suspended.velocity={};
             const auto first=frame.draws.size();
-            drawUnit(frame,world,suspended,battle.arena,time,false,battle.settings.doctrine[suspended.team]);
+            drawUnit(frame,world,suspended,battle.ground(),time,false,battle.settings.doctrine[suspended.team]);
             const float length=std::min(11.9f,std::max(3.f,u.pos.y-suspended.pos.y-.28f));
             const Mat4 offset=T(u.pos-suspended.pos-up*length);
             for(auto i=first;i<frame.draws.size();++i) frame.draws[i].model=offset*frame.draws[i].model;
@@ -1545,7 +1559,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const auto& soldier=f.troops[soldierIndex(e.role)];
         const float k=smoothstep(0.f,.44f,e.age), swing=.5f-.5f*std::cos(k*pi);
         const float bias=std::sin(e.from.x*12.61f+e.from.z*9.37f);
-        const auto ground=groundFrame(onGround(battle.arena,e.from),e.yaw+(.53f*bias)*k,battle.arena);
+        const auto ground=groundFrame(onGround(battle.ground(),e.from),e.yaw+(.53f*bias)*k,battle.ground());
         const auto hip=ground*T({0,1.81f-1.42f*k,.32f*k})*rx((pi*.5f-.038f)*swing);
         const Vec4 tint{3,-fade,float(e.team),.18f};
         const auto body=hip*rz(.23f*k*bias)*T(-up*1.81f);
@@ -1566,7 +1580,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const auto& model=outpost.structures[variant(e.team)][int(e.structure)];
         const float build=saturate(e.phase);
         if (build==0.f) return;
-        const Vec3 position=e.from-up*((1-build)*1.95f*spec(e.structure).half.y);
+        const Vec3 position=e.from-up*((1-build)*siteRise(e.structure));
         const auto base=siteTransform(position,e.structure,e.yaw);
         const Vec4 tint{3,0,float(e.team),1};
         if (e.age<.73f && parts.front().indexCount) {
@@ -1599,7 +1613,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         // Recreate the destroyed machine from its saved loadout. Lock its
         // animation at the instant of impact, then separate the rigid links.
         const auto doctrine=e.team>=0 && e.team<maxPlayers?battle.settings.doctrine[e.team]:Doctrine::Standard;
-        drawUnit(frame,world,u,battle.arena,battle.time-e.age,false,doctrine);
+        drawUnit(frame,world,u,battle.ground(),battle.time-e.age,false,doctrine);
     }
     const auto seed=hash32(int(e.from.x*80),int(e.from.z*80),e.team);
     for(size_t i=first;i<frame.draws.size();++i) {
@@ -1618,7 +1632,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         // Kinematic debris uses a ballistic arc, a short rebound and a
         // terrain-relative resting height. Nothing enters pathfinding.
         constexpr float gravity=39;
-        const float level=groundHeight(battle.arena,origin+direction*speed)+.15f*radius;
+        const float level=groundHeight(battle.ground(),origin+direction*speed)+.15f*radius;
         const float vy=std::sqrt(lift*lift+2*gravity*std::max(0.f,origin.y-level));
         const float impact=(lift+vy)/gravity;
         const float flight=std::min(e.age,impact);
@@ -1626,7 +1640,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const float motion=flight+.4f*bounce;
         Vec3 pos=origin+direction*(motion*speed);
         pos.y+=flight*(lift-.5f*gravity*flight)+bounce*(.22f*vy-.5f*gravity*bounce);
-        const float surface=groundHeight(battle.arena,pos);
+        const float surface=groundHeight(battle.ground(),pos);
         // Once the last bounce ends, each link rests on the local slope.
         // Dither its coverage during the last 1.55 s without moving it.
         const float spin=motion*speed/(1.3f+radius*.24f);
@@ -1648,12 +1662,13 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
     }
 }
 
-void Models::preview(Frame& frame, Structure type, Vec3 pos, bool valid, float yaw) const {
+void Models::preview(Frame& frame, Structure type, Vec3 pos, bool valid, float yaw, Doctrine doctrine) const {
     if (int(type)<0 || type>=Structure::Count) return;
     const auto& model=outpost.structures[0][int(type)];
     const Vec4 tint{4,valid?1.f:0.f,0,0};
     const Mat4 transform=T(pos)*ry(-yaw);
     emit(frame,model.body,transform,tint,false);
+    dressSite(frame,type,doctrine,transform,tint,false);
     emit(frame,model.moving,transform,tint,false);
     if (model.barrel.indexCount)
         emitBattery(frame,outpost,model,type,transform*barrelPose(type,batteryRestPitch(type),0),tint,0,false);

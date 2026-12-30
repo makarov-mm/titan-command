@@ -50,6 +50,7 @@ bool Duel::readEndpoints(const Bytes& data) {
         if(e.address.starts_with("127.")) loopbackSeats|=1<<i;
         at+=n;
         e.port=static_cast<unsigned short>(data[at]+256*data[at+1]);
+        if(room && (e.address!="0.0.0.0" || e.port<2 || e.port>maxPlayers || e.port==listener.port())) return false;
         e.key={read32(data,at+2),read32(data,at+6)};
         at+=10;
     }
@@ -66,18 +67,23 @@ void Duel::abandonElection() {
 void Duel::elect(Client& c) {
     const auto now=Clock::now();
     if(!migrating() || now>=migration.rotate) {
-        // Try the lowest available seat first. If that machine cannot
-        // accept inbound connections, rotate through the other listeners.
-        // A loopback listener is reachable only if all survivors are on
-        // the original host's PC. Recheck after each change of host.
-        const int survivors=joined&~(1<<leader);
-        const int routed=survivors&~loopbackSeats;
+        // A partial PauseState can leave peers with different first
+        // candidates. Index each round from the committed roster so a
+        // skipped departure never shifts all later votes out of phase.
+        // Prefer LAN listeners. Only local guests can try a local fallback.
+        const int guests=humans&~(1<<leader);
+        std::array<int,maxPlayers> candidates{};
+        int count=0;
+        for(int mask:{guests&~loopbackSeats,guests&loopbackSeats})
+            for(int i=1;i<settings.players;++i) if(has(mask,i)) candidates[count++]=i;
         const bool first=!migrating();
-        int next=migration.target;
+        const int round=first?0:migration.round+1;
         abandonElection();
-        for(int k=0;k<settings.players;++k) {
-            next=(next+1)%settings.players;
-            if(has(routed?routed:survivors,next) && endpoints[next].port) {
+        migration.round=round;
+        for(int k=0;k<count;++k) {
+            const int next=candidates[(round+k)%count];
+            if(has(loopbackSeats,next) && !has(loopbackSeats,seat)) continue;
+            if(has(joined,next) && endpoints[next].port) {
                 migration.target=next;
                 break;
             }
@@ -237,7 +243,7 @@ void Duel::contactSuccessor(Client& c) {
     if(migration.deadline==Clock::time_point{}) {
         if(now<migration.retry) return;
         migration.retry=now+250ms;
-        if(!channel.join(endpoint.address,endpoint.port)) return;
+        if(!(room?channel.joinRoom(room,endpoint.port):channel.join(endpoint.address,endpoint.port))) return;
         migration.deadline=now+2s;
     }
     channel.poll();
@@ -296,7 +302,7 @@ void Duel::changeHost(Client& c) {
     if(local.size()>=9) orders.assign(local.begin()+9,local.end());
     if(guest) {
         wire.swap(remotes[leader].channel);
-        peer=endpoints[leader].address;
+        if(!room) peer=endpoints[leader].address;
         portNumber=endpoints[leader].port;
         token=endpoints[leader].key;
         local={Input};

@@ -549,13 +549,15 @@ bool reveal(const Battle& battle,Effect& e) {
                      e.kind==Fx::Rocket || e.kind==Fx::Flame;
     if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
     if(!round) return true;
-    for(int i=1;i<16;++i) {
-        const Vec3 p=lerp(e.from,e.to,i/16.f);
-        if(!battle.canSee(0,p)) continue;
+    // Keep only the visible stretch ending at the target. A jammer may
+    // separate two visible areas, or the target may sit right on the edge.
+    const auto source=e.from;
+    e.from=e.to;
+    for(int i=15;i>0;--i) {
+        const Vec3 p=lerp(source,e.to,i/16.f);
+        if(!battle.canSee(0,p)) break;
         e.from=p;
-        return true;
     }
-    e.from=lerp(e.from,e.to,.97f);
     return true;
 }
 unsigned seedOf(const Effect& e) {
@@ -672,7 +674,7 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
     const auto frustum=Frustum::fromMatrix(camera.matrix());
     const Sprites fx(stream,camera);
     const Particles air{fx,{.09f,.72f,1},battle.weather.wind,dustOf(battle.arena,battle.weather.snow)};
-    const auto& lots=coverFor(battle.arena);
+    const auto& lots=coverFor(battle.ground());
     if(battle.night) for(int i=0;i<int(battle.street.size());++i) if(battle.streetLightOn(i)) {
         const auto p=battle.street[i].prop.head();
         if(!frustum.intersects(p,5.f) || !battle.canSee(0,p)) continue;
@@ -700,7 +702,7 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
            !(!site.bridge && site.hp>0 && site.stage()>0)) continue;
         const auto& plot=lots[i];
         if(!battle.cityVisible(0,i) || !frustum.intersects(plot.center,38.f)) continue;
-        const auto floor=onGround(battle.arena,plot.center);
+        const auto floor=onGround(battle.ground(),plot.center);
         if(fixing) {
             if(auto u=battle.find(site.worker);u && battle.canSeeUnit(0,*u)) {
                 const float t=battle.time;

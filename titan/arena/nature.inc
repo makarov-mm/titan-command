@@ -202,16 +202,16 @@ float terrainHeight(float x,float z,bool jungle) {
 }
 
 // Short clumps follow the ground on the brows without hiding a target.
-void hillGrass(WorldData& w, Vec3 origin, float span) {
+void hillGrass(WorldData& w, Vec3 origin, float span, Ground ground) {
     Yard blades;
     Rng rng(hash32(int(origin.x),int(origin.z),3571));
     for (int patch=0;patch<128;++patch) {
         const float x=origin.x+span*rng.unit(), z=origin.z+span*rng.unit();
-        if (groundHeight(Arena::Jungle,{x,0,z})<1 || fbm(x/19,z/17,3,242)<-.08f) continue;
+        if (groundHeight(ground,{x,0,z})<1 || fbm(x/19,z/17,3,242)<-.08f) continue;
         const Vec3 tint=lerp(forest,fern,rng.unit());
         for (int blade=0;blade<12;++blade) {
             Vec3 p{x+rng.range(-2,2),0,z+rng.range(-2,2)};
-            p=onGround(Arena::Jungle,p);
+            p=onGround(ground,p);
             const Vec3 direction=radial(blade*2.4f);
             const Vec3 half=cross(up,direction)*.14f;
             const Vec3 tip=p+up*rng.range(.31f,.79f)+direction*.27f;
@@ -228,7 +228,7 @@ void hillGrass(WorldData& w, Vec3 origin, float span) {
     chunk(w,blades,false);
 }
 
-void soil(WorldData& w,bool jungle) {
+void soil(WorldData& w,bool jungle,Ground ground) {
     // All playable tiles keep the simulation's triangle split, even in the
     // fixed view. Only the two rings beyond the map use coarser samples.
     constexpr int tiles=10;
@@ -249,8 +249,8 @@ void soil(WorldData& w,bool jungle) {
         b.mesh.vertices.reserve((u.cells+1)*(v.cells+1));
         for (int a=0;a<=v.cells;++a) for (int d=0;d<=u.cells;++d) {
             const float x=u.start+u.step*d, z=v.start+v.step*a;
-            const float y=terrainHeight(x,z,jungle);
-            const Vec3 n=inside?groundNormal(jungle?Arena::Jungle:Arena::Desert,{x,y,z}):
+            const float y=inside?groundHeight(ground,{x,0,z}):terrainHeight(x,z,jungle);
+            const Vec3 n=inside?groundNormal(ground,{x,y,z}):
                 normalize(Vec3{terrainHeight(x-1,z,jungle)-terrainHeight(x+1,z,jungle),2,
                                terrainHeight(x,z-1,jungle)-terrainHeight(x,z+1,jungle)});
             if (inside) {
@@ -275,7 +275,7 @@ void soil(WorldData& w,bool jungle) {
             }
         }
         chunk(w,b,inside);
-        if (jungle && inside) hillGrass(w,{u.start,0,v.start},span);
+        if (jungle && inside) hillGrass(w,{u.start,0,v.start},span,ground);
     }
 }
 
@@ -502,9 +502,9 @@ void necropolis(WorldData& w) {
     }
 }
 
-void landscape(WorldData& w,Arena arena) {
+void landscape(WorldData& w,Ground arena) {
     const bool jungle=arena==Arena::Jungle;
-    soil(w,jungle);
+    soil(w,jungle,arena);
     if (jungle) rainforest(w);
     else necropolis(w);
 }

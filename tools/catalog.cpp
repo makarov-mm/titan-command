@@ -185,7 +185,7 @@ struct Manual {
         string image;
         if(write) {
             Frame frame;
-            models.preview(frame,type,{},true,bp.range>0?1.90f:0.f);
+            models.preview(frame,type,{},true,bp.range>0?1.90f:0.f,Doctrine(firstSide(access)));
             image=capture<352>(world,frame,true);
         }
         start(bp.name,access,required,image);

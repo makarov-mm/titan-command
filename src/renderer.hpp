@@ -39,7 +39,7 @@ struct Uniforms {
     Vec4 reconnaissance; // sight records offset and grid dimension
     Vec4 weather; // cloud cover, sunlight, settled snow and soil saturation
     Vec4 front; // cloud travel XZ, rainfall and snowfall
-    Vec4 limits; // active lamps and, for Direct3D, the size of a shadow texel
+    Vec4 limits; // active lamps, DX shadow texel size, shadows disabled, scene reflections disabled
     PointLight lamps[lampCount];
 };
 struct Draw {

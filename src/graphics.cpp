@@ -8,6 +8,7 @@
 #include <fstream>
 #include <format>
 #include <sstream>
+#include <vector>
 #include "graphics.hpp"
 #include "profile.hpp"
 
@@ -78,7 +79,7 @@ void startLog(const fs::path& root,const fs::path& local,bool interactive) {
     bytes=sizeof(number);
     if(RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",L"CurrentBuildNumber",
         RRF_RT_REG_SZ,nullptr,number,&bytes)==ERROR_SUCCESS) build=_wtoi(number);
-    gpuLog(std::format("Titan Command 0.13.1 Win64 | {}-{:02}-{:02} {:02}:{:02}:{:02} UTC | Windows build {} | MSVC {} | {}",
+    gpuLog(std::format("Titan Command 0.15.0 Win64 | {}-{:02}-{:02} {:02}:{:02}:{:02} UTC | Windows build {} | MSVC {} | {}",
         now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond,build,_MSC_FULL_VER,
         "Universal Vulkan 1.3, D3D11, D3D12, OpenGL 4.3"
     ));
@@ -169,12 +170,17 @@ void savePng(const fs::path& path, UINT w, UINT h, BYTE* data) {
     ok(encoder->CreateNewFrame(&frame,nullptr));
     ok(frame->Initialize(nullptr));
     ok(frame->SetSize(w,h));
-    WICPixelFormatGUID fmt=GUID_WICPixelFormat32bppBGRA;
+    WICPixelFormatGUID fmt=GUID_WICPixelFormat24bppBGR;
     ok(frame->SetPixelFormat(&fmt));
-    ensure(IsEqualGUID(fmt,GUID_WICPixelFormat32bppBGRA),"The PNG encoder needs a different pixel format.");
-    // HUD blending leaves coverage in alpha. The screenshot is a final image.
-    for(size_t i=3;i<size_t(w)*h*4;i+=4) data[i]=255;
-    ok(frame->WritePixels(h,w*4,w*h*4,data));
+    ensure(IsEqualGUID(fmt,GUID_WICPixelFormat24bppBGR),"The PNG encoder needs a different pixel format.");
+    // HUD coverage is not transparency. Drop that channel without writing
+    // back to mapped GPU memory or allocating a second full-size image.
+    std::vector<BYTE> row(size_t(w)*3);
+    for(UINT y=0;y<h;++y) {
+        const auto* src=data+size_t(y)*w*4;
+        for(UINT x=0;x<w;++x) std::copy_n(src+x*4,3,row.data()+x*3);
+        ok(frame->WritePixels(1,w*3,w*3,row.data()));
+    }
     ok(frame->Commit());
     ok(encoder->Commit());
 }

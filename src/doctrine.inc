@@ -181,18 +181,25 @@ void caravanSite(Kit& b,Structure type) {
         for(float side:sides) awning(b,{0,.68f,5.88f*side},5.26f,1.22f,3.63f);
     }
 }
+#include "production_models.inc"
 } // namespace
 
 void Models::buildFittings(WorldData& world) {
     Kit active(0),wheel(0),skirts(0),packs(0),truck(0),bay(0);
     for(auto type:{Structure::HQ,Structure::Factory,Structure::Power,
                    Structure::Refinery,Structure::Barracks,Structure::Repair}) {
-        Kit mill(0),camp(0);
+        Kit mill(0),camp(0),signal(0);
         unionSite(mill,type,active);
         caravanSite(camp,type);
+        productionSites(signal,mill,camp,type);
+        standard.sites[int(type)]=signal.appendTo(world);
         foundry.sites[int(type)]=mill.appendTo(world);
         convoy.sites[int(type)]=camp.appendTo(world);
     }
+    Kit gantry(0),welder(0),rails(0);
+    workshopTools(gantry,welder);
+    beam=gantry.appendTo(world);
+    tooling=welder.appendTo(world);
     generator=active.appendTo(world);
     const Vec2 rim[]{{2.57f,0},{3.1f,0},{3.1f,.57f},{2.57f,.57f},{2.57f,0}};
     wheel.color=copper;
@@ -231,8 +238,20 @@ void Models::buildFittings(WorldData& world) {
             bay.stack(amber,foot+up*.94f,.26f,.3f,.23f);
         }
     }
+    trackFittings(rails,skirts,packs);
+    standard.tracks=rails.appendTo(world);
     foundry.tracks=skirts.appendTo(world);
     convoy.tracks=packs.appendTo(world);
     fieldKit=truck.appendTo(world);
     deployedBay=bay.appendTo(world);
+}
+
+void Models::dressSite(Frame& frame,Structure type,Doctrine side,const Mat4& deck,Vec4 tint,
+                       bool shadow,bool generating,float time) const {
+    emit(frame,fittingsFor(side).sites[int(type)],deck,tint,shadow);
+    if(side!=Doctrine::Union || type!=Structure::Factory) return;
+    if(generating) tint.w=1;
+    const auto rotation=generating?ry(3.1f*time):Mat4{};
+    emit(frame,flywheel,deck*T(wheelHub)*rotation,tint,shadow);
+    if(generating) emit(frame,generator,deck,tint,shadow);
 }

@@ -8,6 +8,7 @@
 | Menus, exhibition battle, pointer and Win32 resources | [front.cpp](../src/front.cpp), [exhibition.cpp](../src/exhibition.cpp), [pointer.hpp](../src/pointer.hpp) and [titan.rc](../assets/titan.rc) |
 | City cover, crossings and forward repair models | [city.cpp](../src/city.cpp), [district.hpp](../titan/arena/district.hpp) and [depot.cpp](../src/depot.cpp) |
 | Commands, selection and frame composition | [client.cpp](../src/client.cpp) |
+| Internet rooms | [Relay operation and tests](../relay/README.md), [client](../src/relay.cpp), [Windows](../src/relay_socket.cpp) and [macOS](../src/mac/relay_socket.mm) |
 | Network lobby, LAN discovery and TCP connections | [lobby.cpp](../src/lobby.cpp), [lan.cpp](../src/lan.cpp) and [transport.cpp](../src/transport.cpp) |
 | Lockstep turns, reconnection and host migration | [duel.cpp](../src/duel.cpp), [duel_protocol.hpp](../src/duel_protocol.hpp) and [migration.cpp](../src/migration.cpp) |
 | Network orders and local seat mapping | [net_orders.cpp](../src/net_orders.cpp) and [seat_view.cpp](../src/seat_view.cpp) |
@@ -284,9 +285,9 @@ When behavior changes, review both languages in the [roster notes](../tools/cata
 
 ## Build and test
 
-On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 17 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
+On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 28 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 39 CPU tests. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Run `build.bat Release` for the game or `tests.bat` to build it and run the 39 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -326,13 +327,13 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [catalog](../tools/catalog.cpp) | Current field roster and designs, faction requirements, machine stats, document template and model artwork |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-On Windows, `TC_GPU_TESTS=ON` adds **39 tests** for a total of 78. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+On Windows, `TC_GPU_TESTS=ON` adds **41 tests** for a total of 80. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
 
 The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
 
 Run `ctest --test-dir build/gpu -V -R "^migration_process$"` for the [host migration](operations.md#automatic-host-migration) presentation check. It starts three hidden DX11 clients with `--smoke-migration` on loopback. After the host exits via the pause menu, both survivors verify command ownership, the leader, colors and AI control. Logs and captures go to `build/gpu/migration-runs`.
 
-Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 26 image tests use automatic selection and write PNGs to the build directory. Twelve cover the full-size sectors. Fourteen cover title, settings, both map editor views, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, the network screen, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 30 image tests use automatic selection and write RGB PNGs to the build directory. The Windows encoder discards HUD coverage row by row and leaves the GPU readback buffer untouched. Twelve cover the full-size sectors. The rest cover title, settings, editor views and terrain tools, Internet rooms, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, the network screen, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
@@ -377,13 +378,17 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 
 | Argument | Behavior |
 |---|---|
+| `--terrain-editor` | Open the field editor with terrain tools selected. |
 | `--editor` | Open the [tactical map editor](map-editor.md) on the chosen sector. Capture and smoke sessions skip the user library. |
 | `--field-editor` | Open the field view directly. Use `--arena pier --players 4 --field-editor --capture field.png` for an offscreen check. |
 | `--menu` / `--options` | Select the title screen or settings for a capture. No arguments opens the main menu. Match arguments go directly to staging. |
 | `--arena pier` | Select a [sector code](../README.md#battlefields). Use `cut` for a 1v1 or `basin` for a 2v2 by default. |
 | `--players N` | Select a local free-for-all with two through eight commanders. |
-| `--mission N` | Start [campaign](operations.md) operation 1, 2 or 3. |
+| `--mission N` | Start [campaign](operations.md) operation 1 through 17. |
+| `--training` | Start the guided Knife Pass battle. |
+| `--archive` | Open the local save and replay browser. |
 | `--night` | Select night lighting for a skirmish or a hosted game. |
+| `--internet` | Open the Internet tab without connecting. The host chooses whether to list the game. |
 | `--lobby` | Open the network panel with the specified match setup. No socket opens automatically. |
 | `--host PORT` / `--join IPv4 PORT` | Start or join a [direct match](operations.md#network-play) on a trusted network. Only the host supplies the roster. |
 | `--humans N` | Reserve the first 2 to 8 seats for people, including the host. Use with `--host` or `--lobby`. Example `--teams 11112222 --humans 6` gives six people and two computers. Without an explicit roster the game creates N human seats. |

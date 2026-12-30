@@ -532,7 +532,7 @@ struct Metal final:Backend {
         // Contact rays still resolve near-field detail at the lower shadow budget.
         auto shadowTexture=traced && adaptive && level<2?smallShadow:shadowMap;
         auto e=pass(cmd,shadow,shadowTexture);
-        objects(e,f,view,true);
+        if(view.limits.z<.5f) objects(e,f,view,true);
         [e endEncoding];
         auto grid=current.grid;
         const auto native=view;
@@ -550,7 +550,7 @@ struct Metal final:Backend {
             e=pass(cmd,reflection,mirrorDepth,mirror);
             [e setFragmentBytes:&view length:sizeof(view) atIndex:0];
             [e setFragmentBuffer:grid offset:0 atIndex:3];
-            if(!f.ground.empty()) objects(e,f,view,true);
+            if(view.limits.w<.5f && !f.ground.empty()) objects(e,f,view,true);
             [e endEncoding];
         }
         e=pass(cmd,traced?rayPipeline:scene,sceneDepth,images[post::Scene],sceneMulti);

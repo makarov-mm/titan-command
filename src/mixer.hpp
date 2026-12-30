@@ -46,6 +46,16 @@ struct RadioBank {
     static RadioBank read(std::istream& file);
 };
 
+// The audio clock runs independently of pause, fast-forward and simulation ticks.
+// Keep only one message on screen and one deferred construction report.
+struct RadioCaptions {
+    Line visible(std::uint64_t now) const;
+    void show(Line line,std::uint64_t now,unsigned clipMs=0);
+private:
+    Line current=Line::Count,building=Line::Count;
+    std::uint64_t until{};
+};
+
 struct Mixer {
     std::array<Voice,24> voices{};
     std::array<std::uint64_t,unsigned(Cue::Count)> nextTime{};
@@ -64,6 +74,9 @@ struct Mixer {
     unsigned cursor{}, echoFrames{};
 
     RadioBank bank;
+    RadioCaptions captions;
+    void startLine(Line line,std::uint64_t now);
+    void silenceRadio(std::uint64_t now);
     float speech=.85f;
     struct {
         Line current=Line::Count, pending=Line::Count;

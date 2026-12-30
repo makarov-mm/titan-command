@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <bit>
 #include <chrono>
+#include <thread>
 #include <fstream>
 #include <memory>
 #include <type_traits>
@@ -24,6 +25,28 @@ Options arguments() {
     return parseOptions(count,argv.get());
 }
 bool down(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
+// Use a high-resolution waitable timer when available. It keeps short frame
+// limits from being rounded to whole system ticks without changing the
+// machine-wide timer resolution or busy-waiting on the render thread.
+struct FramePacer {
+    HANDLE timer{};
+    bool initialized=false;
+    ~FramePacer() {if(timer) CloseHandle(timer);}
+    void wait(std::chrono::steady_clock::time_point deadline) {
+        if(!initialized) {
+            initialized=true;
+            timer=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                         TIMER_MODIFY_STATE|SYNCHRONIZE);
+        }
+        const auto remaining=deadline-std::chrono::steady_clock::now();
+        LARGE_INTEGER due{};
+        due.QuadPart=-std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count()/100;
+        if(due.QuadPart>=0) return;
+        if(timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE)) {
+            WaitForSingleObject(timer,INFINITE);
+        } else std::this_thread::sleep_until(deadline);
+    }
+};
 HCURSOR gameCursor(const Client& c) {
     static HCURSOR wrench=LoadCursorW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(102));
     if(c.panel==Panel::None && c.tool==RepairTool && wrench) return wrench;
@@ -114,7 +137,11 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         case WM_CAPTURECHANGED: c->cancelDrag(); return 0;
         case WM_KEYDOWN:
-            if(wp==VK_BACK || !(lp&(1LL<<30))) c->key(int(wp),down(VK_CONTROL),down(VK_SHIFT));
+            if(wp==VK_BACK || !(lp&(1LL<<30))) {
+                const bool physical=(c->panel==Panel::None && !c->chatting) ||
+                    (c->panel==Panel::Settings && c->bindingPage && c->bindingEdit>=0);
+                c->key(physical?physicalKey(int(wp),lp):int(wp),down(VK_CONTROL),down(VK_SHIFT));
+            }
             return 0;
         case WM_CHAR: c->character(wchar_t(wp)); return 0;
         case WM_MOUSEMOVE: {
@@ -155,7 +182,7 @@ HWND createWindow(HINSTANCE inst,const Options& options) {
     RECT r{0,0,w,h};
     const DWORD style=options.benchmark?WS_POPUP:WS_OVERLAPPEDWINDOW;
     AdjustWindowRect(&r,style,FALSE);
-    auto hwnd=CreateWindowW(cls.lpszClassName,L"Titan Command",style,
+    auto hwnd=CreateWindowW(cls.lpszClassName,demoEdition?L"Titan Command Demo":L"Titan Command",style,
         (desk.left+desk.right-w)/2,(desk.top+desk.bottom-h-40)/2,r.right-r.left,r.bottom-r.top,
         nullptr,nullptr,inst,nullptr);
     if(!hwnd) throw std::runtime_error("Window creation failed.");
@@ -200,7 +227,11 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     auto prev=Clock::now();
     int frames=0;
     auto benchStart=prev;
+    FramePacer pacer;
     while(!c.quit) {
+        const int cap=c.profile.prefs.fpsLimit;
+        if(cap>0 && !opts.benchmark && !opts.smoke && opts.duelProbe<0 && !IsIconic(wnd))
+            pacer.wait(prev+std::chrono::microseconds(1000000/cap));
         MSG msg;
         while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
             if(msg.message==WM_QUIT) c.quit=true;
@@ -232,8 +263,13 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         prev=now;
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
         if((c.panel==Panel::None || c.inField()) && !c.chatting && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
-            float x=float(down('D')||down(VK_RIGHT))-float(down('A')||down(VK_LEFT));
-            float y=float(down('S')||down(VK_DOWN))-float(down('W')||down(VK_UP));
+            const auto pressed=[&](char key) {
+                if(c.inField()) return down(key);
+                const auto scan=letterScan[c.profile.prefs.keyFor(key)-'A'];
+                return down(int(MapVirtualKeyW(scan,MAPVK_VSC_TO_VK_EX)));
+            };
+            float x=float(pressed('D')||down(VK_RIGHT))-float(pressed('A')||down(VK_LEFT));
+            float y=float(pressed('S')||down(VK_DOWN))-float(pressed('W')||down(VK_UP));
             const auto edge=edgeScroll(c);
             if(!x) x=edge.x;
             if(!y) y=edge.y;
@@ -270,7 +306,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
                 SetWindowPos(wnd,nullptr,0,0,1024,640,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         }
     }
-    if(c.networked && c.duel->ready) c.duel->leave();
+    c.finishSession();
     if(opts.smoke && !hasFrame()) throw std::runtime_error("No frame was presented");
     return 0;
 }

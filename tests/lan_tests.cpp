@@ -65,6 +65,34 @@ void multiInterfaceTargets() {
           "unusable addresses prevented fallback");
 }
 
+void invitations() {
+    check(!makeInvite(0,6000).port && !makeInvite(0xe0010203u,6000).port &&
+          !makeInvite(0x7f000001u,0).port,"invalid invite endpoint");
+    for(auto ip:{0x01000001u,0x7f000001u,0xc0a80201u,0xdffffffeu}) {
+        for(auto port:std::array<unsigned short,3>{1,34127,65535}) {
+            const auto sent=makeInvite(ip,port);
+            const auto copy=readInvite(sent.code);
+            check(copy.address==sent.address && copy.port==port && copy.code==sent.code,
+                  "invite did not retain all 48 endpoint bits");
+            auto compact=sent.code;
+            std::erase(compact,'-');
+            check(readInvite(compact).port==port,"compact code");
+            for(size_t i=0;i<compact.size();++i) {
+                auto typo=compact;
+                typo[i]=typo[i]=='1'?'2':'1';
+                check(!readInvite(typo).port,"changed invite symbol");
+            }
+            check(!readInvite(compact+"9").port && !readInvite(compact.substr(0,13)).port,
+                  "wrong invite length");
+        }
+    }
+    const auto local=localInvites(52976,true);
+    check(local.size()==1 && local[0].address=="127.0.0.1" &&
+          readInvite(local[0].code).port==52976,"loopback showed an unrelated adapter");
+    check(!readInvite("TC-ZZZZZ-ZZZZZ-00").port,"noncanonical high bits");
+    check(!readInvite("TC-00000-00000-00").port,"zero endpoint");
+}
+
 void findAndJoin() {
     LanDiscovery server,browser;
     Transport host,guest;
@@ -87,6 +115,8 @@ void findAndJoin() {
         return !browser.games().empty();
     },"host was not discovered");
     const auto game=browser.games().front();
+    check(game.latencyMs==0,"time from discovery query to reply");
+    check(host.latencyMs()==-1 && guest.latencyMs()==-1,"unconnected sockets showed latency");
     check(game.port==host.port() && game.address=="127.0.0.1" &&
           game.arena==Arena::Jungle && game.compact==4 && game.players==4 && game.humans==2 && game.joined==1 &&
           game.positions==rules.positions && game.allied && game.night && game.weatherMode==WeatherMode::Rain &&
@@ -243,6 +273,7 @@ void malformedOffers() {
 }
 
 int main() {
+    invitations();
     multiInterfaceTargets();
     findAndJoin();
     changingRoster();

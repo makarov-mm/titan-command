@@ -1,7 +1,9 @@
 #include "developed.hpp"
+#include "convoy.hpp"
 #include "keys.hpp"
 #include "layout_ui.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
@@ -18,6 +20,8 @@ void click(Client& c,int command) {
     const LayoutUI layout(c);
     auto r=layout.px(layout.box(command));
     const Vec2 p{r.x+.5f*r.w,r.y+.5f*r.h};
+    if(c.action(p)!=command) std::fprintf(stderr,"Expected control %d, hit %d in lesson %d at %.1f,%.1f\n",
+                                         command,c.action(p),c.battle.missionProgress,p.x,p.y);
     check(c.action(p)==command,"control hit test");
     c.pointer(p);
     c.press(0,false);
@@ -30,6 +34,184 @@ void hold(Client& c,int seconds) {
     check(b.winner<0 && b.missionProgress==seconds*tickRate-1,"early objective win");
     c.tick();
     check(c.panel==Panel::Result && b.winner==0,"objective victory and debrief");
+}
+
+void training() {
+    namespace fs=std::filesystem;
+    auto player=std::make_unique<Client>();
+    auto& c=*player;
+    c.audio.mute(true);
+    c.camera.width=1920;
+    c.camera.height=1080;
+    c.reset(Arena::Pier);
+    c.goHome(false);
+    click(c,FrontTraining);
+    auto& b=c.battle;
+    check(c.training() && !c.staging && !b.autoplay[1] && !b.missionProgress &&
+          b.settings.compact==2 && b.settings.victory==VictoryRule::Headquarters,"quiet training start");
+    auto until=[&](int objective,int seconds) {
+        for(int i=0;i<seconds*tickRate && b.missionProgress<objective && b.winner<0;++i) c.stepWorld();
+        if(b.missionProgress!=objective) {
+            std::fprintf(stderr,"Training stopped at %d, expected %d, credits %d, winner %d\n",
+                         b.missionProgress,objective,int(b.credits[0]),b.winner);
+            throw std::runtime_error("training progress");
+        }
+    };
+    auto place=[&](Structure type) {
+        for(int z=-44;z<=24;z+=2) for(int x=-90;x<=90;x+=2) {
+            if(b.build(type,b.bases[0]+Vec3{float(x),0,float(z)})) return b.buildings.back().id;
+        }
+        throw std::runtime_error("training construction");
+    };
+    place(Structure::Power);
+    until(1,30);
+    place(Structure::Refinery);
+    until(2,30);
+    until(3,120);
+    check(b.stats[0].income>0,"real delivery completes the lesson");
+    place(Structure::Factory);
+    until(4,45);
+    click(c,Workshop);
+    const auto temp=fs::temp_directory_path()/("tc-lesson-"+std::to_string(processId())+
+                    "-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    check(fs::create_directory(temp),"private blueprint directory");
+    c.profile.file=temp/"profile";
+    c.profile.campaign=11;
+    c.savePlan();
+    Profile reread;
+    reread.read(c.profile.file);
+    check(reread.campaign==11 && reread.plans==c.profile.plans,"chapter and design share the profile");
+    fs::remove(c.profile.file);
+    fs::remove(temp);
+    c.profile.file.clear();
+    check(b.missionProgress==5 && c.tab==Tab::Designs && c.lessonTarget()>=Card,"training design saved");
+    click(c,c.lessonTarget());
+    until(6,60);
+    std::vector<int> armor,infantry;
+    for(const auto& u:b.units) if(!u.team) {
+        if(u.role==Role::Tank) armor.push_back(u.id);
+        if(u.role==Role::Rifleman) infantry.push_back(u.id);
+    }
+    check(armor.size()==2 && !infantry.empty(),"training squad");
+    click(c,LessonPanel);
+    check(!b.move(armor,b.relays[1].pos,false),"send tanks to drill");
+    until(7,150);
+    const int bunker=place(Structure::Bunker);
+    for(int i=0;i<30*tickRate;++i) c.stepWorld();
+    check(b.enter(infantry,bunker),"garrison the bunker");
+    until(8,60);
+    auto copy=std::make_unique<Battle>();
+    SectorMap map;
+    check(archive::decode(archive::encode(b,c.charts.active),*copy,map) &&
+          copy->missionProgress==8 && !copy->autoplay[1],"resume the right lesson");
+    place(Structure::Repair);
+    for(int i=0;i<30*tickRate;++i) c.stepWorld();
+    check(!b.sendToRepair(armor.front()),"dispatch practice tank");
+    until(9,150);
+    check(std::any_of(b.units.begin(),b.units.end(),[](const Unit& u) {
+        return u.team==1 && u.role==Role::Rifleman && !u.path.empty();
+    }),"inbound raid");
+    check(!b.move(armor,b.bases[0],true),"defend the base");
+    until(10,180);
+    for(auto& site:b.buildings) if(site.team==1 && site.type==Structure::HQ) site.incoming=site.hp*2;
+    c.tick();
+    check(b.winner==0 && c.panel==Panel::Result,"training debrief");
+    for(int i=0;i<120 && c.showingFinalBlast();++i) c.update(1.f/30);
+    click(c,Resume);
+    check(c.panel==Panel::Main,"training returns to title");
+    click(c,FrontTraining);
+    click(c,LessonSkip);
+    check(b.missionProgress==1,"repeat and skip a lesson");
+}
+
+void campaignGoals() {
+    using namespace convoy;
+    auto world=std::make_unique<Battle>();
+    auto& b=*world;
+    std::array<int,3> roster{};
+    for(int id=1;id<=campaignCount;++id) {
+        const auto& m=missions[id-1];
+        const auto settings=rules(id);
+        check(settings.valid() && settings.mission==id,"legal campaign roster");
+        check(hasTranslation(m.title) && hasTranslation(m.briefing) && hasTranslation(m.task),"translated mission");
+        b.reset(m.arena,settings);
+        b.autoplay.fill(false);
+        if(id<=15) ++roster[int(m.side)];
+        for(int p=1;p<settings.players;++p)
+            check(!b.allied(0,p) && b.allied(1,p),"campaign alliances");
+        if(m.goal==Goal::Command) {
+            for(auto& site:b.buildings) if(site.team) site.incoming=2*site.hp;
+            b.step();
+            check(b.winner==0,"both command posts defeated");
+            continue;
+        }
+        auto site=[&](Structure type) {
+            auto& v=b.buildings.emplace_back();
+            v.team=0;
+            v.hp=100;
+            v.progress=1;
+            v.type=type;
+        };
+        auto unit=[&](Role role,int count) {
+            for(int i=0;i<count;++i) {
+                auto& v=b.units.emplace_back();
+                v.team=0;
+                v.hp=100;
+                v.role=role;
+                v.deployment=1;
+                if(role==Role::Custom) v.design=signature(Doctrine::Union);
+            }
+        };
+        const bool money=m.goal==Goal::Income;
+        const int limit=money?m.target:m.target*tickRate;
+        b.missionProgress=limit-1;
+        if(m.goal==Goal::Relief) b.buildings.front().hp=0;
+        advance(b);
+        check(!b.missionProgress && b.winner<0,"unmet objective cancels timer");
+        b.buildings.front().hp=100;
+        for(auto& drill:b.relays) drill.owner=0;
+        if(m.goal==Goal::Foundry || m.goal==Goal::Relay || m.goal==Goal::Salvage) {
+            site(m.goal==Goal::Relay?Structure::RelayPost:
+                 m.goal==Goal::Salvage?Structure::SalvageYard:Structure::Forge);
+            if(m.goal==Goal::Foundry) {site(Structure::Factory);site(Structure::Factory);}
+            b.power[0]=0;
+            b.demand[0]=1;
+            advance(b);
+            check(!b.missionProgress,"unpowered equipment does not count");
+            b.power[0]=1000;
+        }
+        if(m.goal==Goal::Fleet) unit(Role::Corvette,3);
+        if(m.goal==Goal::Extraction) unit(Role::LandingCraft,2);
+        if(m.goal==Goal::Steel) unit(Role::Custom,4);
+        if(m.goal==Goal::Scouts) unit(Role::Surveyor,2);
+        if(m.goal==Goal::Fleet || m.goal==Goal::Extraction || m.goal==Goal::Steel || m.goal==Goal::Scouts) {
+            b.units.back().hp=0;
+            b.missionProgress=limit-1;
+            advance(b);
+            check(!b.missionProgress,"lost escort breaks hold");
+            b.units.back().hp=100;
+        }
+        b.missionProgress=limit-2;
+        b.stats[0].income=limit-1;
+        advance(b);
+        check(b.winner<0 && b.missionProgress==limit-1,"one tick or credit short");
+        ++b.stats[0].income;
+        advance(b);
+        check(b.winner==0,"secondary victory met");
+    }
+    check(roster==std::array<int,3>{5,5,5},"five operations per faction before finale");
+    auto player=std::make_unique<Client>();
+    auto& c=*player;
+    c.audio.mute(true);
+    c.camera.resize(1920,1080);
+    c.startMission(campaignCount);
+    c.staging=false;
+    for(auto& site:c.battle.buildings) if(site.team) site.incoming=site.hp*2;
+    c.tick();
+    check(c.battle.winner==0 && c.panel==Panel::Result,"final victory");
+    c.update(2.f);
+    click(c,Resume);
+    check(c.panel==Panel::Main && !c.canContinue,"final chapter ends at the title screen");
 }
 
 void campaign() {
@@ -91,10 +273,14 @@ void campaign() {
     check(b.winner==0 && c.panel==Panel::Result,"final victory");
     c.update(2.f);
     click(c,Resume);
-    check(c.panel==Panel::Main && !c.canContinue,"campaign ends at the title screen");
-
+    check(c.staging && b.settings.mission==4 && c.profile.campaign==4,"opening act leads to Standard");
+    click(c,MissionNext);
+    check(c.staging && b.settings.mission==5 && b.arena==Arena::Concrete,"next briefing");
+    click(c,MissionPrev);
+    check(c.staging && b.settings.mission==4,"previous briefing");
+    c.goHome(false);
     c.key('C',false,false);
-    check(b.settings.mission==1 && c.staging,"campaign shortcut");
+    check(b.settings.mission==4 && c.staging,"campaign shortcut resumes first unfinished operation");
     c.key(VK_F2,false,false);
     check(c.panel==Panel::Maps && !c.setup.mission,"campaign objectives do not leak into skirmish");
     c.setup.doctrine.fill(Doctrine::Standard);
@@ -105,7 +291,7 @@ void campaign() {
     check(!b.settings.mission && b.settings.doctrine[0]==Doctrine::Union &&
           b.settings.doctrine[1]==Doctrine::Caravan,"independent skirmish doctrines");
     auto invalid=b.settings;
-    invalid.mission=4;
+    invalid.mission=trainingMission+1;
     check(!invalid.valid(),"unknown campaign entry");
     invalid.mission=0;
     invalid.doctrine[0]=Doctrine(99);
@@ -232,11 +418,13 @@ void statistics() {
 } // namespace
 
 int main() try {
+    training();
     campaign();
+    campaignGoals();
     generator();
     workshop();
     statistics();
-    std::puts("Campaign, doctrines and match statistics passed.");
+    std::puts("Training, all campaign objectives, doctrines and match statistics passed.");
     return 0;
 } catch(const std::exception& e) {
     std::fprintf(stderr,"Operations failure: %s\n",e.what());

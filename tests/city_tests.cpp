@@ -331,7 +331,7 @@ void exercise(Arena map) {
     b.step();
     check(target.hp==target.maxHp-180,"indirect fire damages tenements");
     // Give only seat 1 sight of the demolition, regardless of map spawn.
-    std::fill(b.sight.begin(),b.sight.end(),2);
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{2});
     check(!b.canSee(0,box.center) && b.canSee(1,box.center),"remote demolition fixture");
     target.incoming=target.hp;
     BattleFixture::settleCityDamage(b);

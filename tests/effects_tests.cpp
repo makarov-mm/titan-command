@@ -79,6 +79,18 @@ void flameVisibility(Client& c) {
     b.effects={{Fx::Explosion,source,source,-1,0,1}};
     illuminate(scene,c.camera,b);
     check(scene.limits.x==0,"hidden neutral explosion lit the scene");
+
+    // The impact is just inside the first visible cell. Even the last
+    // three percent of the shot starts outside it.
+    constexpr int n=Battle::sightSide;
+    b.sight.assign(n*n,0);
+    b.sight[(n/2)*n+n/2]=1;
+    c.camera.focus={.125f,0,1};
+    b.effects={{Fx::Flame,{-28,0,1},c.camera.focus,1,0,1}};
+    illuminate(scene,c.camera,b);
+    const auto edge=scene.lamps[0].place;
+    check(scene.limits.x==1 && b.canSee(0,{edge.x,edge.y,edge.z}),
+          "edge-of-sight flame lit an unseen cell");
 }
 
 void casualties(Client& c) {

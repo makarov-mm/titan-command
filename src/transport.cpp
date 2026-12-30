@@ -1,4 +1,5 @@
 #include "transport.hpp"
+#include "relay.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -6,6 +7,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mstcpip.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -89,11 +91,16 @@ struct Transport::Impl {
     unsigned short port{};
     Clock::time_point deadline{};
     Buffer incoming,outgoing;
+    std::shared_ptr<RoomRelay> room;
+    RoomRelay::Link edge;
 #ifdef _WIN32
     bool winsock{};
 #endif
     ~Impl() { reset(); }
     void reset() {
+        if(room) room->release(edge);
+        edge.reset();
+        room.reset();
         release(std::exchange(fd,invalid));
 #ifdef _WIN32
         if(std::exchange(winsock,false)) WSACleanup();
@@ -232,11 +239,65 @@ Transport::Transport():impl_(std::make_unique<Impl>()) {}
 Transport::~Transport()=default;
 void Transport::swap(Transport& other) noexcept { impl_.swap(other.impl_); }
 void Transport::close() { impl_->reset(); }
-bool Transport::failed() const { return impl_->phase==Impl::Phase::Failed; }
-bool Transport::hasPendingWrite() const {return connected() && impl_->outgoing.size()!=0;}
-bool Transport::connected() const { return impl_->phase==Impl::Phase::Ready; }
+bool Transport::failed() const {
+    const auto& t=*impl_;
+    if(t.room) return t.room->state()==RoomRelay::Failed ||
+        (t.edge && t.edge->phase==RelayEdge::Closed && t.edge->frames.empty());
+    return t.phase==Impl::Phase::Failed;
+}
+bool Transport::hasPendingWrite() const {
+    return connected() && (impl_->room?impl_->room->pending():impl_->outgoing.size()!=0);
+}
+bool Transport::connected() const {
+    if(impl_->room) return impl_->edge && impl_->edge->readable();
+    return impl_->phase==Impl::Phase::Ready;
+}
+bool Transport::listenRoom(const std::shared_ptr<RoomRelay>& relay) {
+    if(!relay || relay->state()!=RoomRelay::Member) return false;
+    close();
+    impl_->room=relay;
+    impl_->port=static_cast<unsigned short>(relay->id());
+    impl_->phase=Impl::Phase::Listening;
+    return true;
+}
+bool Transport::joinRoom(const std::shared_ptr<RoomRelay>& relay,int id) {
+    close();
+    if(!relay) return false;
+    auto edge=relay->dial(id);
+    if(!edge) return false;
+    impl_->room=relay;
+    impl_->edge=std::move(edge);
+    impl_->port=static_cast<unsigned short>(id);
+    return true;
+}
 unsigned short Transport::port() const { return impl_->port; }
+int Transport::latencyMs() const {
+    if(impl_->room) return impl_->room->latency();
+    if(!connected()) return -1;
+    // Query the established socket only. Reading telemetry must never
+    // transmit a packet, change a deadline or fail the underlying link.
+#if defined(_WIN32) && defined(SIO_TCP_INFO) && defined(NTDDI_WIN10_RS2) && NTDDI_VERSION >= NTDDI_WIN10_RS2
+    DWORD version=0,bytes=0;
+    TCP_INFO_v0 info{};
+    if(WSAIoctl(impl_->fd,SIO_TCP_INFO,&version,sizeof version,&info,sizeof info,
+                &bytes,nullptr,nullptr) || bytes<sizeof info) return -1;
+    return int(info.RttUs/1000);
+#elif defined(__APPLE__) && defined(TCP_CONNECTION_INFO)
+    struct tcp_connection_info info{};
+    socklen_t bytes=sizeof info;
+    if(getsockopt(impl_->fd,IPPROTO_TCP,TCP_CONNECTION_INFO,&info,&bytes)) return -1;
+    return int(info.tcpi_srtt);
+#elif defined(__linux__) && defined(TCP_INFO)
+    struct tcp_info info{};
+    socklen_t bytes=sizeof info;
+    if(getsockopt(impl_->fd,IPPROTO_TCP,TCP_INFO,&info,&bytes)) return -1;
+    return int(info.tcpi_rtt/1000);
+#else
+    return -1;
+#endif
+}
 std::string Transport::remoteAddress() const {
+    if(impl_->room) return "0.0.0.0"; // The relay ID is carried in the port field.
     if(!connected()) return {};
     sockaddr_in peer{};
     AddressLength size=sizeof peer;
@@ -280,6 +341,16 @@ bool Transport::accept(Transport& slot) {
     using Phase=Impl::Phase;
     if(impl_->phase!=Phase::Listening ||
        (slot.impl_->phase!=Phase::Idle && slot.impl_->phase!=Phase::Failed)) return false;
+    if(impl_->room) {
+        if(slot.impl_->room) return false;
+        auto edge=impl_->room->accept();
+        if(!edge) return false;
+        slot.close();
+        slot.impl_->room=impl_->room;
+        slot.impl_->port=static_cast<unsigned short>(edge->id);
+        slot.impl_->edge=std::move(edge);
+        return true;
+    }
     return impl_->acceptPeer(*slot.impl_);
 }
 bool Transport::join(const std::string& ipv4,unsigned short port) {
@@ -299,6 +370,8 @@ bool Transport::join(const std::string& ipv4,unsigned short port) {
     return true;
 }
 void Transport::poll() {
+    // All virtual links share the single drain at the start of Duel::before.
+    if(impl_->room) return;
     auto& t=*impl_;
     using Phase=Impl::Phase;
     if((t.phase==Phase::Hello || t.phase==Phase::Connecting) && Clock::now()>=t.deadline) {
@@ -318,6 +391,7 @@ void Transport::poll() {
     if(!failed()) t.flush();
 }
 bool Transport::send(std::span<const std::uint8_t> data) {
+    if(impl_->room) return impl_->room->send(impl_->edge,data);
     auto& q=impl_->outgoing;
     if(!connected() || data.empty() || data.size()>maxFrame || q.size()+4+data.size()>queueLimit)
         return false;
@@ -328,6 +402,14 @@ bool Transport::send(std::span<const std::uint8_t> data) {
 }
 bool Transport::receive(std::vector<std::uint8_t>& out) {
     if(!connected()) return false;
+    if(impl_->room) {
+        auto& link=*impl_->edge;
+        if(link.frames.empty()) return false;
+        out=std::move(link.frames.front());
+        link.frames.pop_front();
+        link.buffered-=out.size();
+        return true;
+    }
     const auto n=impl_->frameSize();
     if(!n) return false;
     auto& q=impl_->incoming;

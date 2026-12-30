@@ -66,11 +66,14 @@ vec3 showroom(vec2 p,float visible) {
 vec3 seaRadiance(Light l,int kind) {
     vec2 p=spot.xz;
     vec3 sheen=skyRadiance(reflect(-toEye,vec3(0.,1.,0.)),.05);
+    vec3 image=sheen;
+    BRANCH if(scene.limits.w<.5) {
 #ifdef TC_RAYS
-    vec3 image=rayMirror(spot+vec3(0.,.045,0.),reflect(-toEye,skin.normal),sheen,WaveSurface,vec3(0.,1.,0.));
+        image=rayMirror(spot+vec3(0.,.045,0.),reflect(-toEye,skin.normal),sheen,WaveSurface,vec3(0.,1.,0.));
 #else
-    vec3 image=planarMirror(pool.tilt*2.15,sheen);
+        image=planarMirror(pool.tilt*2.15,sheen);
 #endif
+    }
     vec3 result=shadeWater(pool,l,skin.normal,image,1.)*(kind==2?1.0f:mix(.7,1.,skin.ao))+skin.glow;
     if(kind==0) {
         // The playing square ends at the line of buoys.
@@ -98,10 +101,10 @@ vec3 solidRadiance(Light l,vec4 params,int m,int kind) {
         image=environment;
         mirrored=1.;
 #ifdef TC_RAYS
-        if(m==16 || dot(R,geometric)>.025)
+        BRANCH if(scene.limits.w<.5 && (m==16 || dot(R,geometric)>.025))
             image=rayMirror(spot+geometric*.036,R,environment,m==16?WetFilm:PolishedMetal,geometric);
 #else
-        if(m==16) image=mix(planarMirror(skin.normal.xz*1.14,environment),environment,smoothstep(.06,.48,spot.y));
+        if(scene.limits.w<.5 && m==16) image=mix(planarMirror(skin.normal.xz*1.14,environment),environment,smoothstep(.06,.48,spot.y));
 #endif
     }
     vec3 result=illuminate(skin,l,geometric,image,mirrored);
@@ -125,12 +128,14 @@ vec3 radiate(vec4 tint,vec4 params,float fog) {
     int m=int(tint.a+.5);
     int kind=int(params.x+.5);
     vec2 p=spot.xz;
-    float visible=sunVisibility(spot,geometric);
+    float visible=1.;
+    BRANCH if(scene.limits.z<.5) {
+        visible=sunVisibility(spot,geometric);
 #ifdef TC_RAYS
-    // Resolve sub-texel contacts with the real articulated meshes, retaining
-    // some filtered coverage for fine railings at the outer shadow edge.
-    visible=raySun(spot,geometric,visible);
+        // Keep contact shadows attached to the articulated meshes.
+        visible=raySun(spot,geometric,visible);
 #endif
+    }
     vec3 result=V3(0.);
     BRANCH if(kind==6) result=showroom(p,visible);
     else {

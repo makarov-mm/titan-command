@@ -1,19 +1,19 @@
 // Water tiles sample the navigation field directly. Three-metre spacing
 // keeps the coast readable without tessellating millions of square metres.
 // The signed distance travels in the normal's fourth component.
-void channelSurface(WorldData& world, Arena arena) {
+void channelSurface(WorldData& world, Ground ground) {
     constexpr int cells=40;
     constexpr float step=3.f, width=step*cells;
-    const auto& coast=coasts[std::size_t(arena)];
+    const auto& coast=coasts[std::size_t(ground.arena)];
     for (float v=-kLimit;v<kLimit;v+=width) for (float u=-kLimit;u<kLimit;u+=width) {
         const float start=coast.side>0?u:-u-width;
-        if (waterDepth(arena,{start+width*.5f,0,v+width*.5f}) < -width*.72f-6.f) continue;
+        if (waterDepth(ground,{start+width*.5f,0,v+width*.5f}) < -width*.72f-6.f) continue;
         Yard water;
         water.color=Color{}.withAlpha(254);
         water.mesh.vertices.reserve((cells+1)*(cells+1));
         for (int row=0;row<=cells;++row) for (int col=0;col<=cells;++col) {
             const float x=start+col*step, z=v+row*step;
-            const float depth=waterDepth(arena,{x,0,z});
+            const float depth=waterDepth(ground,{x,0,z});
             // Taper into the opaque ground only beyond the shore texture.
             const float y=std::clamp(.025f*(depth+1.65f),-.095f,.04f);
             water.ao=depth/32.f;

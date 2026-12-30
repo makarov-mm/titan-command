@@ -1,4 +1,5 @@
 #include "keys.hpp"
+#include "edition.hpp"
 #include "layout_ui.hpp"
 #include "map_roster.hpp"
 #include <algorithm>
@@ -9,7 +10,7 @@ namespace fs=std::filesystem;
 namespace {
 enum Tool { Starts, Drills, Ore, Grade, Lots };
 constexpr const char* labels[]={"Starting positions","Drills","Minerals","Rich minerals","City blocks"};
-enum Control { NameBox, Layer2, Layer8, ToolBase, Undo=ToolBase+5, Redo, Field, SaveMap, SaveCopy, Leave };
+enum Control { NameBox, Layer2, Layer8, ToolBase, Undo=ToolBase+5, Redo, Field, SaveMap, SaveCopy, Test, Check, Sky, Light, Leave };
 constexpr float span=660.f;
 constexpr Rect chart{30,56,span,span};
 Rect control(int id) {
@@ -19,10 +20,14 @@ Rect control(int id) {
         case Layer8: return {997,166,259,45};
         case Undo: return {734,550,254,40};
         case Redo: return {998,550,258,40};
-        case Field: return {734,495,522,43};
+        case Field: return {734,495,254,43};
+        case Test: return {998,495,258,43};
+        case Sky: return {918,49,194,36};
+        case Light: return {1120,49,136,36};
         case SaveMap: return {734,606,254,51};
         case SaveCopy: return {998,606,258,51};
-        case Leave: return {734,669,522,47};
+        case Check: return {734,669,254,47};
+        case Leave: return {998,669,258,47};
         default: return {734,232+(id-ToolBase)*48.f,522,42};
     }
 }
@@ -98,9 +103,12 @@ void Client::Cartography::scan() {
             return a.path<b.path;
         });
     };
-    collect(templates,true);
-    if(user!=templates) collect(user,false);
-    // Headless clients and installations with no readable maps can still play.
+    if constexpr(!demoEdition) {
+        collect(templates,true);
+        if(user!=templates) collect(user,false);
+    }
+    // The demo always uses the built-in layouts. The same list lets a
+    // full installation with no readable map files keep playing.
     if(library.empty()) {
         for(int i=0;i<int(Arena::Industrial);++i) library.push_back({stockMap(Arena(i)),{}});
         for(int cap:{2,4}) library.push_back({stockMap(compactArena(cap),cap),{}});
@@ -132,7 +140,7 @@ void Client::Cartography::cycle(int direction) {
 }
 
 bool Client::Cartography::save(bool copy) {
-    if(user.empty() || !draft.valid() || !Hud::supports(draft.name)) return false;
+    if(demoEdition || user.empty() || !draft.valid() || !Hud::supports(draft.name)) return false;
     std::error_code ec;
     fs::create_directories(user,ec);
     if(ec) return false;
@@ -169,10 +177,16 @@ Skirmish Client::Cartography::rules(const Skirmish& setup) const {
     auto preview=preset(layer?std::max(3,setup.players):2);
     preview.colors=setup.colors;
     preview.doctrine=setup.doctrine;
+    preview.tactic=setup.tactic;
+    preview.difficulty=setup.difficulty;
+    preview.night=setup.night;
+    preview.weatherMode=setup.weatherMode;
+    preview.victory=setup.victory;
     return preview;
 }
 
 void Client::Cartography::remember() {
+    isolated.reset();
     if(history.size()==64) history.pop_front();
     history.push_back(draft);
     redo.clear();
@@ -180,6 +194,7 @@ void Client::Cartography::remember() {
 void Client::Cartography::restore(bool forward) {
     auto& from=forward?redo:history;
     if(from.empty()) return;
+    isolated.reset();
     auto title=draft.name;
     (forward?history:redo).push_back(std::move(draft));
     draft=std::move(from.back());
@@ -232,8 +247,10 @@ void Client::applyMapChoice() {
     resetNetworkSlots();
 }
 void Client::restart(bool demo) {
+    if(training()) { startTraining(); return; }
     charts.chosenFile=charts.activeFile;
     reset(battle.arena,demo,battle.rematch(),&charts.active);
+    if(!demo && battle.settings.mission) tc::archive::autosave(*this,true);
 }
 std::string_view Client::mapTitle() const {
     const auto& map=charts.active;
@@ -246,18 +263,119 @@ std::string_view Client::mapTitle() const {
     return map.name==titan::arenaCodes[int(battle.arena)]?t(maps[int(battle.arena)]):std::string_view(map.name);
 }
 void Client::openEditor() {
+    if(demoEdition) return;
     auto& e=charts;
     e.draft=e.choice;
     if(e.chosenFile.empty()) e.draft.name=std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II";
     e.layer=setup.oreLayer();
     e.history.clear(); e.redo.clear(); e.message=nullptr; e.discard=false;
     e.owner=e.paletteMode=e.brush=0;
+    e.isolated.reset();
     e.mode=Starts; e.selected=-1;
     panel=Panel::Editor;
     typing=replaceName=false;
     cancelDrag();
 }
+void Client::EditorSession::exchange(Client& c) {
+    using std::swap;
+    swap(game,c.battle); swap(maps,c.charts); swap(setup,c.setup);
+    swap(archive,c.archive); swap(exhibition,c.exhibition);
+    swap(selected,c.selected); swap(groups,c.groups); swap(tab,c.tab);
+    swap(selectedBuilding,c.selectedBuilding); swap(formation,c.formationMode);
+    swap(trails,c.trails); swap(origins,c.trailOrigins);
+    swap(menuTrails,c.menuTrails); swap(menuOrigins,c.menuOrigins);
+    swap(previous,c.previous); swap(arena,c.arenaChoice); swap(slots,c.networkSlots);
+    swap(title,c.mainBackground); swap(resume,c.canContinue); swap(staging,c.staging);
+    swap(hideUI,c.hideUI); swap(speed,c.gameSpeed); swap(page,c.page);
+    swap(seat,c.reportSeat); swap(cam,c.camera);
+}
+
+void Client::returnToEditor() {
+    if(!editorTest) return;
+    cancelDrag();
+    const auto width=camera.width,height=camera.height;
+    editorTest->exchange(*this);
+    editorTest.reset();
+    panel=Panel::Editor;
+    camera.resize(width,height);
+    loadWorld(inField()?charts.field->ground():mainBackground?titan::Ground{battle.arena}:battle.ground());
+    typing=replaceName=attackMode=false;
+    markerAge=2; noticeTime=0;
+    tool=None; placing=Structure::Count;
+    refitting=refitPad=lastUnit=-1;
+    berths.clear(); nextBerthCheck=0;
+    radio={}; audio.clearRadio(); audio.menu(mainBackground);
+}
+
+void Client::previewEditor(bool launch) {
+    if(demoEdition || panel!=Panel::Editor || networked || archive.playing || editorTest) return;
+    auto& e=charts;
+    cancelDrag();
+    typing=replaceName=e.discard=false;
+    e.selected=-1;
+    e.message=nullptr;
+    auto map=e.draft;
+    if(map.name.empty()) map.name="Preview";
+    auto rules=e.rules(setup);
+    rules.mission=0;
+    if(!map.valid() || !rules.valid()) {
+        e.message="Invalid position";
+        audio.play(Cue::Invalid);
+        return;
+    }
+    if(!launch) {
+        auto check=std::make_unique<Battle>();
+        check->reset(map.arena,rules,&map);
+        // Probe the protected opening formation in front of each HQ.
+        // Dormant pads and their starting structures are absent in play.
+        const auto gate=[&](int player) {
+            const auto start=check->startingPoint(player);
+            return start+Vec3{0,0,start.z<0?30.f:-30.f};
+        };
+        unsigned isolated=0;
+        for(int i=1;i<rules.players;++i)
+            if(!check->landConnected(gate(0),gate(i))) isolated|=1u<<i;
+        e.isolated=isolated;
+        audio.play(isolated?Cue::Invalid:Cue::Select);
+        return;
+    }
+    // Keep the entire unsaved draft, field camera and live battle in memory.
+    // The test gets its own match, empty archive session and no map file.
+    editorTest=std::make_unique<EditorSession>();
+    editorTest->cam=camera;
+    editorTest->exchange(*this);
+    reset(map.arena,false,rules,&map);
+    staging=false;
+}
+
+std::string Client::routeReport() const {
+    if(!charts.isolated) return {};
+    if(!*charts.isolated) return std::string(t("All starts connected by land"));
+    std::string text(t("No land route from player 1 to"));
+    for(int i=1;i<maxPlayers;++i)
+        if(*charts.isolated&(1u<<i)) text+=" "+std::to_string(i+1);
+    return text;
+}
+
+void Client::editorSky(bool night) {
+    if(night) setup.night=!setup.night;
+    else setup.weatherMode=WeatherMode((int(setup.weatherMode)+1)%int(WeatherMode::Count));
+    if(inField()) rebuildField();
+}
+
+static void saveEditor(Client& c,bool copy) {
+    if(!c.charts.save(copy)) {
+        c.charts.message="Cannot save map";
+        c.audio.play(Cue::Invalid);
+        return;
+    }
+    c.closeField();
+    c.arenaChoice=c.charts.choice.arena;
+    c.panel=Panel::Maps;
+    c.audio.play(Cue::Select);
+}
 void Client::editorKey(int k,bool ctrl) {
+    if(k==VK_F5 || k==VK_F8) {previewEditor(k==VK_F5);return;}
     auto& e=charts;
     if(inField()) {
         cancelDrag();
@@ -265,8 +383,8 @@ void Client::editorKey(int k,bool ctrl) {
         if(ctrl && (k=='Z' || k=='Y')) {e.restore(k=='Y');rebuildField();}
         else if(k=='Q' || k=='E') e.view.turn=(e.view.turn+(k=='E'?1:3))%4;
         else if(k==VK_ESCAPE || k==VK_TAB) closeField();
-        else if(ctrl && k=='S') {closeField();editorKey(k,ctrl);}
-        else if(k>='1' && k<'1'+e.field->settings.players) e.owner=k-'1';
+        else if(ctrl && k=='S') saveEditor(*this,!e.writable());
+        else if(k>='1' && k<'1'+e.draft.capacity()) e.owner=k-'1';
         return;
     }
     if(ctrl && k=='S') typing=false;
@@ -317,8 +435,10 @@ void Client::editorClick(Vec2 p,bool right) {
         if(!control(i).contains(p)) continue;
         e.selected=-1;
         switch(i) {
+        case Test:case Check:previewEditor(i==Test);return;
+        case Sky:case Light:editorSky(i==Light);break;
         case NameBox:typing=replaceName=true;break;
-        case Layer2:case Layer8:if(e.draft.compact) return; e.layer=i-Layer2;break;
+        case Layer2:case Layer8:if(e.draft.compact) return; e.layer=i-Layer2;e.isolated.reset();break;
         case Leave:
             if(!confirm && (!e.history.empty() || e.draft.name!=(e.chosenFile.empty()?
                 std::string(e.choice.compact?t(e.choice.name):t(maps[int(e.draft.arena)]))+" II":e.choice.name))) e.discard=true;
@@ -328,15 +448,8 @@ void Client::editorClick(Vec2 p,bool right) {
         case Field:openField();break;
         case SaveMap:case SaveCopy:
             if(i==SaveMap && !e.writable()) return;
-            if(e.save(i==SaveCopy)) {
-                arenaChoice=e.choice.arena;
-                panel=Panel::Maps;
-            } else {
-                e.message="Cannot save map";
-                audio.play(Cue::Invalid);
-                return;
-            }
-            break;
+            saveEditor(*this,i==SaveCopy);
+            return;
         default:e.mode=i-ToolBase;break;
         }
         audio.play(Cue::Select);
@@ -379,6 +492,7 @@ void Client::drawEditor() {
     auto uv=Hud::terrainUV(m.arena);
     const float crop=.5f*(1.f-extent/kLimit);
     hud.image(px(chart),{uv.x+crop*uv.w,uv.y+crop*uv.h,uv.w*extent/kLimit,uv.h*extent/kLimit},white);
+    hud.terrainMarks(xy(project({})),{s*scaleMap,0},{0,s*scaleMap},extent,m.terrain);
     for(int i=1;i<12;++i) {
         const float gap=span*i/12;
         hud.rect(px({chart.x+gap,chart.y,1,span}),rgb(0xbad1d1,27));
@@ -431,6 +545,7 @@ void Client::drawEditor() {
         const bool active=player>=0;
         hud.circle(xy(p),s*13,dark);
         hud.circle(xy(p),s*11,active?faction(setup.colors[player]):border);
+        if(active && (e.isolated.value_or(0)&(1u<<player))) hud.ring(xy(p),s*17,2*s,red);
         fit({p.x-11,p.y-11,22,22},16,active?std::to_string(player+1):"-",active?dark:white);
     }
     bool invalid=false;
@@ -452,9 +567,11 @@ void Client::drawEditor() {
         }
     }
     hud.outline(px(chart),border,2*s);
-    fit({734,17,380,46},29,t("Map editor"),white,0);
-    fit({1095,17,161,46},15,!m.pieces.empty()?"TCMAP  /  03":m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
-    fit({734,59,510,32},16,t("Map name"),ice,0);
+    fit({734,10,350,36},26,t("Map editor"),white,0);
+    fit({1095,10,161,36},15,!m.pieces.empty()?"TCMAP  /  03":m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
+    fit({734,59,175,32},16,t("Map name"),ice,0);
+    button(Sky,t(weatherNames[int(setup.weatherMode)]));
+    button(Light,t(setup.night?"Night":"Daylight"));
     hud.rect(px(control(NameBox)),dark);
     hud.outline(px(control(NameBox)),typing?chrome::hint:border,s);
     fit({750,93,490,48},21,m.name+(typing?"_":""),typing?chrome::hint:white,0);
@@ -480,10 +597,14 @@ void Client::drawEditor() {
     }
     const char* hint=invalid?"Invalid position":e.message?e.message:e.mode==Lots?"Toggle a house or a crossing":e.mode==Grade?
         "Click a deposit to change its grade":e.selected<0?"Select a marker on the map":"Click a new position";
-    fit({734,466,522,25},16,t(hint),invalid || e.message?red:ice,0);
-    button(Field,"06    /    "+std::string(t("Field editor"))+"    /    Tab");
-    button(Undo,std::string(t("Undo"))+"    /    Ctrl + Z");
-    button(Redo,std::string(t("Redo"))+"    /    Ctrl + Y");
+    if(!invalid && !e.message && e.selected<0 && e.isolated)
+        fit({734,466,522,25},16,routeReport(),*e.isolated?red:ice,0);
+    else fit({734,466,522,25},16,t(hint),invalid || e.message?red:ice,0);
+    button(Field,std::string(t("Field editor"))+"    /    Tab");
+    button(Test,std::string(t("Test map"))+"    /    F5");
+    button(Check,std::string(t("Check routes"))+"    /    F8");
+    button(Undo,std::string(t("Undo"))+"    /    "+std::string(t("Ctrl + Z")));
+    button(Redo,std::string(t("Redo"))+"    /    "+std::string(t("Ctrl + Y")));
     if(!e.writable()) {
         hud.rect(px(control(SaveMap)),dark);
         fit(control(SaveMap),16,t("Read only"),dim);

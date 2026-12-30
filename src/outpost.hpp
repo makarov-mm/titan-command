@@ -82,6 +82,7 @@ inline Mat4 rz(float a) { return toMat4(Quat::axisAngle(back, a), {}); }
 
 // Absolute index ranges. A moving part has its own bearing at local (0,0,0).
 struct Assembly { MeshRange body{}, moving{}, barrel{}; };
+inline constexpr Vec3 impeller{1.28f,6.12f,-1.23f}; // Refinery roof bearing
 struct Outpost {
     Assembly structures[2][int(Structure::Count)]{};
     Assembly drills[3]{};

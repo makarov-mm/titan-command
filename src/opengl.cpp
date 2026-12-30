@@ -345,7 +345,8 @@ struct GL final:Backend {
         glViewport(0,0,x,y);
         if(pass)glClearColor(0,0,0,0);
         glClear(pass?GL_DEPTH_BUFFER_BIT|GL_COLOR_BUFFER_BIT:GL_DEPTH_BUFFER_BIT);
-        if(!geometryReady || (pass==1 && f.ground.empty()))return;
+        if(!geometryReady || (pass==0 && f.scene.limits.z>=.5f) ||
+           (pass==1 && (f.ground.empty() || f.scene.limits.w>=.5f))) return;
         UseProgram(prog.id);BindVertexArray(vaos[Meshes]);
         for(const auto& d:f.draws) {
             if(pass!=2 && !d.shadow)continue;

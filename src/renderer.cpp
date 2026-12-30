@@ -794,13 +794,16 @@ void Vulkan::modelPass(const Frame& frame,Pass pass) {
     const auto activeSet=useRays && !light && !mirror?rays->set:set;
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&activeSet,0,nullptr);
     VkDeviceSize offset=0;
-    if(vertices.handle && indices.handle && !frame.draws.empty()) {
+    // Even a disabled pass clears and transitions its sampled target. The
+    // scene keeps the same descriptors after toggling or resizing.
+    const bool render=light?frame.scene.limits.z<.5f:
+        mirror?frame.scene.limits.w<.5f && !frame.ground.empty():true;
+    if(render && vertices.handle && indices.handle && !frame.draws.empty()) {
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,light?shadowPipeline:mirror?reflectionPipeline:useRays?rayPipeline:scenePipeline);
         vkCmdBindVertexBuffers(cmd,0,1,&vertices.handle,&offset);
         vkCmdBindIndexBuffer(cmd,indices.handle,0,VK_INDEX_TYPE_UINT32);
         for(const auto& draw:frame.draws) {
             if((light || mirror) && !draw.shadow) continue;
-            if(mirror && frame.ground.empty()) continue; // Workshop
             ObjectParams constants{draw.model,draw.params};
             vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(constants),&constants);
             vkCmdDrawIndexed(cmd,draw.mesh.indexCount,1,draw.mesh.firstIndex,0,0);

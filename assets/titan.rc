@@ -1,9 +1,14 @@
 #include <winres.h>
+#ifdef TC_DEMO_EDITION
+#define TC_PRODUCT "Titan Command Demo"
+#else
+#define TC_PRODUCT "Titan Command"
+#endif
 101 ICON "titan.ico"
 102 CURSOR "wrench.cur"
 1 VERSIONINFO
- FILEVERSION 0,13,1,0
- PRODUCTVERSION 0,13,1,0
+ FILEVERSION 0,15,0,0
+ PRODUCTVERSION 0,15,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -11,12 +16,12 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "Titan Command"
-   VALUE "FileVersion", "0.13.1"
+   VALUE "FileDescription", TC_PRODUCT
+   VALUE "FileVersion", "0.15.0"
    VALUE "InternalName", "TitanCommand"
    VALUE "OriginalFilename", "TitanCommand.exe"
-   VALUE "ProductName", "Titan Command"
-   VALUE "ProductVersion", "0.13.1"
+   VALUE "ProductName", TC_PRODUCT
+   VALUE "ProductVersion", "0.15.0"
   END
  END
  BLOCK "VarFileInfo"

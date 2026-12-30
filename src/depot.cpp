@@ -69,8 +69,8 @@ void Models::buildDepot(titan::WorldData& world) {
 }
 void Models::drawDepot(Frame& frame,const titan::WorldData&,const Battle& b,int index) const {
     const auto& d=b.city[index];
-    const auto& c=titan::coverFor(b.arena)[index];
-    const Vec3 pos=onGround(b.arena,c.center);
+    const auto& c=titan::coverFor(b.ground())[index];
+    const Vec3 pos=onGround(b.ground(),c.center);
     const bool seen=b.canSee(0,c.center);
     const int owner=seen?d.owner:-1;
     const auto& m=depotModels[owner>=0];

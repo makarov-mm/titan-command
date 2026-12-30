@@ -41,6 +41,8 @@ bool SectorMap::editableLot(int index) const {
 }
 
 namespace {
+float paintedDepth(const SectorMap&,Vec3);
+bool stampBlocks(const SectorMap&,Vec3,float,bool);
 float halfSize(const MapPiece& v) {
     if(!v.unit) return .5f*buildCell*footprint(Structure(v.kind));
     return producer(Role(v.kind))==Structure::Shipyard?5.8f:unitRadius;
@@ -60,6 +62,8 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
         return std::abs(p.x-q.x)<x+h && std::abs(p.z-q.z)<z+h;
     };
     for(const auto& item:earlier) {
+        const bool otherAir=item.unit && producer(Role(item.kind))==Structure::Helipad;
+        if(air!=otherAir) continue;
         const auto w=halfSize(item);
         if(overlaps(item.pos,w,w)) return false;
         if(!item.unit && item.kind==int(Structure::Refinery) &&
@@ -72,7 +76,8 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
         if(overlaps(home,15,15) || overlaps(home+Vec3{0,0,home.z<0?30.f:-30.f},17,13)) return false;
     }
     if(air) return true;
-    const auto depth=waterDepth(m.arena,p);
+    if(stampBlocks(m,p,h,v.unit)) return false;
+    const auto depth=paintedDepth(m,p);
     if(ship?depth<h:depth>-(v.unit?h:1.42f*h)) return false;
     if(titan::touchesCliff(m.arena,p,{h,0,h})) return false;
     if(!v.unit) {
@@ -81,8 +86,15 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
             if(std::abs(titan::groundHeight(m.arena,p+Vec3{dx,0,dz})-y)>3.f) return false;
         if(v.kind==int(Structure::Refinery)) {
             const auto dock=p+Vec3{0,0,13};
-            if(dock.z+unitRadius>sectorLimit(m.compact) || waterDepth(m.arena,dock)>-unitRadius ||
+            if(dock.z+unitRadius>sectorLimit(m.compact) || paintedDepth(m,dock)>-unitRadius ||
+               stampBlocks(m,dock,unitRadius,true) ||
                titan::touchesCliff(m.arena,dock,{unitRadius,0,unitRadius})) return false;
+            const auto blocked=[&](Vec3 center,float half) {
+                return std::abs(dock.x-center.x)<half+unitRadius && std::abs(dock.z-center.z)<half+unitRadius;
+            };
+            for(int i=0;i<maxPlayers;++i)
+                if(m.hasPad(i) && blocked(m.starts[i],.5f*buildCell*footprint(Structure::HQ))) return false;
+            for(const auto drill:m.drills) if(blocked(drill,6)) return false;
             for(const auto& b:titan::coverFor(m.arena))
                 if(std::abs(b.center.x-dock.x)<b.half.x+unitRadius &&
                    std::abs(b.center.z-dock.z)<b.half.z+unitRadius) return false;
@@ -95,6 +107,8 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
     return true;
 }
 }
+#include "landform.inc"
+
 bool SectorMap::accepts(const MapPiece& piece) const {
     return pieces.size()<maxMapPieces && acceptsPiece(*this,piece,pieces);
 }
@@ -143,6 +157,9 @@ bool SectorMap::valid() const {
         for(int j=0;j<maxPlayers;++j) if(hasPad(j) && length(starts[j]-p)<36) return false;
     }
     for(int i=0;i<int(lots.size());++i) if(altered[i] && !editableLot(i)) return false;
+    if(terrain.size()>maxTerrainStamps) return false;
+    for(size_t i=0;i<terrain.size();++i)
+        if(!brushClear(*this,terrain[i],std::span{terrain}.first(i))) return false;
     if(pieces.size()>maxMapPieces) return false;
     for(size_t i=0;i<pieces.size();++i)
         if(!acceptsPiece(*this,pieces[i],std::span{pieces}.first(i))) return false;
@@ -150,11 +167,20 @@ bool SectorMap::valid() const {
 }
 
 bool SectorMap::save(const fs::path& path) const {
-    if(!valid()) return false;
+    const auto text=encode();
+    if(text.empty()) return false;
     std::ofstream out(path,std::ios::binary);
+    out.write(text.data(),std::streamsize(text.size()));
+    out.close();
+    return bool(out);
+}
+
+std::string SectorMap::encode() const {
+    if(!valid()) return {};
+    std::ostringstream out;
     out.imbue(std::locale::classic());
-    out<<std::setprecision(9)<<(!pieces.empty()?"TCMAP 3 ":compact?"TCMAP 2 ":"TCMAP 1 ")<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
-    if(compact || !pieces.empty()) out<<"capacity "<<compact<<"\n";
+    out<<std::setprecision(9)<<(!terrain.empty()?"TCMAP 4 ":!pieces.empty()?"TCMAP 3 ":compact?"TCMAP 2 ":"TCMAP 1 ")<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
+    if(compact || !pieces.empty() || !terrain.empty()) out<<"capacity "<<compact<<"\n";
     for(int i=0;i<capacity();++i) {
         const auto p=starts[compact?compactPads[i]:i];
         out<<"start "<<p.x<<" "<<p.z<<"\n";
@@ -165,9 +191,11 @@ bool SectorMap::save(const fs::path& path) const {
     for(size_t i=0;i<altered.size();++i) if(altered[i]) out<<"alter "<<i<<"\n";
     for(const auto& v:pieces)
         out<<(v.unit?"unit ":"building ")<<v.pad+1<<' '<<v.kind<<' '<<v.pos.x<<' '<<v.pos.z<<"\n";
+    for(const auto& s:terrain)
+        out<<"ground "<<int(s.tool)<<' '<<s.x<<' '<<s.z<<'\n';
     out<<"end\n";
-    out.close();
-    return bool(out);
+    auto text=out.str();
+    return out && text.size()<=16384?text:std::string{};
 }
 
 std::optional<SectorMap> SectorMap::read(const fs::path& path) {
@@ -177,12 +205,17 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
     char bytes[16385];
     file.read(bytes,sizeof(bytes));
     if(!file.eof() || file.bad() || file.gcount()>16384) return {};
-    std::istringstream in(std::string(bytes,size_t(file.gcount())));
+    return decode({bytes,size_t(file.gcount())});
+}
+
+std::optional<SectorMap> SectorMap::decode(std::string_view text) {
+    if(text.empty() || text.size()>16384 || text.find('\0')!=std::string_view::npos) return {};
+    std::istringstream in{std::string(text)};
     in.imbue(std::locale::classic());
     SectorMap result;
     std::string kind,sector;
     int version;
-    if(!(in>>kind>>version>>sector) || kind!="TCMAP" || (version<1 || version>3)) return {};
+    if(!(in>>kind>>version>>sector) || kind!="TCMAP" || (version<1 || version>4)) return {};
     const auto& codes=titan::arenaCodes;
     const auto it=std::find(codes.begin(),codes.end(),sector);
     if(it==codes.end()) return {};
@@ -191,7 +224,7 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
     if(!result.name.empty() && result.name.back()=='\r') result.name.pop_back();
     auto point=[&](Vec3& p,const char* key) {return (in>>kind>>p.x>>p.z) && kind==key && inside(p);};
     if(version>=2 && (!(in>>kind>>result.compact) || kind!="capacity" ||
-                      (result.compact!=2 && result.compact!=4 && !(version==3 && result.compact==0)))) return {};
+                      (result.compact!=2 && result.compact!=4 && !(version>=3 && result.compact==0)))) return {};
     for(int i=0;i<result.capacity();++i)
         if(!point(result.starts[result.compact?compactPads[i]:i],"start")) return {};
     for(auto& p:result.drills) if(!point(p,"drill")) return {};
@@ -203,7 +236,16 @@ std::optional<SectorMap> SectorMap::read(const fs::path& path) {
             if(in>>kind || !result.valid()) return {};
             return result;
         }
-        if(version==3 && (kind=="building" || kind=="unit")) {
+        if(version==4 && kind=="ground") {
+            Stamp s;
+            int tool;
+            if(result.terrain.size()>=maxTerrainStamps || !(in>>tool>>s.x>>s.z) ||
+               unsigned(tool)>=unsigned(TerrainTool::Erase)) return {};
+            s.tool=TerrainTool(tool);
+            result.terrain.push_back(s);
+            continue;
+        }
+        if(version>=3 && (kind=="building" || kind=="unit")) {
             MapPiece v;
             v.unit=kind=="unit";
             if(result.pieces.size()>=maxMapPieces || !(in>>v.pad>>v.kind>>v.pos.x>>v.pos.z) ||

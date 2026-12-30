@@ -1,6 +1,102 @@
-# Release verification · 0.13.1
+# Release verification · 0.15.0
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
+
+## Offline demo on Windows x64
+
+The separate 0.15.0 Release demo passed [its automated suite](../tests/demo_tests.cpp) and the standard build passed all 39 CPU suites. The demo checks disabled controls, mouse and keyboard entry, command-line options, both map directories, the Workshop, Training, an eight-seat skirmish, checkpoints and replays. A separate cross-build check wrote three snapshots in the full game. The demo loaded the unchanged skirmish and rejected the campaign and the modified layout. The full game read all three.
+
+All 14 demo SPIR-V files passed `spirv-val`. Eight Vulkan captures covered the main menu, setup with two and eight seats, gameplay, Training and the Workshop. The validation layer with synchronization checks reported no errors or warnings. The full game's `vk_present` and `lobby_view` also passed. See the [title screen](../preview/DemoTitle.png) and [locked controls in match setup](../preview/DemoSkirmish.png).
+
+The Windows packager rejected a full-game executable supplied with `-Demo`. The extracted ZIP contained 225 files. Checked file types, the English and Russian instructions, credits and binary hashes against the Demo build. Hidden-window smoke runs from that extraction presented frames for the main menu, Archipelago with eight seats, Russian Training, the Workshop, French map setup and a Direct3D 11 match on Knife Pass. The executable refused campaign, host, internet, lobby and both tested editor launches. macOS packaging scripts passed a shell syntax check only.
+
+## Windows 0.15.0 · Internet rooms and terrain
+
+The Windows x64 Release build passed **86 distinct tests**. The first run used `tests.bat` with [TC_RELAY_TESTS](../relay/README.md#automated-checks) enabled. The ordinary build keeps the 39 checks that do not need a Python relay. The separate GPU tree added 43 tests. The validation run repeats existing graphics cases.
+
+| Check | Result | Elapsed |
+|---|---:|---:|
+| Release including relay server, lobby and two room tests | 43/43 | 292.07 s |
+| Presentation, multi-process games and 30 captures | 43/43 | 497.99 s |
+| Vulkan validation with synchronization checks | 15/15 | 106.79 s |
+
+The Khronos layer loaded in all 15 validation scenes. No validation errors, warnings or synchronization hazards were reported. All 14 SPIR-V files passed `spirv-val --target-env vulkan1.3`. Inspected all twelve full-size map views, both network tabs, a live local room and the field editor. The English and Russian checks included a 960 × 540 Russian UI. Saved [Mill Pond](examples/mill-pond.tcmap), reloaded it and rendered the result on Vulkan. The terrain tests cover the height grid, water traversal by mobility type, road materials, solid obstacles, houses, placement protection, stroke undo and save compatibility.
+
+**Loopback network tests.** The [lobby test](../tests/relay_tests.cpp) checked a public room, a private room, a custom layout with a painted road, chat, shared pause ownership, a forced guest WebSocket disconnection, recovery of the original seat and denial of late entry. The [room runner](../relay/room_test.py) used eight separate game clients and then four clients with four computer commanders. In each scenario the host dropped at tick 181 and the remaining players issued new orders before reaching the same scripted result at tick 302. These are native simulation clients on one Windows machine. The tests use temporary ports and leave no server running.
+
+Repeated the eight-client check with 65 ms of additional delay per outbound delivery and the mixed room with 100 ms. Both passed. To reproduce, run the following from the repository root with a Python environment set up for the relay and a Ninja Release tree configured with `TC_RELAY_TESTS=ON`.
+
+```powershell
+python -B relay/room_test.py --game build/Release/room_process.exe --peers 8 --delay-ms 65 --output build/Release/delay-eight
+python -B relay/room_test.py --game build/Release/room_process.exe --peers 4 --delay-ms 100 --output build/Release/delay-four
+```
+
+An early delay experiment let timer callbacks with the same deadline overtake each other during handover. The runner now preserves WebSocket delivery order for every peer. Simulated delay cannot establish performance on the public Internet. Public WSS deployment, Docker Compose, NATs on separate networks and the macOS transport still require testing.
+
+**Profile persistence.** The first full run missed a keyboard setting after a remap. A separate probe held a read handle without delete sharing for 20 ms and reproduced a failed replacement. Windows now retries a briefly blocked atomic replacement. The probe persisted the new binding after the change. The new regression test and full suite passed. The reason for the original transient file contention was not established.
+
+**Packages.** The extracted Windows game contained 224 files. Its executable matched the Release binary and exited cleanly after launching the Internet tab. The extracted local server passed its eight Python checks. The relay archive includes the pinned websockets wheel and requires a separate Python runtime.
+
+| Windows archive | SHA-256 |
+|---|---|
+| TitanCommand-0.15.0-Universal-Win64.zip | `5d13611a0388eb75bc8c585e84511b1b2136dee112ebd6cfa539810e153ab32b` |
+| TitanCommand-0.15.0-Relay-Win64.zip | `68d17986d6c385fc3b2a4159e2252ab424a54dab1d5502e6f292b01fa34c03c1` |
+
+## Windows 0.14.0 playtest build
+
+The Windows x64 Release build passed **80 distinct tests** across the two configurations below. The CPU suite ran with `tests.bat`. The expanded run used the first 38 shared test entries and final catalog test from the CPU suite and the 41 additional entries from the GPU tree. The validation run repeats existing scenes and does not increase the test count.
+
+| Check | Result | Elapsed |
+|---|---:|---:|
+| Release CPU, simulation, UI and catalog | 39/39 | 299.71 s |
+| Presentation, multi-process games and 28 captures | 41/41 | 372.11 s |
+| Vulkan validation with synchronization checks | 13/13 | 122.68 s |
+
+The Khronos layer loaded for all thirteen checks. There were no reported VUIDs, validation warnings, errors or synchronization hazards. All 14 SPIR-V files passed `spirv-val --target-env vulkan1.3`. Inspected the main screens, lobby, layouts and all twelve full-size map captures. After the initial extended run, the campaign objective regained its text outline and enlarged purchase cards and saved designs began sharing one size. The affected battle HUD was checked again in the validation subset and in English and Russian campaign captures. The HTML catalog loaded 108 images in headless Chrome with no page errors. Tested the faction filter, Workshop parts and Russian text.
+
+The operations suite exercises Training through a real delivery, Workshop save, production, capture, garrison, repair and defense. It injects the last hit against the enemy headquarters to check the debrief. The campaign tests validate all seventeen rule sets with controlled objective states, including interrupted holds and the transition back to the main menu. They do not measure the difficulty or length of seventeen human playthroughs.
+
+One intermediate run of the menu suite failed to read back the expected profile. Three consecutive repeats, the full Release run and eight further isolated runs passed. Keep the profile round trip on the playtest checklist. The five network runs used separate local processes on one computer. Neither long-haul internet play nor a current Windows-to-Mac match has been certified. See [settings](settings.md), the [load test](stress.md) and [remaining release checks](playtest.md).
+
+The Windows ZIP contains 224 files. Its extracted executable matched the Release EXE byte for byte and exited cleanly after the main menu smoke test. ZIP SHA-256 `f7239a286f956d81169431cbdaeec5c3bc6095d444b1e26f9d14bcb06f8aa9d3`.
+
+### Compact-map duels
+
+The first pass tested each faction pairing in both seat orders on Knife Pass and Fern Basin. Both commanders ran Hard, Balanced AI. The scenario used All Bases, dynamic weather and a twenty-minute time limit. A timeout counts for both participating factions. Two-player games use the first two active markers of Fern Basin. These are deterministic starting-position checks.
+
+| Faction | Wins | Losses | Timed out |
+|---|---:|---:|---:|
+| Standard | 2 | 5 | 1 |
+| Foundry Union | 4 | 1 | 3 |
+| Caravan | 3 | 3 | 2 |
+
+Seven of the nine decided games went to seat two, including five of six on Knife Pass. Keep all starts in the next balance pass before changing unit prices. The larger faction results in the 0.13.1 section below predate the current AI.
+
+Replayed the three unfinished games to a 45-minute ceiling. All three reproduced their unit counts at minute 20 and ended before minute 28. A diagnostic copy of the simulation checked reachable firing positions and air access at minute 20. The losing armies still held 14, 6 and 14 victory buildings respectively. In all three games, damage to those buildings continued. These were prolonged assaults.
+
+| First seat on Fern Basin | Second seat | Winner | Game clock |
+|---|---|---|---|
+| Foundry Union | Standard | Foundry Union | 27:53.95 |
+| Foundry Union | Caravan | Foundry Union | 21:01.75 |
+| Caravan | Foundry Union | Caravan | 23:47.63 |
+
+Counting each match once after extension gives 6 wins for Foundry Union, 4 for Caravan and 2 for Standard. The second starting position won seven of twelve. Standard lost all four of its Fern Basin duels. Compare additional tactics and full-size sectors before changing prices. The [mirrored duel tool](stress.md#mirrored-faction-trials) reproduced all six Knife Pass results to the tick and ran a one-second startup sweep of all 84 seat and map combinations.
+
+## R7 follow-up on Windows x64 · protocol 20
+
+The [R7 review](audit-r7.md) started at `bd9707f`. The updated Release build passed **78 of 78 distinct Windows tests**. The test names from both runs matched the complete CTest list in the graphics configuration. The final build logs contained no MSVC warnings.
+
+| Run | Result | Elapsed |
+|---|---:|---:|
+| `tests.bat` with five CTest workers | 39/39 | 229.49 s |
+| Extended tests in `build/gpu`, including 8 presentation checks, 5 multi-process games and 26 captures | 39/39 | 282.03 s |
+| Repeat of six Vulkan scenarios with Khronos validation and synchronization checks | 6/6 | 42.20 s |
+
+Vulkan 1.3 RT ran on a GeForce RTX 4060 Laptop GPU. All 14 shader modules passed `spirv-val --target-env vulkan1.3`. The validation layer loaded for presentation, the field editor, Workshop, the production sidebar, the fleet and the lobby. The final run logged no validation warnings, errors or synchronization hazards. All 26 captures were reviewed and used 8-bit RGB without an alpha channel. The [field editor screenshot](../preview/FieldEditor.png) shows all eight available owners in a four-player preview.
+
+The two eight-seat rooms ran on loopback with eight human clients and with four clients plus four bots. After the host closed, all surviving clients agreed on seat 1 as successor and on the result at tick 302. Separate checks covered a duel, co-op and host migration through the pause menu. This pass did not exercise a physical LAN, a Mac client or a mixed-platform match.
+
+A browser check decoded all 108 [catalog](catalog.html) images and exercised faction filters, part lists, Russian search, sorting and detail dialogs. A separate check forced save and replay renames to fail and found no leftover `.part` files. The Mac packaging check covered shell syntax and copying root and nested resources under Git Bash. The macOS results below come from earlier runs.
 
 ## R7 performance and faction tests on macOS · protocol 20
 

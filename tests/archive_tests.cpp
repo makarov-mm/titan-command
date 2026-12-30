@@ -23,6 +23,11 @@ void roundTrip() {
         const auto arena=Arena(i);
         auto map=stockMap(arena);
         map.name="Archive test";
+        if(i==0) {
+            for(int x=-500;x<200 && map.terrain.empty();x+=10)
+                map.paint(TerrainTool::Water,{float(x),0,-200});
+            check(!map.terrain.empty(),"create a custom inlet");
+        }
         map.rich[0][9]=!map.rich[0][9];
         auto rules=preset(i%2?8:2);
         rules.night=true;
@@ -42,6 +47,9 @@ void roundTrip() {
         const auto bytes=archive::encode(before,map);
         check(!bytes.empty(),"encode a running match");
         check(archive::decode(bytes,after,read),"read a snapshot");
+        check(read.terrain==map.terrain &&
+              (map.terrain.empty() || after.currentSurface(map.terrain[0].pos())==Surface::Water),
+              "restore the authored shore before rebuilding the live match");
         check(after.night && after.settings.weatherMode==rules.weatherMode && after.settings.doctrine==rules.doctrine && read.rich==map.rich &&
               read.name==map.name,"restore authored layer and settings");
         const auto n=after.effects.size();
@@ -101,6 +109,21 @@ void restoreInvariants() {
     std::swap(b.buildings[0],b.buildings[1]);
     reject("reject unordered building IDs");
     std::swap(b.buildings[0],b.buildings[1]);
+    auto badHealth=[&](auto& entity, float low) {
+        const auto hp=entity.hp;
+        entity.hp=low;
+        reject("reject health below minimum");
+        entity.hp=entity.maxHp+1;
+        reject("reject health above maximum");
+        entity.hp=hp;
+    };
+    badHealth(b.units.front(),0);
+    badHealth(b.buildings.front(),0);
+    badHealth(b.city[0],-1);
+    auto& depot=b.city[0].depot;
+    depot=!depot;
+    reject("reject depot flag inconsistent with map");
+    depot=!depot;
     check(archive::encode(copy,chart)==initial,"invalid roster changed current match");
 
     bool placed=false;
@@ -224,7 +247,7 @@ struct Temp {
     Temp(){check(fs::create_directory(dir),"private test directory");}
     ~Temp(){
         std::error_code ec;
-        for(auto name:{"saves","replays"}) {
+        for(auto name:{"saves","replays","autosaves"}) {
             auto sub=dir/name;
             for(auto& item:fs::directory_iterator(sub,ec))
                 if(item.path().extension()==".tcsave" || item.path().extension()==".tcreplay")
@@ -337,6 +360,116 @@ void customMapIdentity() {
     check(c.charts.chosenFile==file && c.charts.choice==map,"F2 finds the newly reinstalled map");
 }
 
+void archiveBrowser() {
+    Temp temp;
+    auto player=std::make_unique<Client>();
+    auto& c=*player;
+    c.audio.mute(true);
+    c.camera.resize(1390,820);
+    c.profile.file=temp.dir/"profile";
+    c.startMission(1);
+    const auto automatic=temp.dir/"autosaves";
+    const auto start=automatic/"op-1-start.tcsave";
+    check(fs::is_regular_file(start),"campaign opening checkpoint");
+    c.staging=false;
+    const auto manual=archive::encode(c.battle,c.charts.active);
+    c.panel=Panel::Pause;
+    archive::open(c);
+    auto& b=c.archive.browser;
+    using Dialog=archive::Browser::Dialog;
+    const auto key=[&](int k) {c.key(k,false,false);};
+    const auto click=[&](float x,float y) {
+        const auto center=Vec2{c.camera.width,c.camera.height}*.5f;
+        c.pointer(center+Vec2{x-576,y-351}*c.scale());
+        c.press(0,false);
+        c.release(0,false);
+    };
+    check(c.panel==Panel::Archive && b.files.size()==1 && b.files[0].automatic &&
+          b.files[0].valid && !b.files[0].date.empty() && b.files[0].mission==1 &&
+          !b.files[0].marks.empty() && b.files[0].doctrine==Doctrine::Union,
+          "campaign details and tactical preview");
+    click(500,620);
+    check(c.typing && b.dialog==Dialog::Save,"save dialog");
+    for(wchar_t ch:std::wstring_view(L"База/1Я")) c.character(ch);
+    key(VK_BACK);
+    check(b.name=="База/1","UTF-8 editing");
+    key(VK_RETURN);
+    check(!c.typing && b.files.size()==2 && b.files[b.index].valid &&
+          b.files[b.index].label=="База/1" && b.files[b.index].file.parent_path()==temp.dir/"saves",
+          "named save cannot create a path");
+    const auto named=b.files[b.index].file;
+    c.battle.credits[0]=42;
+    key(VK_RETURN);
+    check(b.dialog==Dialog::ConfirmLoad && c.battle.credits[0]==42,"ask before replacing a battle");
+    key(VK_ESCAPE);
+    check(b.dialog==Dialog::None && c.panel==Panel::Archive && c.battle.credits[0]==42,"cancel load");
+    click(987,620);
+    click(679,395);
+    check(c.panel==Panel::None && archive::encode(c.battle,c.charts.active)==manual,
+          "load exact selection from pause");
+    key(VK_F9);
+    for(int i=0;i<tickRate+1;++i) c.tick();
+    key(VK_F9);
+    c.panel=Panel::Pause;
+    const auto resumed=archive::encode(c.battle,c.charts.active);
+    archive::open(c);
+    key(VK_TAB);
+    check(b.film && b.files.size()==1 && b.files[0].valid && b.files[0].seconds==1,
+          "preview replay and duration");
+    key(VK_RETURN);
+    check(c.archive.playing && !c.battle.ticks,"play selected replay");
+    key(VK_ESCAPE);
+    check(c.panel==Panel::Pause && archive::encode(c.battle,c.charts.active)==resumed,
+          "replay restores the paused battle");
+    archive::open(c);
+    if(b.files[b.index].file!=named) key(VK_DOWN);
+    check(b.files[b.index].file==named,"selected named save");
+    click(767,620);
+    check(b.dialog==Dialog::ConfirmDelete && fs::exists(named),"delete requires confirmation");
+    click(404,400);
+    check(fs::exists(named) && b.dialog==Dialog::None,"cancel delete");
+    click(767,620);
+    click(647,396);
+    check(!fs::exists(named) && fs::exists(start) && b.files.size()==1,"delete just the selected file");
+    key(VK_ESCAPE);
+    check(c.panel==Panel::Pause,"back to pause");
+    c.startMission(2);
+    check(fs::exists(automatic/"op-2-start.tcsave") && fs::exists(start),"next mission retains first checkpoint");
+    c.staging=false;
+    constexpr int period=5*60*tickRate;
+    c.battle.ticks=period;
+    c.networked=true;
+    archive::autosave(c);
+    c.networked=false;
+    c.archive.playing=true;
+    archive::autosave(c);
+    c.archive.playing=false;
+    check(!fs::exists(automatic/"op-2-1.tcsave"),"no autosave in network matches or replays");
+    for(int i=1;i<=4;++i) {
+        c.battle.ticks=i*period;
+        archive::autosave(c);
+    }
+    check(std::distance(fs::directory_iterator(automatic),fs::directory_iterator{})==5,
+          "mission autosaves rotate independently of initial checkpoints");
+    c.battle.ticks=0;
+    key(VK_F8);
+    check(c.battle.ticks==4*period,"quick load selects newest automatic checkpoint");
+    for(int i=0;i<3;++i) key(VK_F7);
+    c.goHome(false);
+    archive::open(c);
+    check(c.panel==Panel::Archive && b.files.size()==8 && b.index==0,"library from main menu");
+    key(VK_RIGHT);
+    check(b.index==6 && b.files[6].valid,"next page");
+    key(VK_LEFT);
+    check(b.index==0,"previous page");
+    key(VK_ESCAPE);
+    check(c.panel==Panel::Main,"return to main menu");
+    check(c.archive.savedMatch && !c.canContinue,"disk continuation offered on fresh menu");
+    c.battle.ticks=0;
+    archive::continueLatest(c);
+    check(c.battle.ticks==4*period && !c.mainBackground,"restore latest save from title");
+}
+
 void controls(int compact) {
     Temp temp;
     auto player=std::make_unique<Client>();
@@ -371,7 +504,9 @@ void controls(int compact) {
     c.key('G',false,false);
     c.battle.credits[0]=42;
     for(int i=0;i<140;++i)c.tick();
-    c.key(VK_F9,false,false);
+    if(compact) c.finishSession();
+    else c.key(VK_F9,false,false);
+    check(!c.archive.recording && c.notice=="Replay saved","finalize replay on stop or exit");
     const auto recorded=archive::encode(c.battle,c.charts.active);
     c.tick();
     const auto resume=archive::encode(c.battle,c.charts.active);
@@ -407,6 +542,7 @@ int main() try {
     yard();
     authoredObjects();
     customMapIdentity();
+    archiveBrowser();
     controls(0);
     controls(2);
     std::puts("Snapshots, quick saves and replay checks passed.");

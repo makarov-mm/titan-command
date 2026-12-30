@@ -659,6 +659,135 @@ void airDefense() {
     check(undefended.queue[1].size()==1 && undefended.queue[1].front()==Role::Flanker &&
           undefended.credits[1]==100-spec(Role::Flanker).cost,"fall back to a rocket-equipped ground vehicle");
 }
+void tacticalAdaptation() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    auto radar=b.buildings.back();
+    radar.id=1000;
+    radar.type=Structure::Radar;
+    radar.team=1;
+    radar.pos=BattleFixture::slot(b,b.bases[1]+Vec3{45,0,45});
+    b.buildings.push_back(radar);
+    b.credits[1]=spec(Role::Artillery).cost;
+    b.ticks=10*tickRate-1;
+    auto armour=b;
+    for(auto& u:b.units) if(u.team==0 && u.range>0) u.role=Role::Rifleman;
+    auto hidden=b;
+    std::fill(armour.sight.begin(),armour.sight.end(),std::uint8_t{3});
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{3});
+    armour.step();
+    b.step();
+    hidden.step();
+    check(armour.queue[1].size()==1 && armour.queue[1].front()==Role::Artillery,
+          "respond to an armoured column in sight");
+    check(b.queue[1].size()==1 && b.queue[1].front()==Role::FlameTank,
+          "counter mass infantry in sight");
+    check(hidden.queue[1].size()==1 && hidden.queue[1].front()==Role::Flanker,
+          "hidden infantry cannot influence production");
+
+    Battle sweep;
+    developed(sweep);
+    sweep.autoplay={false,true};
+    sweep.settings.difficulty[1]=Difficulty::Hard;
+    sweep.credits[1]=0;
+    sweep.ticks=36*tickRate-1;
+    auto late=sweep;
+    sweep.step();
+    check(std::count_if(sweep.units.begin(),sweep.units.end(),[](const Unit& u) {
+        return u.team==1 && u.lane==-5 && !u.path.empty() && !u.attackMove;
+    })==1,"one fast scout probes the fog before the first assault");
+    // Previously explored, now out of sight. Check for a search of the map,
+    // even if nothing is currently watching the abandoned starting site.
+    std::fill(late.lastSeen.begin(),late.lastSeen.end(),1);
+    late.ticks=184*tickRate-1;
+    late.step();
+    check(std::any_of(late.units.begin(),late.units.end(),[&](const Unit& u) {
+        if(u.team!=1 || u.lane!=-5 || u.path.empty()) return false;
+        const auto p=u.path.back();
+        return length(p-late.startingPoint(0))>100 && !late.canSee(1,p);
+    }),"search beyond the old starting point for the last buildings");
+}
+
+void jointAttack() {
+    Battle b;
+    auto rules=preset(4,2);
+    rules.difficulty[0]=Difficulty::Hard;
+    developed(b,Arena::Pier,rules);
+    b.autoplay={true};
+    b.credits[0]=0;
+    b.ticks=90*tickRate-1;
+    int ally=-1,objective=-1;
+    float far=0;
+    for(const auto& site:b.buildings) if(site.type==Structure::HQ && site.team!=0) {
+        if(b.allied(0,site.team)) ally=site.team;
+        else if(length(site.pos-b.bases[0])>far) {
+            far=length(site.pos-b.bases[0]);
+            objective=site.id;
+        }
+    }
+    check(ally>=0 && objective>=0,"two opposing alliances");
+    for(auto& u:b.units) if(u.team==ally && u.range>0) u.focus=objective;
+    auto dark=b;
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{15});
+    b.step();
+    dark.step();
+    const auto coordinated=[&](const Unit& u){return !u.team && u.focus==objective;};
+    check(std::any_of(b.units.begin(),b.units.end(),coordinated),"join an ally attacking the farther HQ");
+    check(std::none_of(dark.units.begin(),dark.units.end(),coordinated),"allied orders do not reveal hidden targets");
+    check(std::any_of(b.units.begin(),b.units.end(),[](const Unit& u) {
+        return !u.team && u.lane==-6 && !u.path.empty() && u.orders.size()==1 &&
+               u.orders.front().target<0 && length(u.path.back()-u.orders.front().point)>80;
+    }),"the mobile wing takes a separate route with a queued approach");
+}
+
+void troopLanding(Role role) {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.ticks=120*tickRate-1;
+    b.credits[1]=b.capacity[1];
+    // Isolate the landing party. Keep both trucks and an operating barracks
+    // so orders use the ordinary economy and production checks.
+    std::erase_if(b.units,[](const Unit& u){return !u.team;});
+    auto training=b.buildings.back();
+    training.type=Structure::Barracks;
+    training.team=1;
+    training.id=1001;
+    training.pos=BattleFixture::slot(b,b.bases[1]+Vec3{45,0,45});
+    b.buildings.push_back(training);
+    BattleFixture::rebuildObstacles(b);
+    const auto start=BattleFixture::slot(b,b.bases[1]+Vec3{0,0,-46});
+    const int ship=b.units.front().id, soldier=b.units[1].id;
+    for(int i=0;i<5;++i) {
+        auto& u=b.units[i];
+        u.role=i==0?role:i==4?Role::Harvester:Role::Rifleman;
+        u.range=spec(u.role).range;
+        u.speed=spec(u.role).speed;
+        u.pos=BattleFixture::slot(b,start+Vec3{float(i)*4,0,0});
+    }
+    b.updateSight();
+    b.step();
+    check(!b.find(soldier) || b.find(soldier)->boarding==ship,
+          "reserve real seats on the waiting transport");
+    for(int i=0;i<23*tickRate && b.find(ship)->lane!=-8;++i) b.step();
+    check(b.find(ship)->lane==-8 && !b.find(ship)->path.empty() && !b.find(soldier) &&
+          b.find(ship)->passengers.size()>=2,"a squad departs together on a legal route");
+    const auto beach=b.find(ship)->path.back();
+    check(length(beach-start)>250 && b.passable(beach),"the landing is on accessible land near the enemy");
+    // Advance only the trip itself. The usual simulation unload must now
+    // restore the original IDs and issue the infantry an assault order.
+    auto hull=std::find_if(b.units.begin(),b.units.end(),[&](const Unit& u){return u.id==ship;});
+    hull->pos=beach;
+    hull->path.clear();
+    run(b,2*tickRate);
+    check(b.find(ship)->passengers.empty() && b.find(soldier) &&
+          length(b.find(soldier)->pos-beach)<40 && b.find(soldier)->attackMove,
+          "deploy the original squad and attack from the new direction");
+}
+
 void beginnerOpening() {
     // A beginner can win with one batch of tanks and a single attack-move.
     // No extra credits, automatic player decisions or individual target picks.
@@ -829,6 +958,10 @@ int main() {
     depots();
     commanders();
     airDefense();
+    tacticalAdaptation();
+    jointAttack();
+    troopLanding(Role::APC);
+    troopLanding(Role::Dropship);
     beginnerOpening();
     expandProduction();
     recoverIncome(Difficulty::Normal,spec(Structure::Factory).cost);

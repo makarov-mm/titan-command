@@ -1,5 +1,6 @@
 #pragma once
 #include "renderer.hpp"
+#include "arena/terrain.hpp"
 #include <string_view>
 
 namespace tc {
@@ -45,6 +46,7 @@ struct Hud {
     static Rect radarUV(Arena arena);
     static Rect terrainUV(Arena arena);
     void radarImage(const RadarProjection& projection,Arena arena,bool relief=false);
+    void terrainMarks(Vec2 center,Vec2 east,Vec2 south,float extent,const std::vector<titan::TerrainStamp>& stamps,bool houses=true);
     std::vector<OverlayVertex>* vertices{};
     void tri(Vec2 a,Vec2 b,Vec2 c,Ink ink);
     void line(Vec2 a,Vec2 b,float width,Ink ink);

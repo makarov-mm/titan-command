@@ -178,8 +178,8 @@ struct Command : Reader {
         actionable=false;
         return 1;
     }
-    int actor(bool allowPadDefault=false,bool site=false) {
-        const int id=site?siteId():number();
+    int actor(bool allowPadDefault=false,bool siteReference=false) {
+        const int id=siteReference?siteId():number();
         if(allowPadDefault && id==-1) return id;
         if(id<=0 || id>=cityTargetBase) ok=false;
         else if(const auto* u=b.find(id)) {if(u->team!=0) actionable=false;}

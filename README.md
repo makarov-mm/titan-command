@@ -1,38 +1,56 @@
 # Titan Command
 
-**0.13.1 · Windows x64 · macOS · C++20 · Metal · Vulkan · Direct3D 11 / 12 · OpenGL**
+**0.15.0 · Windows x64 · macOS · C++20 · Metal · Vulkan · Direct3D 11 / 12 · OpenGL**
 
-Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS with local skirmishes for up to eight commanders, a three-mission campaign and network matches for two to eight human players with optional AI commanders. The last alliance in play wins. By default, each commander must keep at least one base building they built. Everyone uses the same catalog. Income and production capacity determine army size.
+Design a walker, send a patrol through a ruined district and hold the resource route back to your refinery. Titan Command is an isometric RTS with local skirmishes for up to eight commanders, a guided training battle, a 17-operation campaign and network matches for two to eight human players with optional AI commanders. The last alliance in play wins. By default, each commander must keep at least one base building they built. The three factions share core units and have their own equipment, buildings and tactics. Income and production capacity determine army size.
 
 **[Illustrated catalog of units and buildings](docs/catalog.html)** · Open the downloaded HTML in a browser. Compare images, specifications and English and Russian descriptions offline. Filter by faction or inspect individual Workshop parts. [Regeneration and checks](docs/engineering.md#illustrated-catalog)
 
-[Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [Field orders and AI playtests](docs/tactics.md) · [Audit R4](docs/audit-r4.md) · [Audit R5](docs/audit-r5.md)
+[Buildings, units and vehicle parts](docs/field-guide.md) · [Simulation](docs/simulation.md) · [Renderer and tests](docs/engineering.md) · [Verification](docs/verification.md) · [Project origins](docs/lineage.md) · [City combat](docs/city.md) · [Field orders and AI playtests](docs/tactics.md) · [Audit R4](docs/audit-r4.md) · [Audit R5](docs/audit-r5.md) · [Audit R6](docs/audit-r6.md) · [Audit R7](docs/audit-r7.md)
 
-**Campaign.** Press **C** on the title screen to escort a fuel convoy from Pier 07 through a polar night and break the siege in Red Canyon. [Mission objectives and the battle report](docs/operations.md)
+**First battle.** Choose **Training** or press **T**. The eleven objectives take you from a first delivery on Knife Pass to a counterattack with your own Workshop build. Click a task to locate it. [Play the lesson](docs/operations.md#training) · [Settings, controls and accessibility](docs/settings.md)
+
+**Campaign.** Press **C** to resume the convoy campaign. Use the arrows on a briefing to choose any of the seventeen operations. Each faction leads five operations before the two-part finale. [Objectives and the battle report](docs/operations.md)
+
+[Campaign briefing on Archipelago](preview/Campaign.png) · [Draft map test controls](docs/map-editor.md#check-and-play-a-draft) · [Changes and playtest checklist](docs/playtest.md)
+
+**Continue.** Return to a paused game or load the latest local checkpoint from the title. **Saves & replays** lists manual saves, automatic saves and recordings with a tactical preview. Use **New save** from the pause menu to name a checkpoint. Three automatic slots rotate every five minutes of game time for each operation, training and skirmish. [Archive controls](docs/archive.md)
 
 **Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
-**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 20. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 21. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+
+**Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
+
+**LAN / IP.** On a trusted local network choose a stock map and **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. **Host by IP** skips discovery. Both modes also allow an early start with or without extra computers.
 
 **Pause and chat.** In a network battle, **Space**, **Esc** or the pause button stops play for everyone at the next shared turn. Only the player who paused can resume. Anyone can use **Leave match** or chat while waiting. Press **Enter** to type and again to send to everyone. **Esc** cancels the draft. [Multiplayer controls](docs/operations.md#shared-pause-and-chat)
 
 In network games, click once to place a wall segment and click farther along the same row or column to extend it. Inside construction range you can continue immediately. Beyond that radius, wait for the anchor segment to finish. Your selection follows evacuated infantry and deployed vehicles. Production counts and credits include orders awaiting confirmation. A locally rejected command must be issued again, even if the unit finishes reloading or more credits arrive.
 
-![Eight human players in a night match on Polar Station](preview/Network.png)
+![Six human seats and two computers on Polar Station](preview/Network.png)
+
+![A local relay listing a public room on a custom map](preview/Internet.png)
+
+![First field exercise on Knife Pass](preview/Training.png)
 
 **Field orders.** Queue legs with **Shift**, patrol with **P**, cycle stances with **K** and set a formation with **L**. Park a Repair truck near damaged vehicles for automatic repairs. Capture a neutral Factory or Helipad by securing its perimeter. Street lights, utility poles, fences and wrecked cars take damage. [Tactics](docs/tactics.md) · [City combat](docs/city.md)
 
 ![The Caravan at Polar Station during the second mission](preview/BlackIce.png)
 
-**Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. Switching away pauses playback. Press **Space** to resume. [Local saves and replays](docs/archive.md)
+**Save and review.** Press **F7** to save, **F8** to load, **F9** to start or stop recording and **F11** to watch the latest replay. Quitting the game normally finishes an active recording. Switching away pauses playback. Press **Space** to resume. [Local saves and replays](docs/archive.md)
 
-**Map editor.** Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose a commander and paint buildings or units directly on the terrain. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
+**Map editor.** Use **F8** in the editor to check land routes, then **F5** to play the draft. Return through **Back to editor** or **F2**. Open **Skirmish → Map editor** or press **F2**, then **E**. Move starting positions, drills or ore seams, open crossings and turn houses into rubble. Press **Tab** to see the actual battlefield. Choose any starting pad, including vacant ones, and paint buildings or units directly on the terrain. Use the terrain palette to raise or lower the ground, cut waterways, lay roads and add rocks or houses. Right-click to erase an addition. **Ctrl+Z** and **Ctrl+Y** undo and redo a whole stroke. **Save as new** selects the copy for deployment. If a save fails, the editor stays open with your changes. **F2** reads the fourteen bundled maps and any additional valid `.tcmap` files in [assets/maps](assets/maps) and your profile. The selected map shows the actual terrain, starting positions, drills and ore for the selected player count. Use **`<<` / `>>`** below the map or **Ctrl+Left / Right** to change pages. [Editing, sharing and the TCMAP format](docs/map-editor.md)
 
 ![Map editor on Pier 07](preview/Editor.png)
 
 ![Field editor with building palette](preview/FieldEditor.png)
 
-**Faction vehicles.** Complete a Factory, then build your faction's facility from the Base tab. The last Vehicles card orders the ready-made rig. In **Workshop → Combat**, choose a preset below the turntable to try its chassis and roof separately. The main menu shows all three. A match offers the current faction's parts.
+Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier example with a pond, a side road, two houses and a rocky outcrop. [Install a custom map](docs/map-editor.md#share-a-map)
+
+![Terrain brush on Mill Pond](preview/TerrainEditor.png)
+
+**Faction vehicles.** Complete a Factory, then build your faction's facility from the Base tab. The last Vehicles card orders the ready-made rig. In **Workshop → Combat**, choose a preset below the turntable to try its chassis and roof separately. From the main menu, the Combat, Naval and Air tabs each offer three faction presets. Selecting one restores its equipment. Changing a part clears the preset highlight until the design matches again. A match offers the current faction's parts.
 
 | Faction | Facility | Vehicle | Field order |
 |---|---|---|---|
@@ -76,6 +94,8 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 **macOS.** Follow the [macOS build steps](#macos), then run `./run.sh`. Automatic mode starts with Metal and retries with OpenGL 4.1 if initialization fails. Use `./run.sh --windowed` for a resizable window.
 
 **Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the `assets` and `shaders` folders beside the EXE.
+
+**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Press **T** for Training or **F2** for Skirmish. The demo includes all 14 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
 
 The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
 
@@ -132,7 +152,7 @@ Use `--lite` to disable both MSAA and ray tracing. OpenGL is deprecated by Apple
 
 Use **Windows 10 or 11 x64** with a working graphics driver. The hardware compatibility path requires Direct3D 11 feature level 11_0 and Shader Model 5.0. No SDK or shader compiler is needed to play.
 
-**One download for all GPUs.** Extract `TitanCommand-0.13.1-Universal-Win64.zip` and double-click `TitanCommand.exe`. With default settings on a performance GPU, the game tries Vulkan 1.3 with ray tracing. On integrated or low-memory adapters, Automatic starts with hardware DX11 to protect older systems. If Vulkan fails to start, Automatic tries DX11 and finally the Windows software driver (WARP).
+**One download for all GPUs.** Extract `TitanCommand-0.15.0-Universal-Win64.zip` and double-click `TitanCommand.exe`. With default settings on a performance GPU, the game tries Vulkan 1.3 with ray tracing. On integrated or low-memory adapters, Automatic starts with hardware DX11 to protect older systems. If Vulkan fails to start, Automatic tries DX11 and finally the Windows software driver (WARP).
 
 Choose **Settings → Graphics on restart** to switch directly between Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL and WARP. You can select Vulkan even when DX11 Lite is running. **Ray tracing** is on by default. Change it in the same panel and relaunch the game to apply either graphics setting. Vulkan and DX12 fall back to raster lighting on the same API when ray queries are unavailable. Ray tracing adds contact shadows, local occlusion and reflections on water, wet terrain and polished metal.
 
@@ -275,7 +295,7 @@ Double-click a unit to select other units of its type in the current view. Harve
 
 ![Design a twin-arm walker in the Workshop](preview/Workshop.png)
 
-Press **F4** to design a unit. The Workshop pauses a solo battle. A network game replaces the Workshop button with Chat. You can produce saved designs during a network game. You can start from a selected machine, rotate the model, name the design and save it for future skirmishes. Order a saved plan from **Designs**. A queued unit keeps its original parts even if you revise the plan. The Workshop supports **116 combinations**.
+Press **F4** to design a unit. The Workshop pauses a solo battle. A network game replaces the Workshop button with Chat. You can produce saved designs during a network game. You can start from a selected machine, rotate the model, name the design and save it for future skirmishes. Order a saved plan from **Designs**. A queued unit keeps its original parts even if you revise the plan. The Workshop supports **180 combinations per faction**.
 
 | Family | Variants | Producer | Parts |
 |---|---:|---|---|
@@ -439,7 +459,7 @@ brew install cmake ninja glslang spirv-cross
 
 To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The build uses a local ad hoc signature and has no Apple notarization.
 
-Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 42 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 26 capture scenarios as Windows and a pixel comparison of the two raster backends. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 44 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 28 capture scenarios as Windows and a pixel comparison of the two raster backends. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 On Mac, **Command+S** saves in the map editor, **Command+Z** undoes and **Shift+Command+Z** redoes. **Command+Left/Right** changes map pages. In battle, use **Command+0–9** to store groups and **Command+A** to select the army. Command also works in place of Ctrl for mouse orders. The Ctrl shortcuts remain available.
 
@@ -471,9 +491,24 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 37 presentation and graphics checks and two headless network tests for a total of 78. See the [verification results](docs/verification.md#faction-equipment) for the tested configurations.
+`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 36 presentation and graphics checks and five multi-process network tests for a total of 80. See the [verification results](docs/verification.md#windows-0140-playtest-build) for the tested configurations.
 
 Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
+
+### Offline demo build
+
+Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime switch still starts an AI exhibition in either edition. Launch without arguments for the main menu.
+
+```powershell
+.\build.bat Demo test
+.\tools\package.ps1 -Demo
+```
+
+Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. It includes English and Russian playtest instructions and credits. The packager checks the executable's edition, includes only the 14 standard map filenames and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
+
+On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The [verification record](docs/verification.md#offline-demo-on-windows-x64) covers Windows.
+
+The demo keeps its own settings, vehicle designs and battle files in `%LOCALAPPDATA%\TitanCommandDemo` on Windows or `~/Library/Application Support/TitanCommandDemo` on macOS. It uses the built-in layouts even when extra or edited maps are present. Only Training and stock skirmishes can be saved or replayed.
 
 ## Project notes
 
@@ -481,4 +516,4 @@ Run `.\tools\package.ps1` after building Release to create the universal ZIP in 
 
 ## Current scope
 
-Local skirmishes support one human and up to seven computers. Network play is experimental. Two to eight people can play stock maps over a trusted LAN or private VPN. Computers can fill any remaining slots up to eight commanders total. Host migration requires direct connections between the remaining players. There is no public relay or matchmaking service. Large formations can congest narrow routes. Factions share the production catalog and the game has no separate research queue or global strike weapons.
+Local skirmishes support one human and up to seven computers. Network play is experimental. Internet rooms require a shared relay. Direct connections and LAN discovery remain available for trusted networks on stock maps. Large formations can congest narrow routes. Each faction has its own specialist parts and equipment. Access to technology depends on the buildings in play. [Release checks and remaining work](docs/playtest.md) · [Eight-army load test](docs/stress.md)

@@ -61,11 +61,11 @@ struct Options {
     int duelProbe=-1,humanPlayers{};
     bool coopProbe=false,migrationProbe=false;
     std::string peer;
-    bool demo=false, clean=false, maps=false, lobby=false, help=false, workshop=false;
+    bool demo=false, clean=false, maps=false, lobby=false, internet=false, help=false, workshop=false;
     std::optional<Language> language;
     Tab tab=Tab::Base;
     std::optional<Vec3> focus;
-    bool shipyard=false, menu=false, options=false,editor=false,fieldEditor=false;
+    bool shipyard=false, menu=false, options=false,editor=false,fieldEditor=false,terrainEditor=false,archiveView=false;
 
     void applyOverrides(Profile& profile) const {
         // Display mode is per session, including for profiles saved in a window.
@@ -131,12 +131,20 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
         if(arg==L"--players" || arg==L"--teams" || arg==L"--colors") customSeats=true;
         if(arg==L"--menu") options.menu=true;
         else if(arg==L"--options") options.menu=options.options=true;
+        else if(arg==L"--archive") options.menu=options.archiveView=true;
         else if(arg==L"--capture") options.capture=next();
         else if(arg==L"--demo") options.demo=true;
+        else if(arg==L"--training") options.mission=trainingMission;
         else if(arg==L"--mission") {
+            if(demoEdition) throw std::runtime_error("Campaign is available in the full game.");
             auto value=next();
-            if(value.size()!=1 || value[0]<L'1' || value[0]>L'3') throw std::runtime_error("Expected mission 1 to 3.");
-            options.mission=int(value[0]-L'0');
+            int id=0;
+            if(!value.empty() && value.size()<=2) for(const auto ch:value) {
+                if(ch<L'0' || ch>L'9') throw std::runtime_error("Invalid mission number.");
+                id=10*id+int(ch-L'0');
+            }
+            if(id<1 || id>campaignCount) throw std::runtime_error("Unknown campaign mission.");
+            options.mission=id;
         }
         else if(arg==L"--smoke-duel" || arg==L"--smoke-coop" || arg==L"--smoke-migration") {
             if(options.duelProbe>=0) throw std::runtime_error("Choose one network probe.");
@@ -209,8 +217,10 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             if(!options.language) throw std::runtime_error("Unknown language code.");
         }
         else if(arg==L"--maps") options.maps=true;
+        else if(arg==L"--internet") options.internet=options.lobby=options.maps=true;
         else if(arg==L"--lobby") options.lobby=options.maps=true;
         else if(arg==L"--editor") options.editor=options.maps=true;
+        else if(arg==L"--terrain-editor") options.terrainEditor=options.fieldEditor=options.editor=options.maps=true;
         else if(arg==L"--field-editor") options.fieldEditor=options.editor=options.maps=true;
         else if(arg==L"--help") options.help=true;
         else if(arg==L"--ticks") options.ticks=std::clamp(std::stoi(next()),0,36000);
@@ -228,6 +238,8 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             options.arena=Arena(a);
         } else throw std::runtime_error("Unknown command-line argument.");
     }
+    if(demoEdition && (options.duelProbe>=0 || options.port || options.humanPlayers || options.lobby || options.editor))
+        throw std::runtime_error("Multiplayer and the map editor are available in the full game.");
     if(options.duelProbe>=0) {
         if(options.port || options.menu || options.maps || options.demo || options.help || options.shipyard ||
            options.workshop || options.smoke || options.ticks || !options.capture.empty() || options.mission ||
@@ -266,6 +278,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     c.renderer=&renderer;
     if(!opts.smoke && !offscreen) c.profile.read(Profile::defaultPath());
     opts.applyOverrides(c.profile);
+    if(!demoEdition) c.internetLobby.url=RoomRelay::server(root,c.profile.file);
     c.audio.mute(offscreen || opts.smoke);
     c.applyPreferences();
     c.camera.width=float(opts.width);
@@ -273,7 +286,8 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     c.charts.templates=root/"assets"/"maps";
     if(!c.profile.file.empty()) c.charts.user=c.profile.file.parent_path()/"maps";
     gpuLog("Building arena and models");
-    if(opts.mission) c.startMission(opts.mission);
+    if(opts.mission==trainingMission) c.startTraining();
+    else if(opts.mission) c.startMission(opts.mission);
     else c.reset(opts.arena,opts.demo,opts.match);
     if(opts.port) {
         c.duel=std::make_unique<Duel>();
@@ -305,7 +319,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         c.tab=Tab::Base;
         c.activate(Card+int(Structure::Shipyard));
     }
-    if(opts.focus) c.camera.center(onGround(c.battle.arena,*opts.focus));
+    if(opts.focus) c.camera.center(onGround(c.battle.ground(),*opts.focus));
     if(offscreen && opts.shipyard && !c.berths.empty())
         c.pointer(c.camera.screen(c.berths.front()));
     if(opts.workshop) c.openWorkshop();
@@ -320,10 +334,12 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     if(opts.lobby) {
         if(opts.humanPlayers) c.resetNetworkSlots((1<<opts.humanPlayers)-1);
         c.activate(NetworkSetup);
+        if(opts.internet) c.activate(InternetTab);
     }
     if(opts.editor) c.openEditor();
-    if(opts.fieldEditor) c.openField();
+    if(opts.fieldEditor) c.openField(opts.terrainEditor);
     if(opts.options) c.showSettings();
+    if(opts.archiveView) tc::archive::open(c);
     if(offscreen) {
         c.compose();
         if(renderer.draw(c.frame,opts.capture)!=DrawResult::Presented)

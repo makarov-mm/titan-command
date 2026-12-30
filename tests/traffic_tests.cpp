@@ -105,6 +105,102 @@ void narrowLane() {
             "both vehicles leave a single-file lane");
 }
 
+// Synthetic wall rows isolate traffic from the cost, visibility and
+// construction radius of the structures that form a choke point.
+void addWall(Battle& b,Vec3 p) {
+    Building w;
+    w.id=11000+int(b.buildings.size());
+    w.type=Structure::Wall;
+    w.pos=p;
+    w.hp=w.maxHp=spec(w.type).hp;
+    w.progress=1;
+    b.buildings.push_back(w);
+}
+
+void crossingColumns(int count) {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const float side=titan::coasts[int(b.arena)].side;
+    const auto lane=b.bases[0]-Vec3{20*side,0,0};
+    b.credits[0]=100000;
+    require(b.build(Structure::Refinery,b.bases[0]-Vec3{40*side,0,0}),"second bank");
+    run(b,30*tickRate);
+    b.units.clear();
+    for(float z:{-20.f,20.f}) for(int x=-6;x<=6;++x)
+        if(x) addWall(b,lane+Vec3{x*10.f,0,z});
+    BattleFixture::rebuildObstacles(b);
+    std::vector<int> groups[2];
+    for(int s:{0,1}) for(int i=0;i<count;++i) {
+        const auto start=lane+Vec3{(i%5-2)*11.f,0,(36.f+11.f*(i/5))*(s?1:-1)};
+        require(b.passable(start),"column assembled on clear ground");
+        const int id=100+s*count+i;
+        b.units.push_back(recruit(b,Role::Tank,id,start));
+        groups[s].push_back(id);
+    }
+    b.updateSight();
+    for(int s:{0,1})
+        require(!b.move(groups[s],lane+Vec3{0,0,s?-59.f:59.f}),"orders through the choke");
+    run(b,75*tickRate);
+    for(const auto& u:b.units) {
+        const float direction=u.id>=100+count?-1.f:1.f;
+        require(b.passable(u.pos) && (u.pos.z-lane.z)*direction>25 && u.path.empty(),
+                "all vehicles clear the gate before parking");
+    }
+}
+
+void blockedDestination() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const auto goal=b.bases[0]+Vec3{30,0,-30};
+    for(float x:{-10.f,10.f}) addWall(b,goal+Vec3{x,0,-10});
+    addWall(b,goal+Vec3{0,0,-20});
+    BattleFixture::rebuildObstacles(b);
+    const auto start=goal+Vec3{0,0,45};
+    b.units.push_back(recruit(b,Role::Tank,100,start));
+    require(!b.move({100},goal),"move to an open courtyard entrance");
+    run(b,tickRate/2);
+    addWall(b,goal);
+    BattleFixture::rebuildObstacles(b);
+    require(!BattleFixture::connected(b,start,goal+Vec3{0,0,-10}),"closed courtyard");
+    run(b,10*tickRate);
+    const auto& u=b.units.front();
+    require(u.path.empty() && b.passable(u.pos) && gap(u.pos,goal)<=12 && u.pos.z>goal.z,
+            "a newly covered destination is approached from the accessible side");
+}
+
+void parallelExits(bool rally) {
+    Battle b;
+    developed(b);
+    b.autoplay={};
+    b.units.clear();
+    b.credits[0]=100000;
+    const float dir=b.bases[0].z<0?1.f:-1.f;
+    require(b.build(Structure::Factory,b.bases[0]+Vec3{0,0,40*dir}),"two active factories");
+    run(b,20*tickRate);
+    const auto flag=BattleFixture::slot(b,b.bases[0]+Vec3{0,0,100*dir});
+    b.credits[0]=100000;
+    for(int i=0;i<orderLimit;++i) require(b.produce(Role::Tank),"full production batch");
+    const auto paid=b.credits[0];
+    int lines=0;
+    for(auto& site:b.buildings) if(site.type==Structure::Factory && !site.team) {
+        if(rally) require(!b.setRally(site.id,flag),"shared rally point");
+        require(site.queue.size()==orderLimit/2,"balanced batches");
+        ++lines;
+        // Compress production to stress consecutive departures, with no free
+        // time between jobs for the preceding vehicle to drive off.
+        for(auto& job:site.queue) job.progress=1;
+    }
+    require(lines==2,"two parallel production lines");
+    run(b,30*tickRate);
+    require(!b.pending(Role::Tank) && b.count(0)==orderLimit && b.credits[0]==paid,
+            "both gates keep working until every paid vehicle launches");
+    for(const auto& u:b.units) require(b.passable(u.pos),"no deployment inside a building");
+}
+
 // Computer bases keep their doors and lanes open.
 void baseLayout(Arena arena) {
     Battle b;
@@ -295,6 +391,11 @@ int main() {
     }
     sharedDestination();
     narrowLane();
+    crossingColumns(10);
+    crossingColumns(20);
+    blockedDestination();
+    parallelExits(false);
+    parallelExits(true);
     fireLanes();
     slopes();
     hiddenVessel();

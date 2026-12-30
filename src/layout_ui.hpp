@@ -1,5 +1,6 @@
 #pragma once
 #include "client.hpp"
+#include "edition.hpp"
 #include <span>
 
 namespace tc {
@@ -111,22 +112,33 @@ enum OptionRow {
 #ifdef __APPLE__
     OptMSAA,
 #endif
-    OptFPS, OptPan, OptMouse, OptMaster, OptBattle, OptVoices, OptInterface, OptAmbience, OptMusic
+    OptShadows, OptReflections, OptLimit, OptFPS, OptScale, OptAssist,
+    OptPan, OptMouse, OptEdge, OptDetail, OptMaster, OptBattle, OptVoices, OptSubtitles, OptInterface, OptAmbience, OptMusic
 };
 inline constexpr int optionCount=int(OptMusic)+1;
-enum FrontAction { FrontBattle=500, FrontWorkshop, FrontSettings, FrontHelp, FrontQuit, FrontCampaign, FrontResume,
-                  ReturnHome, OpenSettings, OptionsBack, OptionsReset, OptionLeft=520, OptionRight=536,
+enum FrontAction { FrontBattle=500, FrontWorkshop, FrontSettings, FrontHelp, FrontQuit, FrontCampaign, FrontTraining, FrontArchive, FrontResume,
+                  ReturnHome, OpenSettings, OptionsBack, OptionsReset, OptionLeft=600, OptionRight=632,
+                  OptionKeys=664, BindingFirst=665,
                   SkillChoice=550, StyleChoice=560, DoctrineChoice=570 };
-static_assert(OptionLeft+optionCount<=OptionRight && OptionRight+optionCount<=SkillChoice);
+static_assert(OptionLeft+optionCount<=OptionRight && OptionRight+optionCount<=OptionKeys && BindingFirst+bindingCount<700);
+inline constexpr int frontRows=FrontResume-FrontBattle;
+inline constexpr int menuOrder[]={FrontBattle,FrontTraining,FrontCampaign,FrontWorkshop,FrontArchive,
+                                  FrontSettings,FrontHelp,FrontQuit,FrontResume};
+static_assert(std::size(menuOrder)==frontRows+1);
 enum Action { None, Block, Mini, ChooseMap, Help, Pause, Begin, AttackMove, Stop, All, Center,
               Resume, Restart, Exit, Auto, Languages, Workshop, PrevPage, NextPage,
               Name, Save, CopyPlan, DeletePlan, Back, Home, CombatPlan, HarvesterPlan, ShipPlan, AirPlan, FastForward,
               Change=30, DrillGo=40, Category=50, Card=60, Edit=86, Part=94, LanguageChoice=110,
               RepairTool=120, SellTool, PowerTool, SetupGame, StartMatch, CancelMatch, Fewer, More,
               Refit=129, Preset=130, VictoryBases=135, VictoryHQ, EditorOpen, MapLeft, MapRight, TeamChoice=140, Swatch=160,
-              NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, WorkshopPreset=410, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
+              NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, WorkshopPreset=410, MissionPrev=456, MissionNext, LessonPanel=459, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
               NetworkSetup, LobbyBack, HostLan, BrowseLan, HostDirect, ConnectDirect, LobbyAddress, LobbyPort,
-              LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, OpenChat=497, WeatherChoice, PageBack=448, PageForward, SwapStart=440 };
+              LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, InvitePrev, InviteNext, OpenChat=497, WeatherChoice, LessonSkip, PageBack=448, PageForward, SwapStart=440, InternetTab=700, LocalTab };
+inline constexpr bool editionLocked(int action) {
+    return demoEdition && (action==FrontCampaign || action==MissionPrev || action==MissionNext ||
+        action==EditorOpen || action==NetworkSetup || action==HostGame || action==PeerAddress || action==JoinGame);
+}
+
 // Pause actions keep the same slots in local and shared games. Use the
 // same permission check for rendering and hit testing.
 inline bool pauseEnabled(const Client& c,int id) {
@@ -135,7 +147,7 @@ inline bool pauseEnabled(const Client& c,int id) {
 }
 inline constexpr int lanRows=4;
 static_assert(int(LanRow)+lanRows<=SeatPick && SeatPick+maxPlayers<=EightHumans &&
-              StartNow<OpenChat && int(OpenChat)<int(FrontBattle));
+              InviteNext<OpenChat && int(OpenChat)<int(FrontBattle));
 inline constexpr const char* formations[]={"1v1","2v2","1v3","Free for all","4v4"};
 inline constexpr int formationCount=int(std::size(formations));
 static_assert(Preset+formationCount<=VictoryBases && VictoryHQ<TeamChoice);
@@ -159,6 +171,16 @@ static_assert([] {
     return true;
 }());
 inline int partsAvailable(Design d) {return d.platform?5:d.harvester?6:15;}
+inline int workshopPresetCount(const Client& c) {
+    if(c.draft.design.harvester) return 0;
+    return c.mainBackground?3:c.draft.design.platform?0:1;
+}
+inline Role workshopPresetRole(int platform,Doctrine side) {
+    return platform==1?escortFor(side):platform==2?aircraftFor(side):Role::Custom;
+}
+inline Design workshopPresetDesign(int platform,Doctrine side) {
+    return platform?spec(workshopPresetRole(platform,side)).design:signature(side);
+}
 inline Design changePart(Design d,int k,Doctrine doctrine) {
     if(k==13) d.drive=signature(doctrine).drive;
     else if(k==14) d.roof=signature(doctrine).roof;
@@ -186,7 +208,7 @@ struct LayoutUI {
         side(w-330),mid(side/2),ws(w-493),tab(c.tab),
         showSetup(c.staging && !c.tool && !c.buildingMode() && !c.attackMode),platform(c.draft.design.platform!=0),
         combat(!platform && !c.draft.design.harvester) {
-        paused=c.panel==Panel::Pause;
+        paused=c.panel==Panel::Pause || c.panel==Panel::Result;
         showSpeed=c.speedAvailable();
         int row=0;
         for(int a:{SiegeMode,Disembark,MineDrop,DeployHQ})
@@ -202,6 +224,11 @@ struct LayoutUI {
         return RadarProjection(view,sectorBox()).project(c.charts.choice.starts[c.setup.startIndex(player)]);
     }
     Rect px(Rect r) const { return {r.x*s,r.y*s,r.w*s,r.h*s}; }
+    void drawPadlock(Hud& hud,Vec2 p,Ink ink) const {
+        hud.ring((p+Vec2{0,-2})*s,3.8f*s,1.8f*s,ink);
+        hud.rect(px({p.x-5.5f,p.y-1,11,7}),ink);
+        hud.rect(px({p.x-1,p.y,2,4}),chrome::well);
+    }
     const Unit* context(const Client& c,int a) const {
         if(c.battle.autoplay[0] || c.battle.defeated[0]) return nullptr;
         if(a==Disembark && c.selected.empty() && c.battle.shelterOwner(c.selectedBuilding)==0) {
@@ -221,22 +248,29 @@ struct LayoutUI {
         if(a>=LanRow && a<LanRow+lanRows) return {w/2-78,h/2-178+(a-LanRow)*77.f,606,70};
         if(a>=SeatPick && a<SeatPick+maxPlayers)
             return {w/2-541+(a-SeatPick)%4*105.f,h/2-3+(a-SeatPick)/4*58.f,99,52};
-        if(a>=FrontBattle && a<=FrontCampaign) {
-            const int pos=a==FrontCampaign?1:a==FrontBattle?0:a-FrontBattle+1;
-            return {fx,h/2-44.f+57.f*pos,364,52};
+        if(a==FrontArchive && paused) return {w/2-214,h/2+15,428,45};
+        if(a>=FrontBattle && a<=FrontResume) {
+            const int pos=int(std::find(std::begin(menuOrder),std::end(menuOrder),a)-std::begin(menuOrder));
+            return {fx,h/2+(a==FrontResume?-173.f:-122.f+50.f*pos),364,46};
         }
+        if(a==MissionPrev || a==MissionNext) return {mid+(a==MissionPrev?-365.f:315.f),h-246,50,48};
+        if(a==LessonPanel) return {16,80,std::min(560.f,mid*2-32),76};
+        if(a==LessonSkip) return {box(LessonPanel).w-78,85,84,28};
         if(a>=DoctrineChoice && a<DoctrineChoice+maxPlayers)
             return {w/2+11,h/2-151+(a-DoctrineChoice)*49.f,92,38};
-        if(a==FrontResume) return {fx,h/2-100.f,364,55};
         if(a==ReturnHome || a==OpenSettings) return {w/2+(a==ReturnHome?-214.f:9.f),h/2+201,205,44};
-        if(a==OptionsBack || a==OptionsReset) return {w/2+(a==OptionsBack?288.f:-514.f),h/2+217,226,47};
+        if(a==OptionsBack || a==OptionsReset || a==OptionKeys)
+            return {w/2+(a==OptionsBack?288.f:a==OptionsReset?-514.f:-145.f),h/2+299,a==OptionKeys?290.f:226.f,46};
+        if(a>=BindingFirst && a<BindingFirst+bindingCount) {
+            const int i=a-BindingFirst;
+            return {w/2+(i<11?-514.f:22.f),h/2-233+47.f*(i%11),492,42};
+        }
         if((a>=OptionLeft && a<OptionLeft+optionCount) || (a>=OptionRight && a<OptionRight+optionCount)) {
             const bool next=a>=OptionRight;
             const int row=a-(next?OptionRight:OptionLeft);
-            const float top=h/2-177;
-            if(row>=OptMaster) return {w/2+(next?473.f:238.f),top+52*(row-OptMaster),41,42};
-            constexpr float spacing=OptMaster==8?46.f:52.f;
-            return {w/2+(next?-63.f:-298.f),top+spacing*row,41,42};
+            const float top=h/2-233;
+            if(row>=OptPan) return {w/2+(next?473.f:238.f),top+47*(row-OptPan),41,42};
+            return {w/2+(next?-63.f:-298.f),top+47*row,41,42};
         }
         if(a>=SkillChoice && a<SkillChoice+maxPlayers)
             return {w/2+198,h/2-151+(a-SkillChoice)*49.f,98,38};
@@ -257,9 +291,13 @@ struct LayoutUI {
             case StartMatch:return {w/2+429,h/2+268,188,54};
             case CancelMatch:return {w/2+85,h/2+268,138,54};
             case NetworkSetup:return {w/2+233,h/2+268,186,54};
+            case LocalTab:return {w/2-89,h/2-327,192,43};
+            case InternetTab:return {w/2+111,h/2-327,192,43};
             case LobbyBack:return {w/2+326,h/2-327,202,43};
             case EightHumans:return {w/2-541,h/2+121,200,40};
             case FillClosed:return {w/2-333,h/2+121,206,40};
+            case InvitePrev:return {w/2-260,h/2-184,40,44};
+            case InviteNext:return {w/2+220,h/2-184,40,44};
             case StartWithAI:return {w/2-260,h/2+57,184,49};
             case StartNow:return {w/2-69,h/2+57,110,49};
             case HostLan:return {w/2-541,h/2+181,200,51};
@@ -311,12 +349,18 @@ struct LayoutUI {
         if(a>=Card && a<Card+cardCount(tab)) {
             const int i=a-Card;
             if(tab==Tab::Designs) return planBox(i);
-            if(!tabRoles(tab).empty())
-                return {side+14+(i%unitColumns)*cardPitch,catalogTop+(i/unitColumns)*(portraitSize+unitCaption+4),
-                        portraitSize,portraitSize+unitCaption};
+            if(!tabRoles(tab).empty()) {
+                // All unit tabs keep the same card size. At enlarged HUD
+                // scales reserve four rows above the Workshop button.
+                const float art=portraitEdge();
+                return {side+14+(i%unitColumns)*cardPitch+(portraitSize-art)*.5f,
+                        catalogTop+(i/unitColumns)*(art+unitCaption+4),art,art+unitCaption};
+            }
             const int cols=tab==Tab::Defense?3:4;
-            const float stride=308.f/cols;
-            return {side+14+(i%cols)*stride,catalogTop+(i/cols)*stride,stride-6,stride-6};
+            const float pitch=308.f/cols;
+            const int rows=(cardCount(tab)+cols-1)/cols;
+            const float stride=std::min(pitch,(h-61-catalogTop)/rows);
+            return {side+14+(i%cols)*pitch+(pitch-stride)*.5f,catalogTop+(i/cols)*stride,stride-6,stride-6};
         }
         if(a>=Edit && a<Edit+plansPerPage) {
             auto r=planBox(a-Edit);
@@ -350,9 +394,15 @@ struct LayoutUI {
             return {w/2-169,h/2-172+55.f*(a-LanguageChoice),338,48};
         return {};
     }
+    float portraitEdge() const {
+        // Leave two pixels before Workshop plus the row's four-pixel gap.
+        // Round down once for both the production queue and saved plans.
+        return std::min(portraitSize,std::floor((h-60-catalogTop)*.25f)-unitCaption-4);
+    }
     Rect planBox(int i) const {
-        return {side+14+(i%unitColumns)*cardPitch,catalogTop+40+(i/unitColumns)*(portraitSize+34),
-                portraitSize,portraitSize};
+        const float art=portraitEdge();
+        return {side+14+(i%unitColumns)*cardPitch+(portraitSize-art)*.5f,
+                catalogTop+40+(i/unitColumns)*(art+34),art,art};
     }
     Rect selectionBox(int i,int n) const {
         const float left=groupCount?28+49.f*groupCount:16;

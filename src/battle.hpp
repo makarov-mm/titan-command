@@ -30,6 +30,7 @@ enum class WeatherMode { Dynamic, Clear, Rain, Snow, Count };
 struct Score { int built{},kills{},lost{},income{}; };
 struct ForwardSite { Vec3 pos{}; int claimant{-1},heldTicks{}; bool active{}; };
 inline constexpr int claimTicks=5*tickRate;
+inline constexpr int campaignCount=17, trainingMission=campaignCount+1;
 inline constexpr float claimRange=33.f;
 inline constexpr float depotRadius=30.f, depotServiceRadius=36.f;
 struct Skirmish {
@@ -474,9 +475,14 @@ class Battle {
     friend unsigned network_detail::signature(const Battle&);
 public:
     Arena arena{Arena::Pier};
+    std::shared_ptr<const titan::TerrainLayer> landform;
+    titan::Ground ground() const { return {arena,landform.get()}; }
     Weather weather{};
     bool night{};
-    Surface currentSurface(Vec3 p) const { return surfaceAt(arena,p,weather.water); }
+    Surface currentSurface(Vec3 p) const {
+        if(waterDepth(ground(),p)>0) return Surface::Water;
+        return landform && landform->road(p)?Surface::Road:landSurface(arena,p,weather.water);
+    }
     int ticks{};
     float time{};
     std::vector<Unit> units;
@@ -566,6 +572,7 @@ public:
     int saleValue(int id) const;
     bool sell(int id);
     void step();
+    void trainingRaid();
     void dealDamage(int source,int team,int target,float amount,bool machineGun=false);
     const char* move(const std::vector<int>& ids,Vec3 dest,bool attackMove=false,
                      Formation shape=Formation::Box,March command=March::Replace);
@@ -624,6 +631,10 @@ public:
     bool sheltered(Vec3 p) const;
     bool passable(Vec3 p, Mobility m=Mobility::Land) const;
     bool traversable(Vec3 a, Vec3 b, Mobility m=Mobility::Land) const;
+    bool landConnected(Vec3 a,Vec3 b) const {
+        const auto path=route(a,b);
+        return !path.empty() && path.back().x==b.x && path.back().z==b.z;
+    }
     std::vector<Vec3> berths(int team=0) const;
     float shipyardYaw(Vec3 pos) const;
     // A powered Radar extends the reach of every weapon.
@@ -715,6 +726,7 @@ private:
     void advance(Unit& u);
     void unjam(Unit& u);
     void updateBoarding();
+    void embarkUnit(Unit& u,std::vector<Unit>& passengers);
     std::vector<Vec3> boardingRoute(const Unit& infantry,const Unit& transport) const;
     void positionSurveyor(Unit& u);
     bool updateSiege(Unit& u);

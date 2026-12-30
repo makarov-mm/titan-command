@@ -2,6 +2,7 @@
 #include <mach-o/dyld.h>
 #include <Carbon/Carbon.h>
 #include <chrono>
+#include <thread>
 #include <format>
 #include "keys.hpp"
 #include "launch.hpp"
@@ -145,7 +146,7 @@ struct Window {
         win=[[TitanWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
         if(!win) throw std::runtime_error("Cannot create the game window");
         win.releasedWhenClosed=NO;
-        win.title=@"Titan Command";
+        win.title=tc::demoEdition?@"Titan Command Demo":@"Titan Command";
         win.acceptsMouseMovedEvents=YES;
         win.contentMinSize=NSMakeSize(960,540);
         win.collectionBehavior=NSWindowCollectionBehaviorFullScreenNone;
@@ -301,8 +302,11 @@ struct Window {
         if((c.panel!=Panel::None && !c.inField()) || c.chatting ||
            (flags&(NSEventModifierFlagControl|NSEventModifierFlagCommand))) return;
         auto move=edgeScroll(c);
-        const bool right=held['D'] || held[VK_RIGHT],left=held['A'] || held[VK_LEFT];
-        const bool down=held['S'] || held[VK_DOWN],up=held['W'] || held[VK_UP];
+        const auto pressed=[&](char key) {
+            return held[static_cast<unsigned char>(c.inField()?key:c.profile.prefs.keyFor(key))];
+        };
+        const bool right=pressed('D') || held[VK_RIGHT],left=pressed('A') || held[VK_LEFT];
+        const bool down=pressed('S') || held[VK_DOWN],up=pressed('W') || held[VK_UP];
         if(right || left) move.x=float(right)-float(left);
         if(down || up) move.y=float(down)-float(up);
         c.panView().scroll(move,elapsed*c.profile.prefs.panSpeed*.01f,flags&NSEventModifierFlagShift);
@@ -346,6 +350,9 @@ void run(const Options& opts,const fs::path& root) {
     ScreenshotCapture screenshots;
     id<NSObject> duelActivity=nil;
     while(!c.quit) @autoreleasepool {
+        const int cap=c.profile.prefs.fpsLimit;
+        if(cap>0 && !opts.benchmark && !opts.smoke && !probing)
+            std::this_thread::sleep_until(prev+std::chrono::microseconds(1000000/cap));
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
             if(!window->handle(event,c)) {
@@ -424,7 +431,7 @@ void run(const Options& opts,const fs::path& root) {
             if(!opts.benchmark && frames==opts.smoke/2) [win setContentSize:NSMakeSize(1024,640)];
         }
     }
-    if(c.networked && c.duel->ready) c.duel->leave();
+    c.finishSession();
     if(duelActivity) [NSProcessInfo.processInfo endActivity:duelActivity];
     if(probing && !hasFrame()) throw std::runtime_error("No frame was presented");
     if(opts.smoke && !probing && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");

@@ -2,6 +2,7 @@
 #include "arena/sector.hpp"
 #include "core/random.hpp"
 #include <utility>
+#include <memory>
 
 namespace titan {
 
@@ -66,6 +67,7 @@ struct Terrain {
         return y+.78f*titan::syncmath::sin(.093f*x)*titan::syncmath::cos(.085f*z);
     }
 
+    explicit Terrain(const Layout& lots):cover(lots) {}
     explicit Terrain(Arena arena):cover(layoutFor(arena)) {
         for (int j=0;j<=cells;++j) for (int i=0;i<=cells;++i) {
             const float x=i*step-kLimit,z=j*step-kLimit;
@@ -186,4 +188,60 @@ inline Vec3 groundNormal(Arena arena,Vec3 p,float span=Terrain::step) {
                           terrain.height(p-dz)-terrain.height(p+dz)});
 }
 
+enum class TerrainTool { Raise, Lower, Water, Road, Rock, House, Erase };
+struct TerrainStamp {
+    TerrainTool tool{};
+    int x{},z{};
+    Vec3 pos() const { return {float(x),0,float(z)}; }
+    bool operator==(const TerrainStamp&) const = default;
+};
+
+// A custom sector owns its immutable copy. Stock arenas keep sharing all
+// cached data. Borrow a Ground only for the duration of a query or a draw.
+struct TerrainLayer {
+    Terrain mesh;
+    std::vector<Cover> cliffs;
+    std::vector<TerrainStamp> stamps;
+    std::unique_ptr<const detail::ShoreField> water;
+    static constexpr int side=int(kLimit/5)+1;
+    std::array<bool,side*side> roads{};
+    explicit TerrainLayer(Arena a):mesh(coverFor(a)),cliffs(cliffsFor(a)) {
+        if(hasTerrain(a)) mesh=terrainFor(a);
+    }
+    bool road(Vec3 p) const {
+        const int x=int(std::round(p.x/10))+side/2,z=int(std::round(p.z/10))+side/2;
+        return unsigned(x)<side && unsigned(z)<side && roads[z*side+x];
+    }
+};
+struct Ground {
+    Arena arena;
+    const TerrainLayer* layer;
+    constexpr Ground(Arena a,const TerrainLayer* data=nullptr):arena(a),layer(data) {}
+    constexpr operator Arena() const { return arena; }
+};
+inline bool hasTerrain(Ground g) { return g.layer || hasTerrain(g.arena); }
+inline const Terrain& terrainFor(Ground g) { return g.layer?g.layer->mesh:terrainFor(g.arena); }
+inline const Layout& coverFor(Ground g) { return g.layer?g.layer->mesh.cover:coverFor(g.arena); }
+inline const std::vector<Cover>& cliffsFor(Ground g) { return g.layer?g.layer->cliffs:cliffsFor(g.arena); }
+inline bool touchesCliff(Ground g,Vec3 center,Vec3 half={}) {
+    if(touchesCliff(g.arena,center,half)) return true;
+    if(g.layer) for(size_t i=cliffsFor(g.arena).size();i<g.layer->cliffs.size();++i) {
+        const auto& box=g.layer->cliffs[i];
+        if(std::abs(center.x-box.center.x)<=half.x+box.half.x &&
+           std::abs(center.z-box.center.z)<=half.z+box.half.z) return true;
+    }
+    return false;
+}
+inline float groundHeight(Ground g,Vec3 p) { return g.layer?g.layer->mesh.height(p):groundHeight(g.arena,p); }
+inline Vec3 onGround(Ground g,Vec3 p) { p.y=groundHeight(g,p); return p; }
+inline float waterDepth(Ground g,Vec3 p) {
+    return g.layer && g.layer->water?g.layer->water->sample(p):waterDepth(g.arena,p);
+}
+inline Vec3 groundNormal(Ground g,Vec3 p,float span=Terrain::step) {
+    if(!g.layer) return groundNormal(g.arena,p,span);
+    const auto& terrain=g.layer->mesh;
+    const Vec3 dx{span,0,0},dz{0,0,span};
+    return normalize(Vec3{terrain.height(p-dx)-terrain.height(p+dx),2*span,
+                          terrain.height(p-dz)-terrain.height(p+dz)});
+}
 } // namespace titan

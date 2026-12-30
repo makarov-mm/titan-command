@@ -4,6 +4,14 @@ Titan Command has 173 original German lines, including 141 unit responses, 27 co
 
 The Signal station, Walker forge and Reclamation yard use the shared German construction report when completed.
 
+## Radio subtitles
+
+**Settings → Radio subtitles** is on by default. It follows the interface language. The spoken lines remain German. A short, outlined caption appears above the selection strip for construction, power, storage, attacks on the base, lost drills, depot changes and selected field reports such as a vehicle pickup or an encircled crew. Routine selections and movement orders leave this space clear. A matching message already on screen serves as the caption.
+
+The cue starts when the mixer reaches the report, including when a grid alert has to wait for another speaker. A new report can replace the caption. Otherwise it stays for at least 2.5 seconds and for the duration of a longer clip. Timing follows real time even when the simulation is accelerated.
+
+With muted audio, voice volume at zero, a missing recording or an unavailable audio device, the text still works. While silent, urgent grid and base reports take priority. Completions that fall within one warning can share a single follow-up. Returning to the title screen or starting a new battle clears the previous reports.
+
 ## Who answers
 
 | Character | Assignments | Example |

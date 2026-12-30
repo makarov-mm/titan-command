@@ -747,7 +747,7 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
     barrier(shadow,sampled,D3D12_RESOURCE_STATE_DEPTH_WRITE);
     list->OMSetRenderTargets(0,nullptr,FALSE,&sun);
     list->ClearDepthStencilView(sun,D3D12_CLEAR_FLAG_DEPTH,0,0,0,nullptr);
-    models(frame,Shadow);
+    if(frame.scene.limits.z<.5f) models(frame,Shadow);
     barrier(shadow,D3D12_RESOURCE_STATE_DEPTH_WRITE,sampled);
 
     const auto& color=images[post::Scene];

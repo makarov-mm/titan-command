@@ -198,4 +198,70 @@ inline constexpr std::array<std::string_view, unsigned(Line::Count)> lineNames{
 constexpr Line combineBuilds(Line pending,Line next) {
     return pending==Line::Count || pending==next ? next : Line::BuildMany;
 }
+
+// Only command post reports and tactical changes need a caption. Repeated
+// selections and routine orders would otherwise push warnings off the screen.
+constexpr std::string_view subtitleKey(Line line) {
+    using enum Line;
+    switch(line) {
+    case BuildHQ:return "Headquarters built.";
+    case BuildPower:return "Power plant online.";
+    case BuildRefinery:return "Refinery ready.";
+    case BuildBarracks:return "Barracks ready.";
+    case BuildFactory:return "Factory ready.";
+    case BuildSilo:return "Silo built.";
+    case BuildRadar:return "Radar built.";
+    case BuildPad:return "Repair pad ready.";
+    case BuildPort:return "Shipyard ready.";
+    case BuildAir:return "Helipad ready.";
+    case BuildTech:return "Technology center ready.";
+    case BuildReactor:return "Reactor online.";
+    case BuildJammer:return "Jammer installed.";
+    case BuildGun:return "Gun installed.";
+    case BuildWall:return "Wall built.";
+    case BuildBunker:return "Bunker ready.";
+    case BuildMany:return "Construction complete";
+    case GridLow:return "Low power";
+    case GridUp:return "Power restored.";
+    case BaseHit:return "Our base is under attack!";
+    case StorageFull:return "Storage full. We need silos.";
+    case DrillLost:return "Drill lost";
+    case DepotTaken:return "Repair depot captured";
+    case DepotLost:return "Repair depot lost";
+    case FundsLow:return "Insufficient credits";
+    case MissionWin:return "Victory";
+    case MissionLoss:return "Defeat";
+    case InfWin:return "Drill captured";
+    case TechTake:return "Building captured";
+    case TechDone:return "Crossing open";
+    case CrewRefit:return "Refit complete";
+    case CrewClear:return "Let's keep moving!";
+    case TechRich:return "This ore is valuable!";
+    case TechFull:return "Hold full. Returning to base.";
+    case InfHit:return "We're under fire!";
+    case InfHelp:return "I need a medic!";
+    case TechHelp:return "My Harvester is under fire!";
+    case TechHit:return "Help! I'm just the mechanic!";
+    case CrewHit:return "We've been hit!";
+    case CrewLow:return "The armor won't hold much longer!";
+    case BotDamage:return "Armor critical!";
+    case MedHit:return "I need cover!";
+    case MedLow:return "Now I need help myself!";
+    case AirHit:return "We're taking hits!";
+    case CrewRing:return "We're surrounded!";
+    case CrewFlank:return "They're coming from all sides!";
+    case AirSOS:return "Recovery crew here. We're on our way!";
+    case AirRescue:return "Recovery flight launched.";
+    case AirLift:return "I've got it hooked up.";
+    case AirReturn:return "Load secure. Heading for repairs.";
+    case AirDown:return "Vehicle delivered.";
+    case AirWait:return "Repair pad busy. Holding.";
+    case AirEmergency:return "Stand clear!";
+    case AirReload:return "Returning to rearm.";
+    case UnionPower:return "Generator running. Power is on.";
+    case UnionForge:return "Machines on. Back to work.";
+    case CaravanBay:return "Field workshop ready.";
+    default:return {};
+    }
+}
 } // namespace tc

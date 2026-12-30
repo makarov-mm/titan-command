@@ -23,7 +23,7 @@ void Battle::initWorks() {
         for(int z=-310;z<=310;z+=10) for(int x=-495;x<=495;x+=10) {
             const auto p=snapBuild(type,{float(x),0,float(z)});
             if(side*p.x<65 || planarDistance(p,ideal)>best ||
-               titan::touchesRoad(arena,p,{h,0,h}) || waterDepth(arena,p)>-h*1.5f-12) continue;
+               titan::touchesRoad(arena,p,{h,0,h}) || waterDepth(ground(),p)>-h*1.5f-12) continue;
             const auto overlap=[&](Vec3 center,float w,float d) {
                 return std::abs(p.x-center.x)<w+h && std::abs(p.z-center.z)<d+h;
             };
@@ -35,8 +35,8 @@ void Battle::initWorks() {
                 if(d<closest) {second=closest; closest=d;}
                 else second=std::min(second,d);
             }
-            if(closest<140 || titan::touchesCliff(arena,p,{h+13,0,h+14})) continue;
-            for(const auto& l:titan::coverFor(arena)) if(overlap(l.center,l.half.x+13,l.half.z+14)) free=false;
+            if(closest<140 || titan::touchesCliff(ground(),p,{h+13,0,h+14})) continue;
+            for(const auto& l:titan::coverFor(ground())) if(overlap(l.center,l.half.x+13,l.half.z+14)) free=false;
             for(const auto& r:relays) if(overlap(r.pos,34,34)) free=false;
             if(!free) continue;
             for(const auto& b:buildings) if(b.type!=Structure::HQ || b.pos!=bases[b.team]) {
@@ -49,10 +49,10 @@ void Battle::initWorks() {
             if(!free) continue;
             if(!passable(p+Vec3{22,0,0}) || !passable(p-Vec3{22,0,0}) ||
                !passable(p+Vec3{0,0,22}) || !passable(p-Vec3{0,0,22})) continue;
-            const auto at=onGround(arena,p);
+            const auto at=onGround(ground(),p);
             float slope=0;
             for(float dx:{-h,h}) for(float dz:{-h,h})
-                slope=std::max(slope,std::abs(titan::groundHeight(arena,p+Vec3{dx,0,dz})-at.y));
+                slope=std::max(slope,std::abs(titan::groundHeight(ground(),p+Vec3{dx,0,dz})-at.y));
             if(slope>3.f) continue;
             const auto score=planarDistance(p,ideal)+slope*20.f+(second-closest)*.5f;
             if(score<best) {

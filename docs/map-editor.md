@@ -22,6 +22,16 @@ Use the double arrows below the preview or **Ctrl+Left / Right** to turn the pag
 | 4 | Rich minerals | Click a deposit to switch between ordinary ore and high-value ore. Purple rings mark rich fields. |
 | 5 | City blocks | Switch a residential building between an intact structure and rubble. Click either end of a bridge to change the whole crossing. Green crosses identify fixed repair depots. |
 | 6 or Tab | Field editor | Switch to the actual battlefield and place forces for the selected layout. |
+| F8 | Check routes | Test ground access from the first commander to every other active start. |
+| F5 | Test map | Play the current draft immediately, without saving a file. |
+
+## Check and play a draft
+
+Both the overview and field view have **Check routes** and **Test map** buttons. The forecast and daylight controls on both views change the field preview and the test conditions. The settings stay with the current skirmish setup. They do not add fields to TCMAP.
+
+**Check routes** uses the actual deployment and ground pathfinder. It checks the center of the reserved opening formation 30 m in front of each active headquarters. A route must reach the exact target. Red rings on the overview or red outlines in the owner row identify players that cannot be reached from player 1. The check includes buildings and crossings as they start the match. It ignores vacant pads, temporary traffic, naval and hover routes and any future repairs. An island map can deliberately fail this check. The report is advisory and clears after edits, undo, redo or a layer change.
+
+**Test map** starts a local match as commander 1 using the active layout, including unsaved edits. A blank draft title gets a temporary preview name. The editor keeps the original title, map, camera, selected brush, undo history and suspended match in memory. Autosaves, quick saves, loading and replay recording are unavailable in this test. Press **Esc** and choose **Back to editor**, use **F2** from the battlefield or return from the results screen. An ordinary **Restart** starts the test again. Save explicitly from the editor to keep the draft after quitting the game.
 
 ## Field view
 
@@ -29,14 +39,38 @@ Use the double arrows below the preview or **Ctrl+Left / Right** to turn the pag
 
 The editor renders a separate, frozen deployment with full sight. The current battle stays untouched. **WASD** or the arrow keys pan, **Shift** speeds up panning, **Q / E** rotate the view and a click on the minimap moves the camera. The line around a compact sector marks its playable edge.
 
-1. Click a colored commander number to choose an owner and center on that commander's base. The number keys change owner without moving the camera.
-2. Select **Buildings** or **Units**. The palette contains 18 building slots and 26 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Keep clear of the starting force and reserve room for production exits.
-3. Right-click a placed object or drag with **Erase**. This only removes additions. The standard opening force stays in place. **Map editor** in the sidebar switches to the five layout tools above. Right-click cancels a marker move.
-4. **Ctrl+Z** undoes a stroke and **Ctrl+Y** restores it. Both views share the same 64-edit history. **Tab** or **Overview** returns to the layout. Use **Ctrl+S** or the save button to return to setup with your map selected.
+1. Click a colored commander number to choose an owner and center on that starting pad. Keys **1–8** change the owner without moving the camera. All pads on the map are editable, including vacant ones. Compact maps offer two or four pads.
+2. Select **Buildings** or **Units**. The palette contains 18 building slots and 26 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Aircraft can share a tile with a ground unit or structure. Keep the Refinery unloading bay clear of headquarters and drills. Keep clear of the starting force and reserve room for production exits.
+3. In **Buildings** or **Units**, right-click a placed object or drag with **Erase**. This only removes additions. The standard opening force stays in place. **Markers** in the sidebar switches to the five layout tools above. Right-click cancels a marker move or stops an active brush stroke without erasing its last object.
+4. **Ctrl+Z** undoes a stroke and **Ctrl+Y** restores it. Both views share the same 64-edit history. **Tab** or **Overview** returns to the layout. Use **Ctrl+S** or the save button to return to setup with your map selected. A failed save keeps the field open with your changes and undo history intact.
 
-A map can hold up to 256 additions. Each belongs to a physical starting pad. If two players trade starts, they also trade the forces assigned to those pads. The bot, heavy infantry, deployable vehicle, escort, light gunship, anti-air battery, bunker and wall slots follow the faction occupying that pad. For example, a Corvette slot becomes a Gatling boat for Union or a Flak boat for Caravan. Bunkers from older maps occupy one of their former four cells. A vacant pad keeps its entries in the file. The field view shows a dash at each inactive placement and the match skips them. Pick the roster and starts in setup before editing. The **1 vs 1** layer previews the default pair even when a custom pairing is active in setup.
+A map can hold up to 256 additions. Each belongs to a physical starting pad. If two players trade starts, they also trade the forces assigned to those pads. The bot, heavy infantry, deployable vehicle, escort, light gunship, anti-air battery, bunker and wall slots follow the faction occupying that pad. For example, a Corvette slot becomes a Gatling boat for Union or a Flak boat for Caravan. Bunkers from older maps occupy one of their former four cells. A vacant pad keeps its entries in the file. The field view marks each inactive placement with its owner’s number. The match skips those placements until someone occupies that pad. Pick the roster and starts in setup before editing. The **1 vs 1** layer previews the default pair even when a custom pairing is active in setup.
 
-The editor keeps each landscape's elevation, coast, roads, fixed lot footprints and decorative geometry. These tools change the playable layout inside a template. Freehand terrain sculpting, arbitrary mesh placement and mission triggers are outside the scope of this editor. The checks reject water starts, overlapping pads and many blocked placements. Playtest income, path lengths and room to expand for every intended team size.
+When you drag a placement or eraser brush quickly, the editor samples the grid between pointer events. A single drag takes one undo step. Occupied or invalid cells remain untouched by the placement brush.
+
+### Painting terrain
+
+In the field view, choose **Terrain**. The counter shows the number of terrain edits out of 256, separate from the limit for units and buildings. Terrain belongs to the map and stays in every layout regardless of the owner selected in the sidebar.
+
+| Brush | Effect |
+| --- | --- |
+| Raise land | Build a rounded hill. Drag to extend it into a ridge. |
+| Lower land | Bring the ground down toward sea level. Use Water to flood a channel. |
+| Water | Cut a pond or drag out a waterway. Check that ships have room to turn. |
+| Road | Paint 10 m tiles. Diagonal strokes fill the connecting corners. |
+| Rock | Add a solid obstacle. |
+| House | Place a civilian building in an available scenery slot. |
+| Erase terrain | Remove the nearest terrain edit under the pointer. The original template stays intact. |
+
+Click to place one edit or hold the left button and drag. The footprint snaps to a 10 m grid. Red marks blocked ground. The outlines show accepted edits while dragging. Release to rebuild the terrain and minimap together. Right-click with a terrain brush to remove one edit. Use **Erase terrain** for a continuous eraser. One stroke takes one step in the same **Ctrl+Z** and **Ctrl+Y** history as objects and markers.
+
+Keep clear of starting forces, ore, drills and existing structures. An edit that would strand a placed ship or invalidate a deployment is blocked. Move the affected objects first. Run **Check routes** after changing a crossing and test income, travel times and room to expand for every intended team size.
+
+### Example layout
+
+Install [Mill Pond](examples/mill-pond.tcmap) using the instructions below. Open it in the field editor and pan a short way east of the center to the pond at X 130, Z −40. The file contains 26 edits. Try extending the pond, removing one of the new houses and testing the resulting approach by road.
+
+![Mill Pond after saving and reloading the terrain layer](../preview/TerrainEditor.png)
 
 ## Share a map
 
@@ -47,7 +81,7 @@ Send the saved `.tcmap` file. Put received maps in the profile's `maps` director
 | Windows | `%LOCALAPPDATA%\TitanCommand\maps` |
 | macOS | `~/Library/Application Support/TitanCommand/maps` |
 
-The game includes fourteen [standard maps](../assets/maps). These appear first in their usual order, followed by extra installed files and then profile files in filename order. Missing and malformed files have no card. If neither folder has a readable map, the game falls back to the fourteen compiled layouts. A modified standard map is a local variant. Only unchanged standard maps can host a network game so every client uses the same layout. The editor treats installed files as read-only. Display names do not form part of a path. Saves use a temporary sibling file and rename it after the write succeeds.
+The game includes fourteen [standard maps](../assets/maps). These appear first in their usual order, followed by extra installed files and then profile files in filename order. Missing and malformed files have no card. If neither folder has a readable map, the game falls back to the fourteen compiled layouts. A modified standard map is a local variant. In [Internet rooms](operations.md#internet-rooms), the host can use any valid layout and the guests play a temporary copy. Direct TCP and LAN hosting require an unchanged standard map. The editor treats installed files as read-only. Display names do not form part of a path. Saves use a temporary sibling file and rename it after the write succeeds.
 
 ## Format
 
@@ -74,14 +108,29 @@ X and Z are in metres, within ±600. Z increases southward.
 
 ### Maps with authored forces
 
-The editor writes version 3 when at least one unit or building has been placed. Use `TCMAP 3 pier`, then the name and a required `capacity 0` for full size, `capacity 2` for Knife Pass or `capacity 4` for Fern Basin. Keep the corresponding layout records above. Insert the following optional records after the last `alter` and before `end`.
+The editor writes version 3 when at least one unit or building has been placed and the terrain is unchanged. Use `TCMAP 3 pier`, then the name and a required `capacity 0` for full size, `capacity 2` for Knife Pass or `capacity 4` for Fern Basin. Keep the corresponding layout records above. Insert the following optional records after the last `alter` and before `end`.
 
 | Record | Meaning |
 |---|---|
 | `building PAD KIND X Z` | Place a completed structure. For example, kind 1 is a Power plant. |
 | `unit PAD KIND X Z` | Deploy a stock unit. Kind 4 is a Rifleman and kind 21 is a Line tank. |
 
-PAD is a one-based physical pad ID. The compact layouts use IDs 1 and 5, followed by 2 and 6 for four starts. KIND is the zero-based value of [Structure or Role](../src/battle.hpp). Preserve the numeric order of these catalogs. Shipyards, deployed Field bunkers, automatic Carriers and custom Workshop designs are excluded. Positions use the construction grid. Units and odd-width footprints center on multiples of 10 m. Even-width footprints shift both coordinates by 5 m. Validation checks the whole layout including inactive placements. The 16 KiB file limit still applies. Removing the last authored object returns the map to version 1 or 2.
+PAD is a one-based physical pad ID. The compact layouts use IDs 1 and 5, followed by 2 and 6 for four starts. KIND is the zero-based value of [Structure or Role](../src/battle.hpp). Preserve the numeric order of these catalogs. Shipyards, deployed Field bunkers, automatic Carriers and custom Workshop designs are excluded. Positions use the construction grid. Units and odd-width footprints center on multiples of 10 m. Even-width footprints shift both coordinates by 5 m. Validation checks the whole layout including inactive placements. The 16 KiB file limit still applies. Maps without authored objects or terrain edits return to version 1 or 2.
+
+### Terrain records
+
+A map with painted terrain uses `TCMAP 4`, the version 3 layout and up to 256 ordered `ground TOOL X Z` records before `end`. The brush centers snap to a 10 m grid. The editor stores only the brush operations. A battle reconstructs its own height grid, shoreline, roads and obstacles from the landscape template. The same data drives the camera, simulation and mesh on each renderer.
+
+| TOOL | Result |
+|---|---|
+| 0 | Raise a rounded hill with a radius of 26 m and up to 8 m of additional elevation. |
+| 1 | Lower a hill toward sea level within 26 m. |
+| 2 | Cut an 18 m radius inlet. Overlap several cuts to make a river or a basin. A ship requires a continuous channel with enough clearance. |
+| 3 | Lay a 10 m square of asphalt. Vehicles use their normal road speed. |
+| 4 | Place a solid 12 m wide outcrop. Ground vehicles and hovercraft must go around it. |
+| 5 | Place a 20 × 16 m apartment building. Infantry can occupy it and other units can destroy it. |
+
+An apartment building borrows an ordinary scenery ID from the end of the template's fixed lot table. The original prop keeps its mesh and collision box. Depots, bridges and other apartment buildings keep their IDs. Brush strokes cannot cover starting formations, drills or ore centers. A channel can reach the map boundary. Removing a brush deletes its record. Removal is blocked if it would strand a placed ship. The 16 KiB file limit still applies.
 
 ### Compatibility
 

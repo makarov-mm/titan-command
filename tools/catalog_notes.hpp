@@ -81,8 +81,8 @@ inline Notes notes(Structure site) {
         return {"Requires a Signal station. Each beam deals 100 damage to an air, land or sea target. Fires every 0.7 seconds.",
                 "Требуется станция связи. Каждые 0,7 секунды луч наносит 100 урона воздушной, наземной или морской цели."};
     case Structure::FlameTurret:
-        return {"Sweeps a widening cone four times a second. Each burst deals 80 damage to an infantry target and 42 to others in the jet.",
-                "Четыре раза в секунду бьёт расширяющейся струёй огня. Залп наносит 80 урона пехоте и 42 остальным целям в струе."};
+        return {"Fires four times a second. A direct hit deals 80 damage to infantry or 39 to vehicles and buildings. Other exposed units in the jet take 42 damage for infantry or 17 for vehicles.",
+                "Стреляет четыре раза в секунду. Прямое попадание наносит 80 урона пехоте или 39 технике и зданиям. Другие пехотинцы в струе получают 42 урона, техника получает 17."};
     case Structure::Wall:
         return {"Extend a wall by up to seven cells. Finish the anchor before building beyond base or drill range. Machine guns deal only 15% of their usual damage.",
                 "Стену можно продлить на семь клеток. Вне радиуса базы или буровой дождитесь завершения опорной секции. Пулемёты наносят ей лишь 15% обычного урона."};

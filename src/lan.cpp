@@ -1,4 +1,5 @@
 #include "lan.hpp"
+#include "edition.hpp"
 #include "duel.hpp"
 #include "duel_protocol.hpp"
 
@@ -67,7 +68,7 @@ std::vector<lan_detail::Subnet> localSubnets() {
     for(ULONG i=0;i<table->NumEntries;++i) {
         const auto& row=table->Table[i];
         const auto prefix=row.OnLinkPrefixLength;
-        if(!prefix || prefix>30 || row.SkipAsSource || row.DadState!=IpDadStatePreferred) continue;
+        if(!prefix || prefix>32 || row.SkipAsSource || row.DadState!=IpDadStatePreferred) continue;
         MIB_IF_ROW2 adapter{};
         adapter.InterfaceLuid=row.InterfaceLuid;
         if(GetIfEntry2(&adapter)!=NO_ERROR) continue;
@@ -105,12 +106,70 @@ sockaddr_in endpoint(std::uint32_t ip,unsigned short port) {
 }
 } // namespace
 
+// Ten base-32 symbols hold the 48 address and port bits. Two decimal
+// check digits catch any single changed symbol or adjacent transposition.
+// This is an address shortcut. It is not a credential or a room identity.
+namespace {
+constexpr std::string_view symbols="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+}
+
+DirectInvite makeInvite(std::uint32_t ip,unsigned short port) {
+    if(!(ip>>24) || (ip>>24)>=224 || !port) return {};
+    const auto packed=(std::uint64_t(ip)<<16)|port;
+    std::string code="TC";
+    for(int digit=9;digit>=0;--digit) {
+        if(digit==9 || digit==4) code+='-';
+        code+=symbols[(packed>>(5*digit))&31];
+    }
+    const auto check=packed%97;
+    code+='-';
+    code+=char('0'+check/10);
+    code+=char('0'+check%10);
+    auto address=std::to_string(ip>>24);
+    for(int shift:{16,8,0}) address+="."+std::to_string((ip>>shift)&255);
+    return {address,port,code};
+}
+
+DirectInvite readInvite(std::string_view input) {
+    std::string raw;
+    for(char ch:input) {
+        if(ch=='-' || ch==' ') continue;
+        if(raw.size()>=14) return {};
+        raw+=ch>='a' && ch<='z'?char(ch-'a'+'A'):ch;
+    }
+    if(raw.size()!=14 || !raw.starts_with("TC")) return {};
+    std::uint64_t packed{};
+    for(int i=2;i<12;++i) {
+        const auto digit=symbols.find(raw[i]);
+        if(digit==symbols.npos || (i==2 && digit>=8)) return {};
+        packed=(packed<<5)|digit;
+    }
+    const auto check=packed%97;
+    if(raw[12]!='0'+int(check/10) || raw[13]!='0'+int(check%10)) return {};
+    return makeInvite(std::uint32_t(packed>>16),static_cast<unsigned short>(packed&65535));
+}
+
+std::vector<DirectInvite> localInvites(unsigned short port,bool loopbackOnly) {
+    if(!port) return {};
+    if(loopbackOnly) return {makeInvite(INADDR_LOOPBACK,port)};
+    std::vector<DirectInvite> result;
+    for(const auto& row:localSubnets()) {
+        if(!row.active || row.address>>24==127) continue;
+        auto invite=makeInvite(row.address,port);
+        if(!invite.port || std::any_of(result.begin(),result.end(),[&](const auto& other) {
+            return other.address==invite.address;
+        })) continue;
+        result.push_back(std::move(invite));
+    }
+    return result;
+}
+
 struct LanDiscovery::Socket {
     Handle fd=invalid;
     unsigned short port{};
     sockaddr_in target{};
     Packet packet=query;
-    Clock::time_point next{},refresh{};
+    Clock::time_point next{},refresh{},queryTime{};
     std::vector<std::uint32_t> broadcasts;
     bool hosting{},local{};
     int replies{};
@@ -190,6 +249,7 @@ void LanDiscovery::close() {
 unsigned short LanDiscovery::discoveryPort() const { return socket_?socket_->port:0; }
 
 bool LanDiscovery::host(unsigned short tcpPort,Arena arena,const Skirmish& rules,unsigned short udpPort) {
+    if(demoEdition) return false;
     close();
     if(!tcpPort || arena<Arena::Pier || arena>=Arena::Count || rules.mission || !rules.valid() ||
        (rules.compact && arena!=compactArena(rules.compact))) return false;
@@ -223,6 +283,7 @@ void LanDiscovery::roster(int humans,int joined,bool allied) {
 }
 
 bool LanDiscovery::browse(unsigned short udpPort,bool loopbackOnly) {
+    if(demoEdition) return false;
     close();
     auto s=std::make_unique<Socket>();
     if(!udpPort || !s->open(false,udpPort,loopbackOnly)) return false;
@@ -240,6 +301,7 @@ void LanDiscovery::poll(Clock::time_point now) {
         if(!s.hosting) {
             const auto tag=std::uint32_t(now.time_since_epoch().count());
             for(int i=0;i<4;++i) s.packet[6+i]=std::uint8_t(tag>>(i*8));
+            s.queryTime=now;
             s.search(now);
         }
     }
@@ -284,6 +346,7 @@ void LanDiscovery::poll(Clock::time_point now) {
             games_.emplace_back();
             game=games_.end()-1;
         }
+        game->latencyMs=int(std::chrono::duration_cast<std::chrono::milliseconds>(now-s.queryTime).count());
         game->address=ipText;
         game->port=port;
         game->arena=arena;

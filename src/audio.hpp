@@ -25,6 +25,8 @@ public:
     void levels(int master,int effects,int ui,int ambience,int music,int voices=85);
     void radioBank(const std::filesystem::path& path);
     void say(Line line,bool order=true);
+    // Empty between reports. Translate the returned key in the current UI language.
+    std::string_view subtitle() const;
     void clearRadio();
     void theme(const std::filesystem::path& path);
     void menu(bool show);

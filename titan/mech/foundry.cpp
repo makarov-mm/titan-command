@@ -37,6 +37,9 @@ void Tool::tube(Color c, std::initializer_list<Vec3> path, float r) {
 }
 
 void Tool::hull(Color c, std::initializer_list<Rib> sections) {
+    if (sections.size() < 2) return;
+    const float lower = sections.begin()->y, height = (sections.end()-1)->y - lower;
+    if (std::abs(height) < 1e-6f) return;
     // Longitudinal loft on custom octagonal sections. Each chamfer has two
     // narrow rolled edges to carry the moving specular line over the corners.
     b.color = c;
@@ -63,7 +66,6 @@ void Tool::hull(Color c, std::initializer_list<Rib> sections) {
     // Reserve the negative UV tile for a panel-local edge coordinate. Each
     // side strip runs from 0 to 1 across, and the original draw stations
     // define the longitudinal coordinate. The caps keep their planar UVs.
-    const float lower = sections.begin()->y, height = (sections.end()-1)->y - lower;
     for (std::size_t i = 0; i < rings.front().size(); ++i) {
         const auto start = base + 2 * rings.size() * i;
         const bool rolled = fine && !(i & 1);

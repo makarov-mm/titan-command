@@ -8,6 +8,18 @@ In **Skirmish** (F2), click a player's faction to choose Standard, Foundry Union
 
 [Compare the faction models side by side](../preview/Arsenals.png). View the same defensive line as [Standard](../preview/Bunkers.png), [Foundry Union](../preview/Union-defense.png) or [Caravan](../preview/Caravan-defense.png).
 
+## Recognizing a base
+
+The same building outline on the construction grid can carry different equipment. Check the roofline first. On an engineer takeover the new owner's fittings and paint appear together.
+
+| Faction | Headquarters | Factory | Refinery | Tracked vehicles |
+| --- | --- | --- | --- | --- |
+| Standard | Two inward-tilted receiver panels | Swept cooling banks with vertical fins | Two silver cyclone separators | Slim ranging strips and running lights |
+| Foundry Union | Exhaust towers linked by a steel gallery | Heavy portal frame, copper coils and flywheel | An open ore hopper with an inclined feed | Armored skirts and spare tread links |
+| Caravan | Canvas radio shelter and a side crane | Removable skids loaded with drums and crates | Canvas shelter over the side tank rack | Strapped tools and fuel packs |
+
+During construction, a lifting bridge travels across the scaffold on large sites. On an active Factory, watch the tool head above the entrance. It crosses the rail once per vehicle. If the exit is blocked it waits at the far end. The press follows the same production cycle, including slower operation on backup power. A Union Factory in generator mode shuts its doors and spins the flywheel instead. A powered Refinery spins its rooftop impeller.
+
 ## Choosing a faction
 
 Standard uses sensors, guided missiles and lasers to control long approaches. Foundry Union fields the toughest fortifications and brings heavy weapons to a siege. Caravan can screen a wide front quickly with cheap guns and obstacles, then move its faster vehicles wherever fighting breaks out.
@@ -93,6 +105,8 @@ The usual technology requirements and refit fee apply. A truck reserves the full
 Canvas awnings, ribbed cargo boxes, hoist arms and strapped tanks identify Caravan bases. Tanks carry field packs on their fenders. Repair trucks have twin cylinders above their tool cabinets. The Caravan Line tank trades armor for mobility, with 1,125 HP and a speed of 16 m/s. The pilot announces the convoy and calls out when a field workshop is ready. The Line tank statistics above apply both to the opening pair and to later Factory orders.
 
 ## Recognizing opponents
+
+The [building comparison](../preview/FactionSites.png) shows Standard, Foundry Union and Caravan from left to right. The [construction comparison](../preview/Construction.png) shows the same sites while work is in progress. Both images use the gameplay camera on a test lot without city props.
 
 Headquarters, Power plants, Refineries, Barracks, Factories and Repair pads carry faction fittings. Captured structures show the new owner's colors. Taking an enemy facility does not unlock that faction's parts.
 

@@ -259,7 +259,13 @@ void reactor(Kit& b, Kit& rotor) {
     }
 }
 
-void refinery(Kit& b) {
+void refinery(Kit& b,Kit& rotor) {
+    b.stack(steel,impeller-up*.74f,.79f,1.98f,1.94f,12);
+    b.stack(black,impeller,.13f,1.81f,1.81f,12);
+    rotor.stack(b.paint.hull,impeller+up*.14f,.58f,.57f,.44f,8);
+    for(int i=0;i<5;++i) rotor.at(T(impeller)*ry(2*pi*i/5),[&]{
+        rotor.plate(i?silver:b.paint.stripe,{1.07f,.36f,.18f},{.58f,.13f,.26f});
+    });
     const auto [hull,stripe,lamp]=b.paint;
     for (float z : {-3.13f,3.13f}) {
         tank(b,{-5.26f,.72f,z},2.71f,6.18f,hull);
@@ -319,6 +325,13 @@ void barracks(Kit& b) {
 }
 
 void workshop(Kit& b, Kit& press) {
+    // A transverse slide carries the visible tooling outside the press bay.
+    b.plate(navy,{0,9.79f,-6.29f},{7.8f,.39f,.49f});
+    b.plate(silver,{0,9.91f,-6.82f},{7.74f,.11f,.08f});
+    for(float side:sides) {
+        b.plate(steel,{side*7.11f,9.52f,-6.49f},{.67f,.68f,.89f});
+        b.plate(b.paint.stripe,{side*7.11f,10.26f,-6.49f},{.65f,.09f,.87f});
+    }
     // The press travels vertically on two guide rails inside the gantry.
     const auto [hull,stripe,lamp]=b.paint;
     b.plate(black,{0,.75f,0},{5.59f,.19f,6.63f});
@@ -783,7 +796,7 @@ Assembly structure(WorldData& world, int team, Structure type) {
         case Structure::Jammer: interferenceTower(b,moving); break;
         case Structure::Reactor: gridReactor(b,moving); break;
         case Structure::Power: reactor(b,moving); break;
-        case Structure::Refinery: refinery(b); break;
+        case Structure::Refinery: refinery(b,moving); break;
         case Structure::Barracks: barracks(b); break;
         case Structure::Factory: workshop(b,moving); break;
         case Structure::Silo: silo(b,moving); break;

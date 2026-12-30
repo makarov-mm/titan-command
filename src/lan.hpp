@@ -6,6 +6,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace tc {
@@ -19,7 +20,17 @@ struct Subnet {
 std::vector<std::uint32_t> directedBroadcasts(std::span<const Subnet> subnets);
 }
 
+struct DirectInvite {
+    std::string address;
+    unsigned short port{};
+    std::string code;
+};
+DirectInvite makeInvite(std::uint32_t ip,unsigned short port);
+DirectInvite readInvite(std::string_view input);
+std::vector<DirectInvite> localInvites(unsigned short port,bool loopbackOnly);
+
 struct LanGame {
+    int latencyMs{-1};
     std::string address;
     unsigned short port{};
     Arena arena{};

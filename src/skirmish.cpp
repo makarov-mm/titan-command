@@ -5,8 +5,9 @@
 namespace tc {
 bool Skirmish::valid() const {
     if (unsigned(weatherMode)>=unsigned(WeatherMode::Count)) return false;
-    if (players<2 || players>maxPlayers || mission<0 || mission>3) return false;
-    if (compact && ((compact!=2 && compact!=4) || players>compact || mission)) return false;
+    if (players<2 || players>maxPlayers || mission<0 || mission>trainingMission) return false;
+    if (mission==trainingMission && (compact!=2 || players!=2)) return false;
+    if (compact && ((compact!=2 && compact!=4) || players>compact || (mission && mission!=trainingMission))) return false;
     if (victory!=VictoryRule::AllBases && victory!=VictoryRule::Headquarters) return false;
     std::array<bool,maxPlayers> occupied{};
     for (int i=0;i<maxPlayers;++i) {
@@ -151,7 +152,7 @@ void Battle::balanceLines() {
 }
 
 void Battle::updateDepots() {
-    const auto& lots=titan::coverFor(arena);
+    const auto& lots=titan::coverFor(ground());
     for(int i=0;i<citySiteCount;++i) {
         auto& yard=city[i];
         if(!yard.depot) continue;
@@ -310,7 +311,7 @@ void Battle::updateVictory() {
             post.progress=0;
         };
         for(auto& rig:relays) relinquish(rig,rig.pos,relayRadius);
-        const auto& lots=titan::coverFor(arena);
+        const auto& lots=titan::coverFor(ground());
         for(int i=0;i<citySiteCount;++i)
             if(city[i].depot) relinquish(city[i],lots[i].center,depotRadius);
         // Leave the final battlefield visible while the victory camera runs.

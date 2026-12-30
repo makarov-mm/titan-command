@@ -17,6 +17,7 @@ struct DuelFixture {
     static bool submitted(const Duel& d,int seat) {return d.remotes[seat].submitted;}
     static bool hasVote(const Duel& d) {return d.migration.agreed!=0;}
     static void endGrace(Duel& d) {d.migration.reduceAt={};}
+    static void nextRound(Duel& d) {d.migration.rotate={};}
     // Simulate one LAN participant while keeping every socket on this PC.
     static void markLanSeat(Duel& d,int seat) {
         if(d.loopbackSeats!=(d.humans&~1)) throw std::runtime_error("loopback seat detection");
@@ -534,6 +535,37 @@ void simultaneousLoss() {
     r.roster(6,1);
 }
 
+void missedDepartureOfFirstCandidate(bool lan) {
+    Room r(15);
+    for(int i=1;i<=3;++i) r.add();
+    r.advance(6);
+    auto& informed=*r.player(2).duel;
+    auto& stale=*r.player(3).duel;
+    if(lan) {
+        DuelFixture::markLanSeat(informed,1);
+        DuelFixture::markLanSeat(stale,1);
+    }
+    check(stale.setPaused(true),"pause before losing first candidate");
+    r.pump([&]{return informed.pauseOwner()==3 && stale.pauseOwner()==3;},"guest pause",90);
+    r.player(1).duel->leave();
+    std::erase_if(r.clients,[](auto& c){return c->duel->seat==1;});
+    r.pump([&]{return informed.joined==13 && stale.joined==13;},"guest departure",90);
+    stale.joined|=1<<1; // Last PauseState did not reach this guest.
+    r.host().duel->leave();
+    r.clients.erase(r.clients.begin());
+    r.pump([&]{return informed.migrating() && stale.migrating();},"begin split election",90);
+    check(informed.successor()==2 && stale.successor()==1,"unexpected first candidates");
+    // Advance the election clocks without sleeping through the first round.
+    DuelFixture::nextRound(informed);
+    DuelFixture::nextRound(stale);
+    for(auto& c:r.clients) c->tick();
+    check(informed.successor()==2 && stale.successor()==2,"different second candidates");
+    r.pump([&]{return informed.ready && stale.ready;},"converge after missing PauseState",90);
+    r.roster(12,2);
+    check(informed.pauseOwner()==3 && stale.setPaused(false),"surviving pause owner lost control");
+    r.advance(r.host().battle.ticks+30);
+}
+
 void mixedAddresses() {
     Room r(15);
     for(int i=1;i<=3;++i) r.add();
@@ -717,6 +749,8 @@ int main() try {
     migratedBattle();
     minorityCannotElect();
     simultaneousLoss();
+    missedDepartureOfFirstCandidate(false);
+    missedDepartureOfFirstCandidate(true);
     mixedAddresses();
     asymmetricDisconnect();
     earlyResumeAfterInput();

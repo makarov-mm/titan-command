@@ -1,4 +1,5 @@
 #include "duel.hpp"
+#include "relay.hpp"
 #include "duel_protocol.hpp"
 #include "client.hpp"
 #include "net_orders.hpp"
@@ -21,6 +22,12 @@ unsigned signature(const Battle& b) {
     if(!b.ticks) {
         add(unsigned(b.arena));add(b.night);add(unsigned(b.settings.victory));add(b.settings.players);
         add(b.settings.compact);
+        if(b.landform) {
+            add(unsigned(b.landform->stamps.size()));
+            for(const auto& stamp:b.landform->stamps) {
+                add(unsigned(stamp.tool));add(unsigned(stamp.x));add(unsigned(stamp.z));
+            }
+        }
         if(b.settings.weatherMode!=WeatherMode::Dynamic) add(unsigned(b.settings.weatherMode));
     }
     for(int p=0;p<b.settings.players;++p) {
@@ -109,22 +116,39 @@ void handOver(Battle& b,int slot) {
 }
 } // namespace network_detail
 
-bool Duel::begin(Client& c,const std::string& ip,unsigned short port,const Skirmish* setup,int humanMask) {
+std::string_view Duel::roomCode() const {return room?std::string_view(room->code()):std::string_view{};}
+
+bool Duel::begin(Client& c,const std::string& ip,unsigned short port,const Skirmish* setup,int humanMask,
+                 std::shared_ptr<RoomRelay> service) {
+    if(demoEdition || (service && service->state()!=RoomRelay::Member)) return false;
+    sector.reset();
+    mapText.clear();
     settings=setup?*setup:c.battle.settings;
     arena=setup?c.arenaChoice:c.battle.arena;
-    guest=!ip.empty();
+    guest=service?service->id()!=1:!ip.empty();
     if(!setup && c.battle.ticks!=0) return false;
     if(!guest) {
         if(settings.mission || !settings.valid() || !validMask(humanMask,settings.players) ||
            unsigned(arena)>=titan::arenaCount || (settings.compact && arena!=compactArena(settings.compact)))
             return false;
-        // A portable save can contain a custom map with no corresponding local file.
-        if(!(setup?c.charts.chosenFile:c.charts.activeFile).empty() ||
-           (setup?c.charts.choice:c.charts.active)!=stockMap(arena,settings.compact)) return false;
+        const auto& map=setup?c.charts.choice:c.charts.active;
+        if(!(setup?c.charts.chosenFile:c.charts.activeFile).empty() || map!=stockMap(arena,settings.compact)) {
+            if(!service || !setup || map.arena!=arena || map.compact!=settings.compact) return false;
+            mapText=map.encode();
+            if(mapText.empty()) return false;
+            sector=map;
+        }
     }
-    if(!(guest?wire.join(ip,port):listener.host(port))) return false;
-    peer=ip;
+    room=std::move(service);
+    if(room) {
+        if(!(guest?wire.joinRoom(room,1):listener.listenRoom(room))) return false;
+    } else if(!(guest?wire.join(ip,port):listener.host(port))) return false;
+    peer=room?room->code():ip;
     portNumber=guest?wire.port():listener.port();
+    lobbyRtt=-1;
+    inviteIndex=0;
+    invites.clear();
+    if(!guest && !room) invites=localInvites(portNumber,!port);
     fromSetup=setup!=nullptr;
     fromLobby=c.panel==Panel::Network;
     humans=guest?3:humanMask;
@@ -133,6 +157,10 @@ bool Duel::begin(Client& c,const std::string& ip,unsigned short port,const Skirm
     c.panel=Panel::Connection;
     c.noticeTime=0;
     return true;
+}
+
+void Duel::cycleInvite(bool next) {
+    if(multipleInvites()) inviteIndex=(inviteIndex+(next?1:invites.size()-1))%invites.size();
 }
 
 void Duel::updateListing(Client& c) {
@@ -187,13 +215,15 @@ void Duel::start(Client& c) {
         const auto choice=c.arenaChoice;
         auto map=std::move(c.charts.choice);
         auto file=std::move(c.charts.chosenFile);
-        c.reset(arena,false,settings);
+        c.charts.chosenFile.clear();
+        c.reset(arena,false,settings,sector?&*sector:nullptr);
         c.setup=draft;
         c.networkSlots=slots;
         c.arenaChoice=choice;
         c.charts.choice=std::move(map);
         c.charts.chosenFile=std::move(file);
-    } else if(guest || settings.players!=c.battle.settings.players) c.reset(arena,false,settings);
+    } else if(guest || settings.players!=c.battle.settings.players)
+        c.reset(arena,false,settings,sector?&*sector:nullptr);
     c.panel=Panel::Connection;
     c.staging=false;
     for(int i=0;i<settings.players;++i) c.battle.autoplay[i]=!has(humans,i);
@@ -230,12 +260,16 @@ bool Duel::hostLobby(Client& c) {
             if(before!=joined || now>=heartbeat) {
                 heartbeat=now+2s;
                 updateListing(c);
-                for(int i=1;i<settings.players;++i) if(has(joined,i))
+                lobbyRtt=-1;
+                for(int i=1;i<settings.players;++i) if(has(joined,i)) {
+                    lobbyRtt=std::max(lobbyRtt,link(i).latencyMs());
                     sendNow(link(i),Bytes{Waiting,std::uint8_t(i),std::uint8_t(humans),std::uint8_t(joined),
                                           std::uint8_t(settings.players),mapCode(arena,settings.compact)});
+                }
             }
             return false;
         }
+        if(room) room->seal();
         start(c);
         std::random_device random;
         const auto hash=signature(c.battle);
@@ -253,6 +287,7 @@ bool Duel::hostLobby(Client& c) {
             for(int pad:settings.positions) offer.push_back(std::uint8_t(pad));
             push(offer,hash);
             push(offer,key[0]);push(offer,key[1]);
+            offer.insert(offer.end(),mapText.begin(),mapText.end());
             if(!sendNow(link(i),offer)) {disconnect(c,"Connection lost");return false;}
         }
     }
@@ -265,7 +300,7 @@ bool Duel::hostLobby(Client& c) {
         if(!channel.receive(response)) {complete=false;continue;}
         if(response.size()!=3 || response[0]!=Ack) {disconnect(c,"Incompatible match");return false;}
         endpoints[i].address=channel.remoteAddress();
-        endpoints[i].port=static_cast<unsigned short>(response[1]+256*response[2]);
+        endpoints[i].port=room?channel.port():static_cast<unsigned short>(response[1]+256*response[2]);
         remotes[i].ack=true;
     }
     if(complete && !distributeEndpoints()) {disconnect(c,"Connection lost");return false;}
@@ -298,6 +333,9 @@ bool Duel::guestLobby(Client& c) {
            !has(data[3],data[1]) || (data[3]&~data[2]) || !(data[3]&1) ||
            !readMap(data[5],data[4],arena,settings.compact))
             return invalid();
+        const int estimate=wire.latencyMs();
+        if(estimate>=0) lobbyRtt=estimate;
+        else if(!seat) lobbyRtt=int(std::chrono::duration_cast<std::chrono::milliseconds>(now-waitingSince).count());
         seat=data[1];humans=data[2];joined=data[3];
         settings.players=data[4];
         waitingSince=now;
@@ -306,7 +344,9 @@ bool Duel::guestLobby(Client& c) {
     // Parse the entire final roster before replacing any local match.
     if(data.size()<8 || data[0]!=Offer || data[1]!=protocolVersion ||
        (data[3]>>1)>=int(WeatherMode::Count) || !validMask(data[6],data[5]) || data[7]<1 || data[7]>=data[5] ||
-       !has(data[6],data[7]) || data.size()!=20u+5u*data[5]+maxPlayers) return invalid();
+       !has(data[6],data[7])) return invalid();
+    const auto fixed=20u+5u*data[5]+maxPlayers;
+    if(data.size()<fixed || data.size()>fixed+(room?16384u:0u)) return invalid();
     auto rules=preset(data[5]);
     Arena location{};
     if(!readMap(data[2],rules.players,location,rules.compact)) return invalid();
@@ -323,6 +363,13 @@ bool Duel::guestLobby(Client& c) {
     }
     for(auto& pad:rules.positions) pad=data[at++];
     if(!rules.valid()) return invalid();
+    if(data.size()>fixed) {
+        // Only plain map records. Never install a file chosen by a peer.
+        sector=SectorMap::decode({reinterpret_cast<const char*>(data.data()+fixed),data.size()-fixed});
+        if(!sector || sector->arena!=location || sector->compact!=rules.compact ||
+           sector->capacity()<rules.players) return invalid();
+    }
+    if(room) room->seal();
     humans=joined=data[6];seat=data[7];
     settings=rules;
     arena=location;
@@ -336,7 +383,8 @@ bool Duel::guestLobby(Client& c) {
     for(const auto& u:b.units) if(!u.team && u.role==Role::Tank) c.selected.push_back(u.id);
     // Only active multiplayer sessions need a standby listener. A machine
     // unable to bind can still play and connect to another successor.
-    if(humanCount()>2) listener.hostEphemeral(peer.starts_with("127."));
+    if(room) listener.listenRoom(room);
+    else if(humanCount()>2) listener.hostEphemeral(peer.starts_with("127."));
     const auto port=listener.port();
     if(!sendNow(wire,Bytes{Ack,std::uint8_t(port),std::uint8_t(port>>8)})) disconnect(c,"Connection lost");
     return false;
@@ -398,6 +446,7 @@ void Duel::close() {
     listener.close();
     candidate.close();
     for(auto& entry:remotes) entry.channel.close();
+    room.reset();
     ready=false;
     heldBy=-1;
     pausePending=false;
@@ -627,7 +676,7 @@ void Duel::recover(Client& c) {
         nextAttempt=now+500ms;
         attemptDeadline=now+2s;
         offered=false;
-        dialing=wire.join(peer,portNumber);
+        dialing=room?wire.joinRoom(room,portNumber):wire.join(peer,portNumber);
         if(!dialing) return;
     }
     wire.poll();
@@ -857,6 +906,13 @@ bool Duel::applyBundle(Client& c) {
 }
 
 bool Duel::before(Client& c) {
+    if(room) {
+        room->poll();
+        if(room->state()==RoomRelay::Failed && !started) {
+            disconnect(c,"Relay unavailable");
+            return false;
+        }
+    }
     auto& b=c.battle;
     if(recovering()) {recover(c);return false;}
     if(!started) {

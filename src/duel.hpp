@@ -1,6 +1,7 @@
 #pragma once
 #include "battle.hpp"
 #include "transport.hpp"
+#include "lan.hpp"
 #include "seat_view.hpp"
 #include <bit>
 #include <chrono>
@@ -15,7 +16,7 @@ class NetOrders;
 // Seat numbers always refer to the original roster, even after a host change.
 class Duel {
 public:
-    static constexpr std::uint8_t protocolVersion=20;
+    static constexpr std::uint8_t protocolVersion=21;
     static constexpr unsigned short defaultPort=34127;
     Transport wire; // Guest uplink, or the host's connection to seat 1.
     bool guest{},ready{},peerLeft{};
@@ -48,12 +49,24 @@ public:
     int secondsLeft() const;
     unsigned short port() const { return portNumber; }
     const std::string& address() const { return peer; }
+    // Only the waiting room uses these. They are never replicated or
+    // consulted by the simulation or host election.
+    int lobbyLatency() const { return lobbyRtt; }
+    const DirectInvite* invite() const {
+        return !guest && waiting() && !invites.empty()?&invites[inviteIndex]:nullptr;
+    }
+    bool multipleInvites() const {return invite() && invites.size()>1;}
+    void cycleInvite(bool next);
     void leave();
     void finish();
     void flushFinalTurn();
     void close();
     void offline(Client& c);
-    bool begin(Client& c,const std::string& ip,unsigned short port,const Skirmish* setup=nullptr,int humanMask=3);
+    bool begin(Client& c,const std::string& ip,unsigned short port,const Skirmish* setup=nullptr,
+               int humanMask=3,std::shared_ptr<RoomRelay> service={});
+    bool internet() const { return bool(room); }
+    std::string_view roomCode() const;
+    std::string_view customTitle() const {return sector?std::string_view(sector->name):std::string_view{};}
     bool before(Client& c);
     void advance(Battle& b);
     NetOrders orders(Battle& b);
@@ -80,7 +93,7 @@ private:
         std::array<unsigned,2> key{};
     };
     struct Election {
-        int target=-1, agreed{};
+        int target=-1, agreed{}, round{};
         unsigned hash{};
         bool offered{};
         Clock::time_point retry{},deadline{},reduceAt{},rotate{};
@@ -89,6 +102,9 @@ private:
     int leader{},loopbackSeats{};
     Clock::time_point failoverAt{};
     Transport listener,candidate;
+    std::shared_ptr<RoomRelay> room;
+    std::optional<SectorMap> sector;
+    std::string mapText;
     std::array<Remote,maxPlayers> remotes{};
     Transport& link(int i) {return !leader && !guest && i==1?wire:remotes[i].channel;}
     Bytes pending,local,lastBundle;
@@ -102,6 +118,9 @@ private:
     Skirmish settings{};
     Arena arena{};
     Clock::time_point drainUntil{},until{},nextAttempt{},attemptDeadline{},waitingSince{},heartbeat{};
+    std::vector<DirectInvite> invites;
+    std::size_t inviteIndex{};
+    int lobbyRtt=-1;
     std::string peer;
     unsigned short portNumber{};
     bool dialing{},offered{},fromSetup{},fromLobby{},started{},greeting{},requested{},pendingCandidate{};

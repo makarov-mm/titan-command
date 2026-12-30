@@ -56,9 +56,20 @@ void Client::Roster::keep(int active) {
 // Local deployment never opens a socket. Discovery is opt-in even when
 // the network screen is open, so a private direct host is never listed.
 bool Client::lobbyAction(int a) {
+    if(demoEdition) return false;
     const bool browser=panel==Panel::Network;
     addressFocused=portFocused=replacePort=false;
+    if(browser && (a==InternetTab || a==LocalTab)) {
+        lan.close();
+        lanPage=0;
+        internetLobby.service.reset();
+        internetLobby.enabled=a==InternetTab;
+        noticeTime=0;
+        return true;
+    }
     if(a==NetworkSetup || a==LobbyBack) {
+        internetLobby.service.reset();
+        internetLobby.enabled=false;
         lan.close();
         lanPage=0;
         panel=a==NetworkSetup?Panel::Network:Panel::Maps;
@@ -66,6 +77,7 @@ bool Client::lobbyAction(int a) {
         cancelDrag();
         return true;
     }
+    if(browser && internetLobby.busy()) return true;
     if(a==EightHumans || a==FillClosed || (a>SeatPick && a<SeatPick+maxPlayers)) {
         const int limit=setup.compact?setup.compact:maxPlayers;
         const auto end=networkSlots.begin()+limit;
@@ -81,6 +93,7 @@ bool Client::lobbyAction(int a) {
         audio.play(Cue::Select);
         return true;
     }
+    if(browser && internetLobby.enabled) return internetAction(a);
     if(a==BrowseLan) {
         noticeTime=0;
         lanPage=0;
@@ -122,14 +135,23 @@ bool Client::lobbyAction(int a) {
             roster.humans<=1?"Reserve a seat for another player.":"Choose at least two teams.",true);
         return true;
     }
-    const auto port=browser?portNumber(networkPort):Duel::defaultPort;
+    // Decode at the boundary, before opening any socket. Both the
+    // Network screen and the 1v1 shortcut accept the embedded TCP port.
+    const auto invite=joining?readInvite(duelAddress):DirectInvite{};
+    if(joining && duelAddress.starts_with("T") && !invite.port) {
+        commandMessage("Check the invite code.",true);
+        addressFocused=true;
+        return true;
+    }
+    const auto port=invite.port?invite.port:browser?portNumber(networkPort):Duel::defaultPort;
     if(!port) {
         commandMessage("Use a port from 1 to 65535.",true);
         portFocused=replacePort=true;
         return true;
     }
     auto session=std::make_unique<Duel>();
-    if(!session->begin(*this,hosting?std::string{}:duelAddress,port,&roster.rules,roster.humans)) {
+    const auto& address=invite.port?invite.address:duelAddress;
+    if(!session->begin(*this,hosting?std::string{}:address,port,&roster.rules,roster.humans)) {
         commandMessage(hosting?"Port unavailable":"Check the IPv4 address",true);
         return true;
     }
@@ -149,8 +171,81 @@ bool Client::lobbyAction(int a) {
     return true;
 }
 
+bool Client::internetAction(int a) {
+    if(demoEdition) return false;
+    auto& hub=internetLobby;
+    const auto* rooms=hub.service?&hub.service->rooms():nullptr;
+    const int size=rooms?int(rooms->size()):0;
+    if(a==LanPrev || a==LanNext) {
+        lanPage=std::clamp(lanPage+(a==LanNext?1:-1),0,std::max(0,size-1)/lanRows);
+        return true;
+    }
+    if(a>=LanRow && a<LanRow+lanRows) {
+        const int row=lanPage*lanRows+a-LanRow;
+        if(row<size) {
+            hub.code=(*rooms)[row].code;
+            audio.play(Cue::Select);
+            noticeTime=0;
+        }
+        return true;
+    }
+    if(a==LobbyAddress || (a==ConnectDirect && !RoomRelay::validCode(hub.code))) {
+        addressFocused=true;
+        if(a==ConnectDirect && !hub.code.empty()) commandMessage("Check the invite code.",true);
+        return true;
+    }
+    auto service=std::make_shared<RoomRelay>();
+    if(a==HostLan || a==HostDirect) {
+        const auto roster=networkRoster();
+        if(!roster.valid()) {
+            commandMessage(roster.humans<=1?"Reserve a seat for another player.":"Choose at least two teams.",true);
+            return true;
+        }
+        const int map=charts.chosenFile.empty() && charts.choice==stockMap(arenaChoice,setup.compact)?
+                      stockIndex(arenaChoice,setup.compact):14;
+        service->host(hub.url,a==HostLan,map,roster.rules.players,std::popcount(unsigned(roster.humans)));
+    } else if(a==BrowseLan) service->browse(hub.url);
+    else if(a==ConnectDirect) service->join(hub.url,hub.code);
+    else return true;
+    lanPage=0;
+    noticeTime=0;
+    hub.service=std::move(service);
+    return true;
+}
+
+void Client::pollInternet() {
+    auto& service=internetLobby.service;
+    if(service->state()==RoomRelay::Directory) return;
+    service->poll();
+    if(service->state()==RoomRelay::Connecting) return;
+    if(service->state()==RoomRelay::Member) {
+        auto session=std::make_unique<Duel>();
+        const auto roster=networkRoster();
+        if(session->begin(*this,"",0,&roster.rules,roster.humans,std::move(service))) {
+            duel=std::move(session);
+            return;
+        }
+        commandMessage("Room unavailable.",true);
+    } else if(service->state()!=RoomRelay::Directory) {
+        commandMessage(service->error(),true);
+        service.reset();
+    }
+}
+
 void Client::lobbyKey(int key) {
     if(key==VK_ESCAPE || key==VK_F2) {lobbyAction(LobbyBack);return;}
+    if(panel==Panel::Network && internetLobby.enabled) {
+        if(internetLobby.busy()) return;
+        if(key==VK_TAB) {addressFocused=!addressFocused;return;}
+        if(key==VK_RETURN) {lobbyAction(ConnectDirect);return;}
+        if(addressFocused) {
+            auto& code=internetLobby.code;
+            if(key==VK_BACK && !code.empty()) code.pop_back();
+            if(key>=VK_NUMPAD0 && key<=VK_NUMPAD9) key='0'+key-VK_NUMPAD0;
+            if(code.size()<10 && ((key>='A' && key<='Z') || (key>='0' && key<='9'))) code+=char(key);
+            return;
+        }
+    }
     if(key==VK_TAB) {lobbyAction(addressFocused?LobbyPort:LobbyAddress);return;}
     if(key==VK_RETURN) {lobbyAction(ConnectDirect);return;}
     if(!portFocused && !addressFocused) {
@@ -162,6 +257,12 @@ void Client::lobbyKey(int key) {
         if(replacePort) field.clear();
         else if(!field.empty()) field.pop_back();
         replacePort=false;
+        return;
+    }
+    if(addressFocused && key=='T' && field.find('.')!=std::string::npos) field.clear();
+    if(addressFocused && ((field.empty() && key=='T') || field.starts_with("T"))) {
+        if(key>=VK_NUMPAD0 && key<=VK_NUMPAD9) key='0'+key-VK_NUMPAD0;
+        if(field.size()<14 && ((key>='A' && key<='Z') || (key>='0' && key<='9'))) field+=char(key);
         return;
     }
     if(key>=VK_NUMPAD0 && key<=VK_NUMPAD9) key='0'+key-VK_NUMPAD0;

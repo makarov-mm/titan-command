@@ -74,6 +74,15 @@ bool Battle::embark(const std::vector<int>& ids,int transportId) {
     return accepted;
 }
 
+void Battle::embarkUnit(Unit& u,std::vector<Unit>& passengers) {
+    // An unload order can restore this ID before the next missile update.
+    // Drop the lock now, without affecting shells fired by the passenger.
+    for(auto& e:effects)
+        if(e.kind==Fx::Rocket && e.structure==Structure::Missile && e.shooter==u.id) e.shooter=-1;
+    passengers.push_back(std::move(u));
+    u.hp=0; // Defer removal until after iteration, without recording a casualty.
+}
+
 void Battle::updateBoarding() {
     bool changed=false;
     for(auto& u:units) if(u.boarding>=0 && u.hp>0) {
@@ -101,8 +110,7 @@ void Battle::updateBoarding() {
         u.path.clear();
         u.velocity={};
         u.lane=-1;
-        units[transport-units.data()].passengers.push_back(std::move(u));
-        u.hp=0; // Remove after iteration, without creating a casualty.
+        embarkUnit(u,units[transport-units.data()].passengers);
         changed=true;
     }
     if(changed) std::erase_if(units,[](const Unit& u){return u.hp<=0;});
@@ -133,7 +141,7 @@ bool Battle::unloadFor(int owner,const std::vector<int>& ids) {
             const float stride=2*titan::kPi<float>/count;
             for(int i=0;i<count && !ship.passengers.empty();++i) {
                 const float a=ship.baseYaw+stride*((i+1)/2)*(i%2?1.f:-1.f);
-                const auto p=onGround(arena,ship.pos+Vec3{-titan::syncmath::sin(a),0,titan::syncmath::cos(a)}*std::min(r,end));
+                const auto p=onGround(ground(),ship.pos+Vec3{-titan::syncmath::sin(a),0,titan::syncmath::cos(a)}*std::min(r,end));
                 if(!rampClear(*this,ship,p) || !freeSpot(p)) continue;
                 auto& u=landed.emplace_back(std::move(ship.passengers.back()));
                 ship.passengers.pop_back();
@@ -190,7 +198,7 @@ void Battle::reclaim(const Unit& wreck) {
     // Settle each loss once, before the wreck becomes a cosmetic effect.
     // Nearby cranes compete for a single claim. Passengers have no separate hull.
     if(infantry(wreck.role) || mobility(wreck)==Mobility::Air || mobility(wreck)==Mobility::Water ||
-       titan::waterDepth(arena,wreck.pos)>0) return;
+       titan::waterDepth(ground(),wreck.pos)>0) return;
     const Unit* crane=nullptr;
     float best=44.f;
     for(const auto& u:units) {

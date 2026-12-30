@@ -28,11 +28,11 @@ void Battle::initCity() {
         });
         street.push_back({prop,covered?0.f:prop.durability()});
     }
-    const auto& plots=titan::coverFor(arena);
+    const auto& plots=titan::coverFor(this->ground());
     for(int i=0;i<citySiteCount;++i) {
         const auto& box=plots[i];
         if(box.kind==titan::CoverKind::Tenement) {
-            const float floors=std::round((2*box.half.y-titan::groundHeight(arena,box.center))/4);
+            const float floors=std::round((2*box.half.y-titan::groundHeight(this->ground(),box.center))/4);
             city[i].hp=city[i].maxHp=510+90*floors;
         } else if(box.kind!=titan::CoverKind::Local) {
             city[i].bridge=true;
@@ -43,7 +43,7 @@ void Battle::initCity() {
 
 int Battle::cityAt(Vec3 point) const {
     if(!std::isfinite(point.x) || !std::isfinite(point.z)) return -1;
-    const auto& plots=titan::coverFor(arena);
+    const auto& plots=titan::coverFor(this->ground());
     for(int i=0;i<citySiteCount;++i) {
         const auto& c=city[i];
         const auto& box=plots[i];
@@ -76,7 +76,7 @@ Vec3 Battle::cityAim(int index,Vec3 from) const {
     Vec3 point=box.center;
     for(int axis:{0,2}) point[axis]+=std::clamp(from[axis]-box.center[axis],
                                              1.f-box.half[axis],box.half[axis]-1.f);
-    const auto ground=titan::groundHeight(arena,point);
+    const auto ground=titan::groundHeight(this->ground(),point);
     point.y=city[index].bridge?ground+.45f:std::max(ground+1.5f,ground+(2*box.half.y-ground)*.58f);
     return point;
 }
@@ -84,7 +84,7 @@ Vec3 Battle::cityAim(int index,Vec3 from) const {
 bool Battle::cityOrder(const std::vector<int>& ids,int index) {
     if(index<0 || index>=citySiteCount || winner>=0) return false;
     const auto& c=city[index];
-    const auto& box=titan::coverFor(arena)[index];
+    const auto& box=titan::coverFor(this->ground())[index];
     if(!cityVisible(0,index)) return false;
     if(!c.bridge) {
         if(!c.depot && (c.owner<0 || c.owner==0)) return enter(ids,cityTargetBase+index);
@@ -151,7 +151,7 @@ void Battle::blastCity(Vec3 point,float radius,float damage,int team,int source,
 // The repaired plates share the road. Clear only the space reclaimed by
 // the two fallen ramps. Active ground routes are checked again by advance().
 void Battle::rerouteCrossings() {
-    const auto& plots=titan::coverFor(arena);
+    const auto& plots=titan::coverFor(this->ground());
     std::vector<Vec3> taken;
     for(const auto& u:units) if(mobility(u)!=Mobility::Air) taken.push_back(u.pos);
     for(auto& u:units) {
@@ -176,7 +176,7 @@ void Battle::rerouteCrossings() {
 }
 
 void Battle::updateCity() {
-    const auto& plots=titan::coverFor(arena);
+    const auto& plots=titan::coverFor(this->ground());
     bool changed=false,closed=false;
     for(auto& s:street) {
         if(s.incoming>0 && s.hp>0) {
@@ -208,7 +208,7 @@ void Battle::updateCity() {
                 ramp.progress=0;
                 ramp.lastThreat=ticks;
                 {
-                    const auto p=onGround(arena,plots[j].center);
+                    const auto p=onGround(this->ground(),plots[j].center);
                     Effect blast{Fx::Explosion,p,p+Vec3{0,1,0},-1,0,3.8f};
                     blast.phase=3;
                     blast.extent={plots[j].half.x,2.f,plots[j].half.z};
@@ -226,7 +226,7 @@ void Battle::updateCity() {
         const auto stage=site.stage();
         if(old==stage) continue;
         const auto& plot=plots[i];
-        const auto base=onGround(arena,plot.center);
+        const auto base=onGround(this->ground(),plot.center);
         const float height=std::max(4.f,plot.half.y*2-base.y);
         // Step in canonical seat order. Each client filters neutral debris
         // and collapse audio after restoring its own view.

@@ -1,4 +1,6 @@
 #include "client.hpp"
+#include "relay.hpp"
+#include "map_roster.hpp"
 
 #include <array>
 #include <charconv>
@@ -23,9 +25,10 @@ void require(bool ok,const char* why) {
     if(!ok) throw std::runtime_error(why);
 }
 
-void exercise(unsigned short port,int peers) {
+void exercise(unsigned short port,int peers,std::string url={},std::string code={}) {
     const int allSeats=(1<<peers)-1;
-    const auto deadline=Clock::now()+65s;
+    const auto deadline=Clock::now()+(url.empty()?65s:110s);
+    const bool hosting=url.empty()?!port:code=="host";
     auto owner=std::make_unique<Client>();
     auto& c=*owner;
     c.muted=true;
@@ -35,7 +38,32 @@ void exercise(unsigned short port,int peers) {
     auto& b=c.battle;
     auto rules=preset(maxPlayers);
     rules.victory=VictoryRule::Headquarters;
-    if(!port) {
+    if(!url.empty()) {
+        auto via=std::make_shared<RoomRelay>();
+        if(hosting) {
+            c.reset(Arena::Pier,false,rules);
+            require(via->host(url,true,stockIndex(c.arenaChoice,c.setup.compact),
+                              c.setup.players,peers),"relay host");
+        } else {
+            c.reset(Arena::Polar);
+            require(via->join(url,code),"relay join");
+        }
+        while(via->state()!=RoomRelay::Member) {
+            require(Clock::now()<deadline,"relay timeout");
+            via->poll();
+            require(via->state()!=RoomRelay::Failed,via->error());
+            std::this_thread::sleep_for(1ms);
+        }
+        require((via->id()==1)==hosting,"relay identity");
+        require(d.begin(c,"",0,&c.setup,allSeats,via),"open relay session");
+        if(hosting) {
+            std::ofstream out("listener.tmp");
+            out<<via->code();
+            out.close();
+            require(bool(out),"write room code");
+            fs::rename("listener.tmp","listener.txt");
+        }
+    } else if(!port) {
         c.reset(Arena::Pier,false,rules);
         require(d.begin(c,"",0,&c.setup,allSeats),"listen");
         std::ofstream out("listener.tmp");
@@ -58,9 +86,10 @@ void exercise(unsigned short port,int peers) {
     };
     advance(12);
     const int ownSeat=d.seat;
-    require(ownSeat>=0 && ownSeat<peers && (ownSeat==0)==(port==0),"assigned seat");
+    require(ownSeat>=0 && ownSeat<peers && (ownSeat==0)==hosting,"assigned seat");
     auto checkRoster=[&](int first) {
         require(c.networked && d.ready && d.seat==ownSeat && d.guest==(ownSeat!=first),"wrong host or seat");
+        require(d.internet()==!url.empty(),"transport changed during game");
         require(d.humans==(first?allSeats&~1:allSeats) && b.settings.players==maxPlayers &&
                 b.arena==Arena::Pier && b.settings.colors[0]==ownSeat,"wrong roster");
         for(int p=0;p<maxPlayers;++p) {
@@ -131,6 +160,12 @@ void exercise(unsigned short port,int peers) {
 } // namespace
 
 int main(int argc,char** argv) try {
+    if(argc==5 && std::string_view(argv[1])=="--relay") {
+        const std::string_view peers(argv[4]);
+        require(peers=="4" || peers=="8","expected four or eight clients");
+        exercise(0,peers=="4"?4:maxPlayers,argv[2],argv[3]);
+        return 0;
+    }
     require(argc==2 || (argc==3 && std::string_view(argv[2])=="4"),"expected loopback port and optional 4");
     const std::string_view input(argv[1]);
     unsigned short port{};

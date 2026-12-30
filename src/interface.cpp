@@ -1,4 +1,5 @@
 #include "layout_ui.hpp"
+#include "convoy.hpp"
 #include "arena/district.hpp"
 #include <cstdio>
 
@@ -36,8 +37,13 @@ std::string title(const Client& c,const T& item) {
 struct HudPaint : LayoutUI {
     Hud& g;
     const Battle& battle;
-    explicit HudPaint(Client& c):LayoutUI(c),g(c.hud),battle(c.battle){}
-    Ink team(int player) const {return faction(battle.color(player));}
+    bool colorAssist;
+    explicit HudPaint(Client& c):LayoutUI(c),g(c.hud),battle(c.battle),colorAssist(c.profile.prefs.colorAssist){}
+    Ink team(int player) const {
+        if(colorAssist && player>=0 && player<battle.settings.players)
+            return player==0?rgb(0x559dff):battle.allied(0,player)?rgb(0x7afaff):rgb(0xffbb39);
+        return faction(battle.color(player));
+    }
     std::string owner(const Client& c,int player) const {
         if(battle.settings.players==2) return {};
         return "  /  "+std::string(c.t(!player?"You":battle.allied(0,player)?"Ally":"Enemy"))+
@@ -99,10 +105,11 @@ struct HudPaint : LayoutUI {
     }
     void accent(Rect r,bool hot) {rect(r,chrome::primary(hot));}
     void button(Rect r,bool hot) {rect(r,chrome::button(hot));}
-    void padlock(Vec2 p,Ink ink) {
-        g.ring((p+Vec2{0,-2})*s,3.8f*s,1.8f*s,ink);
-        rect({p.x-5.5f,p.y-1,11,7},ink);
-        rect({p.x-1,p.y,2,4},chrome::well);
+    void padlock(Vec2 p,Ink ink) {drawPadlock(g,p,ink);}
+    void lockedButton(Rect r,std::string_view caption) {
+        rect(r,chrome::disabled);
+        padlock({r.x+16,r.y+r.h*.5f},chrome::muted);
+        fit({r.x+28,r.y,r.w-36,r.h},18,caption,chrome::muted);
     }
     void keycap(Rect r,std::string_view label) {
         socket(r);
@@ -160,6 +167,7 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
     view.mapLimit=sectorLimit(map.compact);
     const RadarProjection radar(view,frame);
     h.radarImage(radar,map.arena,true);
+    h.terrainMarks(radar.center,radar.east,radar.south,radar.extent,map.terrain);
     const auto& lots=coverFor(map.arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& lot=lots[i];
@@ -235,6 +243,7 @@ void minimapContent(Client& c, HudPaint& ui) {
         h.line({map.x,v},{map.x+map.w,v},.55f*s,alpha(ice,.065f));
     }
     h.radarImage(radar,b.arena);
+    if(b.landform) h.terrainMarks(radar.center,radar.east,radar.south,radar.extent,b.landform->stamps,false);
     const float extent=radar.extent;
     auto corner=radar.project({-extent,0,-extent});
     for(Vec3 p:{Vec3{extent,0,-extent},{extent,0,extent},{-extent,0,extent},{-extent,0,-extent}}) {
@@ -247,14 +256,21 @@ void minimapContent(Client& c, HudPaint& ui) {
         h.line(radar.project({t,0,-extent}),radar.project({t,0,extent}),1,alpha(dim,.13f));
         h.line(radar.project({-extent,0,t}),radar.project({extent,0,t}),1,alpha(dim,.13f));
     }
-    const auto& terrain=coverFor(b.arena);
-    for(auto& cover:terrain) {
-        if(std::abs(cover.center.x)+cover.half.x>extent || std::abs(cover.center.z)+cover.half.z>extent) continue;
-        if(!b.coverActive(int(&cover-terrain.data()),true)) continue;
+    const auto& terrain=coverFor(b.ground());
+    const auto& original=coverFor(b.arena);
+    const auto drawLot=[&](const titan::Cover& cover) {
         const auto p=radar.project(cover.center);
         const auto x=radar.east*cover.half.x,z=radar.south*cover.half.z;
         h.tri(p-x-z,p+x-z,p+x+z,rgb(0x4b5155));
         h.tri(p-x-z,p+x+z,p-x+z,rgb(0x4b5155));
+    };
+    for(auto& cover:terrain) {
+        if(std::abs(cover.center.x)+cover.half.x>extent || std::abs(cover.center.z)+cover.half.z>extent) continue;
+        const int lot=int(&cover-terrain.data());
+        const auto& base=original[lot];
+        if(base.kind!=cover.kind && std::abs(base.center.x)+base.half.x<=extent &&
+           std::abs(base.center.z)+base.half.z<=extent) drawLot(base);
+        if(b.coverActive(lot,true)) drawLot(cover);
     }
     for(size_t i=0;i<b.fields.size();++i) {
         const auto& f=b.fields[i];
@@ -414,7 +430,7 @@ void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
             const auto color=existing>=0?ice:plan.blocked[i]?red:plan.issue?chrome::hint:mineral;
             Vec2 lo[4],hi[4];
             for(int j=0;j<4;++j) {
-                const auto p=onGround(c.battle.arena,o+Vec3{j==0||j==3?-5.f:5.f,0,j<2?-5.f:5.f});
+                const auto p=onGround(c.battle.ground(),o+Vec3{j==0||j==3?-5.f:5.f,0,j<2?-5.f:5.f});
                 lo[j]=c.camera.screen(p);
                 hi[j]=c.camera.screen(p+Vec3{0,4.5f,0});
             }
@@ -433,7 +449,7 @@ void placement(Client& c,HudPaint& ui,const Unit* crawler=nullptr) {
     const int count=footprint(crawler?deploymentType(crawler->role):c.placing);
     const auto ink=(crawler?c.battle.deployIssue(crawler->id):c.battle.canBuild(c.placing,point))?red:mineral;
     auto corner=[&](int i,int j) {
-        return c.camera.screen(onGround(c.battle.arena,point+
+        return c.camera.screen(onGround(c.battle.ground(),point+
             Vec3{(i-count*.5f)*buildCell,0,(j-count*.5f)*buildCell}));
     };
     auto edge=[&](Vec2 a,Vec2 b,bool outside) {
@@ -490,13 +506,13 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
         if(!yard.heldTicks && length(c.cursor/ui.s-p)>68) continue;
         auto at=[&](int n) {
             const float a=n*(2*titan::kPi<float>/48);
-            return c.camera.screen(onGround(c.battle.arena,yard.pos+
+            return c.camera.screen(onGround(c.battle.ground(),yard.pos+
                 Vec3{std::cos(a)*claimRange,0,std::sin(a)*claimRange}));
         };
         for(int n=0;n<48;n+=2) ui.g.line(at(n),at(n+1),1.5f*ui.s,tint);
     }
     const auto& b=c.battle;
-    const auto& lots=coverFor(b.arena);
+    const auto& lots=coverFor(b.ground());
     const bool engineer=std::any_of(c.selected.begin(),c.selected.end(),[&](int id) {
         const auto* u=b.find(id);
         return u && u->role==Role::Engineer;
@@ -520,7 +536,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
             if(worker && worker->crossing==paired && b.cityVisible(0,paired)) continue;
             if(!worker && paired<i && b.cityVisible(0,paired)) continue;
         }
-        auto at=onGround(b.arena,box.center);
+        auto at=onGround(b.ground(),box.center);
         if(!site.open) at.y=std::max(at.y+3.f,2*damagedPlot(b.arena,box,site.stage(),site.depot).half.y);
         const auto p=c.camera.screen(at+Vec3{0,2,0})/ui.s;
         if(p.x<12 || p.x>ui.side-12 || p.y<64 || p.y>ui.h-20) continue;
@@ -558,7 +574,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
             const char* status=friendly?(site.worker>=0?"Repairing":"Send for repair"):
                 site.capturing>=0?"Capture":"Right-click to capture";
             ui.label({left+5,top+25,width-10,20},14,c.t(status),mineral);
-            if(!friendly) ui.label({left+5,top+46,width-10,20},14,c.t("T + click to demolish"),chrome::hint);
+            if(!friendly) ui.label({left+5,top+46,width-10,20},14,c.bindingHint("T + click to demolish"),chrome::hint);
         }
     }
 }
@@ -783,7 +799,7 @@ void selection(Client& c,HudPaint& ui) {
             const auto ink=b.rallyBlocked?red:b.rallySet?chrome::hint:ice;
             const auto hint=b.rallyBlocked?"Rally point blocked":b.rallySet?
                 "Right-click to move   /   B to clear":"Right-click to set a rally point";
-            ui.label({p.x-114,p.y-58,228,24},14,c.t(hint),ink);
+            ui.label({p.x-114,p.y-58,228,24},14,c.bindingHint(hint),ink);
         }
         ui.meter(bar,78,creating?b.progress:saturate(b.hp/b.maxHp),col);
         if(status) {
@@ -821,7 +837,7 @@ void selection(Client& c,HudPaint& ui) {
         }
     }
     if(!c.tool && !c.buildingMode() && !hover && c.hoverId<0 && buildingHover<0 && cityHover<0 && !c.dragging) {
-        if(auto f=c.oreAt(c.camera.pick(c.cursor,c.battle.arena))) {
+        if(auto f=c.oreAt(c.camera.pick(c.cursor,c.battle.ground()))) {
             auto p=c.camera.screen(f->pos)/s;
             ui.label({p.x-93,p.y-68,186,26},16,std::string(c.t(f->rich?"Rich minerals":"Minerals"))+
                 "   "+value(float(f->amount))+(f->rich?"   x3":""),f->rich?richOre:chrome::hint);
@@ -962,7 +978,7 @@ void controls(Client& c,HudPaint& ui,int hover) {
     for(int a:{Disembark,SiegeMode,MineDrop,DeployHQ}) if(const auto* actionUnit=ui.context(c,a)) {
         auto r=ui.box(a);
         ui.button(r,hover==a);
-        ui.keycap({r.x+6,r.y+6,30,27},a==MineDrop?"N":a==DeployHQ?"J":a==Disembark?"U":"R");
+        ui.keycap({r.x+6,r.y+6,30,27},c.bindingHint(a==MineDrop?"N":a==DeployHQ?"J":a==Disembark?"U":"R"));
         const bool loading=a==MineDrop && actionUnit->ready[0]>c.battle.ticks;
         auto text=std::string(c.t(a==MineDrop?"Lay mine":a==DeployHQ?
                                  (actionUnit->role==Role::BunkerTruck?"Deploy bunker":"Deploy HQ"):a==Disembark?
@@ -980,22 +996,26 @@ void controls(Client& c,HudPaint& ui,int hover) {
     if(b.defeated[0] || b.autoplay[0]) {
         ui.label({23,115,220,32},16,c.t(b.defeated[0]?"Spectating":"Tab to take command"),ice,0);
     }
-    if(b.settings.mission && !c.mainBackground && c.panel==Panel::None) {
+    if(b.settings.mission && !c.training() && !c.mainBackground && c.panel==Panel::None) {
         const float mid=ui.mid;
         const int mission=b.settings.mission;
-        const auto task=c.t(mission==1?"Hold drill C for 45 seconds.":mission==2?
-                           "Hold three drills for 60 seconds.":"Destroy both enemy headquarters.");
+        const auto& m=convoy::missions[mission-1];
         const float y=b.lowPower()?145.f:120.f;
-        const auto progress=mission<3?"   "+std::to_string(b.missionProgress/tickRate)+" / "+
-                            std::to_string(mission==1?45:60):std::string{};
-        ui.label({mid-278,y,556,28},17,"0"+std::to_string(mission)+"   /   "+std::string(task)+progress,chrome::hint);
+        const int done=m.goal==convoy::Goal::Income?b.missionProgress:b.missionProgress/tickRate;
+        const auto progress=m.target?"   "+std::to_string(done)+" / "+std::to_string(m.target):std::string{};
+        const auto number=std::to_string(mission)+" / "+std::to_string(campaignCount);
+        const auto width=std::min(740.f,mid*2-36);
+        ui.label({mid-width*.5f,y,width,28},18,number+"    "+std::string(c.t(m.task))+progress,chrome::hint);
         if(c.staging) {
             ui.panel({mid-307,ui.h-268,614,90});
-            ui.fit({mid-298,ui.h-260,596,34},22,c.t(mission==1?"The last shipment":mission==2?
-                   "Black ice":"Break the siege"),chrome::hint);
-            ui.fit({mid-296,ui.h-222,592,30},16,c.t(mission==1?"The port is cut off. Secure fuel for the convoy.":
-                   mission==2?"The convoy made it north. Keep the pumps running.":
-                   "Two garrisons block the pass. Open the road home."),white);
+            ui.fit({mid-298,ui.h-260,596,34},22,c.t(m.title),chrome::hint);
+            ui.fit({mid-296,ui.h-222,592,30},16,c.t(m.briefing),white);
+            if(ui.showSetup) for(int id:{MissionPrev,MissionNext}) {
+                const bool enabled=id==MissionPrev?mission>1:mission<campaignCount;
+                auto button=ui.box(id);
+                ui.button(button,enabled && hover==id);
+                ui.fit(button,24,id==MissionPrev?"<":">",enabled?white:chrome::muted);
+            }
         }
     }
     if(ui.showSetup) {
@@ -1206,7 +1226,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                      int count=0,float progress=0,int price=0,int power=0) {
         // Keep statistics visible even when the order is locked. Widen long
         // translations before reducing the type size, and fit above the bottom edge.
-        const auto detail=note?c.t(note):std::string_view{};
+        const auto detail=note?c.bindingHint(note):std::string{};
         const auto repair=bot?c.t("Repaired by Engineers and repair trucks"):std::string_view{};
         const auto cancel=orders?c.t("Right-click to cancel"):std::string_view{};
         const auto batch=orders?c.t("Ctrl + click to add or remove five"):std::string_view{};
@@ -1214,7 +1234,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         if(issue && std::string_view(issue)=="Insufficient credits" && price>b.credits[0])
             warning+="   -"+std::to_string(price-b.credits[0]);
         float width=std::max(282.f,g.measure(20,name));
-        for(auto row:{line1,line2,detail,repair,cancel,batch,std::string_view(warning)})
+        for(auto row:{line1,line2,std::string_view(detail),repair,cancel,batch,std::string_view(warning)})
             width=std::max(width,g.measure(16,row));
         width=std::min(width,402.f);
         const float height=96.f+24.f*(int(note!=nullptr)+int(bot)+int(issue!=nullptr)+
@@ -1560,6 +1580,14 @@ void Client::drawHud() {
     }
     controls(*this,ui,hover);
     sidebar(*this,ui,hover);
+    if(training() && panel==Panel::None && !staging && !archive.playing) drawTraining();
+    if(profile.prefs.subtitles && panel==Panel::None && !staging && !chatting && !mainBackground) {
+        const auto sub=audio.subtitle();
+        if(!sub.empty() && (noticeTime<=0 || sub!=notice)) {
+            const float width=std::min(550.f,ui.side-414.f);
+            ui.label({mid-width*.5f,ui.h-164,width,27},19,t(sub),white);
+        }
+    }
     if(!attackMode && !targeting && canCommand()) {
         const auto pick=aim(cursor,hover==Mini);
         const auto task=support(pick);
@@ -1655,20 +1683,21 @@ void Client::drawWorkshop() {
     const float labelWidth=std::min(345.f,mid-96.f);
     ui.fit({29,100,labelWidth,23},14,"TITAN COMMAND    /    "+std::string(t("Workshop")),ice,0);
     ui.fit({28,127,labelWidth,44},35,draft.name,white,0);
-    if(ui.combat || (d.platform && mainBackground)) ui.fit({29,170,labelWidth,22},15,t("Drag to rotate"),dim,0);
+    const int presetCount=workshopPresetCount(*this);
+    if(presetCount) ui.fit({29,170,labelWidth,22},15,t("Drag to rotate"),dim,0);
     else ui.label({mid-164,h-163,328,30},17,t("Drag to rotate"),dim);
     const char* presetHint=nullptr;
-    if(ui.combat || (d.platform && mainBackground)) {
+    if(presetCount) {
         constexpr const char* names[]={"Standard","Union","Caravan"};
-        for(int i=0;i<(mainBackground?3:1);++i) {
+        for(int i=0;i<presetCount;++i) {
             const auto faction=mainBackground?Doctrine(i):battle.settings.doctrine[0];
-            const auto presetRole=d.platform==1?escortFor(faction):d.platform==2?aircraftFor(faction):Role::Custom;
-            const auto kit=d.platform?spec(presetRole).design:signature(faction);
+            const auto presetRole=workshopPresetRole(d.platform,faction);
+            const auto kit=workshopPresetDesign(d.platform,faction);
             const auto r=ui.box(WorkshopPreset+i);
             const bool hot=hover==WorkshopPreset+i;
-            const bool current=workshopDoctrine==faction;
+            const bool current=workshopDoctrine==faction && d==kit;
             const auto issue=mainBackground?nullptr:battle.partIssue(kit);
-            ui.rect(r,(d.platform?current:d==kit)?chrome::selected:chrome::button(hot));
+            ui.rect(r,current?chrome::selected:chrome::button(hot));
             hud.portrait(ui.px({r.x+3,r.y+3,48,48}),presetRole,kit,issue!=nullptr);
             ui.fit({r.x+61,r.y+5,r.w-74,18},14,t(names[int(faction)]),current?ice:dim,0);
             ui.fit({r.x+61,r.y+23,r.w-74,25},19,t(orderType(presetRole,kit).name),white,0);
@@ -1788,7 +1817,11 @@ void Client::drawWorkshop() {
     } else {
         ui.fit(ui.box(CopyPlan),17,"[ "+std::string(t("Enter"))+" ]",dim);
     }
-    hud.portrait(ui.px({x+405,20,54,54}),draft.role(),d,productionIssue!=nullptr);
+    if(!mainBackground && training() && battle.missionProgress==4) {
+        hud.outline(ui.px(save),white,2*ui.s);
+        ui.fit({30,90,ui.ws-60,28},18,t("Choose legs and a weapon, then save the blueprint."),ice,0);
+    }
+    hud.portrait(ui.px({x+405,20,54,54}),portraitRole(draft.role(),workshopDoctrine),d,productionIssue!=nullptr);
 }
 void Client::drawLobby() {
     HudPaint ui(*this);
@@ -1796,7 +1829,8 @@ void Client::drawLobby() {
     const int hover=action(cursor);
     ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,181));
     ui.panel({x-570,y-350,1140,700});
-    ui.fit({x-541,y-329,800,48},30,t("Network game"),white,0);
+    const auto& hub=internetLobby;
+    ui.fit({x-541,y-329,432,48},30,t("Network game"),white,0);
     auto button=[&](int id,std::string_view caption,bool enabled=true,bool primary=false) {
         const auto r=ui.box(id);
         if(!enabled) ui.rect(r,chrome::disabled);
@@ -1804,13 +1838,15 @@ void Client::drawLobby() {
         else ui.button(r,hover==id);
         ui.fit({r.x+7,r.y,r.w-14,r.h},18,caption,!enabled?dim:primary?bg:white);
     };
-    button(LobbyBack,std::string(t("Back"))+"   [Esc]");
+    button(LocalTab,"LAN   /   IP",true,!hub.enabled);
+    button(InternetTab,t("Internet"),true,hub.enabled);
+    button(LobbyBack,std::string(t("Back"))+"   ["+std::string(t("Esc"))+"]");
     ui.rect({x-541,y-268,1069,1},line);
     ui.rect({x-104,y-253,1,527},line);
     const bool stock=charts.chosenFile.empty();
     const auto roster=networkRoster();
     const auto& rules=roster.rules;
-    const bool valid=roster.valid() && stock;
+    const bool valid=roster.valid() && (stock || hub.enabled);
     const int count=std::popcount(unsigned(roster.humans));
     const int index=int(arenaChoice);
     ui.fit({x-541,y-250,168,49},22,t("Host game"),white,0);
@@ -1855,11 +1891,50 @@ void Client::drawLobby() {
     }
     button(EightHumans,t(capacity==2?"2 humans":capacity==4?"4 humans":"8 humans"),count<capacity);
     button(FillClosed,t("Fill empty slots with AI"),rules.players<capacity);
-    button(HostLan,t("Host on LAN"),valid);
-    button(HostDirect,t("Host by IP"),valid);
-    ui.fit({x-541,y+241,414,27},15,t(!stock?"Select a stock map to host.":count<2?
+    button(HostLan,t(hub.enabled?"Host public":"Host on LAN"),valid && !hub.busy());
+    button(HostDirect,t(hub.enabled?"Host private":"Host by IP"),valid && !hub.busy());
+    ui.fit({x-541,y+241,414,27},15,t(!stock && !hub.enabled?"Select a stock map to host.":count<2?
            "Reserve a seat for another player.":!valid?"Choose at least two teams.":
            "Set teams and colors on the previous screen."),valid?dim:red,0);
+    if(hub.enabled) {
+        const auto* rooms=hub.service?&hub.service->rooms():nullptr;
+        const int size=rooms?int(rooms->size()):0;
+        ui.fit({x-78,y-250,257,49},22,t("Open rooms"),white,0);
+        button(BrowseLan,t("Refresh"),!hub.busy());
+        if(size>lanRows) {
+            button(LanPrev,"<",lanPage>0);
+            button(LanNext,">",(lanPage+1)*lanRows<size);
+            ui.fit({x+231,y-244,32,38},17,std::to_string(lanPage+1),white);
+        }
+        if(!size) {
+            ui.rect({x-78,y-181,606,305},rgb(0x171c1f));
+            ui.fit({x-63,y-66,576,38},20,t(hub.busy()?"Connecting":rooms?"No open rooms":"Refresh to find public games."),white);
+            ui.fit({x-63,y-22,576,31},16,t("Or enter a private room code below."),dim);
+        }
+        for(int i=0;i<lanRows && lanPage*lanRows+i<size;++i) {
+            const auto& entry=(*rooms)[lanPage*lanRows+i];
+            const auto r=ui.box(LanRow+i);
+            ui.rect(r,hub.code==entry.code?chrome::selected:chrome::button(hover==LanRow+i));
+            const auto title=entry.map==14?t("Custom map"):entry.map==6?t("Knife Pass"):entry.map==7?
+                             t("Fern Basin"):t(maps[entry.map-(entry.map>=8?2:0)]);
+            ui.fit({r.x+16,r.y+6,296,29},19,title,white,0);
+            ui.fit({r.x+16,r.y+35,296,24},16,entry.code,dim,0);
+            const auto info=std::string(t("Players"))+"  "+std::to_string(entry.joined)+"/"+
+                std::to_string(entry.humans)+"    /    "+std::string(t("AI"))+"  "+std::to_string(entry.players-entry.humans);
+            ui.fit({r.x+315,r.y+6,275,58},17,info,ice,1);
+        }
+        const auto r=ui.box(LobbyAddress);
+        ui.fit({r.x,r.y-32,r.w,28},15,t("Room code"),dim,0);
+        ui.rect(r,rgb(0x0b0e10));
+        if(addressFocused || hover==LobbyAddress) ui.boxLine(r,ice);
+        ui.fit({r.x+12,r.y,r.w-24,r.h},19,hub.code+(addressFocused?"_":""),addressFocused?white:ice,0);
+        button(ConnectDirect,t("Join game"),!hub.busy(),RoomRelay::validCode(hub.code));
+        ui.rect({x-541,y+281,1069,1},line);
+        if(noticeTime>0) ui.fit({x-541,y+292,1069,38},17,t(notice),red,0);
+        else ui.fit({x-541,y+292,1069,38},17,std::string(t(hub.url.starts_with("ws://")?
+                    "Local relay":"Server"))+"    /    "+hub.url,chrome::hint,0);
+        return;
+    }
     const auto& games=lan.games();
     ui.fit({x-78,y-250,257,49},22,t("LAN games"),white,0);
     button(BrowseLan,t(lan.active()?"Stop search":"Find LAN games"));
@@ -1892,7 +1967,7 @@ void Client::drawLobby() {
         sectorPreview(ui,{r.x+6,r.y+6,115,58},layout,ruleset,-1);
         ui.fit({r.x+135,r.y+7,215,27},18,g.compact?t(layout.name):t(maps[int(g.arena)]),white,0);
         ui.fit({r.x+135,r.y+36,215,25},15,g.address+"   /   "+std::to_string(g.port),picked?ice:dim,0);
-        const auto occupancy=std::string(t("Players"))+"  "+std::to_string(g.joined)+"/"+
+        const auto occupancy=std::to_string(g.latencyMs)+" ms   /   "+std::string(t("Players"))+"  "+std::to_string(g.joined)+"/"+
                std::to_string(g.humans)+"    /    "+std::string(t("AI"))+"  "+std::to_string(g.players-g.humans);
         ui.fit({r.x+351,r.y+5,240,23},17,occupancy,ice,1);
         const auto description=std::string(t(g.allied?"Co-op":"Versus"))+"   /   "+
@@ -1908,16 +1983,21 @@ void Client::drawLobby() {
         if(id==LobbyPort && replacePort) ui.rect({r.x+7,r.y+7,r.w-14,r.h-14},active);
         ui.fit({r.x+12,r.y,r.w-24,r.h},19,data+(editing && !(id==LobbyPort && replacePort)?"_":""),editing?white:ice,0);
     };
-    field(LobbyAddress,t("Host IPv4 address"),duelAddress,addressFocused);
+    const auto decoded=readInvite(duelAddress);
+    field(LobbyAddress,t("Host IPv4 or invite code"),duelAddress,addressFocused);
     field(LobbyPort,"TCP",networkPort,portFocused);
     button(ConnectDirect,t("Join game"),true,!duelAddress.empty());
     ui.rect({x-541,y+281,1069,1},line);
-    ui.fit({x-541,y+292,752,38},17,t(noticeTime>0?notice:"Use a trusted LAN or private VPN."),noticeTime>0?red:chrome::hint,0);
+    if(decoded.port && noticeTime<=0)
+        ui.fit({x-541,y+292,752,38},17,std::string(t("Invite code"))+"   /   "+decoded.address+
+               "   /   TCP "+std::to_string(decoded.port),ice,0);
+    else ui.fit({x-541,y+292,752,38},17,t(noticeTime>0?notice:"Use a trusted LAN or private VPN."),noticeTime>0?red:chrome::hint,0);
     ui.fit({x+236,y+292,292,38},15,"TCP   "+networkPort+"      /      UDP   "+
            std::to_string(LanDiscovery::defaultPort),dim,1);
 }
 
 void Client::drawPanel() {
+    if(panel==Panel::Archive) {tc::archive::draw(*this);return;}
     if(panel==Panel::Network) {drawLobby();return;}
     if(panel==Panel::Editor) {drawEditor();return;}
     HudPaint ui(*this);
@@ -1936,10 +2016,27 @@ void Client::drawPanel() {
         const bool multiple=duel->humanCount()>2;
         const bool opening=networked && !retry;
         const auto color=opening?ice:chrome::hint;
-        ui.panel({x-286,y-137,572,274});
-        ui.fit({x-260,y-121,257,31},16,t(lan.active()?"LAN game":"Network game"),ice,0);
+        const auto* invitation=opening?duel->invite():nullptr;
+        const bool relay=duel->internet();
+        const float extension=invitation || (opening && relay)?76.f:0.f;
+        ui.panel({x-286,y-137-extension,572,274+extension});
+        if(opening && relay) {
+            ui.fit({x-208,y-201,416,24},15,t("Room code"),dim);
+            ui.fit({x-208,y-178,416,38},25,duel->roomCode(),white);
+            ui.rect({x-260,y-131,520,1},line);
+        } else if(invitation) {
+            if(duel->multipleInvites()) for(int id:{InvitePrev,InviteNext}) {
+                const auto r=ui.box(id);
+                ui.button(r,hover==id);
+                ui.fit(r,24,id==InvitePrev?"<":">",ice);
+            }
+            ui.fit({x-208,y-201,416,24},15,std::string(t("Invite code"))+"   /   "+invitation->address,dim);
+            ui.fit({x-208,y-178,416,38},25,invitation->code,white);
+            ui.rect({x-260,y-131,520,1},line);
+        }
+        ui.fit({x-260,y-121,257,31},16,t(relay?"Internet":lan.active()?"LAN game":"Network game"),ice,0);
         ui.fit({x+8,y-121,252,31},16,duel->migrating()?
-            std::string(t("Host"))+"   /   "+two(duel->successor()+1):"TCP   /   "+std::to_string(duel->port()),dim,1);
+            std::string(t("Host"))+"   /   "+two(duel->successor()+1):relay?std::string(t("Server")):"TCP   /   "+std::to_string(duel->port()),dim,1);
         ui.rect({x-260,y-84,520,1},line);
         const bool connecting=opening && duel->guest && !duel->seat;
         const char* heading=opening?(connecting?"Connecting":"Waiting for players"):
@@ -1949,13 +2046,18 @@ void Client::drawPanel() {
         if(opening) {
             if(connecting) ui.fit({x-260,y-24,520,28},17,t("Joining the host"),color,0);
             else {
-                const auto detail=std::string(t(duel->compact()==2?"Knife Pass":duel->compact()==4?"Fern Basin":maps[int(duel->map())]))+"   /   "+
+                const auto detail=std::string(!duel->customTitle().empty()?duel->customTitle():t(duel->compact()==2?"Knife Pass":duel->compact()==4?"Fern Basin":maps[int(duel->map())]))+"   /   "+
                     std::string(t("Players"))+"  "+std::to_string(duel->joinedCount())+"/"+
                     std::to_string(duel->humanCount())+"   /   "+std::string(t("AI"))+"  "+
                     std::to_string(duel->roster().players-duel->humanCount());
                 ui.fit({x-260,y-24,520,28},17,detail,color,0);
             }
-            ui.fit({x-260,y+6,520,28},16,duel->guest?(connecting?duel->address():
+            const int latency=duel->lobbyLatency();
+            if(latency>=0) ui.fit({x+72,y+6,188,28},16,
+                std::string(t(relay?"Server":duel->guest?"Latency":"Peak latency"))+"   "+std::to_string(latency)+" ms",ice,1);
+            ui.fit({x-260,y+6,latency<0?520.f:320.f,28},16,relay?
+               (connecting?std::string(t("Connecting")):std::string(t("You"))+"   "+two(duel->seat+1)):
+               duel->guest?(connecting?duel->address():
                std::string(t("You"))+"   "+two(duel->seat+1)+"    /    "+duel->address()):
                std::string(t(lan.active()?"Visible in LAN games":"Use a trusted LAN or private VPN.")),dim,0);
             if(duel->canFill()) {
@@ -1978,7 +2080,7 @@ void Client::drawPanel() {
         }
         const auto leave=ui.box(LeaveLink);
         ui.button(leave,hover==LeaveLink);
-        ui.fit({leave.x+8,leave.y,leave.w-16,leave.h},17,std::string(t(opening?"Cancel":"Leave match"))+"   [Esc]",white);
+        ui.fit({leave.x+8,leave.y,leave.w-16,leave.h},17,std::string(t(opening?"Cancel":"Leave match"))+"   ["+std::string(t("Esc"))+"]",white);
         return;
     }
     if(panel==Panel::Maps) {
@@ -1991,6 +2093,7 @@ void Client::drawPanel() {
             charts.choice.compact?t(charts.choice.name):t(maps[int(arenaChoice)]),custom?chrome::hint:white,0);
         for(int id:{MapLeft,MapRight,EditorOpen}) {
             const auto r=ui.box(id);
+            if(editionLocked(id)) {ui.lockedButton(r,t("Map editor"));continue;}
             ui.button(r,hover==id);
             ui.fit({r.x+4,r.y,r.w-8,r.h},id==EditorOpen?18.f:24.f,
                 id==EditorOpen?t("Map editor"):id==MapLeft?"<":">",ice);
@@ -2106,21 +2209,29 @@ void Client::drawPanel() {
         const bool valid=setup.valid();
         if(directSetup()) {
             ui.rect({x+5,y-21,612,191},rgb(0x191e21));
-            ui.fit({x+21,y-8,342,32},20,t("Direct duel"),white,0);
-            ui.fit({x+398,y-8,203,32},16,"TCP  /  "+std::to_string(Duel::defaultPort),ice,1);
-            ui.fit({x+21,y+25,580,26},15,t("The host selects the map, factions and colors."),dim,0);
-            auto input=ui.box(PeerAddress);
-            ui.rect(input,rgb(0x0c1012));
-            if(addressFocused || hover==PeerAddress) ui.boxLine(input,ice);
-            const auto address=duelAddress.empty() && !addressFocused ? std::string(t("Host IPv4 address")) :
-                               duelAddress+(addressFocused?"_":"");
-            ui.fit({input.x+10,input.y,input.w-20,input.h},17,address,addressFocused?white:ice);
-            for(int a:{HostGame,JoinGame}) {
-                const auto r=ui.box(a);
-                ui.button(r,hover==a);
-                ui.fit({r.x+6,r.y,r.w-12,r.h},18,t(a==HostGame?"Host game":"Join game"),a==HostGame && !valid?dim:white);
+            ui.fit({x+21,y-8,342,32},20,t("Direct duel"),demoEdition?chrome::muted:white,0);
+            const auto input=ui.box(PeerAddress);
+            if constexpr(demoEdition) {
+                ui.fit({x+21,y+25,580,26},15,t("Available in the full game."),dim,0);
+                ui.lockedButton(ui.box(HostGame),t("Host game"));
+                ui.lockedButton(ui.box(JoinGame),t("Join game"));
+                ui.rect(input,chrome::disabled);
+                ui.fit({input.x+10,input.y,input.w-20,input.h},17,t("Host IPv4 or invite code"),chrome::muted);
+            } else {
+                ui.fit({x+398,y-8,203,32},16,"TCP  /  "+std::to_string(Duel::defaultPort),ice,1);
+                ui.fit({x+21,y+25,580,26},15,t("The host selects the map, factions and colors."),dim,0);
+                ui.rect(input,rgb(0x0c1012));
+                if(addressFocused || hover==PeerAddress) ui.boxLine(input,ice);
+                const auto address=duelAddress.empty() && !addressFocused ? std::string(t("Host IPv4 or invite code")) :
+                                   duelAddress+(addressFocused?"_":"");
+                ui.fit({input.x+10,input.y,input.w-20,input.h},17,address,addressFocused?white:ice);
+                for(int a:{HostGame,JoinGame}) {
+                    const auto r=ui.box(a);
+                    ui.button(r,hover==a);
+                    ui.fit({r.x+6,r.y,r.w-12,r.h},18,t(a==HostGame?"Host game":"Join game"),a==HostGame && !valid?dim:white);
+                }
+                ui.fit({x+21,y+124,580,32},15,t(noticeTime>0?notice:"Use a trusted LAN or private VPN."),noticeTime>0?red:chrome::hint,0);
             }
-            ui.fit({x+21,y+124,580,32},15,t(noticeTime>0?notice:"Use a trusted LAN or private VPN."),noticeTime>0?red:chrome::hint,0);
         }
         ui.rect({x-617,y+252,1234,1},line);
         ui.fit({x-617,y+265,195,39},18,t("Victory condition"),white,0);
@@ -2139,8 +2250,11 @@ void Client::drawPanel() {
         ui.fit({x-617,y+308,683,28},16,t(hint),valid?dim:red,0);
         auto back=ui.box(CancelMatch),start=ui.box(StartMatch);
         const auto online=ui.box(NetworkSetup);
-        ui.button(online,hover==NetworkSetup);
-        ui.fit({online.x+7,online.y,online.w-14,online.h},18,std::string(t("Network"))+"   [N]",ice);
+        if(editionLocked(NetworkSetup)) ui.lockedButton(online,t("Network"));
+        else {
+            ui.button(online,hover==NetworkSetup);
+            ui.fit({online.x+7,online.y,online.w-14,online.h},18,std::string(t("Network"))+"   [N]",ice);
+        }
         ui.button(back,hover==CancelMatch);
         ui.fit({back.x+10,back.y,back.w-20,back.h},18,std::string(t("Cancel"))+"   ["+std::string(t("Esc"))+"]");
         if(valid) ui.accent(start,hover==StartMatch);
@@ -2189,8 +2303,8 @@ void Client::drawPanel() {
         constexpr int rows=(int(std::size(entries))+1)/2;
         for(int i=0;i<int(std::size(entries));i++) {
             float xx=x-439+(i/rows)*453.f,yy=y-56+(i%rows)*(310.f/rows);
-            ui.fit({xx,yy,135,20},15,t(entries[i][0]),ice,0);
-            ui.fit({xx+148,yy,277,20},15,t(entries[i][1]),white,0,false);
+            ui.fit({xx,yy,135,20},15,bindingHint(entries[i][0]),ice,0);
+            ui.fit({xx+148,yy,277,20},15,bindingHint(entries[i][1]),white,0,false);
         }
         if(networked) ui.fit({x-415,y+261,830,39},17,t(duel->pauseOwner()>=0?"Battle paused":"The battle continues while this menu is open"),chrome::hint);
         else {
@@ -2232,11 +2346,18 @@ void Client::drawPanel() {
             if(owner>=0) ui.fit({x-216,y+39,432,26},15,
                 t(owner==duel->seat?"Only you can resume":"Only that player can resume"),dim);
         }
-        else ui.fit({x-216,y+8,432,31},17,"F1   "+std::string(t("Controls"))+"      /      F2   "+std::string(t("New battle")),dim);
+        else {
+            const auto r=ui.box(FrontArchive);
+            if(editorTest) ui.fit(r,18,std::string(t("Test map"))+"  /  "+std::string(mapTitle()),ice);
+            else {
+                ui.button(r,hover==FrontArchive);
+                ui.fit({r.x+7,r.y,r.w-14,r.h},18,t("Saves & replays"),white);
+            }
+        }
         for(int a:{OpenSettings,ReturnHome}) {
             auto r=ui.box(a);
             ui.button(r,hover==a);
-            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==OpenSettings?"Settings":networked?"Leave match":"Main menu"),white);
+            ui.fit({r.x+7,r.y,r.w-14,r.h},18,t(a==OpenSettings?"Settings":editorTest?"Back to editor":networked?"Leave match":"Main menu"),white);
         }
         for(int a:{Resume,Restart,Exit,Auto}) {
             auto r=ui.box(a);
@@ -2248,7 +2369,7 @@ void Client::drawPanel() {
             else ui.button(r,hover==a);
             const float inset=enabled?7.f:29.f;
             ui.fit({r.x+inset,r.y,r.w-2*inset,r.h},18,t(a==Resume?(end?(battle.settings.mission && battle.winner==0?
-                   (battle.settings.mission==3?"Main menu":"Next mission"):"Skirmish"):"Resume"):a==Restart?"Restart":a==Exit?"Quit game":"Watch demo"),!enabled?chrome::muted:a==Resume?bg:white);
+                   (battle.settings.mission>=campaignCount?"Main menu":"Next mission"):editorTest?"Back to editor":"Skirmish"):"Resume"):a==Restart?"Restart":a==Exit?"Quit game":"Watch demo"),!enabled?chrome::muted:a==Resume?bg:white);
         }
     }
 }

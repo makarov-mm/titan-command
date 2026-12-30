@@ -5,6 +5,7 @@
 #include "archive.hpp"
 #include "duel.hpp"
 #include "lan.hpp"
+#include "relay.hpp"
 #include "net_orders.hpp"
 #include "hud.hpp"
 #include "models.hpp"
@@ -15,13 +16,17 @@
 
 namespace tc {
 void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle);
-enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor, Connection, Network };
+enum class Panel { None, Maps, Help, Pause, Result, Workshop, Languages, Main, Settings, Editor, Connection, Network, Archive };
 enum class Tab { Base, Defense, Designs, Infantry, Vehicles, Naval, Air, Count };
 struct Client {
     Battle battle;
     archive::Session archive;
     bool archiveKey(int k,bool shift);
     void recordFrame(bool finish=false);
+    void finishSession() {
+        recordFrame(true);
+        if(networked && duel && duel->ready) duel->leave();
+    }
     void playFrame();
     void endPlayback(bool failed=false);
     std::unique_ptr<Exhibition> exhibition;
@@ -37,6 +42,10 @@ struct Client {
         std::deque<SectorMap> history,redo;
         std::unique_ptr<Battle> field;
         Camera view;
+        Vec2 stroke{};
+        Vec3 terrainLast{};
+        std::vector<Vec3> terrainStroke;
+        std::optional<unsigned> isolated;
         int owner{},brush{},paletteMode{};
         void remember();
         void restore(bool forward);
@@ -56,9 +65,11 @@ struct Client {
         bool edit(Vec3 point);
     } charts;
     void applyMapChoice();
-    void loadWorld(Arena arena);
+    Arena renderedArena=Arena::Count;
+    std::vector<titan::TerrainStamp> renderedTerrain;
+    void loadWorld(titan::Ground terrain);
     void openEditor();
-    void openField();
+    void openField(bool terrainPalette=false);
     void closeField();
     void rebuildField();
     void fieldClick(Vec2 p,bool right);
@@ -144,6 +155,11 @@ struct Client {
     void advanceFrame(float elapsed);
     void update(float seconds);
     void stepWorld();
+    void startTraining();
+    void trainStep(bool skip=false);
+    int lessonTarget() const;
+    void drawTraining();
+    bool training() const { return battle.settings.mission==trainingMission; }
     void tick();
     void compose();
     std::deque<Trail> menuTrails;
@@ -166,6 +182,32 @@ struct Client {
     bool portFocused{},replacePort{};
     enum class SeatKind { Closed, Human, Computer };
     std::array<SeatKind,maxPlayers> networkSlots{};
+    // A test skirmish temporarily exchanges its state with the editor.
+    struct EditorSession {
+        Battle game;
+        Cartography maps;
+        Skirmish setup;
+        archive::Session archive;
+        std::unique_ptr<Exhibition> exhibition;
+        Camera cam;
+        std::vector<int> selected;
+        std::array<std::vector<int>,10> groups;
+        std::array<SeatKind,maxPlayers> slots{};
+        std::deque<Trail> trails,menuTrails;
+        std::unordered_map<int,TrailOrigin> origins,menuOrigins;
+        Tab tab{};
+        Formation formation{};
+        Panel previous{};
+        Arena arena{};
+        int selectedBuilding=-1,speed=1,page{},seat{};
+        bool title{},resume{},staging{},hideUI{};
+        void exchange(Client& client);
+    };
+    std::unique_ptr<EditorSession> editorTest;
+    void previewEditor(bool launch);
+    void returnToEditor();
+    void editorSky(bool night);
+    std::string routeReport() const;
     struct Roster {
         Skirmish rules;
         int humans{};
@@ -174,6 +216,14 @@ struct Client {
     };
     void resetNetworkSlots(int mask=3);
     Roster networkRoster() const;
+    struct InternetLobby {
+        bool enabled{};
+        std::string url,code;
+        std::shared_ptr<RoomRelay> service;
+        bool busy() const {return service && service->state()!=RoomRelay::Directory;}
+    } internetLobby;
+    void pollInternet();
+    bool internetAction(int action);
     int lanPage{};
     LanDiscovery lan;
     bool lobbyAction(int action);
@@ -185,6 +235,10 @@ struct Client {
     bool software=false, mainBackground=false, canContinue=false;
     int focusMenu=0;
     Panel optionsReturn=Panel::Main;
+    bool bindingPage=false;
+    int bindingEdit=-1,bindingConflict=-1;
+    bool bindingKey(int k);
+    std::string bindingHint(std::string_view text) const;
     void goHome(bool keepMatch);
     void showSettings();
     void applyPreferences();
@@ -235,7 +289,13 @@ struct Client {
     void keepHarvestersSeparate();
     void focusSquad();
     void commandMessage(std::string s,bool error=false);
-    float scale() const { return std::min(camera.width/1390.f,camera.height/820.f); }
+    float scale() const {
+        const float base=std::min(camera.width/1390.f,camera.height/820.f);
+        // Keep full-page editors and the narrowest split panels on screen.
+        const bool fixed=panel==Panel::Workshop || panel==Panel::Editor || panel==Panel::Main;
+        const float limit=fixed?base:std::min(camera.width/1300.f,camera.height/746.f);
+        return std::min(base*(profile.prefs.uiScale*.01f),limit);
+    }
     Rect minimap() const;
     bool onMap(Vec2 p) const;
     Vec2 mini(Vec3 p) const;

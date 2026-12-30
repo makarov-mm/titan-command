@@ -1,0 +1,31 @@
+TITAN COMMAND DEMO  |  Windows 10/11 x64
+
+Extract the entire ZIP and run TitanCommand.exe. Keep the assets and
+shaders folders next to the executable. If the game fails to open, try
+TitanCommand-Safe.cmd. Use TitanCommand-Windowed.cmd to play in a window.
+
+FIRST BATTLE
+Press T for Training. Click the current objective to find it on the map.
+For a quick match, press F2 for Skirmish. Pick Knife Pass and one Easy
+opponent. Press Enter to deploy. Space or your first order starts play.
+
+You can play on all 14 built-in maps against up to seven computer
+commanders. The map sets the player limit. Try different factions, teams
+and starting positions, or design a vehicle in the Workshop with F4.
+Campaign, multiplayer and the map editor are disabled in this demo.
+
+CONTROLS
+Left-click a unit or drag to select a group. Right-click to give orders.
+Move the camera with WASD or the screen edges. Esc opens the pause menu.
+F1 shows controls. F6 changes the text language. Radio speech is German.
+
+F7 saves a checkpoint and F8 loads it. F9 starts or stops recording a
+replay. Find your games under Saves & replays. The demo uses its own
+settings, designs and saves in %LOCALAPPDATA%\TitanCommandDemo.
+
+PLAYTEST FEEDBACK
+If you find a problem, tell the person who sent you the demo which map,
+faction and difficulty you chose. Include what you expected, what happened
+and how to reproduce it. A screenshot (F12) or a short replay helps.
+For graphics issues, include your GPU, renderer and resolution.
+The game does not submit reports automatically.

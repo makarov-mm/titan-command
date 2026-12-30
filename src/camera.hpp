@@ -95,7 +95,7 @@ struct Camera {
         return {focus+offset,dir/dir.y};
     }
     Vec3 atHeight(Vec2 screenPoint,float y) const { return ray(screenPoint).at(y); }
-    Vec3 pick(Vec2 screenPoint, Arena arena) const {
+    Vec3 pick(Vec2 screenPoint, titan::Ground arena) const {
         const auto sight=ray(screenPoint);
         const auto base=sight.at(0);
         if (!hasTerrain(arena)) return base;

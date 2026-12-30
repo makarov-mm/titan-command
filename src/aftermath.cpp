@@ -28,8 +28,8 @@ void Battle::recordImpacts() {
     // Merge overlapping strikes before uploading the ground grid. Repeated
     // bombardment of one target should not increase that tile's shader cost.
     const auto stamp=[&](Vec3 p,float radius,bool foundation) {
-        if(surfaceAt(arena,p)==Surface::Water) return;
-        p=titan::onGround(arena,p);
+        if(currentSurface(p)==Surface::Water) return;
+        p=titan::onGround(ground(),p);
         const Scar mark{p,radius,radius,foundation};
         for(auto& old:scars) {
             if(old.foundation!=foundation) continue;
@@ -61,7 +61,7 @@ void Battle::recordImpacts() {
             // reaches its target, and skip hits on high flying aircraft.
             const float impact=e.duration*(e.kind==Fx::Cannon?.56f:.66f);
             if(e.age<impact || e.age-1.f/tickRate>=impact) continue;
-            if(e.to.y-titan::groundHeight(arena,e.to)<12.f)
+            if(e.to.y-titan::groundHeight(ground(),e.to)<12.f)
                 stamp(e.to,e.kind==Fx::Cannon?3.7f:2.55f,false);
             // The shot is over in a fraction of a second. Its smoke is not.
             Effect cloud{Fx::Impact,e.to,e.to,e.team,0,e.kind==Fx::Cannon?1.35f:1.15f,e.role};

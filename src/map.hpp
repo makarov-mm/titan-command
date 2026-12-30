@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace tc {
@@ -17,6 +18,15 @@ struct MapPiece {
     bool operator==(const MapPiece&) const = default;
 };
 inline constexpr int maxMapPieces=256;
+inline constexpr int maxTerrainStamps=256;
+using TerrainTool=titan::TerrainTool;
+inline titan::Vec3 snapTerrain(titan::Vec3 p) {
+    return {10*std::round(p.x/10),0,10*std::round(p.z/10)};
+}
+constexpr float terrainRadius(TerrainTool t) {
+    using enum TerrainTool;
+    return t==Water?18.f:t==Raise || t==Lower?26.f:t==House?10.f:t==Rock?6.f:5.f;
+}
 // Metres in world X/Z. Named terrain templates pin coastlines, roads and lot IDs.
 // Store the whole authored layer, independent of an installation's user maps.
 struct SectorMap {
@@ -32,12 +42,18 @@ struct SectorMap {
     std::array<std::array<bool,24>,2> rich{};
     std::bitset<std::tuple_size_v<titan::Layout>> altered;
     std::vector<MapPiece> pieces;
+    std::vector<titan::TerrainStamp> terrain;
+    bool canPaint(TerrainTool tool,titan::Vec3 point) const;
+    bool paint(TerrainTool tool,titan::Vec3 point);
+    std::shared_ptr<const titan::TerrainLayer> landform() const;
     bool visibleLot(int index) const;
     bool depot(int index) const;
     bool editableLot(int index) const;
     bool accepts(const MapPiece& piece) const;
     bool operator==(const SectorMap&) const = default;
     bool valid() const;
+    std::string encode() const;
+    static std::optional<SectorMap> decode(std::string_view text);
     bool save(const std::filesystem::path&) const;
     static std::optional<SectorMap> read(const std::filesystem::path&);
 };

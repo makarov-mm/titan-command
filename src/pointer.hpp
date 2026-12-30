@@ -19,6 +19,19 @@ inline void movePointer(Client& c,Vec2 delta={},float scale=1.f) {
 }
 
 #ifdef _WIN32
+// Match macOS's ANSI key positions on every input language. WM_CHAR still
+// delivers text in the active layout for chat, names and archive search.
+inline constexpr unsigned char letterScan[]{
+    0x1e,0x30,0x2e,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,
+    0x31,0x18,0x19,0x10,0x13,0x1f,0x14,0x16,0x2f,0x11,0x2d,0x15,0x2c
+};
+inline constexpr int physicalKey(int fallback,LPARAM message) {
+    const auto scan=(message>>16)&0x1ff;
+    if(!scan) return fallback;
+    for(int i=0;i<26;++i) if(letterScan[i]==scan) return 'A'+i;
+    return fallback>='A' && fallback<='Z'?0:fallback;
+}
+
 inline RECT centerPixel(RECT client) {
     const LONG x=client.left+(client.right-client.left)/2;
     const LONG y=client.top+(client.bottom-client.top)/2;
@@ -121,7 +134,7 @@ public:
 inline Vec2 edgeScroll(const Client& c) {
     const auto p=c.cursor;
     const auto& cam=c.camera;
-    if(c.panel!=Panel::None || c.panning || c.mapping || c.dragging ||
+    if(!c.profile.prefs.edgePan || c.panel!=Panel::None || c.panning || c.mapping || c.dragging ||
        p.x<0 || p.y<0 || p.x>=cam.width || p.y>=cam.height) return {};
     const float rim=std::clamp(4*c.scale(),3.f,10.f);
     auto axis=[&](float v,float extent){return v<rim?-1.f:v>=extent-rim?1.f:0.f;};

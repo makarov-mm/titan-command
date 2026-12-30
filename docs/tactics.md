@@ -40,6 +40,16 @@ Press **L** to cycle through box, line, column and wedge. The next movement or p
 
 An idle Repair truck checks for damaged friendly machinery within crane reach every 12 simulation ticks. It works on the most damaged unit by health percentage first. It needs a clear line to the hull. Automatic service stays in place. Right-click a damaged vehicle to follow it instead. A truck busy refitting a vehicle cannot provide automatic repairs at the same time.
 
+## Computer commanders
+
+Easy keeps its slow opening and small raids. On Hard and Very Hard, Balanced and Economy commanders can send a fast scout into unexplored terrain before the main attack. A Fortress keeps its garrison at home during the build-up. A Rush commits its opening force to the assault.
+
+On Hard and Very Hard two slots in each eight-unit production cycle can respond to current contacts. Aircraft draw rocket-equipped Flankers, a concentration of infantry draws Flame tanks, and heavy vehicles or several defensive batteries draw Artillery. A commander must have the technology, resources and production building for the counter. If a target disappears into the fog, its composition no longer influences new orders.
+
+Allies share sight. Commanders spread their patrols across drills and can reinforce an ally already attacking a visible headquarters. A mobile wing can take a second approach with two attack-move legs. When an enemy start is empty, patrols look beyond the drills, check other starts and revisit previously explored areas for relocated bases. They do not learn the position of a new headquarters from the victory rules.
+
+Hard and Very Hard commanders with a working Barracks and enough income can fund one troop shuttle after the first offensive and the two-minute mark. Known anti-air batteries favour an APC. A well-funded commander with a Helipad can use a Dropship. A squad of up to three walks to the ramp. The shuttle waits up to 18 seconds before leaving with the troops on board. It tries a side approach, unloads on open ground and returns for another squad. A blocked landing keeps the passengers aboard. Intercepting the transport destroys the troops inside.
+
 ## Tactical playtests · 0.11.0
 
 The [field guide](field-guide.md) covers controls and unit statistics. The recorded duels below used version 0.11.0. In 0.13.0 every army opens with one Headquarters, two Line tanks and three Riflemen. Establish mining before committing to a second front. The last section proposes future variations.

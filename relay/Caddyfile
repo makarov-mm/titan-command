@@ -1,0 +1,6 @@
+{$RELAY_HOST} {
+    handle /tc {
+        reverse_proxy relay:8765
+    }
+    respond 404
+}

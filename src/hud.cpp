@@ -333,6 +333,33 @@ void Hud::radarImage(const RadarProjection& radar,Arena arena,bool relief) {
     quad(*vertices,corner(lo,lo),corner(hi,lo),corner(hi,hi),corner(lo,hi));
 }
 
+void Hud::terrainMarks(Vec2 center,Vec2 east,Vec2 south,float extent,const std::vector<titan::TerrainStamp>& stamps,bool houses) {
+    using enum TerrainTool;
+    for(const auto& stamp:stamps) {
+        if(!houses && stamp.tool==House) continue;
+        const float r=terrainRadius(stamp.tool);
+        const auto vertex=[&](float x,float z) {
+            return center+east*std::clamp(stamp.x+x,-extent,extent)+south*std::clamp(stamp.z+z,-extent,extent);
+        };
+        if(stamp.tool==House || stamp.tool==Road) {
+            const auto ink=stamp.tool==House?rgb(0x9a8d83):rgb(0x687278);
+            const float d=stamp.tool==House?8.f:r;
+            tri(vertex(-r,-d),vertex(r,-d),vertex(r,d),ink);
+            tri(vertex(-r,-d),vertex(r,d),vertex(-r,d),ink);
+        } else {
+            const auto ink=stamp.tool==Water?rgb(0x195779):stamp.tool==Raise?rgb(0xdbc699,110):
+                            stamp.tool==Lower?rgb(0x596c51,135):rgb(0x53463e);
+            auto prev=vertex(r,0);
+            for(int i=1;i<=12;++i) {
+                const float angle=i*0.523598776f;
+                const auto point=vertex(r*std::cos(angle),r*std::sin(angle));
+                tri(vertex(0,0),prev,point,ink);
+                prev=point;
+            }
+        }
+    }
+}
+
 void Hud::radarFog(const RadarProjection& radar,const Battle& battle) {
     if(battle.sight.empty()) return;
     const auto at=[&](float x,float z) {

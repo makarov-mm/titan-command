@@ -20,6 +20,8 @@ void check(bool pass, std::string_view reason, std::string_view key = {}) {
 
 void checkDictionary() {
     check(!translationKeys().empty(), "Empty dictionary");
+    check(tr("Esc",Language::French)=="Échap" && tr("Ctrl + Z",Language::German)=="Strg + Z" &&
+          tr("Ctrl + Y",Language::German)=="Strg + Y", "Localized keyboard hints");
     for (auto key : translationKeys()) {
         check(hasTranslation(key) && tr(key, Language::English) == key, "Invalid English key", key);
         for (int i = 0; i < int(Language::Count); ++i) {
@@ -69,6 +71,11 @@ void checkDictionary() {
         check(tr("Repair pad",lang)!=tr("Repair depot",lang),
               "Repair buildings must have distinct names",languageName(lang));
     }
+    for(const auto* key:{"Internet","Host public","Host private","Open rooms","Refresh","Room code",
+            "Local relay","Server","Room is full.","Room unavailable.","No open rooms","Custom map",
+            "Refresh to find public games.","Or enter a private room code below.","Check the relay address.",
+            "Relay unavailable","Terrain","Raise land","Lower land","Water","Road","Rock","House",
+            "Erase terrain","Terrain limit reached","Markers"}) requireKey(key);
     for(const auto* key:{"Network","Network game","LAN games","Find LAN games","Host on LAN",
             "Host by IP","Ally connected","Ally left","Continue with AI","Leave match",
             "Industrial Wasteland","Autumn Frontier","Flooded District","Concrete Jungle","Breadbasket",

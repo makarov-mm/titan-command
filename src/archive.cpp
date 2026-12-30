@@ -1,7 +1,10 @@
 #include "archive.hpp"
 #include "client.hpp"
+#include "edition.hpp"
 #include "keys.hpp"
 #include "map_roster.hpp"
+#include "layout_ui.hpp"
+#include <ctime>
 
 #include <algorithm>
 #include <bit>
@@ -21,6 +24,7 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t terrainTag=0x35534354; // TCS5, authored terrain
 constexpr std::uint32_t objectsTag=0x34534354; // TCS4, authored units and structures
 constexpr std::uint32_t weatherTag=0x33534354; // TCS3, explicit weather plus sector and pads
 constexpr std::uint32_t placementTag=0x32534354; // TCS2, compact sector or explicit pad order
@@ -123,10 +127,10 @@ struct Codec {
         }
     }
 
-    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0) {
+    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0,std::uint32_t first=0) {
         unsigned id=tag;
         field(id);
-        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback));
+        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback) || (first && id==first));
         if constexpr(read) {
             std::uint32_t sum{};
             field(sum);
@@ -286,11 +290,11 @@ struct Snapshot {
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
         // Continue writing the smallest compatible snapshot for older maps.
-        const auto tag=IO::reading || !map.pieces.empty()?objectsTag:
+        const auto tag=IO::reading || !map.terrain.empty()?terrainTag:!map.pieces.empty()?objectsTag:
                        s.weatherMode!=WeatherMode::Dynamic?weatherTag:
                        s.compact || s.positions!=Skirmish{}.positions?placementTag:snapshotTag;
-        const auto version=io.seal(tag,weatherTag,placementTag,snapshotTag);
-        if(version==objectsTag || version==weatherTag) io(s.weatherMode);
+        const auto version=io.seal(tag,objectsTag,weatherTag,placementTag,snapshotTag);
+        if(version==terrainTag || version==objectsTag || version==weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
             if constexpr(IO::reading) map.compact=s.compact;
@@ -302,13 +306,20 @@ struct Snapshot {
             io(altered);
             if constexpr(IO::reading) map.altered[i]=altered;
         }
-        if(version==objectsTag)
+        if(version==terrainTag || version==objectsTag)
             io.list(map.pieces,maxMapPieces,[&](auto& p){io(p.pad,p.unit,p.kind,p.pos);});
         if constexpr(IO::reading) for(auto& p:map.pieces) upgradeBunker(p);
+        if(version==terrainTag)
+            io.list(map.terrain,maxTerrainStamps,[&](auto& stamp){io(stamp.tool,stamp.x,stamp.z);});
         require(map.valid());
+        // Check the embedded layout on every checkpoint and replay frame,
+        // even for a file copied into the demo profile from a full game.
+        if constexpr(demoEdition) require(map==stockMap(map.arena,map.compact));
+        if constexpr(IO::reading) b.landform=map.landform();
         io(b.arena,b.ticks,s.players,s.alliance,s.colors,s.difficulty,s.tactic,s.victory,s.doctrine,s.night);
         io(s.mission);
-        require(unsigned(s.mission)<=3);
+        require(unsigned(s.mission)<=trainingMission);
+        if constexpr(demoEdition) require(!s.mission || s.mission==trainingMission);
         require(b.arena==map.arena && s.valid() && b.ticks>=0 && b.ticks<500000000);
         for(int i=0;i<maxPlayers;++i)
             require(s.difficulty[i]<Difficulty::Count && s.tactic[i]<Tactic::Count &&
@@ -317,6 +328,7 @@ struct Snapshot {
         auto& w=b.weather;
         io(b.night,b.time,w.wind,w.drift,w.clouds,w.sun,w.snow,w.water,w.snowfall,w.rain);
         io(b.missionProgress);
+        if(s.mission==trainingMission) require(unsigned(b.missionProgress)<=10);
         io(b.defeated,b.bases,b.credits,b.baseHitAt,b.autoplay,b.winner,
            b.productionCycle,b.nextRaid,b.nextId,b.nextOrder,b.reserveCarriers,b.fundedPads,b.replacementAt);
         require(b.winner>=-1 && b.winner<s.players && b.nextId>=1 && b.nextId<100000000 &&
@@ -362,7 +374,7 @@ struct Snapshot {
             }
         } else for(auto& [id,members]:b.garrisons) {io(id);crew(members);}
         auto fx=[&](auto& e){
-            // In TCS1..4 effect records, 20 means no structure. New sites
+            // In TCS1..5 effect records, 20 means no structure. New sites
             // use subsequent byte values. Keep the old wreck sentinel stable.
             constexpr int noSite=20;
             auto site=static_cast<unsigned char>(e.structure==Structure::Count?noSite:
@@ -401,7 +413,7 @@ struct Snapshot {
         }
     }
 
-    static void restore(Battle& b) {
+    static void restore(Battle& b,const SectorMap& map) {
         const int players=b.settings.players;
         std::unordered_set<int> ids;
         auto idCheck=[&](int id,int team) {
@@ -414,7 +426,7 @@ struct Snapshot {
         // Passengers and garrison crews keep boarding order instead.
         int lastBuilding=0;
         for(auto& site:b.buildings) {
-            require(site.id>lastBuilding);
+            require(site.id>lastBuilding && site.hp>0 && site.hp<=site.maxHp);
             lastBuilding=site.id;
             idCheck(site.id,site.team);
             require(site.builder>=-1 && site.builder<players);
@@ -422,6 +434,7 @@ struct Snapshot {
         }
         auto checkUnit=[&](const Unit& u,auto&& self)->void {
             idCheck(u.id,u.team);
+            require(u.hp>0 && u.hp<=u.maxHp);
             require(u.field>=-1 && u.field<int(b.fields.size()) && u.cargo>=0 &&
                     u.cargo<=cargoCapacity && u.richCargo>=0 && u.richCargo<=u.cargo);
             target(u.target);target(u.focus);target(u.repairId);
@@ -448,14 +461,13 @@ struct Snapshot {
                 checkUnit(u,checkUnit);
             }
         }
-        for(const auto& site:b.city) {
-            if(site.depot) require(!site.bridge);
-        }
-        const auto& plots=titan::coverFor(b.arena);
+        const auto& plots=titan::coverFor(b.ground());
         for(std::size_t i=0;i<plots.size();++i) {
             const auto kind=plots[i].kind;
             const bool bridge=kind==titan::CoverKind::WestApproach || kind==titan::CoverKind::EastApproach;
-            require(b.city[i].bridge==bridge);
+            const auto& site=b.city[i];
+            require(site.bridge==bridge && site.depot==map.depot(int(i)));
+            require(site.hp>=0 && site.hp<=site.maxHp);
         }
         for(int p=0;p<players;++p) {
             require(unsigned(b.credits[p])<=1000000000u && unsigned(b.productionCycle[p])<1000000000u &&
@@ -516,7 +528,7 @@ bool archive::decode(View data,Battle& out,SectorMap& map) {
         SectorMap sector;
         Snapshot::state(io,battle,sector);
         require(io.input.empty());
-        Snapshot::restore(battle);
+        Snapshot::restore(battle,sector);
         out=std::move(battle);
         map=std::move(sector);
         return true;
@@ -524,50 +536,113 @@ bool archive::decode(View data,Battle& out,SectorMap& map) {
 }
 
 namespace {
-fs::path location(const Client& c,bool film) {
+fs::path location(const Client& c,bool film,bool automatic=false) {
     const auto profile=c.profile.file.empty()?Profile::defaultPath():c.profile.file;
     require(!profile.empty());
-    return profile.parent_path()/(film?"replays":"saves");
+    return profile.parent_path()/(film?"replays":automatic?"autosaves":"saves");
 }
-void persist(const Client& c,View data,bool film) {
+
+// Keep TCG1 files portable and names independent of OS path rules. Text
+// entered by the player is UTF-8 encoded as hex in an optional suffix.
+std::string suffix(std::string_view name) {
+    if(name.empty()) return {};
+    require(name.size()<=88 && Hud::supports(name));
+    constexpr char digits[]="0123456789abcdef";
+    std::string result="-n";
+    for(unsigned char b:name) {
+        result+=digits[b>>4];
+        result+=digits[b&15];
+    }
+    return result;
+}
+std::string saveLabel(const fs::path& file) {
+    const auto stem=file.stem().u8string();
+    auto i=stem.rfind(u8"-n");
+    if(i==stem.npos || stem.size()-i>178 || (stem.size()-i)%2) return {};
+    auto digit=[](char8_t b) {return b>='0' && b<='9'?b-'0':b>='a' && b<='f'?b-'a'+10:-1;};
+    std::string result;
+    for(i+=2;i<stem.size();i+=2) {
+        const int hi=digit(stem[i]),lo=digit(stem[i+1]);
+        if(hi<0 || lo<0 || hi*16+lo<32) return {};
+        result+=char(hi*16+lo);
+    }
+    return Hud::supports(result)?result:std::string{};
+}
+void writeAtomic(const fs::path& file,View data) {
+    auto part=file;
+    part+="."+std::to_string(processId())+".part";
+    require(!fs::exists(fs::symlink_status(part)));
+    std::ofstream out(part,std::ios::binary);
+    require(bool(out));
+    try {
+        out.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size()));
+        out.close();
+        require(bool(out));
+        fs::rename(part,file);
+    } catch(...) {
+        if(out.is_open()) out.close();
+        std::error_code ignored;
+        fs::remove(part,ignored);
+        throw;
+    }
+}
+fs::path persist(const Client& c,View data,bool film,std::string_view name={}) {
     const auto dir=location(c,film);
     fs::create_directories(dir);
     const auto now=std::chrono::system_clock::now().time_since_epoch();
     auto stem=std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
     stem+="-"+std::to_string(processId());
+    const auto ending=suffix(name)+(film?".tcreplay":".tcsave");
     for(unsigned i=0;i<1000;++i) {
-        auto file=dir/(stem+"-"+std::to_string(i)+(film?".tcreplay":".tcsave"));
-        auto part=file;
-        part+=".part";
-        if(fs::exists(file) || fs::exists(part)) continue;
-        std::ofstream out(part,std::ios::binary);
-        out.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size()));
-        out.close();
-        require(bool(out));
-        fs::rename(part,file);
-        return;
+        auto file=dir/(stem+"-"+std::to_string(i)+ending);
+        if(fs::exists(fs::symlink_status(file))) continue;
+        writeAtomic(file,data);
+        return file;
     }
-    require(false);
+    throw std::runtime_error("No free archive name");
 }
-Bytes readArchive(Client& c,bool film,bool previous) {
-    auto& cursor=film?c.archive.playback:c.archive.checkpoint;
-    std::vector<fs::path> paths;
-    for(const auto& item:fs::directory_iterator(location(c,film))) {
-        if(item.is_regular_file() && item.path().extension()==(film?".tcreplay":".tcsave"))
-            paths.push_back(item.path());
+std::vector<archive::Entry> collect(const Client& c,bool film) {
+    std::vector<archive::Entry> files;
+    for(bool automatic:{false,true}) {
+        if(automatic && film) break;
+        const auto dir=location(c,film,automatic);
+        if(!fs::exists(dir)) continue;
+        for(const auto& item:fs::directory_iterator(dir)) {
+            if(item.path().extension()!=(film?".tcreplay":".tcsave")) continue;
+            std::error_code ec;
+            if(!fs::is_regular_file(item.symlink_status(ec))) continue;
+            auto modified=item.last_write_time(ec);
+            if(ec) continue;
+            auto& e=files.emplace_back();
+            e.file=item.path();
+            e.modified=modified;
+            e.automatic=automatic;
+        }
     }
-    require(!paths.empty());
-    std::sort(paths.rbegin(),paths.rend());
-    auto it=std::find(paths.begin(),paths.end(),cursor);
-    if(!previous || it==paths.end() || ++it==paths.end()) it=paths.begin();
-    cursor=*it;
-    std::ifstream in(cursor,std::ios::binary|std::ios::ate);
+    std::sort(files.begin(),files.end(),[](const auto& a,const auto& b) {
+        if(a.modified!=b.modified) return a.modified>b.modified;
+        return a.file>b.file;
+    });
+    return files;
+}
+Bytes readFile(const fs::path& file,bool film) {
+    require(fs::is_regular_file(fs::symlink_status(file)));
+    std::ifstream in(file,std::ios::binary|std::ios::ate);
     const std::streamoff n=in.tellg();
     require(n>0 && std::uint64_t(n)<=(film?maxFilm:archive::maxBytes));
     Bytes data(static_cast<std::size_t>(n));
     in.seekg(0);
     require(bool(in.read(reinterpret_cast<char*>(data.data()),n)));
     return data;
+}
+Bytes readArchive(Client& c,bool film,bool previous) {
+    auto& cursor=film?c.archive.playback:c.archive.checkpoint;
+    const auto files=collect(c,film);
+    require(!files.empty());
+    auto it=std::find_if(files.begin(),files.end(),[&](const auto& f){return f.file==cursor;});
+    if(!previous || it==files.end() || ++it==files.end()) it=files.begin();
+    cursor=it->file;
+    return readFile(cursor,film);
 }
 
 struct ViewState {
@@ -599,15 +674,19 @@ Bytes checkpoint(const Client& c) {
     return w.finish();
 }
 
-// Decode everything first. A failed open cannot mutate the live match or graphics state.
-void apply(Client& c,View bytes,bool refreshWorld,const fs::path* returnMapFile=nullptr) {
+void readCheckpoint(View bytes,ViewState& state,Battle& game,SectorMap& chart) {
     Reader reader(bytes);
     reader.seal(checkpointTag);
-    ViewState state;
     state.serialize(reader);
+    require(archive::decode(reader.input,game,chart));
+}
+// Decode everything first. A failed open cannot mutate the live match or graphics state.
+void apply(Client& c,View bytes,bool refreshWorld,const fs::path* returnMapFile=nullptr,int tick=-1) {
+    ViewState state;
     Battle game;
     SectorMap chart;
-    require(archive::decode(reader.input,game,chart));
+    readCheckpoint(bytes,state,game,chart);
+    require(tick<0 || game.ticks==tick);
     if(refreshWorld) {
         auto& charts=c.charts;
         charts.chosenFile.clear();
@@ -670,9 +749,26 @@ void readFrame(Client& c,bool first) {
         r(a.nextFrame);
         require(a.nextFrame>int(tick) && a.nextFrame<=int(tick)+tickRate*2);
     } else a.nextFrame=-1;
-    apply(c,block,first);
-    require(c.battle.ticks==int(tick));
+    apply(c,block,first,nullptr,int(tick));
 }
+void startFilm(Client& c,Bytes film) {
+    if(c.archive.recording) c.recordFrame(true);
+    auto& a=c.archive;
+    a.returnHome=c.mainBackground;
+    a.resumeMatch=c.canContinue;
+    a.returnPause=c.panel==Panel::Pause;
+    a.returnStaging=c.staging;
+    a.returnMapFile=c.charts.activeFile;
+    a.returnResult=c.panel==Panel::Result;
+    a.restore=(!c.mainBackground || c.canContinue)?checkpoint(c):Bytes{};
+    a.film=std::move(film);
+    a.cursor=0;
+    a.playing=true;
+    a.speed=1;
+    a.ended=a.paused=false;
+    readFrame(c,true);
+}
+
 } // namespace
 
 void Client::recordFrame(bool finish) {
@@ -756,19 +852,7 @@ bool Client::archiveKey(int k,bool shift) {
             }
         } else {
             if(a.recording) recordFrame(true);
-            a.film=readArchive(*this,true,shift);
-            a.returnHome=mainBackground;
-            a.resumeMatch=canContinue;
-            a.returnPause=panel==Panel::Pause;
-            a.returnStaging=staging;
-            a.returnMapFile=charts.activeFile;
-            a.returnResult=panel==Panel::Result;
-            a.restore=(!mainBackground || canContinue)?checkpoint(*this):Bytes{};
-            a.cursor=0;
-            a.playing=true;
-            a.speed=1;
-            a.ended=a.paused=false;
-            readFrame(*this,true);
+            startFilm(*this,readArchive(*this,true,shift));
         }
     } catch(const std::exception&) {
         if(a.playing) endPlayback(true);
@@ -776,4 +860,5 @@ bool Client::archiveKey(int k,bool shift) {
     }
     return true;
 }
+#include "archive_browser.inc"
 } // namespace tc

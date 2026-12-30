@@ -2,30 +2,52 @@
 
 ## The convoy
 
-Choose **Campaign** on the title screen or press **C**. The first mission opens on the docks. Start with **Space** or issue an order. The objective below the drill strip shows the current objective and the uninterrupted time held. Reaching the ordinary skirmish victory condition also ends a mission.
+Choose **Campaign** on the title screen or press **C**. Use the arrows beside the briefing to pick any operation. Press **Space** or give an order to begin. Each chapter starts with a fresh army and budget. A win advances your profile to the next chapter. Replaying a previous chapter keeps your furthest advance. The last chapter remains available after victory.
+
+The counter below the drills shows the current objective. For a timed operation, keep every listed condition true for the entire interval. A ship or walker can serve anywhere on the battlefield. It must still be alive. A mobile radar must stay deployed. A production building must be complete, switched on and supported by enough power. Losing any requirement resets the timer. Destroying the opposing bases also wins. In operations 3, 5, 8 and 17 the headquarters decide elimination.
 
 | Operation | Force and sector | Orders |
 |---|---|---|
-| 01 · The last shipment | Union, Pier 07 | The port has lost its fuel supply. Capture drill C and keep it for 45 consecutive seconds. The opponent plays on Easy. |
-| 02 · Black ice | Caravan, Polar Station at night | Keep the convoy moving by holding any three drills at once for 60 consecutive seconds. The enemy plays on Normal. |
-| 03 · Break the siege | Union, Red Canyon | The pass is blocked by two allied garrisons. Destroy both enemies’ headquarters and keep at least one of your own. |
+| 01 · The last shipment | Union, Pier 07 | Hold drill C for 45 seconds. |
+| 02 · Black ice | Caravan, Polar Station at night | Hold any three drills for 60 seconds. |
+| 03 · Break the siege | Union, Red Canyon | Destroy both enemy headquarters. |
+| 04 · Dead air | Standard, Wind Cape | Power a Signal station and hold drill C for 60 seconds. |
+| 05 · Evacuation | Standard, Concrete Jungle | Keep a headquarters standing for six minutes against two attackers. |
+| 06 · The channel | Standard, Archipelago | Keep three Corvettes afloat and hold two drills for 45 seconds. |
+| 07 · Crossfire | Standard, Jungle Ruins | Hold drills B and D together for 90 seconds. |
+| 08 · After midnight | Standard, Flooded District | Destroy both headquarters in a night rainstorm. |
+| 09 · Cold furnace | Union, Industrial Wasteland | Run a Walker forge and two factories for 60 seconds. |
+| 10 · The iron road | Union, Autumn Frontier | Field four Ramparts and hold drill C for 45 seconds. |
+| 11 · Whiteout | Union, Polar Station | Hold three drills in the snow for 60 seconds. |
+| 12 · Seed money | Caravan, Breadbasket | Earn 6,000 credits. Spending does not reduce your progress. |
+| 13 · Spare parts | Caravan, Sahara | Run a Reclamation yard and hold two drills for 75 seconds. |
+| 14 · Night watch | Caravan, Flooded District | Deploy two Surveyors and hold drill C for 60 seconds. |
+| 15 · The crossing | Caravan, Archipelago | Keep two Landing craft afloat and hold two drills for 60 seconds. |
+| 16 · Closing ranks | Standard, Concrete Jungle | Hold four drills for 60 seconds. |
+| 17 · The home port | Union, Pier 07 | Destroy the two garrisons' headquarters. |
 
-A timer resets when ownership falls short. Pay attention to the drills behind you when attacking the next one. After a victory, **Next mission**, **Enter** or **Space** starts the following operation. The final victory returns to the title screen. Restart retries the current mission. Operations have separate armies and budgets. Use [F7 and F8](archive.md) to keep a checkpoint across sessions. Launch a specific operation with `--mission 1`, `--mission 2` or `--mission 3`.
+**Next mission**, **Enter** or **Space** starts the following operation after victory. The final victory returns to the title. **Restart** retries the current mission. [Saves & replays](archive.md) preserves the actual forces and the objective counter. Launch a specific briefing with `--mission 1` through `--mission 17`.
+
+![Archipelago campaign briefing](../preview/Campaign.png)
+
+## Training
+
+Choose **Training** or press **T** on the main menu. On Knife Pass the other side waits for your first base, production line and patrol. Follow the outlined controls. Click the objective to center the view and **Skip** to move past a step. Storage must have room for a delivery to pay out. Saving a usable ground design opens the Designs tab. Send tanks to drill B, garrison your riflemen, then return the marked tank to a repair pad. The instructor damages one tank for this exercise. Three riflemen approach once it is repaired. After the raid, click the final instruction to locate the opposing headquarters. The enemy can still defend its position.
 
 ## Reading the report
 
-At the end of a battle, match the row color to the commander. **Built** counts construction completions, including individual wall sections. Starting buildings and captured properties do not count as new construction. **Kills** counts enemy unit kills credited to the side. **Lost** counts destroyed units. **Income** counts ore deliveries and drill credits accepted into storage. The opening balance, canceled orders and sales are excluded.
+At the end of a battle, match the row color to the commander. **Built** counts construction completions, including individual wall sections. Starting buildings and captured properties do not count as new construction. **Kills** counts enemy unit kills credited to the side. **Lost** counts destroyed units. **Income** counts credits accepted into storage from ore deliveries, drills and wrecks salvaged by Caravan repair cranes. The opening balance, canceled orders and sales are excluded.
 
 ## Network play
 
-Two to eight people can play on each of the twelve full-size stock maps. Knife Pass supports two commanders and Fern Basin supports up to four. Computers can fill remaining places within those limits. Choose the [forecast](weather.md) and daylight in Skirmish before opening Network. Everyone needs the same build. Use a trusted LAN or private routed VPN. Sessions have no sign-in, traffic encryption, relay, matchmaking or NAT traversal. The game leaves routers and firewall settings alone.
+Two to eight people can play on each of the twelve full-size stock maps. Knife Pass supports two commanders and Fern Basin supports up to four. Computers can fill remaining places within those limits. Choose the [forecast](weather.md) and daylight in Skirmish before opening Network. Everyone needs the same build. Choose **Internet** for public or private rooms on a shared relay, or **LAN / IP** for direct play on a trusted network. The game leaves routers and firewall settings alone. Direct TCP is unencrypted.
 
 ### Set up a room
 
 1. Open **Skirmish** or press **F2**. Choose a map, lighting, victory condition and number of commanders. Click two circles to set starting positions. A plus marks a free position. Two occupied circles swap their commanders. Assign colors, factions and team letters independently. Set each potential computer player's difficulty and tactics.
 2. Open **Network** or press **N**. Seat 01 belongs to the host. Initially the second seat is for a guest and the rest of the selected roster is computer controlled. Click an individual guest slot to cycle through **Human**, **AI** and **Closed**. Closed slots have no army. White rings on the map mark human positions.
 3. The **2 humans**, **4 humans** or **8 humans** button reserves all places on this map for people. **Fill empty slots with AI** turns every closed slot into a computer while keeping human reservations. Return to **F2** to edit teams and colors. A legal network match needs at least two people and two opposing sides.
-4. Choose **Host on LAN** or **Host by IP**. Guests fill the human slots in order. **Esc** cancels the wait. A departing guest frees their place until the match starts.
+4. On **Internet**, choose **Host public** or **Host private**. On **LAN / IP**, choose **Host on LAN** or **Host by IP**. Guests fill the human slots in order. **Esc** cancels the wait. A departing guest frees their place until the match starts.
 
 | Example | Setup on F2 | Seats on the network screen |
 |---|---|---|
@@ -40,6 +62,18 @@ A guest who disconnects while the room is still waiting frees one seat. If the c
 
 ![Two allies waiting for opponents on Pier 07. They can fill the other team with computers.](../preview/WaitingRoom.png)
 
+### Internet rooms
+
+Use the [relay setup guide](../relay/README.md) to start the service. In the absence of configuration the client uses `ws://127.0.0.1:38619/tc`, which only reaches a server on the same machine. For a service shared across networks, put its `wss://` URL on one line in `relay.txt` in the profile directory or in `assets/relay.txt` for the whole installation. A profile setting takes priority. Restart the game and check the address at the bottom of the Internet tab. The relay operator can see messages. Use a service you trust.
+
+**Host public** makes a waiting room visible to others using the same server. **Refresh** takes a snapshot of open rooms. Click the row you want, then **Join game**. The first number counts connected humans, including the host. **Host private** omits the listing. Share the ten-character **Room code** in the waiting room with the group. Guests can type it in **Room code** and press **Enter**. Keep the code private until launch. Anyone who knows it can take a free place. Changing tabs or going back cancels a pending request.
+
+The host can choose a local [custom map](map-editor.md). A guest receives a validated layout in memory at the start of the match. The game accepts up to 16 KiB of plain map data and never installs a file from another player. Only the original map author needs a local copy. No new players can join after the roster locks.
+
+![Waiting for two guests after creating a Mill Pond room](../preview/InternetHost.png)
+
+Each player makes one outbound WebSocket connection. The latency figure is the round trip from this computer to the relay. The relay routes game traffic, including recovery and handover, within one room. It never gives players another player's IP address. If the relay itself is shut down, all rooms on it are lost.
+
 ### Find a game on the LAN
 
 Choose **Find LAN games**, click the listing, then choose **Join game** or press **Enter**. Each row shows the map, address, port, human occupancy including the host, AI count, lighting and victory condition. **Co-op** means the next open seat is on the host's team. **Versus** means it is on another team. The left panel is your own potential host setup. When joining, you play with the selected host's settings.
@@ -50,7 +84,17 @@ Only a waiting LAN host with room for another person answers [discovery requests
 
 ### Direct duel
 
-**Host by IP** works for all room sizes and skips LAN listings. Give guests your reachable IPv4 address and TCP port, normally 34127. Each guest enters the address and port and chooses **Join game**. **Tab** switches fields. Use **Backspace** to correct a digit. Space also enters a dot. The **1v1** setup has shortcuts for direct connections on the default port.
+**Host by IP** works for all room sizes and skips LAN listings. The host can share the **Invite code** shown in the waiting room. If the machine has several active network adapters, click the arrows or use **Left** and **Right** to select the IPv4 address reachable by the other players. The list comes from the machine's interfaces when hosting starts. No external service looks up an address.
+
+Guests enter the code beginning with **TC** in **Host IPv4 or invite code**. Hyphens and spaces are optional. The panel shows the decoded destination. Check it before choosing **Join game**. The embedded port takes precedence over the TCP field, including on the **1v1** shortcut. The final two digits detect typing errors. Anyone with a code can read the address and port, so share it only with trusted players. A direct route to the host is still required.
+
+You can also type the reachable IPv4 address and TCP port manually. The default is 34127. **Tab** switches fields. Use **Backspace** to correct a digit. Space also enters a dot in a numeric address. The **1v1** shortcut uses the default port for a plain address.
+
+### Reading latency
+
+Each LAN listing shows milliseconds between the discovery query and the reply. The result includes time spent waiting for both games to poll the network. A waiting guest sees the round trip to the host. **Peak latency** on the host shows the highest current reading among connected guests. Values refresh with the existing waiting-room heartbeat. A two-person room may start before its first reading.
+
+The game reads TCP statistics locally through [Windows socket information](https://learn.microsoft.com/en-us/windows/win32/winsock/sio-tcp-info) or [macOS TCP connection information](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/netinet/tcp.h). Without socket statistics the guest uses the first join response as an estimate and the host omits unavailable readings. Neither invitations nor latency readings alter the match protocol or the simulation.
 
 ![Direct connection controls on the stock 1v1 setup](../preview/Direct.png)
 
@@ -104,13 +148,13 @@ A menu exit starts the handover immediately. After a broken connection the game 
 
 [New host's screen](../preview/NewHost.png) · [Other player's screen](../preview/HostChange.png)
 
-Use the same build on all machines. Guests exchange the IPv4 addresses observed by the original host and use temporary TCP ports for handover. The remaining players must be able to reach the new host directly over the LAN or private VPN. A network that isolates clients can prevent migration even if everyone can reach the original host. If the group cannot reconnect within 25 seconds, the game offers local play against AI. New players cannot join an ongoing match. Closing the host before the match starts cancels the room.
+On Internet matches, all surviving players use the same relay for handover. On LAN and direct IP matches, guests exchange the IPv4 addresses observed by the original host and use temporary TCP ports for handover. In direct games the remaining players must be able to reach the new host directly over the LAN or private VPN. A network that isolates clients can prevent migration even if everyone can reach the original host. If the group cannot reconnect within 25 seconds, the game offers local play against AI. New players cannot join an ongoing match. Closing the host before the match starts cancels the room.
 
-If you run a second copy on the host's PC while other players connect from separate machines, connect the second copy to the host's LAN or VPN IPv4 address. A guest who joins through `127.0.0.1` listens for handovers only on loopback. While anyone on another machine remains in the election, the game skips loopback listeners. If only local guests remain, they can host for each other.
+If you run a second copy on the host's PC while other players connect from separate machines, connect the second copy to the host's LAN or VPN IPv4 address. A guest who joins through `127.0.0.1` listens for handovers only on loopback. The first election rounds prefer LAN addresses. If no LAN host takes over, guests on the same PC can try each other’s loopback listeners. Guests on other machines never connect to a loopback address.
 
 ### Protocol and tests
 
-The game uses match protocol **20** and discovery format **3**. Update every player before hosting a match. Protocol 20 changes simulation math, turn fingerprints and orders for buildings awaiting confirmation. A command sent to a new building follows that building even if another player builds first and changes its ID. Synchronization checks include projectiles, movement queues, weapon cooldowns and reinforcements. Lobby announcements and match setup carry the map identifier, pad assignments, lighting and weather. Codes 0–5 name the original landscapes, 6 and 7 identify the compact sectors, and 8–13 identify the six new landscapes. Each client derives wind, precipitation and ground saturation from the match clock. The host checks the roster and limits the player count to the selected map. Pause ownership, pause acknowledgements and chat travel outside the turn payload. Incompatible initial requests leave the room open for another player. Only stock maps can be hosted because the session identifies an installed layout by sector and size. Each guest has a single [TCP connection](../src/transport.cpp) to the host. The host assigns its seat and sends the map, scenario settings and full roster. After every guest acknowledges, all clients simulate the same six-tick turns. The [host](../src/duel.cpp) gathers one [order packet](../src/net_orders.cpp) per participant, checks each turn number and simulation fingerprint, then broadcasts one combined packet. Commands are applied in seat order. Both host and guests see their unconfirmed input on top of the last synchronized tick. The simulation, fingerprints and event audio use the committed world. Each player replays their sent orders first and any newer orders second for the next local view. Each connection has its own recovery token and pending input. The host retains the last committed packet for a guest that missed a turn. A state mismatch ends the session.
+The game uses match protocol **21** and discovery format **3**. Update every player before hosting a match. Protocol 21 adds the optional terrain layer and custom map transfer in Internet rooms. A command sent to a new building follows that building even if another player builds first and changes its ID. Synchronization checks include projectiles, movement queues, weapon cooldowns and reinforcements. Lobby announcements and match setup carry the map identifier, pad assignments, lighting and weather. Codes 0–5 name the original landscapes, 6 and 7 identify the compact sectors, and 8–13 identify the six new landscapes. Each client derives wind, precipitation and ground saturation from the match clock. The host checks the roster and limits the player count to the selected map. Pause ownership, pause acknowledgements and chat travel outside the turn payload. Incompatible initial requests leave the room open for another player. LAN and direct games use an installed stock layout. Internet games can append a map to the host's offer. Each guest uses a [logical connection](../src/transport.cpp) to the host over TCP or the room relay. The host assigns its seat and sends the map, scenario settings and full roster. After every guest acknowledges, all clients simulate the same six-tick turns. The [host](../src/duel.cpp) gathers one [order packet](../src/net_orders.cpp) per participant, checks each turn number and simulation fingerprint, then broadcasts one combined packet. Commands are applied in seat order. Both host and guests see their unconfirmed input on top of the last synchronized tick. The simulation, fingerprints and event audio use the committed world. Each player replays their sent orders first and any newer orders second for the next local view. Each connection has its own recovery token and pending input. The host retains the last committed packet for a guest that missed a turn. A state mismatch ends the session.
 
 [Host migration](../src/migration.cpp) keeps the simulation's original seat order even when a guest takes over. The next coordinator checks per-pair session keys and turn fingerprints. If the old host delivered its last turn to only part of the room, the other players replay that turn before confirming. The new host collects outstanding input from each surviving player once and preserves the following queued orders. Until the first input arrives from a guest, the new host keeps a copy of that guest's handover confirmation. If the confirmation gets lost, a matching repeat vote retrieves it on a fresh connection. A player with an isolated broken link cannot start a second network match alone.
 

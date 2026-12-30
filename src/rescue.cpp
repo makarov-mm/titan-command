@@ -9,11 +9,11 @@ constexpr int replacementDelay=30*tickRate;
 constexpr float approachRadius=20.f;
 constexpr float deck=1.24f;
 float distanceXZ(Vec3 a,Vec3 b) { return titan::syncmath::hypot(a.x-b.x,a.z-b.z); }
-bool ground(const Unit& u) {
+bool groundUnit(const Unit& u) {
     return mobility(u)==Mobility::Land || mobility(u)==Mobility::Hover;
 }
 bool critical(const Unit& u) {
-    return u.hp>0 && u.hp<=.30f*u.maxHp && u.hp!=u.rescueDeclinedAt && ground(u) &&
+    return u.hp>0 && u.hp<=.30f*u.maxHp && u.hp!=u.rescueDeclinedAt && groundUnit(u) &&
            unitSize(u)>2 && u.repairPad<0 && u.refitPad<0;
 }
 bool padFor(const Building* b,int team) {
@@ -89,7 +89,7 @@ Vec3 Battle::parking(const Unit& u,Vec3 center) const {
         const float a=2*titan::kPi<float>*i/32;
         Vec3 p=center+Vec3{titan::syncmath::sin(a)*radius,0,titan::syncmath::cos(a)*radius};
         if(!passable(p,m)) continue;
-        p=onGround(arena,p);
+        p=onGround(ground(),p);
         if(!found) {fallback=p; found=true;}
         if(parkingClear(u,p)) return p;
     }
@@ -99,16 +99,16 @@ Vec3 Battle::parking(const Unit& u,Vec3 center) const {
 // Plan a replacement order from the same point where cancellation will
 // put the vehicle. The entry may have filled up while the pad was busy.
 Vec3 Battle::repairExit(const Unit& u) const {
-    if(!u.onPad || !ground(u)) return u.pos;
+    if(!u.onPad || !groundUnit(u)) return u.pos;
     const auto* pad=building(u.repairPad);
-    if(!pad && passable(u.pos,mobility(u))) return onGround(arena,u.pos);
+    if(!pad && passable(u.pos,mobility(u))) return onGround(ground(),u.pos);
     if(passable(u.padExit,mobility(u)) && parkingClear(u,u.padExit)) return u.padExit;
     return parking(u,pad?pad->pos:u.pos);
 }
 
 void Battle::cancelRepair(Unit& u) {
     if(u.repairPad<0 || u.role==Role::Carrier) return;
-    if(u.onPad && ground(u)) {
+    if(u.onPad && groundUnit(u)) {
         u.pos=repairExit(u);
         u.velocity={};
     }
@@ -133,7 +133,7 @@ const char* Battle::queueRepair(const std::vector<int>& ids,int padId) {
         if(path.empty()) continue;
         // Keep the apron free until it is this unit's turn. A faster
         // follower must not overtake and pin the head against its bumper.
-        if(ahead && ground(*ptr)) {
+        if(ahead && groundUnit(*ptr)) {
             auto wait=serviceRoute(*ptr,pad->pos,32.f+10.f*((ahead-1)/5));
             if(!wait.empty()) path=std::move(wait);
         }
@@ -213,8 +213,7 @@ void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
         else {
             if(!fly(c,candidate->pos,candidate->pos.y+15.f)) return;
             auto& patient=units[candidate-units.data()];
-            c.passengers.push_back(std::move(patient));
-            patient.hp=0; // Defer removal until all units have been processed.
+            embarkUnit(patient,c.passengers);
             auto& load=c.passengers.front();
             load.clearOrders();
             load.triage=false;
@@ -355,10 +354,10 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
     // A resumed refit waits for the vehicle already on the deck.
     if(pad.disabled || power[pad.team]<demand[pad.team]) {u.velocity={}; return;}
     // Ships at a coastal pad and aircraft remain alongside the workshop.
-    if(ground(u) && !transit(u,center,24.f)) return;
+    if(groundUnit(u) && !transit(u,center,24.f)) return;
     u.hp=std::min(u.maxHp,u.hp+85.f*dt);
     if(u.hp>=u.maxHp) {
-        if(ground(u)) {
+        if(groundUnit(u)) {
             u.padExit=parking(u,center);
             u.leavingPad=true;
         } else cancelRepair(u);

@@ -1059,6 +1059,17 @@ void factionCards(Client& c) {
         click(c,buttonCenter(c,HarvesterPlan));
         require(c.draft.design.harvester && validDesign(c.draft.design) && c.draft.design.drive<4,
                 "switching to a harvester clears combat-only parts");
+        require(workshopPresetCount(c)==0,"harvesters have no faction preset row");
+        for(int tab:{ShipPlan,AirPlan}) {
+            click(c,buttonCenter(c,tab));
+            const auto stock=spec(tab==ShipPlan?escortFor(side):aircraftFor(side)).design;
+            require(workshopPresetCount(c)==3,"reserve the menu preset row on every combat platform");
+            click(c,buttonCenter(c,Part+1-stock.drive));
+            click(c,buttonCenter(c,Part+4));
+            require(c.draft.design.drive!=stock.drive && c.draft.design.left==2,"edit chassis and weapon");
+            click(c,buttonCenter(c,WorkshopPreset+int(side)));
+            require(c.draft.design==stock && c.workshopDoctrine==side,"restore hull and weapon with a preset");
+        }
         click(c,buttonCenter(c,CombatPlan));
     }
     for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
@@ -1090,6 +1101,11 @@ void factionCards(Client& c) {
         click(c,buttonCenter(c,Workshop));
         click(c,buttonCenter(c,WorkshopPreset));
         require(c.draft.design==kit && c.workshopDoctrine==side,"workshop follows the match doctrine");
+        for(int tab:{ShipPlan,AirPlan}) {
+            click(c,buttonCenter(c,tab));
+            require(workshopPresetCount(c)==0 && c.action(buttonCenter(c,WorkshopPreset))!=WorkshopPreset,
+                    "in-battle naval and air studios leave the preset area free");
+        }
         click(c,buttonCenter(c,Back));
         auto& u=b.units.front();
         u.role=Role::Custom;
@@ -1170,6 +1186,13 @@ void commandDeck(Client& c) {
             require(std::abs(card.w-portraitHeight)<4.f,"compact square purchase portraits");
         }
     }
+    c.profile.prefs.uiScale=110;
+    const LayoutUI enlarged(c);
+    const auto firstCard=enlarged.box(Card);
+    const auto lastCard=enlarged.box(Card+cardCount(c.tab)-1);
+    require(firstCard.w==enlarged.planBox(0).w && firstCard.h==enlarged.planBox(0).h+unitCaption &&
+            lastCard.y+lastCard.h<enlarged.box(Workshop).y,"enlarged UI keeps uniform unit and plan portraits");
+    c.profile.prefs.uiScale=100;
     click(c,unitButton(c,Role::Strider));
     require(!busyBuilding(c) && c.notice=="Requires radar","locked unit card");
     for(auto role:{Role::RepairTruck,Role::FlameTank}) {

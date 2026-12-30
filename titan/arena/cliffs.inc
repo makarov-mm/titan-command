@@ -231,7 +231,8 @@ const CliffPlan& cliffPlan(Arena arena) {
     return arenaData<elevateCliffs>(arena);
 }
 
-void escarpments(WorldData& w,Arena arena) {
+void escarpments(WorldData& w,Ground ground) {
+    const Arena arena=ground.arena;
     struct Stone { Vec3 face,cap; };
     constexpr Stone stone[]={
         {{.16f,.18f,.18f},{.29f,.30f,.28f}}, // quarried basalt
@@ -260,6 +261,55 @@ void escarpments(WorldData& w,Arena arena) {
     using Profile=std::array<Vec3,2*mid+1>;
     const auto& plan=cliffPlan(arena);
     const auto& palette=stone[int(arena)];
+    if(ground.layer) for(const auto& stamp:ground.layer->stamps) {
+        const auto center=stamp.pos();
+        Yard b;
+        if(stamp.tool==TerrainTool::Rock) {
+            Rng random(hash32(stamp.x,stamp.z,4728));
+            // An angular cap above several broken, tilted shelves. Its
+            // silhouette stays inside the same 12 m obstacle used by AI.
+            const auto peak=onGround(ground,center)+up*9;
+            const auto root=onGround(ground,center)-up*2;
+            Vec3 base=root;
+            float radius=5.9f;
+            for(int j=0;j<5;++j) {
+                Vec3 end=lerp(root,peak,(j+1)*.2f);
+                end+=Vec3{random.range(-.68f,.68f),0,random.range(-.68f,.68f)};
+                const float taper=radius*random.range(.73f,.98f);
+                b.paint(j==4?palette.cap:palette.face*random.range(.67f,1.15f),M::Concrete);
+                b.cylinder(base-up*.16f,end,radius,taper,7);
+                radius=taper;
+                base=end;
+            }
+            for(int n=0;n<12;++n) {
+                const auto p=onGround(ground,center+Vec3{std::cos(n*2.4f),0,std::sin(n*2.4f)}*random.range(3.9f,5.2f));
+                b.paint(palette.face*random.range(.55f,1.34f),M::Concrete);
+                b.cylinder(p-up*.45f,p+up*random.range(.48f,3.8f),1.25f,.53f,5);
+            }
+            chunk(w,b);
+        } else if(stamp.tool==TerrainTool::Road) {
+            // The one-metre patches follow the simulation's diagonal,
+            // including at the boundary between two graded sections.
+            auto corner=[&](float x,float z) {
+                return onGround(ground,center+Vec3{x,0,z})+up*.04f;
+            };
+            const bool alongX=ground.layer->road(center+right*10) || ground.layer->road(center-right*10);
+            for(int j=-5;j<5;++j) for(int i=-5;i<5;++i) {
+                const auto a=corner(float(i),float(j)),c=corner(i+1.f,j+1.f);
+                const auto d=corner(float(i),j+1.f),e=corner(i+1.f,float(j));
+                const float wear=.93f+.14f*fbm(a.x*.6f,a.z*.6f,2,486);
+                b.paint(Vec3{.094f,.101f,.104f}*wear,M::ConcreteDark);
+                b.quad(a,d,c,e);
+            }
+            b.paint({.46f,.45f,.37f},M::Concrete);
+            const auto stripePoint=[&](float u,float v) {
+                return (alongX?corner(u,v):corner(v,-u))+up*.024f;
+            };
+            for(int i=-2;i<2;++i) b.quad(stripePoint(float(i),-.11f),stripePoint(float(i),.11f),
+                                          stripePoint(i+1.f,.11f),stripePoint(i+1.f,-.11f));
+            chunk(w,b,false);
+        }
+    }
     std::size_t first=0;
     for(const auto end:plan.ends) {
         Yard b;

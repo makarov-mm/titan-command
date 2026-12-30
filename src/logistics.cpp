@@ -126,6 +126,8 @@ void Battle::gather(Unit& u) {
             const int paid=std::min(due,capacity[t]-credits[t]);
             credits[t]+=paid;
             stats[t].income+=paid;
+            if(!t && settings.mission==trainingMission && missionProgress==2 && paid>0)
+                missionProgress=3; // Drill revenue must not complete the first delivery lesson.
             if(paid<due) { u.partialCredit+=paid; break; }
             u.partialCredit=0;
             u.richCargo-=int(rich);
@@ -143,7 +145,7 @@ void Battle::gather(Unit& u) {
             });
             const auto bypass=point+Vec3{0,0,12};
             if (inbound && traversable(u.pos,bypass,mode)) {
-                u.path={onGround(arena,bypass)};
+                u.path={onGround(ground(),bypass)};
                 u.leavingBay=ticks+3*tickRate;
             }
         }
@@ -297,7 +299,7 @@ void Battle::assist(Unit& u) {
             const float gap=b?5.1f:reach-1;
             float radius=gap;
             if (b) radius=1/std::max(std::abs(d.x)/(h.x+gap),std::abs(d.z)/(h.z+gap));
-            const Vec3 p=onGround(arena,c+d*radius);
+            const Vec3 p=onGround(ground(),c+d*radius);
             if (passable(p) && legal(p)) spots.push_back(p);
         }
         std::sort(spots.begin(),spots.end(),[&](Vec3 a,Vec3 q){
@@ -381,7 +383,7 @@ std::vector<Vec3> Battle::serviceRoute(const Unit& u,Vec3 center,float radius) c
 const char* Battle::approachDepot(const std::vector<int>& ids,int index) {
     if(winner>=0 || index<0 || index>=citySiteCount || !city[index].depot || city[index].hp<=0)
         return "Invalid order";
-    const auto center=titan::coverFor(arena)[index].center;
+    const auto center=titan::coverFor(ground())[index].center;
     if(!canSee(0,center) && !explored(0,center)) return "Invalid order";
     bool accepted=false;
     for(int id:ids) {
@@ -408,7 +410,7 @@ const char* Battle::sendToRepair(int unitId) {
         for(int i=0;i<citySiteCount;++i)
             if(city[i].depot && city[i].hp>0 && allied(0,city[i].owner) && !city[i].contested &&
                city[i].capturing<0)
-                sites.push_back({depotServiceRadius,titan::coverFor(arena)[i].center,-1});
+                sites.push_back({depotServiceRadius,titan::coverFor(ground())[i].center,-1});
     std::sort(sites.begin(),sites.end(),[&](const auto& a,const auto& b) {
         const auto da=distanceXZ(u->pos,a.pos),db=distanceXZ(u->pos,b.pos);
         if(da!=db) return da<db;

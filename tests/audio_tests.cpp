@@ -1,6 +1,7 @@
 #include "mixer.hpp"
 #include "sound_files.hpp"
 #include "radio.hpp"
+#include "i18n.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -185,6 +186,46 @@ void machineryAndEchoes() {
     }
 }
 
+void subtitles() {
+    check(hasTranslation("Radio subtitles"),"subtitle option is translatable");
+    for(unsigned i=0;i<unsigned(Line::Count);++i) {
+        const auto key=subtitleKey(Line(i));
+        if(i>=unsigned(Line::BuildHQ) && i<=unsigned(Line::MissionLoss))
+            check(!key.empty(),"all command post reports have subtitles");
+        if(!key.empty()) check(hasTranslation(key),"localized radio subtitle");
+    }
+    check(subtitleKey(Line::CrewYes).empty() && subtitleKey(Line::Count).empty(),
+          "routine acknowledgements never displace a warning");
+
+    // No audio device or installed clips are needed for a silent local game.
+    Audio audio;
+    audio.mute(true);
+    audio.say(Line::BuildFactory,false);
+    check(audio.subtitle()=="Factory ready.","muted construction report");
+    audio.say(Line::GridLow,false);
+    audio.say(Line::CrewHere);
+    check(audio.subtitle()=="Low power","silent grid report survives routine responses");
+    audio.clearRadio();
+    check(audio.subtitle().empty(),"new match clears all subtitles");
+    audio.say(Line::BaseHit,false);
+    audio.menu(true);
+    audio.say(Line::BuildPower,false);
+    check(audio.subtitle().empty(),"title scene stays silent");
+
+    Mixer m;
+    check(!m.say(Line::BuildHQ,false,100) && m.captions.visible(100)==Line::BuildHQ,
+          "missing clip still carries its subtitle");
+    m.say(Line::GridLow,false,150);
+    m.say(Line::GridUp,false,200);
+    m.say(Line::BuildRefinery,false,300);
+    m.say(Line::FundsLow,false,350);
+    check(m.captions.visible(2699)==Line::GridUp && m.captions.visible(2700)==Line::BuildMany &&
+          m.captions.visible(5200)==Line::Count,"recovery supersedes outage, then grouped construction expires");
+    m.captions.show(Line::BaseHit,5400,4200);
+    check(m.captions.visible(9599)==Line::BaseHit && m.captions.visible(9600)==Line::Count,
+          "long replacement clips retain the subtitle to the end");
+}
+
 void radio() {
     constexpr unsigned count=unsigned(Line::Count);
     static_assert(count>=4);
@@ -232,10 +273,17 @@ void radio() {
     check(m.say(Line::BuildFactory,false,1) && m.say(Line::GridLow,false,1) &&
           !m.say(Line::FundsLow,false,1) && m.say(Line::GridUp,false,1) &&
           !m.say(Line(2),true,1),"grid recovery supersedes a queued outage");
+    check(m.captions.visible(1)==Line::Count,"queued alert waits for the current speaker");
+    auto lost=m;
+    lost.disconnect(100);
+    check(lost.captions.visible(100)==Line::GridUp && lost.captions.visible(2600)==Line::BuildMany,
+          "endpoint loss preserves waiting command reports without audio");
     check(m.mix(out.data(),4) && m.mix(out.data(),sound::rate/10) &&
-          m.radio.current==Line::GridUp,"grid takes priority after the current phrase");
+          m.radio.current==Line::GridUp && m.captions.visible(1)==Line::GridUp,
+          "grid report and subtitle begin together after the current phrase");
     check(m.mix(out.data(),2) && m.mix(out.data(),sound::rate/10) &&
-          m.radio.current==Line::BuildMany,"construction survives other reports");
+          m.radio.current==Line::BuildMany && m.captions.visible(1)==Line::BuildMany,
+          "construction and its subtitle survive other reports");
     check(m.mix(out.data(),2) && !m.mix(out.data(),512),"no stale orders after alerts");
     m.radio={};
     m.effects=1;
@@ -424,6 +472,7 @@ int main(int argc,char** argv) {
     audioBlocks();
     missionMusic();
     machineryAndEchoes();
+    subtitles();
     radio();
     dispatch();
     if(argc>1) packagedRadio(argv[1]);

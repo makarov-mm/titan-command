@@ -588,7 +588,7 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     constexpr UINT strides[]{streamStride,streamStride},starts[]{0,0},hudSize=sizeof(OverlayVertex),zero=0;
     ID3D11Buffer* streams[]{vertices.Get(),attributes.Get()};
     context->IASetVertexBuffers(0,2,streams,strides,starts);
-    if(shadow && !f.draws.empty()) {
+    if(shadow && f.scene.limits.z<.5f && !f.draws.empty()) {
         context->RSSetState(shadowRaster.Get());
         modelPass(f,true);
     }

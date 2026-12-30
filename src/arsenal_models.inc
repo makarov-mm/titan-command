@@ -139,7 +139,7 @@ Assembly landingGear(WorldData& world) {
     return {sleeve.appendTo(world),jack.appendTo(world),foot.appendTo(world)};
 }
 
-void platforms(Frame& frame,const Unit& u,Arena arena,const ArsenalParts& a,float clock,Vec4 tint) {
+void platforms(Frame& frame,const Unit& u,titan::Ground arena,const ArsenalParts& a,float clock,Vec4 tint) {
     const bool rocket=u.role==Role::AtlasLauncher;
     const auto& rig=rocket?a.atlas:a.surveyor;
     const auto body=groundFrame(u.pos,u.baseYaw,arena);

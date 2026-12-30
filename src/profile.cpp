@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 #include "profile.hpp"
+#include "edition.hpp"
 #include "hud.hpp"
 
 namespace tc {
@@ -40,11 +41,11 @@ fs::path Profile::defaultPath() {
 #ifdef __APPLE__
     const auto home=std::getenv("HOME");
     if(!home || !*home) return {};
-    return fs::path(home)/"Library"/"Application Support"/"TitanCommand"/"blueprints.txt";
+    return fs::path(home)/"Library"/"Application Support"/profileFolder/"blueprints.txt";
 #else
     PWSTR local=nullptr;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))) return {};
-    fs::path result=fs::path(local)/"TitanCommand"/"blueprints.txt";
+    fs::path result=fs::path(local)/profileFolder/"blueprints.txt";
     CoTaskMemFree(local);
     return result;
 #endif
@@ -53,6 +54,7 @@ void Profile::read(const fs::path& path) {
     file=path;
     plans.clear();
     prefs={};
+    campaign=1;
     language=Language::English;
     std::ifstream in(file,std::ios::binary);
     std::string line;
@@ -71,6 +73,29 @@ void Profile::read(const fs::path& path) {
         std::istringstream input(line);
         // The options record ends with different renderer fields on each OS.
         // A separate line avoids treating the voice level as a graphics option.
+        if(line.starts_with("campaign ")) {
+            std::string label;
+            int value{};
+            if(input>>label>>value && value>=1 && value<=campaignCount) campaign=value;
+            continue;
+        }
+        if(line.starts_with("keys ")) {
+            std::string tag,value;
+            if(input>>tag>>value && Preferences::validKeys(value)) prefs.keys=value;
+            continue;
+        }
+        if(line.starts_with("view ")) {
+            std::string tag;
+            Preferences q=prefs;
+            if(input>>tag>>q.edgePan>>q.uiScale>>q.colorAssist>>q.fpsLimit>>q.subtitles
+                    >>q.shadows>>q.reflections>>q.fullEffects) {
+                q.uiScale=std::clamp(q.uiScale,80,110);
+                if(std::find(std::begin(frameLimits),std::end(frameLimits),q.fpsLimit)==std::end(frameLimits))
+                    q.fpsLimit=0;
+                prefs=q;
+            }
+            continue;
+        }
         if(line.starts_with("voices ")) {
             std::string tag;
             int level;
@@ -78,8 +103,7 @@ void Profile::read(const fs::path& path) {
             continue;
         }
         if(line.starts_with("options ")) {
-            Preferences q;
-            q.voices=prefs.voices;
+            Preferences q=prefs;
             std::string tag;
             if(input>>tag>>q.master>>q.effects>>q.interfaceLevel>>q.ambience>>q.panSpeed>>q.fullscreen>>q.fps) {
                 int music;
@@ -141,6 +165,10 @@ bool Profile::write() const {
        <<int(prefs.rt)<<'\n';
 #endif
     out<<"voices "<<prefs.voices<<'\n';
+    out<<"view "<<prefs.edgePan<<' '<<prefs.uiScale<<' '<<prefs.colorAssist<<' '<<prefs.fpsLimit
+       <<' '<<prefs.subtitles<<' '<<prefs.shadows<<' '<<prefs.reflections<<' '<<prefs.fullEffects<<'\n';
+    out<<"campaign "<<campaign<<'\n';
+    out<<"keys "<<prefs.keys<<'\n';
     for(auto& p:plans) {
         const auto& d=p.design;
         out<<d.drive<<' '<<d.hull<<' '<<d.left<<' '<<d.right<<' '<<d.roof<<' '<<std::quoted(p.name)
@@ -153,7 +181,15 @@ bool Profile::write() const {
         if(!ec) return true;
     }
 #else
-    if(out && MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
+    // Another reader may briefly hold the previous profile without delete
+    // sharing. Retry only the atomic replacement, keeping the old file intact.
+    if(out) for(unsigned delay=2;;delay*=2) {
+        if(MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
+        const auto error=GetLastError();
+        if(delay>32 || (error!=ERROR_SHARING_VIOLATION && error!=ERROR_LOCK_VIOLATION &&
+                        error!=ERROR_ACCESS_DENIED)) break;
+        Sleep(delay);
+    }
 #endif
     fs::remove(tmp,ec);
     return false;

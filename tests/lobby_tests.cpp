@@ -189,6 +189,54 @@ void matchChat(Client& c,Client& host) {
     click(c,ReturnHome);
     check(c.panel==Panel::Main && !c.chatting && !c.networked,"chat blocked leaving the paused match");
 }
+void joinWithInvite() {
+    auto owner=std::make_unique<Client>();
+    auto visitor=std::make_unique<Client>();
+    auto& host=*owner;
+    auto& guest=*visitor;
+    for(Client* c:{&host,&guest}) {
+        c->audio.mute(true);
+        c->reset(Arena::Pier);
+        c->togglePanel(Panel::Maps);
+        click(*c,Preset+1);
+        click(*c,NetworkSetup);
+    }
+    host.duel=std::make_unique<Duel>();
+    check(host.duel->begin(host,"",0,&host.setup,7),"invite listener");
+    const auto* invitation=host.duel->invite();
+    check(invitation && !host.duel->multipleInvites() && invitation->port==host.duel->port(),
+          "waiting host has no invite code");
+    click(guest,LobbyAddress);
+    guest.networkPort="0";
+    for(char ch:invitation->code) guest.key(ch,false,false);
+    guest.key(VK_BACK,false,false);
+    click(guest,ConnectDirect);
+    check(!guest.networked && guest.panel==Panel::Network &&
+          guest.notice=="Check the invite code.","incomplete invite opened a connection");
+    guest.key(invitation->code.back(),false,false);
+    click(guest,ConnectDirect);
+    check(guest.networked && guest.duel->address()=="127.0.0.1" && guest.duel->port()==host.duel->port(),
+          "invite must override the separate TCP field");
+    const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(8);
+    while(guest.duel->joinedCount()!=2) {
+        check(std::chrono::steady_clock::now()<limit && guest.networked && host.networked,
+              "invite waiting room timed out");
+        host.tick();guest.tick();
+        std::this_thread::yield();
+    }
+    check(guest.duel->lobbyLatency()>=0 && (host.duel->lobbyLatency()>=0 || host.duel->wire.latencyMs()<0) &&
+          !guest.duel->invite(),"guest latency or invite visibility");
+    host.activate(StartWithAI);
+    while(!guest.duel->ready || !host.duel->ready) {
+        check(std::chrono::steady_clock::now()<limit && guest.networked && host.networked,
+              "invite launch timed out");
+        host.tick();guest.tick();
+        std::this_thread::yield();
+    }
+    check(!host.duel->invite() && host.battle.autoplay[2] && !host.battle.autoplay[1],
+          "invited guest or computer seats changed on launch");
+}
+
 void discovery(Client& c) {
     Client host;
     host.audio.mute(true);
@@ -232,6 +280,7 @@ int main() {
     c.togglePanel(Panel::Maps);
     controls(c);
     compactRoster();
+    joinWithInvite();
     discovery(c);
     std::puts("Lobby controls, discovery, cooperative join and match chat passed.");
 }

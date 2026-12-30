@@ -26,7 +26,7 @@ int Battle::seats(int id) const {
         const auto i=id-cityTargetBase;
         const auto& c=city[i];
         if(c.bridge || c.depot || c.hp<=0) return 0;
-        const auto& lot=titan::coverFor(arena)[i];
+        const auto& lot=titan::coverFor(ground())[i];
         // Damage never evicts occupants before the final collapse.
         return std::clamp(2+titan::blockLevels(arena,lot,0).floors/2+
                           int(lot.half.x*lot.half.z/85),4,10);
@@ -72,7 +72,7 @@ bool Battle::enter(const std::vector<int>& ids,int id,int team) {
         if(gap>doorReach) {
             std::vector<Vec3> doors;
             for(int i=0;i<32;++i) {
-                const auto p=onGround(arena,perimeter(box,tau*i/32,5.25f));
+                const auto p=onGround(ground(),perimeter(box,tau*i/32,5.25f));
                 if(passable(p)) doors.push_back(p);
             }
             std::sort(doors.begin(),doors.end(),[&](Vec3 a,Vec3 b){
@@ -123,10 +123,9 @@ void Battle::updateGarrisons() {
         u.boarding=u.target=u.focus=-1;
         u.path.clear();
         u.velocity={};
-        u.pos=onGround(arena,box.center);
+        u.pos=onGround(ground(),box.center);
         u.nextScan=ticks;
-        garrisons[id].push_back(std::move(u));
-        u.hp=0;
+        embarkUnit(u,garrisons[id]);
         changed=true;
     }
     if(changed) std::erase_if(units,[](const Unit& u){return u.hp<=0;});
@@ -171,7 +170,7 @@ bool Battle::releaseCrew(int id,const titan::Cover& box,bool collapse) {
         bool found=false;
         for(int ring=0;ring<(collapse?12:2) && !found;++ring) for(int j=0;j<40;++j) {
             const float a=tau*(float(i)/count+((j+1)/2)*(j%2?1.f:-1.f)/40.f);
-            const auto p=onGround(arena,perimeter(box,a,5.25f+ring*3.5f));
+            const auto p=onGround(ground(),perimeter(box,a,5.25f+ring*3.5f));
             if(!passable(p) || (!collapse && distance(p,face(box,p))>doorReach)) continue;
             if(std::any_of(units.begin(),units.end(),[&](const Unit& other){
                 return other.hp>0 && mobility(other)!=Mobility::Air && distance(p,other.pos)<1.55f+unitSize(other);
@@ -215,7 +214,7 @@ void Battle::defendShelters() {
         const auto* fort=building(id);
         if(!fort && !plot(id)) continue;
         const auto levels=fort?titan::BlockLevels{}:titan::blockLevels(arena,
-            titan::coverFor(arena)[id-cityTargetBase],city[id-cityTargetBase].stage());
+            titan::coverFor(ground())[id-cityTargetBase],city[id-cityTargetBase].stage());
         for(auto& u:crew) {
             if(u.range<=0 || u.ready[0]>ticks || u.nextScan>ticks) continue;
             u.nextScan=ticks+6;

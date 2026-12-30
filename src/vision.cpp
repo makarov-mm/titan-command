@@ -132,7 +132,7 @@ void Battle::updateSight() {
         b.sonarContacts|=friends[a.team];
     }
     for(int i=0;i<citySiteCount;++i) if(city[i].depot && city[i].hp>0 && city[i].owner>=0)
-        disk(current,titan::coverFor(arena)[i].center,76,friends[city[i].owner]);
+        disk(current,titan::coverFor(ground())[i].center,76,friends[city[i].owner]);
     if(active) for(int i=0;i<sightCells;++i) {
         interference[i]&=static_cast<unsigned char>(~close[i]);
         current[i]&=static_cast<unsigned char>(~interference[i]);
@@ -176,7 +176,7 @@ bool Battle::canSee(int team,Vec3 p) const {
 // identify the building without revealing the ground or units behind it.
 bool Battle::cityVisible(int team,int index) const {
     if(index<0 || index>=citySiteCount || team<0 || team>=settings.players) return false;
-    const auto& box=titan::coverFor(arena)[index];
+    const auto& box=titan::coverFor(ground())[index];
     if(canSee(team,box.center)) return true;
     if(box.kind!=titan::CoverKind::Tenement || city[index].depot) return false;
     const int left=cell(box.center.x-box.half.x),right=cell(box.center.x+box.half.x);

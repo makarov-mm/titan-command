@@ -127,7 +127,7 @@ Vec3 Battle::startingPoint(int player) const {
     if(player==0) player=guestLayout;
     else if(player==guestLayout) player=0;
     const int seat=settings.startIndex(player);
-    return seat<0?Vec3{}:onGround(arena,startSites[seat]);
+    return seat<0?Vec3{}:onGround(ground(),startSites[seat]);
 }
 
 Skirmish Battle::rematch() const {
@@ -143,6 +143,7 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
                    *custom:stockMap(location,options.compact);
     *this=Battle{};
     arena=location;
+    landform=map.landform();
     weather=weatherAt(arena,0,options.weatherMode);
     settings=options;
     night=settings.night;
@@ -162,7 +163,7 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
     cells.resize(bins*bins);
     const auto drills=map.drills;
     static_assert(drills.size()==drillCount);
-    for(int i=0;i<drillCount;i++) relays[i].pos=onGround(arena,drills[i]);
+    for(int i=0;i<drillCount;i++) relays[i].pos=onGround(ground(),drills[i]);
     for(int t=0;t<players;++t) {
         credits[t]=1400;
         nextRaid[t]=firstRaid(t);
@@ -274,13 +275,13 @@ void Battle::seedMinerals(const SectorMap& map) {
                 const float bayX=home.x-40*titan::coasts[int(arena)].side;
                 if (std::abs(p.x-bayX)<30) continue;
             }
-            if (!passable(p) || waterDepth(arena,p)>-7.1f) continue;
+            if (!passable(p) || waterDepth(ground(),p)>-7.1f) continue;
             const auto idx=int((p.z+titan::kLimit)/buildCell)*side+int((p.x+titan::kLimit)/buildCell);
             if(occupied.test(idx)) continue;
             occupied.set(idx);
             // High-value seams are in symmetric pairs, away from starting docks.
             const bool rich=map.rich[layer][deposit];
-            fields.push_back({onGround(arena,p),0,0,deposit,rich});
+            fields.push_back({onGround(ground(),p),0,0,deposit,rich});
             if (++count==cellCount) break;
         }
         // Rank by occupied neighbors, breaking ties by the original distance

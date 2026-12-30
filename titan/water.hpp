@@ -131,7 +131,8 @@ inline float waterDepth(Arena arena,Vec3 p) {
 // The shore is bilinear in each one-metre cell, so along a straight
 // segment its signed distance is quadratic. Test the endpoints and interior
 // minimum of each crossed interval. A fixed sample step misses grazing turns.
-inline bool clearsShore(Arena arena,Vec3 a,Vec3 b,float sign,float radius) {
+template<class Landscape>
+inline bool clearsShore(Landscape arena,Vec3 a,Vec3 b,float sign,float radius) {
     Vec3 d=b-a;
     d.y=0;
     const float span=length(d);

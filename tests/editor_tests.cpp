@@ -42,6 +42,153 @@ void editableLots() {
     check(hidden>0,"compact maps have excluded lots");
 }
 
+void draftPlaytest(const fs::path& folder) {
+    auto owner=std::make_unique<Client>();
+    auto& c=*owner;
+    c.audio.mute(true);
+    c.camera.resize(1390,820);
+    c.reset(Arena::Pier);
+    c.staging=false;
+    c.stepWorld();
+    c.profile.file=folder/"test-profile.dat";
+    c.groups[3]=c.selected;
+    c.gameSpeed=2;
+    const auto original=tc::archive::encode(c.battle,c.charts.active);
+    check(!original.empty(),"suspended match can be compared");
+    const auto originalGroup=c.groups[3];
+    auto& e=c.charts;
+    e.user=folder;
+    c.openEditor();
+    const auto click=[&](Vec2 p) {c.pointer(p);c.press(0,false);c.release(0,false);};
+    c.key(VK_F8,false,false);
+    check(e.isolated && !*e.isolated,"stock starts share a land route");
+    const auto home=e.draft.starts[0];
+    const float dir=home.z<0?1.f:-1.f;
+    e.remember();
+    const auto wall=[&](float x,float z) {
+        const MapPiece w{0,false,int(Structure::Wall),home+Vec3{x,0,z*dir}};
+        check(e.draft.accepts(w),"test wall is legal");
+        e.draft.pieces.push_back(w);
+    };
+    for(float side:{-1.f,1.f}) {
+        wall(side*20,0);
+        for(int z=0;z<=5;++z) wall(side*30,z*10.f);
+    }
+    for(int x=-2;x<=2;++x) wall(10.f*x,50);
+    click({890,724}); // Overview route check
+    check(e.isolated && *e.isolated==2,"sealed deployment has no route to player two");
+    c.key('Z',true,false);
+    check(!e.isolated && e.draft.pieces.empty(),"undo invalidates route feedback");
+
+    c.key(VK_TAB,false,false);
+    click({1348,497}); // Wall brush
+    const auto from=home+Vec3{-20,0,50*dir};
+    e.view.center(onGround(e.draft.arena,home+Vec3{0,0,50*dir}));
+    c.pointer(e.view.screen(from));c.press(0,false);
+    c.pointer(e.view.screen(from+Vec3{40,0,0}));c.release(0,false);
+    check(e.draft.pieces.size()==5 && e.history.size()==1,"continuous wall stroke in one undo step");
+    c.key('Z',true,false);
+    check(e.draft.pieces.empty(),"erase an entire stroke with undo");
+    c.key('Y',true,false);
+    click({424,31});click({424,31});click({644,31});
+    check(c.inField() && e.field->night && e.field->settings.weatherMode==WeatherMode::Rain,
+          "field forecast and lighting");
+    e.draft.name.clear();
+    const auto draft=e.draft;
+    const auto camera=e.view;
+    const auto field=e.field.get();
+    click({90,31}); // Test map
+    check(c.editorTest && c.panel==Panel::None && !c.staging && !c.mainBackground &&
+          c.battle.settings.weatherMode==WeatherMode::Rain && c.battle.night &&
+          c.charts.active.pieces==draft.pieces && c.charts.activeFile.empty() &&
+          c.battle.buildings.size()==7,"test the draft directly even with a blank name");
+    c.stepWorld();
+    check(c.battle.ticks==1 && !c.battle.autoplay[0] && c.battle.autoplay[1],"live local test");
+    c.key(VK_F7,false,false);
+    c.key(VK_F9,false,false);
+    check(!c.archive.recording && !fs::exists(folder/"saves"),"test cannot write quick saves or replays");
+    c.key(VK_ESCAPE,false,false);
+    check(c.panel==Panel::Pause,"pause a test game");
+    const auto r=LayoutUI(c).box(ReturnHome);
+    click(Vec2{r.x+10,r.y+10}*c.scale());
+    check(!c.editorTest && c.inField() && e.field.get()==field && e.draft==draft &&
+          equal(e.view.focus,camera.focus) && e.view.turn==camera.turn && e.history.size()==1,
+          "pause returns to the intact field, brush and history");
+    check(tc::archive::encode(c.battle,c.charts.active)==original && c.gameSpeed==2 &&
+          c.groups[3]==originalGroup,"testing preserves the suspended match");
+    c.key(VK_TAB,false,false);
+    c.key(VK_F5,false,false);
+    c.key(VK_F2,false,false);
+    check(c.panel==Panel::Editor && !c.inField() && !c.editorTest && e.draft==draft,
+          "map shortcut returns to the overview");
+    click({1140,551});
+    check(c.editorTest && c.battle.ticks==0,"overview test button");
+    c.battle.winner=0;
+    c.panel=Panel::Result;
+    c.activate(Resume);
+    check(c.panel==Panel::Editor && !c.editorTest && e.draft==draft,
+          "return to draft after the result");
+    c.key('Z',true,false);
+    check(e.draft.pieces.empty() && e.chosenFile.empty(),"no implicit save on test");
+}
+
+void terrainEditing() {
+    auto owner=std::make_unique<Client>();
+    auto& c=*owner;
+    c.audio.mute(true);
+    c.camera.resize(960,540);
+    c.reset(Arena::Pier);
+    c.openEditor();
+    c.key(VK_TAB,false,false);
+    auto& e=c.charts;
+    const auto click=[&](Vec2 p,int button=0) {
+        c.pointer(p);c.press(button,false);c.release(button,false);
+    };
+    const auto sidebar=[&](float x,float y) {
+        click({c.camera.width-(360-x)*c.scale(),c.camera.height*.5f+(y-410)*c.scale()});
+    };
+    sidebar(244,330); // Terrain
+    for(int i=0;i<7;++i) {
+        sidebar(96.f+168*(i%2),387.f+54*(i/2));
+        check(e.brush==i,"all terrain tools fit the compact sidebar");
+    }
+    sidebar(264,441); // Road
+    const auto ground=[&](Vec3 p) {return e.view.screen(onGround(e.field->ground(),p));};
+    click(ground(e.draft.starts[0]));
+    check(e.history.empty() && e.draft.terrain.empty(),"a protected start consumes no undo step");
+    const auto strip=[&] {
+        for(int x=-180;x<180;x+=10) for(int z=-180;z<=180;z+=10) {
+            Vec3 start{float(x),0,float(z)};
+            bool legal=true;
+            for(int i=0;i<5 && legal;++i) legal=e.draft.canPaint(TerrainTool::Road,start+Vec3{10.f*i,0,0});
+            if(legal) return start;
+        }
+        throw std::runtime_error("No clear road test strip");
+    }();
+    const auto finish=strip+Vec3{40,0,0};
+    e.view.center(onGround(e.field->ground(),strip+Vec3{20,0,0}));
+    c.pointer(ground(strip));c.press(0,false);
+    c.pointer(ground(finish));
+    check(c.dragging && e.terrainStroke.size()==5 && e.history.size()==1 && !e.field->ground().layer,
+          "fast drag fills gaps without rebuilding the ground");
+    c.release(0,false);
+    check(e.terrainStroke.empty() && e.field->ground().layer && e.field->ground().layer->stamps.size()==5,
+          "releasing applies the entire terrain stroke");
+    click(ground(finish),1);
+    check(e.draft.terrain.size()==4 && e.history.size()==2,"right-click erases a terrain edit");
+    c.key('Z',true,false);
+    check(e.draft.terrain.size()==5,"undo terrain erase");
+    c.key('Z',true,false);
+    check(e.draft.terrain.empty() && !e.field->ground().layer,"undo restores the stock ground");
+    c.key('Y',true,false);
+    check(e.draft.terrain.size()==5 && e.field->ground().layer,"redo restores all tiles");
+    sidebar(96,549); // Erase terrain
+    c.pointer(ground(finish));c.press(0,false);
+    c.pointer(ground(strip));c.release(0,false);
+    check(e.draft.terrain.empty() && !e.field->ground().layer && e.redo.empty(),
+          "eraser drag shares history with the other tools");
+}
+
 void fieldEditing(const fs::path& folder) {
     auto owner=std::make_unique<Client>();
     auto& c=*owner;
@@ -65,6 +212,46 @@ void fieldEditing(const fs::path& folder) {
         }
         throw std::runtime_error("No clear test plot");
     };
+    // A dock can miss the foundation and still run into a fixed obstacle.
+    const auto mill=freePoint(false,int(Structure::Refinery),0);
+    const MapPiece refinery{0,false,int(Structure::Refinery),mill};
+    auto trial=e.draft;
+    trial.starts[0]=mill+Vec3{0,0,30};
+    check(!trial.accepts(refinery),"HQ obstructs unloading bay");
+    trial=e.draft;
+    trial.drills[0]=mill+Vec3{0,0,22};
+    check(!trial.accepts(refinery),"drill obstructs unloading bay");
+    const MapPiece air{0,true,int(Role::Helicopter),snapBuild(Structure::Silo,mill)};
+    trial=e.draft;
+    trial.pieces={air};
+    check(!trial.accepts(air) && trial.accepts(refinery),"separate air and ground footprints");
+    trial.pieces={refinery};
+    check(trial.accepts(air),"air and ground placement order independent");
+
+    const auto user=e.user;
+    e.user.clear();
+    auto* before=e.field.get();
+    c.key('S',true,false);
+    check(c.inField() && e.field.get()==before && e.message,"failed Ctrl+S preserves field");
+    click({1270,786});
+    check(c.inField() && e.field.get()==before && e.message,"failed save button preserves field");
+    e.user=user;
+    c.key('8',false,false);
+    check(e.owner==7 && c.setup.players==2,"edit a vacant pad from duel setup");
+    click({1150,330}); // Units
+    const auto unused=freePoint(true,int(Role::Rifleman),e.field->settings.startIndex(7));
+    e.view.center(onGround(e.draft.arena,unused));
+    c.pointer(e.view.origin());c.press(0,false);
+    check(c.dragging && e.draft.pieces.size()==1 && e.draft.pieces.back().pad==e.field->settings.startIndex(7)
+          && e.field->units.size()==10,"vacant pad retains its placement without spawning a new army");
+    c.press(1,false);
+    check(!c.dragging && e.draft.pieces.size()==1,"right-click stops painting without erasing");
+    c.release(1,false);c.release(0,false);
+    c.key('Z',true,false);
+    click({1315,280});
+    check(e.owner==6,"inactive owners are clickable");
+    click({1060,280});
+    click({1060,330}); // Buildings
     click({1110,380}); // Power plant
     const auto at=freePoint(false,int(Structure::Power),0);
     e.view.center(onGround(e.draft.arena,at));
@@ -146,6 +333,11 @@ void fieldEditing(const fs::path& folder) {
     writeBunker(at+Vec3{2,0,0});
     check(!SectorMap::read(path),"legacy bunker migration does not repair arbitrary coordinates");
     fs::remove(path);
+    c.key(VK_TAB,false,false);
+    c.key('S',true,false);
+    check(!c.inField() && c.panel==Panel::Maps && SectorMap::read(e.chosenFile)==e.draft,
+          "successful field save returns to the selected map");
+    fs::remove(e.chosenFile);
 }
 
 int main(int argc,char** argv) try {
@@ -197,6 +389,8 @@ int main(int argc,char** argv) try {
         check(!invalid.valid(),"compact drill outside battlefield");
     }
     editableLots();
+    draftPlaytest(folder);
+    terrainEditing();
     fieldEditing(folder);
     const auto bad=folder/"bad.tcmap";
     { std::ofstream out(bad);out<<"TCMAP 3 pier\nname No\n"; }

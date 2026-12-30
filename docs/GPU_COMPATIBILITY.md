@@ -1,4 +1,4 @@
-# GPU compatibility · Titan Command 0.13.1
+# GPU compatibility · Titan Command 0.15.0
 
 [Player guide](../README.md) · [DX11 internals](dx11.md) · [DX12 internals](dx12.md) · [Test record](verification.md)
 
@@ -164,10 +164,10 @@ Run from the checkout in PowerShell. One target includes all renderers.
 .\build\Release\bin\TitanCommand.exe --vulkan
 .\build.bat Debug
 .\build\Release\bin\TitanCommand.exe --safe
-.\tools\package.ps1 -Output .\build\packages-0.13.1
+.\tools\package.ps1 -Output .\build\packages-0.15.0
 ```
 
-`tests.bat` builds Release and runs 25 CPU checks in the default configuration. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh output directory for each packaging run. The ZIP contains 26 files including the EXE, two assets, 14 SPIR-V modules, eight launchers and the Russian quick start. Logs, captures and SDK tools stay out of the archive.
+`tests.bat` builds Release and runs 39 CPU checks. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh directory for each packaging run. The ZIP contains the EXE, maps, music, radio, effects, engine audio, 14 SPIR-V modules, eight launchers and the English and Russian quick starts. Logs, captures and SDK tools stay out of the archive.
 
 Use an x64 Visual Studio developer shell to check the Release imports and run the extended suite.
 
@@ -185,7 +185,7 @@ Use double percent signs for the loop variable in a batch file. Run the extended
 
 ## 9. Player instructions
 
-1. Download **TitanCommand-0.13.1-Universal-Win64.zip** for Windows x64. Integrated and dedicated GPUs use the same package.
+1. Download **TitanCommand-0.15.0-Universal-Win64.zip** for Windows x64. Integrated and dedicated GPUs use the same package.
 2. Extract the complete folder into a writable location. Keep both `assets` and `shaders` beside `TitanCommand.exe`. Double-click the EXE. The game opens fullscreen by default.
 3. Choose **Skirmish** or press **F2**, select a map and click **Deploy**. Press **Space** or issue a command to start. **F1** opens controls. **F3** displays the renderer and frame rate.
 4. Choose **Settings → Graphics on restart** for Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL or WARP. Choose **Ray tracing** independently. Both settings take effect after restart. To recover without opening Settings, use one of the launchers below.

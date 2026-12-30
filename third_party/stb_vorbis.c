@@ -1159,7 +1159,8 @@ static void compute_accelerated_huffman(Codebook *c)
          uint32 z = c->sparse ? bit_reverse(c->sorted_codewords[i]) : c->codewords[i];
          // set table entries for all bit combinations in the higher bits
          while (z < FAST_HUFFMAN_TABLE_SIZE) {
-             c->fast_huffman[z] = (int16)i;
+             // The short table has already capped len. Keep full indices in the optional int table.
+             c->fast_huffman[z] = i;
              z += 1 << c->codeword_lengths[i];
          }
       }

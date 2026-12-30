@@ -5,6 +5,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 using namespace tc;
 namespace {
@@ -34,6 +35,23 @@ struct Scratch {
     std::filesystem::path file=std::filesystem::current_path()/("menu-"+std::to_string(tc::processId())+".txt");
     ~Scratch() { std::error_code ec; std::filesystem::remove(file,ec); }
 };
+#ifdef _WIN32
+void profileSharing() {
+    Scratch scratch;
+    Profile p;
+    p.file=scratch.file;
+    require(p.write(),"create profile for sharing test");
+    HANDLE reader=CreateFileW(p.file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,
+                              nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    require(reader!=INVALID_HANDLE_VALUE,"open a profile reader");
+    std::jthread release([reader]{Sleep(20);CloseHandle(reader);});
+    p.prefs.keys[0]='I';
+    require(p.write(),"retry a briefly blocked profile replacement");
+    Profile saved;
+    saved.read(p.file);
+    require(saved.prefs==p.prefs,"read saved binding after temporary lock");
+}
+#endif
 void click(Client& c,int button) {
     const LayoutUI layout(c);
     auto r=layout.px(layout.box(button));
@@ -101,6 +119,9 @@ void pointerMotion(Client& c) {
     movePointer(c,{4,-2},2.f);
     require(c.cursor.x==w*.5f+12 && c.cursor.y==h*.5f-6,"relative motion with backing scale and sensitivity");
 #ifdef _WIN32
+    static_assert(physicalKey('Z',0x15<<16)=='Y' && physicalKey('Q',0x1e<<16)=='A');
+    static_assert(physicalKey(VK_RIGHT,0x14d<<16)==VK_RIGHT);
+    for(int i=0;i<26;++i) require(physicalKey(0,int(letterScan[i])<<16)=='A'+i,"physical letter table");
     AbsoluteMotion tablet;
     const auto initial=c.cursor;
     tablet.sample(c,nullptr,{1024,1024},{w,h});
@@ -142,6 +163,11 @@ void voiceProfiles() {
     require(saved.prefs.voices==100,"voice profile ceiling");
     load("voices invalid\r\n");
     require(saved.prefs.voices==85,"malformed voice level defaults safely");
+    load("view 0 999 1 -5 1 1 0 0\r\nkeys BBBBBBBBBBBBBBBBBBBBBB\r\n");
+    require(saved.prefs.keys==battleKeys && saved.prefs.uiScale==110 && saved.prefs.fpsLimit==0 &&
+            !saved.prefs.edgePan && saved.prefs.colorAssist,"discard duplicate keys and bound view preferences");
+    load("keys MBGHFPKLURJNQEWASDZXCV\r\nview 0 broken\r\n");
+    require(saved.prefs.keys==battleKeys && saved.prefs.edgePan,"reserved shortcuts and partial records ignored");
 }
 void settings(Client& c) {
     click(c,FrontSettings);
@@ -162,6 +188,11 @@ void settings(Client& c) {
     adjusted.mouseSpeed+=10;
     adjusted.panSpeed+=10;
     adjusted.fps=true;
+    adjusted.shadows=adjusted.reflections=adjusted.fullEffects=false;
+    adjusted.edgePan=adjusted.subtitles=false;
+    adjusted.colorAssist=true;
+    adjusted.uiScale=110;
+    adjusted.fpsLimit=30;
     adjusted.master+=10;
     adjusted.effects+=10;
     adjusted.voices+=10;
@@ -224,6 +255,29 @@ void settings(Client& c) {
             saved.prefs.interfaceLevel==defaults.interfaceLevel,"mute voices independently");
     for(int i=0;i<11;++i) click(c,OptionRight+int(OptVoices));
     require(c.profile.prefs.voices==100,"voice level ceiling");
+    click(c,OptionKeys);
+    require(c.bindingPage,"open battle shortcuts");
+    click(c,BindingFirst);
+    key('B');
+    require(c.bindingConflict==1 && c.profile.prefs.keys==battleKeys,"duplicate requires explicit swap");
+    c.compose();
+    key(VK_RETURN);
+    require(c.profile.prefs.keyFor('T')=='B' && c.profile.prefs.keyFor('B')=='T' &&
+            c.bindingHint("T + LMB")=="B + LMB","confirmed swap and help text");
+    click(c,BindingFirst);
+    key('I');
+    saved.read(c.profile.file);
+    require(saved.prefs.keyFor('T')=='I' && saved.prefs.actionFor('I')=='T' &&
+            !saved.prefs.actionFor('B') && saved.prefs==c.profile.prefs,"rebind and persist an unused letter");
+    click(c,BindingFirst+bindingCount-1);
+    key('M');
+    require(c.bindingEdit>=0 && !c.muted,"reserved mute key stays reserved");
+    key(VK_ESCAPE);
+    require(c.bindingPage && c.bindingEdit<0,"escape cancels capture");
+    click(c,OptionsReset);
+    require(c.profile.prefs.keys==battleKeys && c.profile.prefs.voices==100,"reset only battle shortcuts");
+    key(VK_TAB);
+    require(!c.bindingPage,"back to options");
     click(c,OptionLeft+int(OptFPS));
     click(c,OptionLeft+int(OptBattle));
     click(c,OptionsReset);
@@ -292,7 +346,34 @@ void play(int width,int height) {
     if(c.staging) click(c,Begin);
     require(c.playing(),"start playing");
     c.tick();
+    c.pointer({0,0});
+    require(edgeScroll(c).x<0 && edgeScroll(c).y<0,"scrolling active at screen corner");
+    auto& prefs=c.profile.prefs;
+    prefs.edgePan=false;
+    require(edgeScroll(c).x==0 && edgeScroll(c).y==0,"edge scrolling disabled");
+    const auto normalScale=c.scale(),ppm=c.camera.ppm();
+    prefs.uiScale=110;
+    require(c.scale()>normalScale && c.camera.ppm()==ppm,"HUD scale leaves projection unchanged");
+    for(auto tab:{Tab::Base,Tab::Defense,Tab::Vehicles,Tab::Infantry,Tab::Designs,Tab::Air,Tab::Naval}) {
+        c.tab=tab;
+        const LayoutUI layout(c);
+        auto r=layout.box(Card+cardCount(tab)-1);
+        require(r.y+r.h<layout.box(Workshop).y,"large catalog leaves room for Workshop");
+    }
+    c.tab=Tab::Base;
+    prefs.shadows=prefs.reflections=prefs.fullEffects=false;
+    prefs.colorAssist=true;
+    c.compose();
+    require(c.frame.scene.limits.z>0 && c.frame.scene.limits.w>0 && c.frame.scene.limits.x<=reducedLamps &&
+            c.frame.scene.paint[0].hull.z>c.frame.scene.paint[0].hull.x,"reduced rendering and contrast paint");
+    prefs=Preferences{};
+    prefs.keys[2]='I';
+    c.selected.clear();
     c.key('G',false,false);
+    require(c.selected.empty(),"old shortcut removed");
+    c.key('I',false,false);
+    require(!c.selected.empty(),"new select-all shortcut");
+    prefs.keys=battleKeys;
     const auto army=c.selected;
     const auto ticks=b.ticks;
     require(ticks>0 && !army.empty(),"live match");
@@ -313,6 +394,7 @@ void play(int width,int height) {
 int main() try {
 #ifdef _WIN32
     resources();
+    profileSharing();
 #endif
     screenshotFallback();
     voiceProfiles();

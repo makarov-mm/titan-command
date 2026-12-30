@@ -14,6 +14,15 @@ void check(bool valid,const char* message) {
     if (!valid) throw std::runtime_error(message);
 }
 
+void malformedLofts() {
+    MeshBuilder b;
+    const std::vector<Vec3> triangle{{0,0,0},{1,0,0},{0,0,1}};
+    b.loft({{},{}},false,false,.5f);
+    b.loft({triangle,{}},true,true,.5f);
+    b.loft({triangle,{{0,1,0},{1,1,0}}},true,true,.5f);
+    check(b.mesh.vertices.empty(),"Malformed loft generated vertices");
+}
+
 void scaledNormals() {
     const Vec3 tangent{1,.5f,-.7f}, bitangent{-.3f,1,.65f};
     const auto normal=normalize(cross(tangent,bitangent));
@@ -426,6 +435,78 @@ void structures(const Fixture& f) {
     }
 }
 
+void productionModels(const Fixture& f) {
+    Battle b;
+    auto& site=b.buildings.emplace_back();
+    auto draw=[&] {
+        Frame frame;
+        f.models.draw(frame,f.world,b,Camera{});
+        f.validate(frame);
+        check(frame.draws.size()>2*drillCount,"Production site was culled");
+        frame.draws.resize(frame.draws.size()-2*drillCount);
+        return frame.draws;
+    };
+    constexpr Doctrine sides[]{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan};
+    for(auto type:{Structure::HQ,Structure::Factory,Structure::Refinery}) {
+        std::set<unsigned> kits;
+        for(auto side:sides) {
+            b.settings.doctrine[0]=side;
+            site.type=type;
+            site.progress=1;
+            Frame ghost;
+            f.models.preview(ghost,type,{},true,0,side);
+            f.validate(ghost);
+            const auto idle=draw();
+            check(idle.size()==ghost.draws.size() && idle.size()>=2,"Missing faction equipment");
+            for(size_t i=0;i<idle.size();++i)
+                check(idle[i].mesh.firstIndex==ghost.draws[i].mesh.firstIndex &&
+                      !ghost.draws[i].shadow,"Placement preview lacks the site's fittings");
+            const auto kit=idle[1].mesh;
+            check(kits.insert(kit.firstIndex).second,"Generic production silhouette");
+            check(kit.indexCount<3*6000,"Site overlay exceeds its triangle budget");
+            for(unsigned j=0;j<kit.indexCount;++j) {
+                const auto p=f.world.mesh.vertices[f.world.mesh.indices[kit.firstIndex+j]].position;
+                check(std::max(std::abs(p.x),std::abs(p.z))<=buildCell*1.5f,"Equipment outside 3x3 pad");
+            }
+            site.progress=.25f;
+            const auto early=draw();
+            site.progress=.54f;
+            const auto late=draw();
+            check(early.size()==idle.size()+2 && late.size()==early.size(),"Missing gantry or scaffold");
+            const auto step=late[1].model.col[3].xyz()-early[1].model.col[3].xyz();
+            check(step.y>3 && std::abs(step.z)>1,"Construction bridge did not travel on its rails");
+            site.progress=1;
+            if(type==Structure::Factory) {
+                auto& job=site.queue.emplace_back();
+                job.progress=.15f;
+                const auto a=draw();
+                job.progress=.8f;
+                const auto z=draw();
+                check(a.size()==idle.size()+1 && a.size()==z.size(),"Tool should only appear on an active line");
+                check(z[z.size()-2].model.col[3].x-a[a.size()-2].model.col[3].x>6,
+                      "Production slide ignores job progress");
+                site.queue.clear();
+            }
+            if(type==Structure::Refinery) {
+                b.time=.62f;
+                const auto spinning=draw();
+                site.disabled=true;
+                const auto stopped=draw();
+                check(length(spinning.back().model.col[0].xyz()-stopped.back().model.col[0].xyz())>.5f,
+                      "Refinery impeller ignored power");
+                site.disabled=false;
+                b.time=0;
+            }
+        }
+    }
+    std::set<unsigned> tracks;
+    for(auto side:sides) {
+        Frame tank;
+        f.models.drawUnit(tank,f.world,sample(Role::Tank,0),b.arena,0,true,side);
+        check(tracks.insert(f.validate(tank).back()).second,"Missing faction-specific track detail");
+    }
+}
+
 void bunkers(const Fixture& f) {
     const auto limits=[&](const Draw& draw) {
         Aabb bounds;
@@ -593,10 +674,12 @@ void largeArmy(const Fixture& f) {
 } // namespace
 
 int main() try {
+    malformedLofts();
     scaledNormals();
     Fixture f;
     liveries(f);
     structures(f);
+    productionModels(f);
     bunkers(f);
     defenses(f);
     machinery(f);

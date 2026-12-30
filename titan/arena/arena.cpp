@@ -178,25 +178,26 @@ std::string serial(int id) {
 // Local X,Y lie on the pier, positive Y facing north. Different microlayers of
 // paint have distinct depths, including for the inverse-Z reflection view.
 Vec3 stripe(Arena arena);
-void deck(WorldData& w,Arena arena) {
+void deck(WorldData& w,Ground ground) {
+    const Arena arena=ground.arena;
     constexpr float edge = kLimit + 5;
     Yard b;
     b.use(M::ConcreteDark);
     b.box({0,-4.55f,0}, {edge,4.50f,edge});
     b.use(M::Deck);
-    if (!hasTerrain(arena)) b.quad({-edge,0,edge}, {edge,0,edge}, {edge,0,-edge}, {-edge,0,-edge});
+    if (!hasTerrain(ground)) b.quad({-edge,0,edge}, {edge,0,edge}, {edge,0,-edge}, {-edge,0,-edge});
     chunk(w,b,false);
-    if (hasTerrain(arena)) {
+    if (hasTerrain(ground)) {
         // Copy the navigation triangulation exactly, including its diagonal.
         constexpr int n=30;
         static_assert(Terrain::cells%n==0);
-        const auto& terrain=terrainFor(arena);
+        const auto& terrain=terrainFor(ground);
         for (int j=0;j<Terrain::cells;j+=n) for (int i=0;i<Terrain::cells;i+=n) {
             Yard tile;
             tile.use(M::Deck);
             for (int z=j;z<=j+n;++z) for (int x=i;x<=i+n;++x) {
                 Vec3 pos{x*Terrain::step-kLimit,terrain.grid[z][x],z*Terrain::step-kLimit};
-                const auto k=tile.vertex(pos,groundNormal(arena,pos),{});
+                const auto k=tile.vertex(pos,groundNormal(ground,pos),{});
                 if (x==i || z==j) continue;
                 tile.triangle(k-n-2,k-1,k-n-1);
                 tile.triangle(k-n-1,k-1,k);
@@ -333,7 +334,7 @@ void deck(WorldData& w,Arena arena) {
     p.transform=plane;
     // Registration corners and a band of cross-hatching outside each load.
     int id = 0;
-    for (const Cover& c : coverFor(arena)) {
+    for (const Cover& c : coverFor(ground)) {
         ++id;
         if(arena!=Arena::Pier || c.kind!=CoverKind::Local) continue;
         const Vec3 base{c.center.x,-c.center.z,0};
@@ -665,12 +666,13 @@ bool grove(Yard&,Arena,const Cover&,int);
 void localLandmark(Yard&,Arena,const Cover&,int);
 #include "cliffs.inc"
 
-void shelters(WorldData& w,Arena arena) {
-    escarpments(w,arena);
+void shelters(WorldData& w,Ground ground) {
+    const Arena arena=ground.arena;
+    escarpments(w,ground);
     const district::District buildings(w,arena);
     district::streetFurniture(w,arena);
     int id=0;
-    for (const Cover& c : coverFor(arena)) {
+    for (const Cover& c : coverFor(ground)) {
         Yard site;
         ++id;
         if(c.kind!=CoverKind::Local) {
@@ -687,17 +689,20 @@ void shelters(WorldData& w,Arena arena) {
                 else fieldCrossing(layer,arena,c,stage);
                 lot.stages[stage]=append(w,layer.mesh);
             }
-            continue;
+            if(coverFor(arena)[id-1].kind!=CoverKind::Local) continue;
         }
-        if(buildings.draw(site,arena,c,id)) {
+        // Keep all template scenery when its former mutable lot slot has
+        // been assigned to a player-placed tenement.
+        const auto& local=coverFor(arena)[id-1];
+        if(buildings.draw(site,arena,local,id)) {
             chunk(w,site);
             continue;
         }
-        if(arena>=Arena::Industrial) localLandmark(site,arena,c,id);
-        else if(!grove(site,arena,c,id)) {
-            if (arena!=Arena::Pier) installation(site,arena,c,id,true);
-            else if (c.half.y>=6) shed(w,site,id,c,true);
-            else stack(site,id,c,true);
+        if(arena>=Arena::Industrial) localLandmark(site,arena,local,id);
+        else if(!grove(site,arena,local,id)) {
+            if (arena!=Arena::Pier) installation(site,arena,local,id,true);
+            else if (local.half.y>=6) shed(w,site,id,local,true);
+            else stack(site,id,local,true);
         }
         chunk(w,site);
     }
@@ -1641,18 +1646,19 @@ const Layout& coverFor(Arena arena) {
     return hasTerrain(arena)?terrainFor(arena).cover:layoutFor(arena);
 }
 
-void buildArena(WorldData& world,Arena arena) {
-    channelSurface(world,arena);
+void buildArena(WorldData& world,Ground ground) {
+    const Arena arena=ground.arena;
+    channelSurface(world,ground);
     foreshore(world,arena);
     if (arena==Arena::Jungle || arena==Arena::Desert) {
-        landscape(world,arena);
-        shelters(world,arena);
+        landscape(world,ground);
+        shelters(world,ground);
         return;
     }
-    deck(world,arena);
+    deck(world,ground);
     vergeGrowth(world,arena);
     if(arena<Arena::Industrial) perimeter(world);
-    shelters(world,arena);
+    shelters(world,ground);
     if (arena!=Arena::Pier) {
         surroundings(world,arena);
         return;

@@ -8,6 +8,65 @@
 namespace {
 using namespace tc;
 
+void verifyTerrain() {
+    auto check=[](bool ok,const char* why) {
+        if(!ok) {std::fprintf(stderr,"Terrain: %s\n",why);std::exit(EXIT_FAILURE);}
+    };
+    using enum TerrainTool;
+    auto map=stockMap(Arena::Pier);
+    Battle stock;
+    stock.reset(map.arena,preset(2));
+    check(!map.paint(Water,map.starts[0]) && !map.paint(Rock,map.drills[1]),"protected sites");
+    auto paint=[&](TerrainTool tool) {
+        for(int x=-380;x<=100;x+=10) for(int z=-330;z<=280;z+=10) {
+            Vec3 p{float(x),0,float(z)};
+            if(!stock.passable(p) || (tool==Road && stock.currentSurface(p)==Surface::Road)) continue;
+            if(tool==Water && (!map.canPaint(tool,p+Vec3{10,0,0}) || !stock.passable(p+Vec3{10,0,0}))) continue;
+            if(map.paint(tool,p)) return p;
+        }
+        check(false,"no compatible brush location");
+        return Vec3{};
+    };
+    const auto channel=paint(Water),end=channel+Vec3{10,0,0};
+    check(map.paint(Water,end),"connected channel");
+    const auto ridge=paint(Raise),road=paint(Road),rock=paint(Rock),house=paint(House);
+    const auto text=map.encode();
+    check(text.starts_with("TCMAP 4 ") && SectorMap::decode(text)==map,"terrain map round trip");
+    auto malformed=text;
+    malformed.insert(malformed.find("end\n"),"ground 2 2147483640 0\n");
+    check(!SectorMap::decode(malformed),"reject out-of-bounds terrain");
+    malformed=text;
+    malformed.insert(malformed.find("end\n"),"ground 6 0 0\n");
+    check(!SectorMap::decode(malformed),"reject transient brush");
+    check(!map.paint(Rock,house) && !map.paint(Water,channel),"overlap protection");
+    Battle b;
+    b.reset(map.arena,preset(2),&map);
+    check(!b.passable(channel) && b.passable(channel,Mobility::Water) &&
+          b.traversable(channel,end,Mobility::Water) && b.traversable(channel,end,Mobility::Hover),
+          "typed channel movement");
+    check(!titan::clearsShore(b.ground(),channel-Vec3{180,0,0},channel+Vec3{180,0,0},-1,2),
+          "long ray skipped an artificial shore");
+    check(stock.passable(channel) && !stock.passable(channel,Mobility::Water) &&
+          stock.currentSurface(channel)!=Surface::Water,"simultaneous stock game");
+    check(b.currentSurface(road)==Surface::Road && groundHeight(b.ground(),ridge)>6 &&
+          groundHeight(stock.ground(),ridge)==0,"graded terrain and road material");
+    check(!b.passable(rock) && !b.passable(rock,Mobility::Hover) && b.passable(rock,Mobility::Air) &&
+          titan::touchesCliff(b.ground(),rock),"stone obstacle");
+    const auto& lots=coverFor(b.ground());
+    int site=-1;
+    for(int i=0;i<citySiteCount;++i)
+        if(lots[i].center.x==house.x && lots[i].center.z==house.z) site=i;
+    check(site>=0 && lots[site].kind==titan::CoverKind::Tenement &&
+          b.city[site].hp>0 && !b.passable(house),"new city lot");
+    check(map.paint(Erase,ridge) && map.paint(Erase,house) && !map.canPaint(Erase,house),
+          "erase nearest stamp");
+    check(groundHeight(b.ground(),ridge)>6,"editing does not mutate an existing battle");
+    b.reset(map.arena,preset(2),&map);
+    check(b.passable(house) && groundHeight(b.ground(),ridge)==0,"restored template");
+    b.reset(map.arena,preset(2));
+    check(!b.landform && b.passable(channel) && !b.passable(channel,Mobility::Water),"release custom shore");
+}
+
 void verifyFactionSlots() {
     auto map=stockMap(Arena::Pier);
     auto add=[&](bool unit,int kind) {
@@ -191,6 +250,7 @@ void verifyMap(Arena arena,int players) {
 } // namespace
 
 int main() {
+    verifyTerrain();
     verifyFactionSlots();
     // --teams 1122 --colors 3471 followed by expanding the roster in F2.
     auto options=tc::preset(4,2);

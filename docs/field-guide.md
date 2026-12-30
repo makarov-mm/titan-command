@@ -1,4 +1,4 @@
-# Titan Command 0.13.1 field guide
+# Titan Command 0.15.0 field guide
 
 Open the [illustrated catalog](catalog.html) in a browser to compare models, prices, health, power, build time, speed and range. The field roster includes the faction variants and neutral objectives. The catalog pairs English and Russian descriptions and shows Workshop parts individually. Choose a portrait to see the model and its details.
 
@@ -16,7 +16,7 @@ The menu shows an independent battle. The two sides replace losses and reinforce
 
 Choose **Skirmish** from the main menu or press **F2** to configure a match. You command slot 1. The computer commands the other slots. Open [Settings](#settings) to adjust the display, mouse sensitivity, language or sound.
 
-1. Pick a sector with the mouse or keys **1–6**. Each preview marks the starting positions in player colors. A white ring identifies yours.
+1. Pick a sector with the mouse or keys **1–8** on the current page. Each preview marks the starting positions in player colors. A white ring identifies yours.
 2. Choose **1v1**, **2v2**, **1v3**, **4 / Free for all** or **4v4**. In 1v3 the three AI players fight together against you. Use **−** and **+** for any count from two to eight.
 3. Use the arrows in each **Team** column to give allies the same letter. Keep at least two different letters in play. Give everyone a different letter for a free-for-all.
 4. Click the **Difficulty** and **Tactics** cells on each computer-controlled row to choose its behavior. Allies can use different strategies too.
@@ -306,7 +306,7 @@ Select a gun or start placing one to see its firing radius. Your color shows nor
 | Field bunker | Included with truck | 0 | Immediate | 2,600 | Crew | All factions. Holds five infantry. Deploy a Bunker truck on open land. |
 | Wall | 36 | 0 | 3 s | 1,800 | — | Standard and Union. Blocks vehicles and low shots. Takes 15% damage from machine guns and full cannon damage. |
 | Wire wall | 18 | 0 | 2 s | 900 | — | Caravan. A lighter barrier topped with braided barbed wire. The solid lower 2.6 m stops shots. Elevated fire can pass through the coils. |
-| Flame turret | 190 | −15 | 8 s | 1,450 | 32 m | Emits a jet every 0.25 s. Each hit deals 80 to infantry and 39 to other targets. The widening stream also hits exposed enemies along its path. |
+| Flame turret | 190 | −15 | 8 s | 1,450 | 32 m | Emits a jet every 0.25 s. Each hit deals 80 to infantry and 39 to other targets. The widening stream deals 42 damage to other exposed infantry and 17 to other exposed vehicles. |
 
 **Coastal defense.** As Standard, place a Missile battery where it has a clear shot across the water. It can return fire even when a Corvette with Radar attacks from its maximum range of 86 m. Your own powered Radar extends the battery's reach to 100 m.
 
@@ -459,7 +459,7 @@ As Standard, select one or more Bastions and press **R** or click **Siege mode**
 
 **Foundry Union.** Select an Atlas launcher and press **R** or click **Deploy launcher** to extend the stabilizers and raise the missile. A direct attack order also deploys it once the target is in range. The launcher takes 2.5 seconds to set up and cannot fire while moving. Targets must be 45–185 m away, or up to 193 m with powered Radar. Each missile deals up to 800 damage in a 22 m radius. A new missile is ready eight seconds after launch. Cover the launcher against aircraft and units inside its minimum range.
 
-**Caravan.** Press **R** or click **Deploy radar** to unfold the Surveyor's dish. It takes 2.5 seconds and increases shared sight from 110 to 265 m. This reveals terrain for your allies while the Surveyor remains deployed. Enemy jamming still masks distant contacts. The Surveyor provides no weapon range bonus of its own.
+**Caravan.** Press **R** or click **Deploy radar** to unfold the Surveyor's dish. It takes 2.5 seconds and increases shared sight from 110 to 265 m. This reveals terrain for your allies while the Surveyor remains deployed. Enemy jamming still masks distant contacts. Your deployed Surveyor also extends the range of your Strider howitzers from 94 to 140 m. Allies share the sight bonus only.
 
 Press **R** again or give a move order to pack either vehicle. Allow 2.5 seconds to pack up from full deployment.
 

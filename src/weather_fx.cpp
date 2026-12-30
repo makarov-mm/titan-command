@@ -45,10 +45,10 @@ void impacts(const Battle& b,const Sprites& fx) {
         p.x+=drop.range(-6,6);
         p.z+=drop.range(-6,6);
         if(!b.canSee(0,p)) return false;
-        const bool sea=waterDepth(b.arena,p)>1.5f;
+        const bool sea=waterDepth(b.ground(),p)>1.5f;
         if(!sea) {
             if(w.water<.45f || b.currentSurface(p)!=Surface::Road) return false;
-            p=onGround(b.arena,p);
+            p=onGround(b.ground(),p);
         }
         if(!onScreen(fx.camera,p) || (!sea && b.sheltered(p))) return false;
         const float opacity=w.rain*smoothstep(0.f,.14f,age)*(1-age)*(sea?.48f:.28f*w.water);
@@ -73,9 +73,9 @@ void banks(const Battle& b,const Sprites& fx,float gust) {
     parcels(fx.camera,w.drift*.38f,61.f,28.f,48,[&](Vec3 p,Rng& rng) {
         if(!b.canSee(0,p)) return false;
         const float radius=rng.range(10.f,22.f);
-        p=onGround(b.arena,p)+up*rng.range(1.4f,5.5f);
+        p=onGround(b.ground(),p)+up*rng.range(1.4f,5.5f);
         if(!fx.visible(p,radius)) return false;
-        const float distance=waterDepth(b.arena,p);
+        const float distance=waterDepth(b.ground(),p);
         const float bank=1-smoothstep(5.f,55.f,std::abs(distance));
         const float cycle=.5f+.5f*std::sin(b.time*rng.range(.21f,.54f)+rng.unit()*6.28f);
         const float dry=dust*smoothstep(0.f,20.f,-distance);
@@ -126,9 +126,9 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
     parcels(cam,w.drift*.81f,autumn?32.f:straw?39.f:48.f,24.f,160,[&](Vec3 p,Rng& rng) {
         const float t=seconds*rng.range(1.34f,2.68f)+rng.unit()*16;
         p.z+=std::sin(t*.72f)*1.8f;
-        if(!onScreen(cam,p) || !active.canSee(0,p) || waterDepth(active.arena,p)>0 ||
+        if(!onScreen(cam,p) || !active.canSee(0,p) || waterDepth(active.ground(),p)>0 ||
            active.sheltered(p)) return false;
-        const auto floor=onGround(active.arena,p);
+        const auto floor=onGround(active.ground(),p);
         const float loft=.5f+.5f*std::sin(t*.84f);
         p=floor+up*(.43f+loft*loft*(1.f+breeze*7.7f));
         const float visibility=breeze*(1-.45f*precip)*(.51f+.45f*loft);

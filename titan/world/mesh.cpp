@@ -200,7 +200,10 @@ void MeshBuilder::lathe(std::span<const Vec2> profile, int segments, float creas
 
 void MeshBuilder::loft(const std::vector<std::vector<Vec3>>& rings, bool closed, bool caps, float creaseAngle) {
     if (rings.size() < 2) return;
-    const std::size_t n = rings.front().size(), edges = closed ? n : n - 1;
+    const std::size_t n = rings.front().size();
+    if (n < (closed ? 3u : 2u)) return;
+    for (const auto& ring : rings) if (ring.size() != n) return;
+    const std::size_t edges = closed ? n : n - 1;
     // Face normal in every section, then smoothing between neighbouring faces where the break is soft.
     std::vector<std::vector<Vec3>> normal(edges, std::vector<Vec3>(rings.size()));
     for (std::size_t e = 0; e < edges; ++e)

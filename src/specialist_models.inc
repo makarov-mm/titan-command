@@ -112,7 +112,7 @@ MeshRange groundSpike(WorldData& world) {
 // The Kestrel follows the stock ankle contacts. Rampart offsets two pairs
 // longitudinally, swaps their swing phases and plants a wider stance when
 // bracing. Solve each knee in the outward direction with rigid link lengths.
-void walk(Frame& frame,const Unit& u,Arena arena,const RigPose& pose,const Walker& parts,
+void walk(Frame& frame,const Unit& u,titan::Ground arena,const RigPose& pose,const Walker& parts,
           MeshRange anchor,Vec4 tint) {
     const bool siege=u.design.drive==5;
     const float lock=siege?smoothstep(0.f,1.f,u.deployment):0.f;
@@ -354,7 +354,7 @@ void outfit(WorldData& world,SpecialistParts& parts) {
     serviceCrane(world,parts);
 }
 
-void roof(Frame& frame,const Unit& u,Arena arena,const RigPose& pose,const SpecialistParts& parts,
+void roof(Frame& frame,const Unit& u,titan::Ground arena,const RigPose& pose,const SpecialistParts& parts,
           float clock,Vec4 tint) {
     const auto socket=pose.parts[mech::Chest]*T(mech::RackPivot);
     if(u.design.roof==3) {

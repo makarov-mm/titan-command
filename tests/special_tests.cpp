@@ -216,6 +216,29 @@ void transport(Role role) {
     b.step();
     check(!b.find(1000) && !b.find(1001) && b.units.size()==2,"destroyed transport loses its passengers");
 }
+void immediateUnload() {
+    Battle b;
+    clear(b);
+    const Vec3 p=lane(b);
+    b.units={make(Role::APC,300,0,p),make(Role::Rifleman,301,0,p+Vec3{0,0,6}),
+             make(Role::APC,302,1,p-Vec3{0,0,18})};
+    b.updateSight();
+    for(int id:{300,301}) {
+        const auto* target=b.find(id);
+        check(b.canSeeUnit(1,*target),"missile has a visible target at launch");
+        Effect shot{Fx::Rocket,p,target->pos,1,0,.03f,Role::Rocketeer,Structure::Missile};
+        shot.shooter=id;
+        shot.shotPower=100;
+        b.effects.push_back(shot);
+    }
+    check(b.embark({301},300),"board under fire");
+    b.step();
+    check(!b.find(301) && b.unload({300}) && b.canSeeUnit(1,*b.find(301)),
+          "unload in sight before the next missile update");
+    b.step();
+    check(b.find(301)->hp==spec(Role::Rifleman).hp && b.find(300)->hp==spec(Role::APC).hp-100,
+          "only the passenger breaks missile lock, even on immediate unload");
+}
 void capacity() {
     Battle b;
     clear(b);
@@ -273,6 +296,7 @@ int main() {
     cloak();
     coastalGuns();
     coastalMissiles();
+    immediateUnload();
     capacity();
     for(const auto role:{Role::APC,Role::Dropship,Role::LandingCraft}) transport(role);
     siege();

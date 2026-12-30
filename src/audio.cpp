@@ -317,14 +317,69 @@ RadioBank RadioBank::read(std::istream& file) {
 }
 
 static constexpr unsigned radioGap=rate/10;
+namespace {
+constexpr unsigned readingTime=2500;
+constexpr bool constructionReport(Line line) {return line>=Line::BuildHQ && line<=Line::BuildMany;}
+constexpr bool alertReport(Line line) {return line>=Line::GridLow && line<=Line::MissionLoss;}
+constexpr bool supersedesAlert(Line next,Line queued) {
+    if(next<=Line::GridUp) return true;
+    if(queued<=Line::GridUp) return false;
+    return next<=Line::BaseHit || queued!=Line::BaseHit;
+}
+} // namespace
+
+Line RadioCaptions::visible(std::uint64_t now) const {
+    if(now<until) return current;
+    return now<until+readingTime?building:Line::Count;
+}
+
+void RadioCaptions::show(Line line,std::uint64_t now,unsigned clipMs) {
+    if(subtitleKey(line).empty()) return;
+    // Spoken lines follow the mixer's actual start order. In silent play an
+    // urgent report can precede one combined construction update.
+    if(!clipMs && now<until && alertReport(current)) {
+        if(constructionReport(line)) building=combineBuilds(building,line);
+        if(!alertReport(line) || !supersedesAlert(line,current)) return;
+    } else {
+        const Line previous=visible(now);
+        building=Line::Count;
+        if(!clipMs && constructionReport(previous)) {
+            if(alertReport(line)) building=previous;
+            else if(constructionReport(line)) line=combineBuilds(previous,line);
+        }
+    }
+    current=line;
+    until=now+std::max(readingTime,clipMs);
+}
+
+void Mixer::startLine(Line line,std::uint64_t now) {
+    radio.current=line;
+    const auto id=unsigned(line);
+    const auto samples=bank.offsets[id+1]-bank.offsets[id];
+    captions.show(line,now,(samples+23)/24); // Mono clips at 24 kHz.
+}
+
+void Mixer::silenceRadio(std::uint64_t now) {
+    if(onTitle) captions={};
+    else {
+        captions.show(radio.alert,now);
+        captions.show(radio.construction,now);
+    }
+    radio={};
+}
+
 bool Mixer::say(Line line,bool order,std::uint64_t now) {
     const auto available=[&](Line clip) {
         const auto id=unsigned(clip);
         return id<unsigned(Line::Count) && bank.offsets[id]<bank.offsets[id+1] && bank.offsets[id+1]<=bank.pcm.size();
     };
-    if(muted || onTitle || !master || !speech || now<retryAfter || !available(line)) return false;
+    if(onTitle) return false;
+    if(muted || !master || !speech || now<retryAfter || !available(line)) {
+        captions.show(line,now);
+        return false;
+    }
     if(radio.current==Line::Count && !radio.gap) {
-        radio.current=line;
+        startLine(line,now);
         return true;
     }
     // Reserve two bounded slots for the command post. A grid transition
@@ -334,8 +389,7 @@ bool Mixer::say(Line line,bool order,std::uint64_t now) {
         if(line<=Line::BuildMany) {
             const auto group=combineBuilds(radio.construction,line);
             radio.construction=available(group)?group:line;
-        } else if(line<=Line::GridUp || radio.alert>Line::GridUp) {
-            if(line>Line::BaseHit && radio.alert==Line::BaseHit) return false;
+        } else if(supersedesAlert(line,radio.alert)) {
             radio.alert=line;
         } else return false;
         return true;
@@ -355,7 +409,7 @@ bool Mixer::say(Line line,bool order,std::uint64_t now) {
 
 bool Mixer::mixRadio(float* stereo,unsigned frames) {
     if(muted || onTitle || !master || !speech) {
-        radio={};
+        if(radio.current!=Line::Count || radio.gap) silenceRadio(nowMs());
         return false;
     }
     bool active=radio.pending!=Line::Count || radio.alert!=Line::Count || radio.construction!=Line::Count;
@@ -390,7 +444,7 @@ bool Mixer::mixRadio(float* stereo,unsigned frames) {
             if(radio.gap && !--radio.gap) {
                 auto& next=radio.alert!=Line::Count ? radio.alert :
                            radio.construction!=Line::Count ? radio.construction : radio.pending;
-                radio.current=std::exchange(next,Line::Count);
+                if(next!=Line::Count) startLine(std::exchange(next,Line::Count),nowMs());
             }
             if(!radio.duck) {
                 if(radio.current==Line::Count && !radio.gap) break;
@@ -539,7 +593,7 @@ bool Mixer::mix(float* stereo,unsigned frames) {
 
 void Mixer::disconnect(std::uint64_t now) {
     voices={};
-    radio={};
+    silenceRadio(now);
     clearEchoes();
     nextTime={};
     retryAfter=now+1000;
@@ -547,7 +601,7 @@ void Mixer::disconnect(std::uint64_t now) {
 
 void Mixer::mute(bool value) {
     muted=value;
-    if (value) { voices={}; radio={}; clearEchoes(); title.fade=playlist.fade=0; }
+    if (value) { voices={}; silenceRadio(nowMs()); clearEchoes(); title.fade=playlist.fade=0; }
 }
 } // namespace sound
 
@@ -755,24 +809,34 @@ void Audio::radioBank(const std::filesystem::path& assets) {
     auto bank=sound::loadRadioFiles(assets);
     std::lock_guard lock(impl_->mutex);
     impl_->mixer.radio={};
+    impl_->mixer.captions={};
     std::swap(impl_->mixer.bank,bank);
 }
 
 void Audio::say(Line line,bool order) {
     auto& m=*impl_;
-#ifndef __APPLE__
-    if(!m.worker.joinable()) return;
-#endif
     {
         std::lock_guard lock(m.mutex);
+#ifndef __APPLE__
+        if(!m.worker.joinable()) {
+            if(!m.mixer.onTitle) m.mixer.captions.show(line,sound::nowMs());
+            return;
+        }
+#endif
         if(!m.mixer.say(line,order,sound::nowMs())) return;
     }
     m.startOutput();
 }
 
+std::string_view Audio::subtitle() const {
+    std::lock_guard lock(impl_->mutex);
+    return subtitleKey(impl_->mixer.captions.visible(sound::nowMs()));
+}
+
 void Audio::clearRadio() {
     std::lock_guard lock(impl_->mutex);
     impl_->mixer.radio={};
+    impl_->mixer.captions={};
 }
 
 static sound::Samples readPcm(const std::filesystem::path& path,unsigned channels,unsigned samplesLimit) {
@@ -813,7 +877,7 @@ void Audio::menu(bool show) {
     std::unique_lock lock(impl_->mutex);
     auto& m=impl_->mixer;
     m.onTitle=show;
-    if(show) { m.radio={}; m.clearEchoes(); }
+    if(show) { m.radio={}; m.captions={}; m.clearEchoes(); }
     const bool start=m.musicActive();
     lock.unlock();
     if(start) impl_->startOutput();
@@ -825,7 +889,7 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music,int voic
     auto& m=impl_->mixer;
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
     m.speech=level(voices);
-    if(!m.master || !m.speech) m.radio={};
+    if(!m.master || !m.speech) m.silenceRadio(sound::nowMs());
     if(!m.master || !m.music) m.title.fade=m.playlist.fade=0;
     const bool start=m.musicActive();
     lock.unlock();
