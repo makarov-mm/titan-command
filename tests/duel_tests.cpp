@@ -307,6 +307,12 @@ int main() {
         require(network_detail::readMap(code,2,arena,compact) &&
                 network_detail::mapCode(arena,compact)==code,"stable LAN map ID");
     }
+    const auto probe=parse({L"game",L"--smoke-migration",L"0"});
+    require(probe.duelProbe==0 && probe.migrationProbe && probe.windowed && probe.smoke &&
+            probe.match.players==3,"migration probe launch");
+    invalid({L"game",L"--smoke-duel",L"65536"});
+    invalid({L"game",L"--smoke-duel",L"0",L"--smoke-coop",L"0"});
+    invalid({L"game",L"--smoke-coop",L"1",L"--host",L"4040"});
     invalid({L"game",L"--host",L"0"});
     invalid({L"game",L"--host",L"70000"});
     invalid({L"game",L"--host",L"1",L"--demo"});

@@ -7,7 +7,7 @@
 
 namespace tc {
 // A multi-process presentation check. It uses only an ephemeral loopback
-// listener, the real Win32 message loop and the current renderer.
+// listener, the native event loop and the current renderer.
 struct DuelProbe {
     using Clock=std::chrono::steady_clock;
     Clock::time_point deadline{};
@@ -107,7 +107,11 @@ struct DuelProbe {
         gpuLog("DUEL GUEST PASS");
         return false;
     }
+#ifdef _WIN32
     bool frame(HWND window,Client& c) {
+#else
+    bool frame(NSWindow* window,Client& c) {
+#endif
         if(Clock::now()>deadline) throw std::runtime_error("Duel probe timed out");
         if(migration) return migrationFrame(c);
         if(choosing) {
@@ -153,16 +157,27 @@ struct DuelProbe {
                 throw std::runtime_error("Probe factory could not be placed");
         }
         if(guest && tick>=55 && minimizedAt<0) {
+#ifdef _WIN32
             // Use the iconic state on a hidden window. Never activate it or show
             // a taskbar button on the desktop running the test.
             SetWindowLongPtrW(window,GWL_STYLE,GetWindowLongPtrW(window,GWL_STYLE)|WS_MINIMIZE);
             if(!IsIconic(window)) throw std::runtime_error("Window did not enter iconic state");
+#else
+            // Exercise the hidden-window path without animating into the Dock.
+            [window orderOut:nil];
+            if(window.visible) throw std::runtime_error("Window did not hide");
+#endif
             minimizedAt=tick;
             gpuLog(std::format("DUEL MINIMIZED {}",tick));
         }
         if(guest && !restored && minimizedAt>=0 && tick-minimizedAt>=90) {
+#ifdef _WIN32
             SetWindowLongPtrW(window,GWL_STYLE,GetWindowLongPtrW(window,GWL_STYLE)&~LONG_PTR(WS_MINIMIZE));
             if(IsIconic(window)) throw std::runtime_error("Cannot restore hidden window");
+#else
+            [window orderBack:nil];
+            if(!window.visible) throw std::runtime_error("Cannot restore hidden window");
+#endif
             restored=true;
             gpuLog(std::format("DUEL RESTORED {}",tick));
         }

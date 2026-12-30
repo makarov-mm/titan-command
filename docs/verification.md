@@ -192,6 +192,18 @@ These short runs check startup and rendering. They do not measure performance ov
 
 ## macOS hardware checks
 
+### Faction arsenals, map editor and protocol 15
+
+The Apple M5 Release build passed **81/81 tests** on macOS 27.2.1 with Metal API validation enabled. The 39 CPU suites cover the current simulation, faction equipment, editor, saves, replay, network protocol and catalog. The graphical configuration adds 26 shared captures, 11 Mac graphics checks and five [multi-process checks](../tests/mac_process.py).
+
+All five process checks passed on one Mac using loopback. In the eight-client and four-client rooms, the remaining peers accepted orders after losing the host and agreed on the scripted result at tick 302. The duel checked pause ownership, chat and reconnection. In cooperative play a Metal host and an OpenGL guest used discovery and recovered from a forced connection break. The guest continued simulating with its window hidden for 90 ticks. In a separate three-client game both survivors confirmed the new host. Physical LAN and mixed Windows/macOS play remain unverified.
+
+Only the simulated startup failure triggered automatic OpenGL fallback. The Pier 07 raster comparison at 960 × 540 and tick 120 averaged 0.00634 per RGB channel on a 0–255 scale. The extracted, locally signed app passed signature verification and window resizing on both renderers. Tests loaded all 14 map templates, music, radio and effects directly from its resources.
+
+The Russian field editor was captured at 960 × 540 on Archipelago with eight seats. The camera hint fits its background. Metal raster and OpenGL differed by 0.0071 per RGB channel on average on a 0–255 scale.
+
+### Earlier graphics and timing checks
+
 A native Release build on Apple M5 passed **25/25 CPU suites** and **28/28 graphics checks** with Metal API validation enabled. The tests include all 17 Windows capture scenarios, Metal RT off, Balanced and Full, OpenGL 4.1, resizing and simulated Metal startup failure. At 960 × 540 on Pier 07, tick 120, Metal raster and OpenGL differed by 0.0062 per RGB channel on average on a 0–255 scale.
 
 For timing, each run used `--metal --rt on --windowed --benchmark 600` with 4× MSAA and validation disabled. The table uses Metal presentation timestamps after warm-up. All three runs recorded 594 intervals each with none over 20 ms.

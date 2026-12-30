@@ -431,7 +431,11 @@ brew install cmake ninja glslang spirv-cross
 
 `./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 36 checks covering Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 25 capture scenarios as Windows and a pixel comparison of the two raster backends. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The build uses a local ad hoc signature and has no Apple notarization.
+
+Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 42 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 26 capture scenarios as Windows and a pixel comparison of the two raster backends. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+
+On Mac, **Command+S** saves in the map editor, **Command+Z** undoes and **Shift+Command+Z** redoes. **Command+Left/Right** changes map pages. In battle, use **Command+0–9** to store groups and **Command+A** to select the army. Command also works in place of Ctrl for mouse orders. The Ctrl shortcuts remain available.
 
 Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to send function keys.
 

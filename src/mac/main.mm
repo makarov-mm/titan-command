@@ -7,6 +7,7 @@
 #include "launch.hpp"
 #include "graphics.hpp"
 #include "pointer.hpp"
+#include "duel_probe.hpp"
 
 @interface TitanWindow : NSWindow
 @end
@@ -69,6 +70,19 @@ constexpr int gameKey(unsigned code) {
         default:return 0;
     }
 }
+
+// Only translate shortcuts that have a matching Ctrl action in this panel.
+constexpr int commandKey(Panel panel,int key,bool shift) {
+    if(panel==Panel::Editor) {
+        if(key=='Z') return shift?'Y':'Z';
+        if(key=='S' || key=='Y') return key;
+    }
+    if(panel==Panel::Maps && (key==VK_LEFT || key==VK_RIGHT)) return key;
+    if(panel==Panel::None && (key=='A' || (key>='0' && key<='9'))) return key;
+    return 0;
+}
+static_assert(commandKey(Panel::Editor,'Z',true)=='Y' && commandKey(Panel::Editor,'S',false)=='S' &&
+              commandKey(Panel::None,'S',false)==0 && commandKey(Panel::Maps,VK_LEFT,false)==VK_LEFT);
 
 // The held table is indexed by translated virtual keys, including punctuation.
 constexpr std::size_t keyCount=256;
@@ -231,7 +245,9 @@ struct Window {
             if(flags&NSEventModifierFlagCommand) {
                 if(key=='Q' || key=='W') c.quit=true;
                 else if(key=='M') [win miniaturize:nil];
-                else return false;
+                else if(const int shortcut=commandKey(c.panel,key,shift)) {
+                    if(!event.isARepeat && !c.chatting) c.key(shortcut,true,shift);
+                } else return false;
                 return true;
             }
             if(mapped && (!event.isARepeat || key==VK_BACK)) c.key(key,ctrl,shift);
@@ -267,7 +283,7 @@ struct Window {
             if(button<0 || button>2) return false;
             if(press) {
                 buttons|=1u<<button;
-                c.press(int(button),shift,ctrl);
+                c.press(int(button),shift,ctrl || (flags&NSEventModifierFlagCommand));
             } else if(buttons&(1u<<button)) {
                 buttons&=~(1u<<button);
                 c.release(int(button),shift);
@@ -284,7 +300,8 @@ struct Window {
             else c.pointer(pos);
         }
         auto flags=NSEvent.modifierFlags;
-        if((c.panel!=Panel::None && !c.inField()) || c.chatting || (flags&NSEventModifierFlagControl)) return;
+        if((c.panel!=Panel::None && !c.inField()) || c.chatting ||
+           (flags&(NSEventModifierFlagControl|NSEventModifierFlagCommand))) return;
         auto move=edgeScroll(c);
         const bool right=held['D'] || held[VK_RIGHT],left=held['A'] || held[VK_LEFT];
         const bool down=held['S'] || held[VK_DOWN],up=held['W'] || held[VK_UP];
@@ -300,8 +317,13 @@ void run(const Options& opts,const fs::path& root) {
     std::unique_ptr<Window> window;
     if(opts.capture.empty()) window=std::make_unique<Window>(opts);
     auto view=window?window->win.contentView:nil;
-    Renderer renderer((__bridge void*)view,root,c.hud.makeAtlas(),opts.graphics);
-    prepareGame(c,renderer,opts,root);
+    // Signed Finder builds store data in Contents/Resources. Command-line
+    // builds and F12 still use the executable directory as their anchor.
+    const auto resources=root.parent_path()/"Resources";
+    const auto data=root.filename()=="MacOS" && root.parent_path().filename()=="Contents" &&
+                    fs::is_directory(resources/"shaders")?resources:root;
+    Renderer renderer((__bridge void*)view,data,c.hud.makeAtlas(),opts.graphics);
+    prepareGame(c,renderer,opts,data);
     if(!window) return;
     auto win=window->win;
     // A background drawable has no presentation timestamp. Keep the
@@ -315,6 +337,9 @@ void run(const Options& opts,const fs::path& root) {
         window->resize(c);
         window->focus(c);
     }
+    const bool probing=opts.duelProbe>=0;
+    DuelProbe probe;
+    if(probing) probe.begin(c,opts.duelProbe,opts.coopProbe,opts.migrationProbe);
     auto prev=Clock::now(),benchStart=prev;
     auto lastFrame=prev;
     std::vector<double> timings;
@@ -322,7 +347,7 @@ void run(const Options& opts,const fs::path& root) {
     int frames=0;
     ScreenshotCapture screenshots;
     id<NSObject> duelActivity=nil;
-    while(!c.quit && (win.visible || win.miniaturized || NSApp.hidden)) @autoreleasepool {
+    while(!c.quit) @autoreleasepool {
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
             if(!window->handle(event,c)) {
@@ -331,8 +356,10 @@ void run(const Options& opts,const fs::path& root) {
             }
         }
         [NSApp updateWindows];
-        if(c.quit || (!win.visible && !win.miniaturized && !NSApp.hidden)) break;
-        const bool hidden=win.miniaturized || NSApp.hidden;
+        if(c.quit) break;
+        if(probing && probe.frame(win,c)) break;
+        const bool hidden=win.miniaturized || NSApp.hidden || (probing && probe.minimizedAt>=0 && !probe.restored);
+        if(!win.visible && !hidden) break;
         if(duelActivity && (!hidden || !c.networked)) {
             [NSProcessInfo.processInfo endActivity:duelActivity];
             duelActivity=nil;
@@ -370,12 +397,15 @@ void run(const Options& opts,const fs::path& root) {
             if(c.panel==Panel::None && c.tool==RepairTool) [repairCursor() set];
             else [(c.panel==Panel::None && (c.targeting || c.harvesting || c.bunkering)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
         }
-        auto result=screenshots.draw(c,renderer,root);
+        const char* file=probing?probe.capture(c):nullptr;
+        auto result=file?renderer.draw(c.frame,fs::current_path()/file):screenshots.draw(c,renderer,root);
+        if(file && result!=DrawResult::Presented)
+            throw std::runtime_error("Cannot capture connection panel");
         if(result==DrawResult::Skipped) {
             if(opts.smoke) throw std::runtime_error("Cannot acquire drawable");
             continue;
         }
-        if(opts.smoke) {
+        if(opts.smoke && !probing) {
             if(++frames==5) benchStart=lastFrame=Clock::now();
             if(opts.benchmark && frames>5) {
                 auto end=Clock::now();
@@ -398,7 +428,8 @@ void run(const Options& opts,const fs::path& root) {
     }
     if(c.networked && c.duel->ready) c.duel->leave();
     if(duelActivity) [NSProcessInfo.processInfo endActivity:duelActivity];
-    if(opts.smoke && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
+    if(probing && !hasFrame()) throw std::runtime_error("No frame was presented");
+    if(opts.smoke && !probing && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
 }
 }
 

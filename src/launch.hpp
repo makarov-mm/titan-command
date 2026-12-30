@@ -138,8 +138,8 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             if(value.size()!=1 || value[0]<L'1' || value[0]>L'3') throw std::runtime_error("Expected mission 1 to 3.");
             options.mission=int(value[0]-L'0');
         }
-#ifdef _WIN32
         else if(arg==L"--smoke-duel" || arg==L"--smoke-coop" || arg==L"--smoke-migration") {
+            if(options.duelProbe>=0) throw std::runtime_error("Choose one network probe.");
             options.coopProbe=arg==L"--smoke-coop";
             options.migrationProbe=arg==L"--smoke-migration";
             const auto digits=next();
@@ -147,7 +147,6 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
                std::stoi(digits)>65535) throw std::runtime_error("Expected a loopback probe port.");
             options.duelProbe=std::stoi(digits);
         }
-#endif
         else if(arg==L"--host" || arg==L"--join") {
             if(options.port) throw std::runtime_error("Choose one network mode.");
             if(arg==L"--join") {

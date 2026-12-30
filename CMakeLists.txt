@@ -39,6 +39,7 @@ add_library(desktop STATIC src/hud.cpp src/portraits.cpp src/client.cpp src/inte
     src/outpost.cpp src/audio.cpp src/effects.cpp src/weather_fx.cpp src/profile.cpp src/models.cpp src/i18n.cpp)
 target_sources(desktop PRIVATE src/transport.cpp src/lan.cpp src/lobby.cpp src/net_orders.cpp src/duel.cpp src/migration.cpp src/seat_view.cpp src/archive.cpp src/sound_files.cpp src/front.cpp src/editor.cpp src/depot.cpp src/exhibition.cpp src/radio.cpp)
 foreach(track engine tracks hydraulics)
+    list(APPEND track_assets assets/${track}.pcm)
     configure_file(assets/${track}.pcm "${BIN}/assets/${track}.pcm" COPYONLY)
 endforeach()
 file(GLOB map_assets CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" assets/maps/*.tcmap)
@@ -65,6 +66,19 @@ else()
         "-framework OpenGL" "-framework CoreText" "-framework CoreGraphics" "-framework AudioToolbox")
     add_executable(TitanCommand src/mac/main.mm)
     add_dependencies(TitanCommand shaders)
+    # Package only this build's resource list, even after an incremental update.
+    set(app_files ${track_assets} ${map_assets} ${sound_assets})
+    foreach(shader IN LISTS metal_sources)
+        file(RELATIVE_PATH path "${BIN}" "${shader}")
+        list(APPEND app_files "${path}")
+    endforeach()
+    add_custom_target(mac_app
+        COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/package-macos.sh"
+            "$<TARGET_FILE:TitanCommand>" "${PROJECT_VERSION}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/titan.ico" ${app_files}
+        DEPENDS TitanCommand
+        BYPRODUCTS "${CMAKE_BINARY_DIR}/TitanCommand-macOS.zip"
+        COMMENT "Packaging Titan Command.app"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" VERBATIM)
 endif()
 target_link_libraries(TitanCommand PRIVATE desktop)
 set_target_properties(TitanCommand PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN}/$<0:>")
@@ -184,6 +198,20 @@ if(BUILD_TESTING)
         set_tests_properties(raster_parity PROPERTIES FIXTURES_REQUIRED raster_images)
         add_test(NAME opengl_lite COMMAND TitanCommand --opengl --lite --demo --arena polar --ticks 610
             --width 1281 --height 721 --capture "${CMAKE_BINARY_DIR}/opengl-lite.png")
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_executable(room_process tests/room_process.cpp)
+        target_link_libraries(room_process PRIVATE desktop)
+        foreach(mode IN ITEMS eight mixed duel coop migration)
+            if(mode STREQUAL "eight" OR mode STREQUAL "mixed")
+                set(probe_target room_process)
+            else()
+                set(probe_target TitanCommand)
+            endif()
+            add_test(NAME ${mode}_process COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_process.py"
+                "${mode}" "$<TARGET_FILE:${probe_target}>" "${CMAKE_BINARY_DIR}")
+            set_tests_properties(${mode}_process PROPERTIES TIMEOUT 165 RUN_SERIAL TRUE)
+        endforeach()
     elseif(TC_GPU_TESTS)
         add_test(NAME dx11_present COMMAND TitanCommand --dx11 --smoke 30 --demo)
         add_test(NAME lite_present COMMAND TitanCommand --dx11 --lite --smoke 24 --demo)

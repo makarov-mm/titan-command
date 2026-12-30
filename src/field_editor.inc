@@ -336,6 +336,7 @@ void Client::drawField() {
     button(fieldBack,t("Overview"));
     button(fieldSave,t(e.writable()?"Save changes":"Save as new"),true);
     const auto tip=std::string(t("WASD to pan"))+"     Q / E     Tab";
-    hud.rect({16*s,16*s,320*s,36*s},chrome::panel);
-    hud.text(176*s,25*s,16*s,tip,chrome::hint,.5f);
+    const float tipWidth=std::max(320*s,hud.measure(16*s,tip)+32*s);
+    hud.rect({16*s,16*s,tipWidth,36*s},chrome::panel);
+    hud.text(16*s+tipWidth*.5f,25*s,16*s,tip,chrome::hint,.5f);
 }
