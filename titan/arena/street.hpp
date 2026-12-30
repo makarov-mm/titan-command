@@ -21,8 +21,9 @@ struct StreetProp {
 inline std::vector<StreetProp> streetPlan(Arena arena) {
     std::vector<StreetProp> result;
     const auto starts=deploymentSites(arena);
-    const auto wells=drillSites(arena);
-    const auto ores=mineralSites(arena);
+    // Keep breakable street object IDs and positions stable across objective edits.
+    const auto wells=drillClearings(arena);
+    const auto ores=mineralClearings(arena);
     const auto& lots=coverFor(arena);
     for(int lane=-2;lane<=2;++lane) for(int row=-3;row<3;++row) {
         const float axis=lane*200.f+13*int(arena);

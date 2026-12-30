@@ -608,6 +608,8 @@ public:
     float buildProgress(int team) const;
     bool lowPower(int team=0) const { return demand[team]>power[team]; }
     float defenseRange(Structure type,int team=0) const;
+    static constexpr float surveyBonus=46.f;
+    bool surveySupport(int team) const;
     float unitRange(const Unit& u) const;
     bool designated(int team,int target) const;
     int count(int team) const;

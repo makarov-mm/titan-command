@@ -126,6 +126,8 @@ The camera stays at one height. Its vertical span is 208 m at the focus plane, s
 
 Click or drag on the minimap to move the camera. Right-click a point there to send selected units. The five letters above the map jump to individual drills. The coastal drill is **E** on eastern shores and **A** on western shores. A Gunboat can cover its ring from offshore.
 
+On **Industrial Wasteland**, the southern force can approach drill A without crossing the canal. The northern force has a similar route to B. The three inland drills C, D and E have approaches of comparable length from the two coastal bases. In a default duel the northern rear ore field lines up with the refinery bay. Ore grades and field sizes are unchanged.
+
 Press **F5** to hide or restore the interface. Hiding it cancels pending placement, building tools and attack targeting. **M** mutes or restores game sound. In a crowded battle, command clicks, captures and match results take priority over weapon sounds.
 
 In a duel, both players start on the coast. In 2v2, each team has one coastal base and one inland base. In 4v4, each team has two of each. The southern and northern teams face each other across the central drills. Changing team letters keeps the same starting positions for each slot.
@@ -346,7 +348,7 @@ At 48 orders, Ctrl + left-click adds at most two more. If a card has three order
 |---|---|---:|---:|---:|---:|---:|---|
 | Rifleman | Barracks | 35 | 3 s | 410 | 10 m/s | 36 m | Deals 9 damage every 0.2 s (45 DPS). A low-cost drill guard. |
 | Rocketeer | Barracks | 60 | 4 s | 570 | 9 m/s | 58 m | Standard and Union. Fires a 108-damage rocket every 1.5 s (72 DPS). The only infantry unit that can shoot down aircraft. |
-| Grenadier | Barracks | 40 | 3 s | 420 | 10 m/s | 42 m | Caravan. Throws an arcing grenade every 2 s. The blast hits surface targets for up to 105 damage within 9 m. |
+| Grenadier | Barracks | 40 | 3 s | 450 | 10 m/s | 50 m | Caravan. Throws an arcing grenade every 2 s. The blast hits surface targets for up to 125 damage within 10 m. |
 | Engineer | Barracks | 60 | 5 s | 510 | 10 m/s | — | Repairs bots and vehicles at 35 HP/s. Restores a building in 3 s or captures it in 5 s. |
 | Medic | Barracks | 55 | 4 s | 470 | 10 m/s | — | Heals one other human soldier at 48 HP/s within 7.8 m. |
 | Gunner bot | Barracks | 85 | 6 s | 900 | 7 m/s | 55 m | Union. Sustained machine gun fire deals 22 damage every 0.25 s (88 DPS). Use its armor to screen other troops. |
@@ -370,8 +372,8 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
 | Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Standard tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |
 | Atlas launcher | Factory | 520 | 26 s | 3,300 | 10 m/s | 45–185 m | Union. Requires Radar and Technology center. Fires a vertical missile from deployed supports. |
-| Surveyor | Factory | 175 | 9 s | 1,050 | 17 m/s | — | Caravan. Requires Radar. Deploy for 265 m of shared vision. Unarmed. |
-| Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
+| Surveyor | Factory | 175 | 9 s | 1,050 | 17 m/s | — | Caravan. Requires Radar. Deploy for 265 m of shared vision and fire control for your Striders. Unarmed. |
+| Strider | Factory | 430 | 24 s | 3,100 | 7 m/s | 94 m | Heavy assault walker. Requires Radar and Technology center. A deployed Caravan Surveyor extends its owner’s Strider howitzers to 140 m with up to 324 damage every 4 s. Extra dishes do not stack. A howitzer covers the approach and two 69 m lasers each deal 38 damage every 25 ticks. Protect it from flanking attacks. |
 | Harvester | Factory | 180 | 9 s | 1,400 | 12 m/s | — | Unarmed mineral carrier. Escort it when the nearest field is across a firing lane. |
 | Repair truck | Factory | 150 | 8 s | 950 | 17 m/s | — | Wheeled mobile crane. Repairs one bot or vehicle at 110 HP/s. |
 | APC | Factory | 145 | 9 s | 1,650 | 17 m/s | — | Armored tracked infantry transport with 6 seats. |
@@ -386,7 +388,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Gunboat | Shipyard | 160 | 9 s | 1,100 | 17 m/s | 58 m | Water only. Its stabilized twin gun deals 83 damage every 0.75 s. Cover a landing or shell coastal structures. Cannot capture drills. |
 | Corvette | Shipyard | 300 | 16 s | 1,850 | 13 m/s | 78 m | Standard heavy deck with missiles. Requires Radar. Deals 178 damage every 1.5 s against ships, aircraft or shore targets. |
 | Gatling boat | Shipyard | 320 | 16 s | 1,850 | 13 m/s | 72 m | Union heavy deck. Requires Radar. Twin six-barrel guns use the Rotary battery's damage, accuracy and firing interval. |
-| Flak boat | Shipyard | 175 | 10 s | 1,100 | 17 m/s | 68 m | Caravan light deck. Uses the Flak battery's damage, accuracy and firing interval. |
+| Flak boat | Shipyard | 175 | 10 s | 1,100 | 17 m/s | 78 m | Caravan light deck. Fires once per second with 70% accuracy for 210 damage to aircraft or 175 to surface targets. |
 | Submarine | Shipyard | 285 | 16 s | 1,200 | 21 m/s | 72 m | Fires a missile for 176 damage every 1.5 s. Sonar reaches 120 m. |
 | Landing craft | Shipyard | 200 | 12 s | 1,950 | 16 m/s | — | Water-only infantry transport with 12 seats. |
 
@@ -589,15 +591,15 @@ Choose a deck and one of three modules for your faction. A cannon or jammer fits
 | Light | Cannon (Gunboat) | 160 | 9 s | 58 m | — |
 | Light | Missiles | 215 | 12 s | 78 m | Standard, Radar |
 | Light | Gatling guns | 235 | 12 s | 72 m | Union, Radar |
-| Light | Flak gun (Flak boat) | 175 | 10 s | 68 m | Caravan |
+| Light | Flak gun (Flak boat) | 175 | 10 s | 78 m | Caravan |
 | Light | Jammer | 260 | 12 s | — | Radar and Technology center |
 | Heavy | Cannon | 245 | 13 s | 58 m | Radar |
 | Heavy | Missiles (Corvette) | 300 | 16 s | 78 m | Standard, Radar |
 | Heavy | Gatling guns (Gatling boat) | 320 | 16 s | 72 m | Union, Radar |
-| Heavy | Flak gun | 260 | 14 s | 68 m | Caravan, Radar |
+| Heavy | Flak gun | 260 | 14 s | 78 m | Caravan, Radar |
 | Heavy | Jammer | 345 | 16 s | — | Radar and Technology center |
 
-The deck sets speed and endurance. A cannon delivers 83 damage every 0.75 s to surface targets. All three faction weapons also hit aircraft. Missiles deliver 178 damage every 1.5 s. Gatling guns fire every 0.1 s with 95% accuracy for 22 damage to aircraft or 13 to surface targets. Flak fires every 2 s with 70% accuracy for 210 or 130 damage respectively.
+The deck sets speed and endurance. A cannon delivers 83 damage every 0.75 s to surface targets. All three faction weapons also hit aircraft. Missiles deliver 178 damage every 1.5 s. Gatling guns fire every 0.1 s with 95% accuracy for 22 damage to aircraft or 13 to surface targets. Naval flak fires once per second with 70% accuracy for 210 or 175 damage respectively.
 
 A jammer ship is unarmed. Keep it behind a gun line and within 94 m of ships you want to screen. The **Naval** tab offers the Gunboat and your faction's escort without requiring a saved design.
 

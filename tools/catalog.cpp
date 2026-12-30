@@ -408,7 +408,7 @@ struct Manual {
               "Штатная корабельная пушка. Наносит 83 урона наземным и морским целям каждые 0,75 секунды."});
         part(Slot::Payload,{0,0,1,0,0,false,1},"Missiles",shipMissiles);
         part(Slot::Payload,{0,0,3,0,0,false,1},"Gatling guns",rotaryBattery,"Пулемёты Гатлинга");
-        part(Slot::Payload,{0,0,4,0,0,false,1},"Flak gun",flakBattery,"Зенитка");
+        part(Slot::Payload,{0,0,4,0,0,false,1},"Flak gun",navalFlak,"Зенитка");
         part(Slot::Payload,{0,0,2,0,0,false,1},"Jammer",
              {"An unarmed ship that interferes with enemy vision within 94 m. Keep escorts close.",
               "Подавляет обзор противника в радиусе 94 м. На корабле не остаётся оружия, ему нужно прикрытие."});

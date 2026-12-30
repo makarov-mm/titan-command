@@ -16,6 +16,9 @@ inline constexpr Notes rotaryBattery{
 inline constexpr Notes flakBattery{
     "Fires once every two seconds with about 70% accuracy. A shell deals 210 damage to aircraft or 130 to surface targets.",
     "Стреляет раз в две секунды с точностью около 70%. Снаряд наносит 210 урона авиации или 130 целям на суше и воде."};
+inline constexpr Notes navalFlak{
+    "Fires once per second with 70% accuracy at up to 78 m before the Radar bonus. A hit deals 210 damage to aircraft or 175 to surface targets.",
+    "Стреляет раз в секунду с точностью 70% на дальность до 78 м без бонуса радара. Попадание наносит 210 урона авиации или 175 целям на суше и воде."};
 inline constexpr Notes shipMissiles{
     "Fires a missile every 1.5 seconds for 178 damage against aircraft, ships and targets on shore.",
     "Раз в 1,5 секунды выпускает ракету с уроном 178. Поражает авиацию, корабли и цели на берегу."};
@@ -134,8 +137,8 @@ inline Notes notes(Role role) {
         return {"Fires a rocket for 108 damage every 1.5 seconds. Place a few behind the front line to cover it against aircraft.",
                 "Выпускает ракету с уроном 108 раз в 1,5 секунды. Несколько ракетчиков во второй линии прикроют войска от авиации."};
     case Role::Grenadier:
-        return {"Throws a grenade at a ground target every two seconds. The blast deals up to 105 damage in a 9 m radius.",
-                "Раз в две секунды бросает гранату по наземной цели. Взрыв наносит до 105 урона в радиусе 9 м."};
+        return {"Throws a grenade at a ground target every two seconds. The blast deals up to 125 damage in a 10 m radius.",
+                "Раз в две секунды бросает гранату по наземной цели. Взрыв наносит до 125 урона в радиусе 10 м."};
     case Role::Engineer:
         return {"Repairs machines at 35 HP/s and rebuilds bridges. A three-second building repair or five-second capture consumes the Engineer.",
                 "Чинит технику со скоростью 35 ОЗ/с и восстанавливает мосты. После ремонта здания за три секунды или захвата за пять инженер исчезает."};
@@ -162,13 +165,13 @@ inline Notes notes(Role role) {
     case Role::GatlingBoat:
         return rotaryBattery;
     case Role::FlakBoat:
-        return flakBattery;
+        return navalFlak;
     case Role::Bomber:
         return {"Drops three bombs for up to 245 damage each. Returns to a Helipad to rearm and resumes the attack if the target survives.",
                 "Сбрасывает три бомбы с уроном до 245 каждая. Возвращается на площадку за боезапасом и повторяет атаку, если цель уцелела."};
     case Role::Strider:
-        return {"Heavy walker with a howitzer and two 69 m lasers. Each laser deals 38 damage per hit to enemies closing on the gun.",
-                "Тяжёлый шагоход с гаубицей и двумя лазерами дальностью 69 м. Каждый лазер наносит 38 урона за попадание."};
+        return {"Heavy walker with a howitzer and two 69 m lasers. Each laser deals 38 damage per hit. A deployed Caravan Surveyor boosts its owner’s howitzers to 140 m, up to 324 damage every 4 s.",
+                "Тяжёлый шагоход с гаубицей и двумя лазерами дальностью 69 м. Каждый лазер наносит 38 урона за попадание. Развёрнутый «Дозор» Каравана усиливает гаубицы шагоходов владельца до 140 м и 324 урона раз в 4 с."};
     case Role::Carrier:
         return {"Automatically airlifts vehicles at 30% HP or less. Lost craft return at 30-second intervals up to one per Repair pad.",
                 "Эвакуирует машины с 30% прочности и ниже. Потери восполняются раз в 30 секунд до одного транспорта на ремонтную площадку."};
@@ -191,8 +194,8 @@ inline Notes notes(Role role) {
         return {"Press R to raise a missile in 2.5 seconds. Range is 45–185 m. The blast deals up to 800 damage within 22 m. Reload takes eight seconds.",
                 "Нажмите R, чтобы за 2,5 секунды поднять ракету. Дальность 45–185 м. Взрыв наносит до 800 урона в радиусе 22 м. Перезарядка длится восемь секунд."};
     case Role::Surveyor:
-        return {"Press R to deploy the antenna and reveal terrain within 265 m. Pack up before moving to the next position.",
-                "Нажмите R, чтобы развернуть антенну и открыть местность в радиусе 265 м. Для смены позиции сложите радар."};
+        return {"Press R to deploy the antenna and reveal terrain within 265 m. While deployed it improves your Strider howitzers. Multiple dishes do not stack.",
+                "Нажмите R, чтобы развернуть антенну и открыть местность в радиусе 265 м. Развёрнутый радар усиливает гаубицы ваших шагоходов. Бонусы нескольких радаров не суммируются."};
     case Role::Tank:
         return {"Tracked tank with a 100-damage cannon firing every 1.08 seconds. Union armor trades speed for HP and Caravan does the reverse.",
                 "Гусеничный танк наносит 100 урона каждые 1,08 секунды. У Союза усилена броня, а у Каравана выше скорость."};

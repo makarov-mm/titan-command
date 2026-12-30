@@ -211,7 +211,10 @@ void defenses(Arena arena) {
         const int radar=type==Structure::Missile?complete(b,Structure::Radar):-1;
         b.relays[1].owner=0;
         b.updateSight();
-        const auto origin=snapBuild(Structure::Turret,b.relays[1].pos+Vec3{18,0,0});
+        // The eastern flank of Industrial B is a cliff. Exercise the
+        // same build and firing distances on its open western flank.
+        const float side=arena==Arena::Industrial?-18.f:18.f;
+        const auto origin=snapBuild(Structure::Turret,b.relays[1].pos+Vec3{side,0,0});
         check(b.build(type,origin),"forward defense site");
         run(b,int(spec(type).buildTime));
         const int id=b.buildings.back().id;

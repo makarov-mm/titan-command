@@ -57,7 +57,7 @@ The legs provide the anchoring ability, including on a custom design with a diff
 
 The **Atlas launcher** needs Radar and a Technology center. Press **R** to lower its supports and raise the missile, or order an attack to deploy once in range. Allow 2.5 seconds to set up. The launcher fires every eight seconds at targets 45–185 m away. A direct hit deals up to 800 damage with a 22 m blast radius. Use a screen of Gunner bots to protect the blind zone and Rocketeers against aircraft.
 
-The **Rotary battery** and **Gatling boat** both need Radar. Their paired six-barrel guns fire ten times per second with a 95% hit chance. Put a steel-framed bunker near the battery so its garrison can keep firing during a power cut.
+The **Rotary battery** and **Gatling boat** both need Radar. Their paired six-barrel guns fire ten times per second with a 95% hit chance. Put a steel-framed bunker near the battery so its garrison can keep firing during a power cut. A Union computer commander using Rush sends the first ground raid on schedule and invests in a second Harvester and an early Shipyard where the coast allows it.
 
 A factory can keep the defenses running during a raid. Choose **Power** above the production tabs and click a completed Factory. Its press stops, the safety shutter closes, the rooftop flywheel turns and amber lights come on around the exhaust stacks. Repeat the order to resume manufacturing.
 
@@ -69,9 +69,11 @@ Union headquarters have paired chimneys and copper pipework. Iron ribs, flanged 
 
 Two **Wire walls** topped with braided barbed wire cost as much as one concrete Wall. A **Sandbag bunker** costs half the Standard price. Both have half the health of their Standard counterparts. Put **Grenadiers** behind cover to hit groups with arcing grenades. Pair them with Flame bots at narrow crossings.
 
-Caravan lacks Rocketeers. A **Flak battery** costs 145 credits and the **Flak boat** costs 175. Neither needs Radar. They fire every two seconds with a 70% hit chance, so cover a valuable target from more than one direction. Bring rocket vehicles along when advancing beyond those guns.
+Caravan lacks Rocketeers. A **Flak battery** costs 145 credits and the **Flak boat** costs 175. Neither needs Radar. Both have a 70% hit chance. The battery fires every two seconds. The boat fires once a second at up to 78 m before the Radar bonus. After Radar, a heavy deck costs 85 more credits and adds 750 HP for coastal fights. Bring rocket vehicles along when advancing beyond those guns.
 
 Build Radar to unlock the unarmed **Surveyor**. Park it behind the front and press **R** to unfold its dish. It shares a 265 m view with allies. Enemy jammers can mask distant contacts. Send a scout closer to reveal them or pack up and change position.
+
+A deployed Surveyor also supports every Strider you own. Their howitzers reach 140 m instead of 94 m and fire every 4 seconds for up to 324 damage. The usual powered Radar bonus adds 8 m. The two lasers keep their normal reach. Additional dishes provide redundancy. Allies share sight only. Destroy the last deployed Surveyor or force it to move to cut off the bonus. The boosted shot keeps its power in flight.
 
 Build a **Reclamation yard** for 320 credits and reserve 15 power. The [Wayfarer](../preview/Wayfarer.png) carries a **Recovery crane** on **Half-tracks**. Press **R** behind a column to extend its outriggers. The crane restores 36 HP every half second to the stationary allied vehicle with the lowest health percentage within 36 m. Press **R** or move to pack up.
 

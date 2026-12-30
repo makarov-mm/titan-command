@@ -2,6 +2,61 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Starting positions on macOS · protocol 17
+
+The previous Industrial Wasteland layout put drills A and D within 347 m and 460 m by land of the southern start. The corresponding northern routes were 709 m and 904 m. The [updated map](../assets/maps/industrial.tcmap) gives each bank one nearby drill. The three inland approach lengths now differ by at most 19 m. The [skirmish test](../tests/skirmish_tests.cpp) measures actual paths between the two starting tanks and a point 13 m from each mast, checks the rear ore hauls and exercises the previous coordinates as an authored map. Buildings, starting pads, unit rules and ore grades are unchanged.
+
+Each Industrial layout played the same 84 Hard AI duels, 42 with each assignment of player numbers to pads. The 24 mirrors use matching factions and tactics. The other 60 include all three faction matchups and exchange starts. The scores below count wins by physical start. Both sets finished within 45 minutes.
+
+| Industrial Wasteland | Previous south / north | Updated south / north |
+|---|---:|---:|
+| Mirror games | 21 / 3 | 10 / 14 |
+| Different factions | 52 / 8 | 34 / 26 |
+| All games | 73 / 11 | 44 / 40 |
+
+Moving the three drills alone produced 15 southern wins and 9 northern wins in the 24 mirrors. Moving the northern rear seam into line with the unloading bay gave the final 10 / 14 result. Across the 84 games, the southern income lead at four minutes fell from 1,629 to 689 credits on average. These deterministic samples still show an early economic advantage.
+
+### Default duel starts across all stock maps
+
+The comparison uses 54 games per map. The 24 mirrors cover all three factions and all four tactics with both assignments of player numbers. The 30 different-faction games use the usual player numbering, each faction pair with five tactic combinations and both assignments of the opposing forces. The Industrial row is a subset of the 84 games above. The other 11 full-size maps reuse the previous 30 different-faction results per map with unchanged rules. All mirrors and both compact schedules were run for this check. Cells show southern wins / northern wins / unfinished games after 45 minutes.
+
+| Map | Mirrors | Different factions | Total |
+|---|---:|---:|---:|
+| Pier 07 | 20 / 4 / 0 | 21 / 9 / 0 | 41 / 13 / 0 |
+| Red Canyon | 15 / 9 / 0 | 21 / 9 / 0 | 36 / 18 / 0 |
+| Polar Station | 15 / 9 / 0 | 15 / 15 / 0 | 30 / 24 / 0 |
+| Jungle Ruins | 12 / 12 / 0 | 16 / 14 / 0 | 28 / 26 / 0 |
+| Wind Cape | 12 / 12 / 0 | 15 / 14 / 1 | 27 / 26 / 1 |
+| Sahara | 10 / 14 / 0 | 12 / 18 / 0 | 22 / 32 / 0 |
+| Industrial Wasteland | 10 / 14 / 0 | 18 / 12 / 0 | 28 / 26 / 0 |
+| Autumn Frontier | 9 / 15 / 0 | 12 / 18 / 0 | 21 / 33 / 0 |
+| Flooded District | 15 / 9 / 0 | 18 / 12 / 0 | 33 / 21 / 0 |
+| Concrete Jungle | 12 / 12 / 0 | 9 / 21 / 0 | 21 / 33 / 0 |
+| Breadbasket | 18 / 6 / 0 | 17 / 13 / 0 | 35 / 19 / 0 |
+| Archipelago | 20 / 4 / 0 | 23 / 7 / 0 | 43 / 11 / 0 |
+| Knife Pass | 7 / 17 / 0 | 11 / 19 / 0 | 18 / 36 / 0 |
+| Fern Basin | 22 / 2 / 0 | 27 / 3 / 0 | 49 / 5 / 0 |
+
+Fern Basin needs separate attention. In all 24 mirrors the southern AI completed a shipyard and the northern AI never did. The two-minute mean income was 3,053 versus 1,575 credits. Only Industrial Wasteland was changed. This measures the default two starts, not arbitrary pad combinations, team play or human performance.
+
+The Release checks covered all 81 macOS suites including the rerun of battle after moving the test turret to the clear side of B. The packaged app presented the industrial map through Metal and OpenGL on Apple M5. Windows and physical LAN play were not tested.
+
+## Faction balance on macOS · protocol 16
+
+The macOS arm64 Release simulation played 360 Hard AI duels per ruleset, comparing `18024fe` with the updated [faction rules](factions.md). Both seats used autoplay, normal starting credits, daylight, dynamic weather and All Bases victory on full-size maps. Each matchup switched starts, keeping tactics with factions. The 288 same-tactic games covered all 12 maps, three faction pairs and four tactics. The other 72 games rotated the 12 ordered pairs of different tactics across the maps for each faction matchup.
+
+Each cell gives wins / losses / unfinished games and the win rate among decided games. Each faction played 240 games. At 60 simulation ticks per second the first cutoff was 90,000 ticks. Unfinished games were replayed up to 162,000 ticks, reusing identical scenarios with unchanged rules between builds. The extended columns replace earlier timeouts and do not add games.
+
+| Faction | Previous, 25 min | Updated, 25 min | Previous, 45 min | Updated, 45 min |
+|---|---:|---:|---:|---:|
+| Standard | 162 / 48 / 30 (77.1%) | 98 / 98 / 44 (50.0%) | 180 / 59 / 1 (75.3%) | 129 / 110 / 1 (54.0%) |
+| Union | 126 / 77 / 37 (62.1%) | 85 / 108 / 47 (44.0%) | 145 / 94 / 1 (60.7%) | 114 / 126 / 0 (47.5%) |
+| Caravan | 30 / 193 / 17 (13.5%) | 109 / 86 / 45 (55.9%) | 33 / 205 / 2 (13.9%) | 116 / 123 / 1 (48.5%) |
+
+Caravan tuning used 48 of its 240 matches. The Union Rush opening was also evaluated on its 60 matches. Across the updated 45-minute schedule, the first start won 208 games and the second won 151. The first start won 29 of 30 games on Industrial Wasteland and 11 of 12 additional mirror games with the same faction and tactic on both sides. Those extra games are excluded from the table. The protocol 17 section above revisits that result. Deterministic AI results do not establish parity for human players, team games, compact arenas or other difficulties.
+
+The macOS Release build passed all 81 checks including [strategy](../tests/strategy_tests.cpp), the [catalog](catalog.html), Metal, OpenGL and local multiplayer. The packaged app also presented frames through both renderers on Apple M5. This run did not cover Windows, Vulkan or a physical LAN.
+
 ## Faction arsenals and bilingual catalog
 
 The Windows x64 Release build passed all 39 CPU suites via `tests.bat` in 172.49 seconds. The final change to the deployed radar and missile labels only touched the HUD and translations. The automated coverage includes the following scenarios.

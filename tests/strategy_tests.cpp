@@ -161,6 +161,33 @@ void factionField() {
            b.passable(p+Vec3{15,0,0}) && b.passable(p+Vec3{0,0,26})) {open=true;break;}
     }
     check(open,"clear ground for field tests");
+    {
+        auto game=b;
+        game.settings.doctrine[0]=Doctrine::Caravan;
+        const auto& flak=spec(Role::FlakBoat);
+        const auto heavy=spec(Design{1,0,4,0,0,false,1});
+        check(flak.range==78 && spec(flak.design).range==flak.range && heavy.range==flak.range &&
+              heavy.hp>flak.hp && heavy.cost>flak.cost,"naval flak range and hull tradeoff");
+        Unit boat,victim;
+        boat.id=710;boat.role=Role::Gunboat;boat.design=flak.design;boat.pos={0,0,0};
+        victim.id=711;victim.team=1;victim.role=Role::Tank;victim.pos={0,0,-50};
+        boat.hp=victim.hp=1000;
+        game.units={boat,victim};
+        // Fire over open water. The hit roll is deterministic and can miss.
+        for(auto& u:game.units) u.pos.x=550*titan::coasts[int(game.arena)].side;
+        for(int i=0;i<20 && !game.units[1].incoming;++i) {
+            BattleFixture::blockedShot(game);
+            check(game.units[0].ready[0]==game.ticks+tickRate,"naval flak reload");
+            game.ticks+=tickRate;
+        }
+        check(game.units[1].incoming==175,"flak against surface targets");
+        const auto& grenadier=spec(Role::Grenadier);
+        check(grenadier.hp==450 && grenadier.range==50,"grenadier stats");
+        game.units[1].pos=onGround(game.arena,p);
+        game.units[1].incoming=0;
+        BattleFixture::impact(game,game.units[1].pos+Vec3{0,.4f,0},Role::Grenadier);
+        check(std::abs(game.units[1].incoming-120.f)<.01f,"grenade falloff at ground impact");
+    }
     auto rig=[&](Doctrine side,Vec3 at,int owner=0) {
         Unit u;
         u.team=owner;u.role=Role::Custom;
@@ -180,11 +207,43 @@ void factionField() {
         game.units.push_back(truck);
         game.updateSight();
         const auto far=p+Vec3{0,0,215};
+        Unit walker;
+        walker.role=Role::Strider;
+        const auto& bp=spec(walker.role);
+        walker.id=721;walker.pos=truck.pos;walker.hp=walker.maxHp=bp.hp;
+        walker.design=bp.design;walker.kit=bp.kit;walker.range=bp.range;
+        check(game.unitRange(walker)==94,"packed Surveyor leaves the howitzer at normal range");
         check(!game.canSee(0,far) && game.toggleSiege({720}),"mobile radar packs its dish");
         run(game,siegeTicks+15);
+        check(game.unitRange(walker)==140,"deployed Surveyor extends its own Striders");
+        {
+            auto shot=game;
+            auto dish=game.units.front();
+            auto second=dish;second.id=723;
+            Unit target;
+            target.team=1;target.id=722;target.role=Role::Tank;
+            target.hp=target.maxHp=4000;
+            target.pos=onGround(shot.arena,p+Vec3{0,0,50});
+            shot.units={walker,target,dish,second};
+            shot.radar[0]=true;
+            check(shot.unitRange(walker)==148,"one dish bonus plus powered Radar");
+            auto ally=walker;
+            ally.team=1;
+            shot.settings.doctrine[1]=Doctrine::Caravan;
+            shot.settings.alliance[1]=0;
+            check(shot.unitRange(ally)==94,"an ally shares vision only");
+            shot.settings.alliance[1]=1;
+            shot.effects.clear();
+            BattleFixture::blockedShot(shot);
+            check(shot.units[0].ready[2]==shot.ticks+4*tickRate,"guided howitzer reload");
+            shot.units[2].hp=shot.units[3].hp=0;
+            check(shot.unitRange(walker)==102 && std::any_of(shot.effects.begin(),shot.effects.end(),
+                [](const Effect& e){return e.kind==Fx::Shell && e.shotPower==1.8f;}),
+                "destroyed dishes leave launched shots intact");
+        }
         check(game.canSee(0,far) && game.toggleSiege({720}),"deployed radar reveals distant terrain");
         run(game,siegeTicks+15);
-        check(game.units.front().deployment==0,"radar can travel again");
+        check(game.units.front().deployment==0 && game.unitRange(walker)==94,"packing the radar ends support");
     }
     {
         auto game=b;
@@ -401,10 +460,11 @@ void depots() {
         check(count==2,"two forward repair posts per sector");
     }
 }
-Battle automated(Tactic tactic,Difficulty difficulty,int seconds) {
+Battle automated(Tactic tactic,Difficulty difficulty,int seconds,Doctrine faction=Doctrine::Standard) {
     Battle b;
     auto s=preset(2);
     s.tactic[1]=tactic;
+    s.doctrine[1]=faction;
     s.difficulty[1]=difficulty;
     b.reset(Arena::Pier,s);
     check(b.credits[0]==b.credits[1] && b.count(0)==b.count(1),"fair start");
@@ -446,6 +506,13 @@ void commanders() {
         run(b,tickRate);
         check(assault(b)>=5,"rush timing depends on difficulty");
     }
+    auto coastal=automated(Tactic::Rush,Difficulty::Hard,18,Doctrine::Union);
+    check(assault(coastal)>=5,"Union keeps the first ground raid");
+    run(coastal,36*tickRate);
+    check(built(coastal,Structure::Shipyard) &&
+          std::count_if(coastal.units.begin(),coastal.units.end(),[](const Unit& u){
+              return u.team==1 && u.role==Role::Harvester;
+          })==2,"Union rush funds a second harvester and a coastal escort");
     auto easy=automated(Tactic::Rush,Difficulty::Easy,239);
     check(built(easy,Structure::Barracks) && easy.count(1)==7 && easy.queue[1].empty(),
           "easy guard holds at six plus one harvester");

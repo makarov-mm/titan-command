@@ -49,7 +49,9 @@ inline std::array<Vec3,8> deploymentSites(Arena arena) {
     return sites;
 }
 
-inline std::array<Vec3,5> drillSites(Arena arena) {
+// Keep the original clearings as inputs to the seeded district layout.
+// Moving an objective must not reshuffle lots referenced by saved maps.
+inline std::array<Vec3,5> drillClearings(Arena arena) {
     const auto side=coasts[std::size_t(arena)].side;
     // The inland objective and the two intermediate oilfields reward a
     // flanking march. The coastal well is in reach of naval guns, and inland
@@ -69,7 +71,18 @@ inline std::array<Vec3,5> drillSites(Arena arena) {
     return sites;
 }
 
-inline std::array<Vec3,24> mineralSites(Arena arena) {
+inline std::array<Vec3,5> drillSites(Arena arena) {
+    auto sites=drillClearings(arena);
+    if(arena==Arena::Industrial) {
+        // A and B guard opposite banks. C, D and E are contested by land.
+        sites[1]={-270,0,-120};
+        sites[3]={255,0,-40};
+        sites[4]={450,0,-50};
+    }
+    return sites;
+}
+
+inline std::array<Vec3,24> mineralClearings(Arena arena) {
     const auto side=coasts[std::size_t(arena)].side;
     const auto bases=foundrySites(arena);
     std::array<Vec3,24> sites{};
@@ -106,6 +119,14 @@ inline std::array<Vec3,24> mineralSites(Arena arena) {
     return sites;
 }
 
+inline std::array<Vec3,24> mineralSites(Arena arena) {
+    auto sites=mineralClearings(arena);
+    // Both refineries unload to the south. Line the northern rear seam
+    // up with its bay so loaded trucks need not detour around the plant.
+    if(arena==Arena::Industrial) sites[5]={-230,0,-530};
+    return sites;
+}
+
 // Asphalt extends 9 m from its axis. Keep the aggregate, curb and shoulder
 // free as well, including the rail heads beside the central freight route.
 inline bool touchesRoad(Arena arena,Vec3 center,Vec3 half={}) {
@@ -126,8 +147,8 @@ inline Layout makeLayout(Arena arena) {
     const float s=coast.side;
     const auto homes=foundrySites(arena);
     const auto yards=deploymentSites(arena);
-    const auto rigs=drillSites(arena);
-    const auto fields=mineralSites(arena);
+    const auto rigs=drillClearings(arena);
+    const auto fields=mineralClearings(arena);
     Layout out{};
     std::size_t n=0;
     unsigned seed=73u+unsigned(arena)*7417u;

@@ -9,16 +9,16 @@ start 430 -460
 start -330 -170
 start 430 -170
 drill -276 74
-drill -62 -246
+drill -270 -120
 drill 72 -12
-drill 205 258
-drill 444 20
+drill 255 -40
+drill 450 -50
 duel -140 470 0
 duel -180 -450 0
 duel -110 550 0
 duel -150 -540 0
 duel -250 560 0
-duel -290 -560 0
+duel -230 -530 0
 duel -170 320 1
 duel -210 -320 1
 duel 110 410 0

@@ -1393,7 +1393,10 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 const int power=unit?0:spec(type).power;
                 std::string more=unit?std::string(c.t(spec(producer(role)).name)):
                     sizeLabel(type)+"     "+std::string(c.t("Power"))+"  "+(power>0?"+":"")+std::to_string(power);
-                if(unit && bp.range>0) more+="     "+std::string(c.t("Range"))+" "+meters(bp.range+b.sensorBonus(0));
+                if(unit && bp.range>0) {
+                    const auto bonus=role==Role::Strider && b.surveySupport(0)?Battle::surveyBonus:0.f;
+                    more+="     "+std::string(c.t("Range"))+" "+meters(bp.range+b.sensorBonus(0)+bonus);
+                }
                 if(!unit && factionSite(type)) more+="     /     "+std::string(c.t(spec(signature(doctrine)).name));
                 if(unit && transportCapacity(role)) more+="     "+std::string(c.t("Seats"))+" "+std::to_string(transportCapacity(role));
                 if(unit && role==Role::Carrier) more+="     "+std::string(c.t("Ready"))+" "+
@@ -1402,10 +1405,12 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 if(!unit && spec(type).range>0) more+="     "+std::string(c.t("Range"))+" "+meters(b.defenseRange(type));
                 const char* note=unit && role==Role::Custom?factionHints[int(doctrine)]:
                     unit && role==Role::Grenadier?"Throws grenades at surface targets":
-                    unit && role==Role::Surveyor?"R  /  Deploy radar":
+                    unit && role==Role::Surveyor?"R  /  Deploy for sight and Strider support":
+                    unit && role==Role::Strider && doctrine==Doctrine::Caravan?"Deploy a Surveyor to boost the howitzer":
                     unit && role==Role::AtlasLauncher?"R  /  Deploy launcher":
                     (unit?role==Role::GatlingBoat:type==Structure::RotaryBattery)?"Rapid fire against air and surface targets":
-                    (unit?role==Role::FlakBoat:type==Structure::Flak)?"Slow fire with a chance to miss":
+                    unit && role==Role::FlakBoat?"Naval flak: 1 shot/s, 70% accuracy":
+                    !unit && type==Structure::Flak?"Slow fire with a chance to miss":
                     !unit && type==Structure::Missile?"Guided missiles":
                     !unit && type==Structure::LaserTower?"Laser against air and surface targets":
                     unit && (role==Role::Gunboat || role==Role::Corvette)?"Water route only":

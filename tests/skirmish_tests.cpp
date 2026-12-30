@@ -54,6 +54,45 @@ void rules() {
     for(int p=0;p<8;++p)check(b.count(p)==8 && b.queue[p].empty(),"eight factories");
 }
 
+void industrialApproaches() {
+    constexpr auto arena=Arena::Industrial;
+    auto map=stockMap(arena);
+    Battle b;
+    b.reset(arena,preset(2));
+    float distances[2][drillCount]{};
+    for(int pad=0;pad<2;++pad) {
+        // Start between the two tanks. Approach the capture ring, not
+        // the solid mast. The canal makes straight-line distances misleading.
+        const float dz=pad?-1.f:1.f;
+        const auto start=b.bases[pad]-Vec3{0,0,37*dz};
+        for(int i=0;i<drillCount;++i) {
+            const auto target=b.relays[i].pos+Vec3{0,0,13*dz};
+            distances[pad][i]=BattleFixture::routeLength(b,start,target);
+            check(distances[pad][i]>0,"reachable Industrial capture ring");
+        }
+        check(distances[pad][pad]<360 && distances[pad][1-pad]>600,
+              "each bank has its own nearby drill");
+    }
+    for(int i=2;i<drillCount;++i)
+        check(std::abs(distances[0][i]-distances[1][i])<35,"comparable inland approaches");
+    // A receiving bay always faces +Z, even on the northern bank.
+    auto haul=[&](int pad) {
+        const auto bay=b.bases[pad]+Vec3{40,0,13};
+        return length(map.ore[0][4+pad]-bay);
+    };
+    check(std::abs(haul(0)-haul(1))<25 && map.ore[0][5].x==b.bases[1].x+40,
+          "comparable rear hauls and northern seam aligned with the bay");
+
+    // A local map based on the previous stock layer must remain loadable.
+    map.drills[1]={-62,0,-246};
+    map.drills[3]={205,0,258};
+    map.drills[4]={444,0,20};
+    map.ore[0][5]={-290,0,-560};
+    check(map.valid(),"legacy Industrial coordinates");
+    b.reset(arena,preset(2),&map);
+    check(b.relays[1].pos.x==-62 && b.relays[3].pos.z==258,"retain authored drill positions");
+}
+
 void startingPositions() {
     auto options=preset(4,2);
     options.positions[0]=1;
@@ -566,6 +605,7 @@ void tools() {
 int main() {
     rules();
     startingPositions();
+    industrialApproaches();
     automaticDeployment();
     alliances();
     allBases();

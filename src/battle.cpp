@@ -207,11 +207,11 @@ const Blueprint& spec(Role role) {
         {"Flame bot",  90,  6,  9.f,   810, 24, {}},
         {"Laser bot", 110,  7,  8.f,   880, 62, {}},
         {"Bunker truck",230,12,10.f,  1750,  0, {2,0,0,0}},
-        {"Grenadier",   40,  3, 10.f,   420, 42, {}},
+        {"Grenadier",   40,  3, 10.f,   450, 50, {}},
         {"Atlas launcher",520,26,10.f, 3300,atlasRange,{2,0,0,1},{1,1,0,0,1}},
         {"Surveyor",   175,  9, 17.f,  1050,  0, {2,0,0,0}},
         {"Gatling boat",320,16,13.f,  1850, 72, {2,0,0,0}, {1,0,3,0,0,false,1}},
-        {"Flak boat",  175, 10, 17.f,  1100, 68, {2,0,0,0}, {0,0,4,0,0,false,1}},
+        {"Flak boat",  175, 10, 17.f,  1100, 78, {2,0,0,0}, {0,0,4,0,0,false,1}},
         {"Rotorcraft", 310,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
         {"Custom",     80,  6, 19.f,   820, 40, {2,0,0,0}}
     };
@@ -242,7 +242,7 @@ Blueprint spec(Design d) {
         }
         else if(ship && d.left>=3) {
             const bool rotary=d.left==3;
-            bp.range=rotary?72.f:68.f;
+            bp.range=spec(rotary?Role::GatlingBoat:Role::FlakBoat).range;
             bp.cost+=rotary?75:15;
             bp.buildTime+=rotary?3:1;
             if(d.drive==int(rotary)) bp.name=spec(rotary?Role::GatlingBoat:Role::FlakBoat).name;
@@ -1162,7 +1162,10 @@ void Battle::think(int team) {
     }
     // Prioritize restarting extraction before spending the last credits
     // on reinforcements. A queued or included truck already counts above.
-    const int targetTrucks=economyFirst ? 3 : buildup>=(rush?48:turtle?32:12) ? 2 : 1;
+    // A Union rush keeps the first ground raid but funds the heavy escort
+    // on the regular schedule. Other rushes defer extraction and shipbuilding.
+    const bool landRush=rush && settings.doctrine[team]!=Doctrine::Union;
+    const int targetTrucks=economyFirst ? 3 : buildup>=(landRush?48:turtle?32:12) ? 2 : 1;
     const bool rebuild=!has(Structure::Refinery) || !has(Structure::Factory);
     if(!rebuild && (!savingForHQ || !trucks) && trucks<targetTrucks && produce(Role::Harvester,team)) ++trucks;
     bool saving=savingForHQ || (!rebuild && trucks<targetTrucks && online(*this,team,Structure::Factory));
@@ -1210,7 +1213,7 @@ void Battle::think(int team) {
                waterDepth(arena,site.pos)>=-buildRadius-6.f;
     });
     if(!saving && !rebuild && trucks && waterfront && !has(Structure::Shipyard) &&
-       buildup>=(rush?55:turtle?42:economyFirst?46:12)) {
+       buildup>=(landRush?55:turtle?42:economyFirst?46:12)) {
         if(credits[team]<spec(Structure::Shipyard).cost) saving=true;
         else {
             const auto sites=berths(team);
@@ -1223,7 +1226,10 @@ void Battle::think(int team) {
     if(!saving && canReinforce && online(*this,team,Structure::Shipyard) &&
        std::none_of(orders.begin(),orders.end(),[](Role r){return producer(r)==Structure::Shipyard;}) &&
        std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && u.role==Role::Gunboat;})) {
-        if(!produce(escortFor(settings.doctrine[team]),team) && !produce(Role::Gunboat,team)) saving=true;
+        // Prefer a heavy flak deck for contested coasts once Radar and funds allow it.
+        constexpr Design heavyDeck{1,0,4,0,0,false,1};
+        const bool heavyFlak=settings.doctrine[team]==Doctrine::Caravan && produce(Role::Gunboat,team,heavyDeck);
+        if(!heavyFlak && !produce(escortFor(settings.doctrine[team]),team) && !produce(Role::Gunboat,team)) saving=true;
     }
     if(!savingForHQ && veryHard && trucks && credits[team]>=350) {
         for(auto& site:buildings) {
@@ -1309,6 +1315,10 @@ void Battle::think(int team) {
            (siege!=Role::Surveyor || std::none_of(units.begin(),units.end(),[&](const Unit& u){
                return u.team==team && u.role==Role::Surveyor;
            }))) r=siege;
+        // The Surveyor is unarmed. Once its crew is present, give the
+        // next siege slot to a combat walker when the budget allows it.
+        if(doctrine==Doctrine::Caravan && time>=135 && cycle==5 && r!=Role::Surveyor &&
+           !canProduce(Role::Strider,team)) r=Role::Strider;
         if(robotInfantry(r)) r=specialistBot(doctrine);
         if(r==Role::Rocketeer) r=heavyInfantry(doctrine);
         if(time>=115 && cycle==7 && !techIssue(Role::Bomber,team)) {
@@ -1321,7 +1331,7 @@ void Battle::think(int team) {
             if(missiles && !canProduce(Role::Artillery,team)) r=Role::Artillery;
             else if(!missiles && !canProduce(Role::Bomber,team)) r=Role::Bomber;
         }
-        const auto rig=signature(settings.doctrine[team]);
+        const auto rig=signature(doctrine);
         if(cycle==6 && !canProduce(Role::Custom,team,rig) &&
            std::count_if(units.begin(),units.end(),[&](const Unit& unit) {
                return unit.team==team && unit.role==Role::Custom && unit.design==rig;
@@ -1542,9 +1552,21 @@ void Battle::think(int team) {
     }
 }
 
+// Shared vision belongs to the alliance. Only the owner's Striders
+// receive fire control, and deploying more dishes cannot stack the bonus.
+bool Battle::surveySupport(int team) const {
+    if(team<0 || team>=settings.players || settings.doctrine[team]!=Doctrine::Caravan) return false;
+    return std::any_of(units.begin(),units.end(),[&](const Unit& u){
+        return u.team==team && u.role==Role::Surveyor && u.deployment>=1 && u.hp>0;
+    });
+}
+
 float Battle::unitRange(const Unit& u) const {
     const float reach=u.role==Role::Bastion && u.deployment>=1 ? siegeRange : u.range;
-    return reach>0 ? reach+sensorBonus(u.team)+(siegeWalker(u) && u.deployment>=1?32.f:0.f) : 0.f;
+    if(reach<=0) return 0.f;
+    const float bonus=u.role==Role::Strider && surveySupport(u.team)?surveyBonus:
+                      siegeWalker(u) && u.deployment>=1?32.f:0.f;
+    return reach+sensorBonus(u.team)+bonus;
 }
 
 bool Battle::designated(int team,int target) const {
@@ -2022,7 +2044,10 @@ void Battle::fireBattery(bool rotary,int id,int team,int target,Vec3 tip,Vec3 hi
     const bool miss=roll%100u>=(rotary?95u:70u);
     const auto lateral=normalize(cross(up,hit-tip),{1,0,0});
     if(miss) hit+=lateral*((roll&256?1.f:-1.f)*(rotary?4.f:9.f))+up*2.f;
-    else dealDamage(naval?id:-1,team,target,multiplier*(rotary?(aerial?22.f:13.f):(aerial?210.f:130.f)),rotary);
+    else {
+        const float damage=rotary?(aerial?22.f:13.f):(aerial?210.f:naval?175.f:130.f);
+        dealDamage(naval?id:-1,team,target,multiplier*damage,rotary);
+    }
     if(rotary) {
         const auto axis=lateral*(naval?gunSpacing:1.66f);
         for(float sign:{-1.f,1.f})
@@ -2223,6 +2248,12 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
     return lines;
 }
 
+namespace {
+bool heavyMortar(const Battle& battle,const Unit& u) {
+    return u.design.roof==4 || (u.role==Role::Strider && battle.surveySupport(u.team));
+}
+}
+
 void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 port) {
     FireLines lines;
     if(shelter>=0) {
@@ -2245,7 +2276,7 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     }
     if(u.role==Role::Gunboat && u.design.left>=3) {
         const bool rotary=u.design.left==3;
-        u.ready[0]=ticks+(rotary?6:120);
+        u.ready[0]=ticks+(rotary?6:tickRate);
         const auto muzzle=transformPoint(gunboatPose(u,time).barrels,{0,0,-gunLength});
         fireBattery(rotary,u.id,u.team,targetId,muzzle,hit,firepower(u),true);
         u.recoil=1;
@@ -2347,7 +2378,7 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     }
     if (u.kit.secondary) {
         lob(u,lines.muzzle[2],hit,targetId);
-        u.ready[2]=ticks+(u.design.roof==4?4:6)*tickRate;
+        u.ready[2]=ticks+(heavyMortar(*this,u)?4:6)*tickRate;
     } else {
         u.ready[2]=ticks+5*tickRate;
         for (float x : {-1.5f,-.5f,.5f,1.5f}) {
@@ -2368,7 +2399,7 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
     if(grenade) shell.arc=23.f;
     if(atlas) shell.arc=198.f;
     const bool marked=!grenade && designated(u.team,targetId);
-    shell.shotPower=firepower(u)*(u.design.roof==4?1.8f:1.f)*(marked?1.15f:1.f);
+    shell.shotPower=firepower(u)*(heavyMortar(*this,u)?1.8f:1.f)*(marked?1.15f:1.f);
     if(auto* v=find(targetId); v && !air(*v)) {
         shell.to=v->pos+up*.4f;
         // Extrapolate the last observed velocity only at launch, never
@@ -2430,8 +2461,8 @@ void Battle::updateEffects() {
             if(city[i].hp>0 && intersects(e.to,e.to,obstacles[i],0)) {origin=cityTargetBase+i;break;}
         const bool bomb=e.role==Role::Helicopter;
         const bool grenade=e.role==Role::Grenadier,atlas=e.role==Role::AtlasLauncher;
-        const float radius=grenade?9.f:atlas?22.f:bomb?14.f:18.f;
-        const float damage=e.shotPower*(grenade?105.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
+        const float radius=grenade?10.f:atlas?22.f:bomb?14.f:18.f;
+        const float damage=e.shotPower*(grenade?125.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
         for (Unit& v:units) if (!allied(v.team,e.team)) {
             if(((grenade || atlas) && air(v)) || (v.role==Role::Submarine && !canSeeUnit(e.team,v))) continue;
             const float dist=length(v.pos-e.to);

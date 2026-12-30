@@ -12,7 +12,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 **Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
-**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 15. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
+**[Network play](docs/operations.md#network-play).** On **F2**, choose a stock map, starting positions, teams and colors. Press **N**. Click **2 humans**, **4 humans** or **8 humans** to fill the selected map or set each guest slot to **Human**, **AI** or **Closed**. Choose **Host on LAN**. Guests click **Find LAN games**, select the match and choose **Join game**. Once a guest arrives, you can start early with or without extra computer players. If the connection drops during final confirmation, reopen the room with the retained settings. Everyone needs the same build with match protocol 17. LAN search checks each active IPv4 subnet that supports broadcasts. If the host leaves during battle, an existing player takes over hosting and a computer commands the former host's army. [Automatic handover](docs/operations.md#automatic-host-migration)
 
 **Pause and chat.** In a network battle, **Space**, **Esc** or the pause button stops play for everyone at the next shared turn. Only the player who paused can resume. Anyone can use **Leave match** or chat while waiting. Press **Enter** to type and again to send to everyone. **Esc** cancels the draft. [Multiplayer controls](docs/operations.md#shared-pause-and-chat)
 
@@ -41,6 +41,8 @@ In network games, click once to place a wall segment and click farther along the
 | Caravan | Reclamation yard | [Wayfarer](preview/Wayfarer.png) | Press **R** to repair vehicles and recover credits from nearby losses. |
 
 ![Faction facilities and signature vehicles](preview/Factions.png)
+
+**Caravan fire support.** Deploy a Surveyor with **R** to improve your Striders' howitzers. They reach 140 m before the Radar bonus and fire every 4 seconds for up to 324 damage. Packing up or losing the last deployed Surveyor restores the ordinary weapon. The [faction guide](docs/factions.md#caravan) explains the counters.
 
 **Faction arsenals.** Standard invests in guided weapons and optics. Foundry Union fields heavier hulls, reinforced emplacements and rotary guns. Caravan can screen a wider front with inexpensive guns, lighter defenses and mobile radar. [Compare the three arsenals](preview/Arsenals.png) or read the [faction guide](docs/factions.md).
 
@@ -401,7 +403,7 @@ Streets now run between compact housing, long residential wings in both directio
 | Sahara | A flooded wadi bends around the western ruins and a sandbar | `desert` |
 | [Knife Pass](preview/KnifePass.png) | A 600 × 600 m duel in the inner canyon with eight seams and five drills | `cut` |
 | [Fern Basin](preview/FernBasin.png) | An 800 × 800 m jungle basin for up to four commanders, set to 2v2 on selection | `basin` |
-| [Industrial Wasteland](preview/Industrial.png) | Steelworks and cooling towers overlook a turning basin on the west bank | `industrial` |
+| [Industrial Wasteland](preview/Industrial.png) | Secure the two banks of the western canal and contest three inland drills | `industrial` |
 | [Autumn Frontier](preview/Autumn.png) | Birch stands, broken woodland and a winding river with gravel islands | `autumn` |
 | [Flooded District](preview/Flooded.png) | Gunboats can follow flooded streets inland past pumping stations | `flooded` |
 | [Concrete Jungle](preview/Concrete.png) | Tall residential blocks, garages and two canal cuts frame the western waterfront | `concrete` |
