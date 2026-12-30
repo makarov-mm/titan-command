@@ -29,6 +29,11 @@ vec3 lampLight(vec3 N,vec3 V,vec3 diffuse,vec3 f0,float rough) {
             vec3 l=d/sqrt(r2);
             float wrap=clamp((dot(N,l)+.30)/1.30,0.,1.);
             vec3 beam=hue.rgb*(fall*fall/(1.+r2*hue.w));
+#ifdef TC_METAL
+            // Keep the white core of a flash in check and lift the pool
+            // of reflected light on nearby armor and pavement at night.
+            if(scene.weather.y<0.) beam*=1.+.62*(1.-fall*fall);
+#endif
             sum+=beam*(diffuse*wrap+f0*min(4.,highlight(N,V,l,max(.35,rough)))*max(0.,dot(N,l)));
         }
     }

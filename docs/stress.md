@@ -12,7 +12,29 @@ cmake --build build/Release --target simulation_duels
 .\build\Release\simulation_duels.exe fern 2700 > fern.csv
 ```
 
-Choose `knife`, `fern`, `compact`, a full-size map code such as `pier`, or `all` for all nineteen maps. The final parameter is the time limit per game in simulated seconds. The default is 1,200 seconds, with a maximum of 7,200. Use `all 1` to check all 84 starting configurations quickly. [Measured results](verification.md#compact-map-duels)
+Choose `knife`, `fern`, `compact`, a full-size map code such as `pier`, or `all` for all nineteen maps. The second parameter limits each game to 1–7,200 simulated seconds and defaults to 1,200. Use `all 1` to check all 114 duel configurations quickly. The optional third parameter selects a shared tactic for both sides. The default is `balanced`. Keep the tactic name with each CSV because the original duel columns are unchanged.
+
+On macOS, after configuring the Release tree, run the following from the repository root.
+
+```sh
+cmake --build build/macOS/Release --target simulation_duels
+for tactic in balanced fortress economy rush; do
+    build/macOS/Release/simulation_duels all 2700 "$tactic" > "duels-$tactic.csv"
+done
+build/macOS/Release/simulation_duels all 180 starts > starts.csv
+```
+
+The `starts` mode runs a separate free-for-all for each faction on each map. All commanders in that game use the same faction and Balanced tactics. Every start is occupied, including all four on Fern Basin. The 57 games produce 426 player rows. Seat and physical pad numbers are one-based. Compare early income within the same game and check the unit, kill and defeat columns for signs of combat. An opening sample cannot establish final win rates. In particular, full-size maps use a different resource layer for the default duel than for eight armies.
+
+[Measured compact-map results](verification.md#compact-map-duels)
+
+## Weapon trials
+
+Build the optional `weapon_trials` target against the same Release simulation as the duels. Run `build/macOS/Release/weapon_trials > weapons.csv` on macOS or `build\Release\weapon_trials.exe > weapons.csv` on Windows.
+
+Each row covers one stock weapon, deployed Bastion, defense or valid Workshop loadout. Land part numbers are zero-based in Workshop order. The ship or aircraft module is in the left column. The target stays stationary on a clear test lane. The fixture runs the production weapon code for 30 seconds, then allows four seconds for projectiles to land. It resets incoming damage after every tick to keep the target alive. There is no Radar, veterancy, terrain cover, movement or return fire.
+
+Damage columns are total HP removed. The near column gives the close trial distance in meters. Further trials use armor at 48 and 90 m and aircraft and ships at 38 m. A zero may mean insufficient range or an ineligible target. The last column divides close armor damage by 30 seconds and by price in hundreds of credits. Compare like roles. A bomber gets one magazine and a Minelayer one mine. A jammer ship is unarmed. Spotting, repairs, mobility, interception, damage to secondary targets and the price of prerequisites are outside this measure.
 
 ## Build and short run
 

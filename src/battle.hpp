@@ -461,8 +461,10 @@ struct Effect {
     float arc=100.f;
     // Shells retain the shooter and launch bonus. Guided battery rockets use
     // this ID for their moving target and shotPower for the committed damage.
+    // Lasers store the target ID and the HP lost to the volley on its first beam.
     int shooter{-1};
     float shotPower{1.f};
+    float laserBeamTime() const { return structure==Structure::LaserTower?.21f:.16f; }
     bool fallenSoldier() const {
         return kind==Fx::Wreck && structure==Structure::Count && humanInfantry(role);
     }
@@ -644,7 +646,7 @@ public:
     bool sell(int id);
     void step();
     void trainingRaid();
-    void dealDamage(int source,int team,int target,float amount,bool machineGun=false);
+    float dealDamage(int source,int team,int target,float amount,bool machineGun=false);
     const char* move(const std::vector<int>& ids,Vec3 dest,bool attackMove=false,
                      Formation shape=Formation::Box,March command=March::Replace);
     bool attack(const std::vector<int>& ids,int target,bool append=false);
@@ -792,6 +794,8 @@ private:
     bool formation(std::vector<Unit*> squad,Vec3 dest,bool engage,
                    Formation shape=Formation::Box,March command=March::Replace);
     void updateOrders(Unit& u);
+    void stopUnit(Unit& u);
+    const char* queueRepairFor(int team,const std::vector<int>& ids,int padId);
     bool attackFor(int owner,const std::vector<int>& ids,int target,bool append);
     void pursue(Unit& u,float reach);
     void think(int team);

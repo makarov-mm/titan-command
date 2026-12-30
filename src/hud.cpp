@@ -533,6 +533,7 @@ bool Hud::supports(std::string_view text) {
 }
 
 void Hud::outlinedText(float x,float y,float size,std::string_view value,Ink color,bool bold,float radius) {
+    const Ink outline=color&0xff000000u;
     // Decode and lay out the glyphs once. Emit the face last, above all
     // eight copies of the outline, even where neighboring glyphs overlap.
     auto& out=*vertices;
@@ -546,14 +547,14 @@ void Hud::outlinedText(float x,float y,float size,std::string_view value,Ink col
             auto v=out[start+i];
             if(layer<std::size(offsets)) {
                 v.position+=offsets[layer]*radius;
-                v.color=rgb(0);
+                v.color=outline;
             }
             out.push_back(v);
         }
     }
     for(size_t i=start;i<start+count;++i) {
         out[i].position+=offsets[0]*radius;
-        out[i].color=rgb(0);
+        out[i].color=outline;
     }
 }
 

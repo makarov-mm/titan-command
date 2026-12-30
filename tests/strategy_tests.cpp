@@ -419,9 +419,14 @@ void factionField() {
     rig(Doctrine::Caravan,p+Vec3{0,0,80},1);
     b.updateSight();
     check(b.attack({500},501),"designate a visible hostile vehicle");
-    run(b,100);
+    for(int tick=0;tick<100;++tick) {
+        b.step();
+        check(std::none_of(b.effects.begin(),b.effects.end(),[](const Effect& e) {
+            return e.kind==Fx::Laser;
+        }),"acquiring and renewing a designation creates no laser shot");
+    }
     check(b.designated(0,501) && !b.designated(1,501) && b.units[1].hp==b.units[1].maxHp,
-          "distant laser marks without free weapon damage");
+          "distant designation marks without weapon damage");
     b.units[0].ready[2]=b.ticks;
     check(b.designated(0,501),"earlier guns keep the mark on the renewal tick");
     --b.units[0].ready[2];
@@ -739,10 +744,45 @@ void airDefense() {
     barracks.step();
     check(barracks.queue[1].size()==1 && barracks.queue[1].front()==Role::Rocketeer &&
           barracks.credits[1]==100-spec(Role::Rocketeer).cost,"train a paid rocket infantry defender");
+    undefended.credits[1]=spec(Role::Flanker).cost;
     undefended.step();
     check(undefended.queue[1].size()==1 && undefended.queue[1].front()==Role::Flanker &&
-          undefended.credits[1]==100-spec(Role::Flanker).cost,"fall back to a rocket-equipped ground vehicle");
+          undefended.credits[1]==0,"fall back to a rocket-equipped ground vehicle");
 }
+void withdrawForRepair() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.credits[1]=0;
+    b.ticks=10*tickRate-1;
+    auto& tank=*std::find_if(b.units.begin(),b.units.end(),[](const Unit& u) {
+        return u.team==1 && u.role==Role::Flanker;
+    });
+    const int id=tank.id;
+    tank.hp=tank.maxHp*.42f;
+    tank.focus=b.units.front().id;
+    auto pad=b.buildings.back();
+    pad.id=1000;
+    pad.team=1;
+    pad.type=Structure::Repair;
+    pad.pos=BattleFixture::slot(b,tank.pos+Vec3{45,0,0});
+    b.buildings.push_back(pad);
+    BattleFixture::rebuildObstacles(b);
+    auto dark=b;
+    std::erase_if(dark.buildings,[](const Building& site) {
+        return site.team==1 && site.type==Structure::Power;
+    });
+    BattleFixture::refreshPower(dark);
+    dark.step();
+    check(dark.lowPower(1) && dark.find(id)->repairPad<0,"do not retreat to an unpowered pad");
+    b.step();
+    check(b.find(id)->repairPad==pad.id && b.find(id)->focus<0,"AI withdraws a damaged attacker");
+    run(b,22*tickRate);
+    check(b.find(id) && b.find(id)->hp==b.find(id)->maxHp && b.find(id)->repairPad<0,
+          "the repair queue returns the AI vehicle to duty");
+}
+
 void tacticalAdaptation() {
     Battle b;
     developed(b);
@@ -812,6 +852,14 @@ void jointAttack() {
         }
     }
     check(ally>=0 && objective>=0,"two opposing alliances");
+    // Two fast hulls must get separate approach slots, leaving the
+    // howitzer with the main column.
+    auto extra=*std::find_if(b.units.begin(),b.units.end(),[](const Unit& u) {
+        return !u.team && u.role==Role::Flanker;
+    });
+    extra.id=1000;
+    extra.pos=BattleFixture::slot(b,extra.pos+Vec3{22,0,10});
+    b.units.push_back(extra);
     for(auto& u:b.units) if(u.team==ally && u.range>0) u.focus=objective;
     auto dark=b;
     std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{15});
@@ -820,10 +868,14 @@ void jointAttack() {
     const auto coordinated=[&](const Unit& u){return !u.team && u.focus==objective;};
     check(std::any_of(b.units.begin(),b.units.end(),coordinated),"join an ally attacking the farther HQ");
     check(std::none_of(dark.units.begin(),dark.units.end(),coordinated),"allied orders do not reveal hidden targets");
-    check(std::any_of(b.units.begin(),b.units.end(),[](const Unit& u) {
-        return !u.team && u.lane==-6 && !u.path.empty() && u.orders.size()==1 &&
-               u.orders.front().target<0 && length(u.path.back()-u.orders.front().point)>80;
-    }),"the mobile wing takes a separate route with a queued approach");
+    std::vector<Vec3> stops;
+    for(const auto& u:b.units) if(!u.team && u.lane==-6) {
+        check(u.role==Role::Flanker && !u.path.empty() && u.orders.size()==1 &&
+              u.orders.front().target<0 && length(u.path.back()-u.orders.front().point)>80,
+              "mobile wing queues the approach without redirecting artillery");
+        stops.push_back(u.path.back());
+    }
+    check(stops.size()==2 && length(stops[0]-stops[1])>5,"wing uses distinct flank slots");
 }
 
 void troopLanding(Role role) {
@@ -1043,6 +1095,7 @@ int main() {
     depots();
     commanders();
     airDefense();
+    withdrawForRepair();
     tacticalAdaptation();
     jointAttack();
     troopLanding(Role::APC);

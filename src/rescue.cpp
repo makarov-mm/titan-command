@@ -120,12 +120,15 @@ void Battle::cancelRepair(Unit& u) {
     u.path.clear();
 }
 const char* Battle::queueRepair(const std::vector<int>& ids,int padId) {
+    return queueRepairFor(0,ids,padId);
+}
+const char* Battle::queueRepairFor(int team,const std::vector<int>& ids,int padId) {
     const auto* pad=building(padId);
-    if(winner>=0 || !padFor(pad,0) || pad->disabled) return "No repair site";
+    if(winner>=0 || !padFor(pad,team) || pad->disabled) return "No repair site";
     bool accepted=false,damaged=false;
     for(int id:ids) {
         const auto* ptr=find(id);
-        if(!ptr || ptr->team || ptr->role==Role::Carrier || unitSize(*ptr)<=2 || ptr->hp>=ptr->maxHp) continue;
+        if(!ptr || ptr->team!=team || ptr->role==Role::Carrier || unitSize(*ptr)<=2 || ptr->hp>=ptr->maxHp) continue;
         damaged=true;
         if(ptr->repairPad==padId) {accepted=true;continue;}
         const int ahead=repairQueue(padId);
@@ -137,8 +140,8 @@ const char* Battle::queueRepair(const std::vector<int>& ids,int padId) {
             auto wait=serviceRoute(*ptr,pad->pos,32.f+10.f*((ahead-1)/5));
             if(!wait.empty()) path=std::move(wait);
         }
-        stop({id});
         Unit& u=units[ptr-units.data()];
+        stopUnit(u);
         u.repairPad=padId;
         u.repairSequence=nextOrder++;
         u.deploying=false;

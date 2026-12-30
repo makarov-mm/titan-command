@@ -488,29 +488,42 @@ struct Particles {
         debris(e.to,s,5.5f*scale,rng,5,.12f*scale,dust*.7f,e.to.y-1.2f);
     }
 
-    void shot(const Effect& e,float t,Rng& rng) const {
-        const bool laser=e.kind==Fx::Laser;
-        const Vec3 dir=normalize(e.to-e.from,up);
-        const Vec3 tint=laser?owner:spark;
-        if(laser) {
-            const float beam=fadeOut(t,.10f,1.f);
-            fx.ribbon(e.from,e.to,1.25f,tint,3.2f*beam,1.f,Sprite::Streak,{.92f,1},{1,1});
-            fx.ribbon(e.from,e.to,.26f,lerp(tint,Vec3{1,1,1},.22f),11.f*beam,1.f,Sprite::Streak,{.95f,1},{1,1});
-            fx.glow(e.from,2.1f,tint,9.f*beam);
-        } else {
-            const float muzzle=fadeOut(t,0.f,.60f);
-            fx.glow(e.from+dir*.4f,1.15f,spark,7.f*muzzle);
-            fx.ribbon(e.from+dir*(.9f+1.1f*muzzle),e.from,.42f,spark,11.f*muzzle,.1f);
-            const float u=std::min(1.f,.17f+1.33f*t);
-            const Vec3 head=lerp(e.from,e.to,u);
-            fx.ribbon(head-dir*std::min(length(head-e.from),8.f),head,.13f,{1,.70f,.32f},15.f*fadeOut(t,.55f,.81f),.1f);
+    void laser(const Effect& e,float t,Rng& rng) const {
+        const float beam=fadeOut(e.age/e.laserBeamTime(),.10f,1.f);
+        fx.ribbon(e.from,e.to,1.25f,owner,3.2f*beam,1.f,Sprite::Streak,{.92f,1},{1,1});
+        fx.ribbon(e.from,e.to,.26f,lerp(owner,Vec3{1,1,1},.22f),11.f*beam,1.f,Sprite::Streak,{.95f,1},{1,1});
+        fx.glow(e.from,2.1f,owner,9.f*beam);
+        if(e.shotPower<=0 || !fx.visible(e.to,16.f)) return;
+
+        // The beam ends inside the hull. Lift the hot spot onto the visible plate.
+        const Vec3 point=e.to+up*.5f+fx.eye*2.f;
+        const float hot=fadeOut(e.age,.025f,.155f);
+        fx.glow(point,5.f,{1,.22f,.035f},5.f*hot+1.6f*(1-t));
+        fx.glow(point,2.1f,{1,.9f,.62f},12.f*hot);
+        for(int i=0;i<11;++i) {
+            const float life=rng.range(.17f,.33f);
+            const Vec3 v=radial(i*2.4f+rng.range(-.3f,.3f))*rng.range(23.f,47.f)+up*rng.range(18.f,39.f);
+            if(e.age>=life) continue;
+            const float heat=1-e.age/life;
+            const auto at=[&](float s) { return point+v*s-up*(64.f*s*s); };
+            const float s=e.age+.055f;
+            fx.ribbon(at(s-.055f),at(s),.42f,lerp(Vec3{1,.12f,.01f},spark,heat),19.f*heat,.15f);
         }
-        const float start=laser?0.f:.58f;
-        if(t>=start) {
-            const float h=(t-start)/(1-start);
-            fx.glow(e.to,laser?3.f:1.1f,tint,(laser?12.f:6.f)*(1-h));
-            sparks(e.to,h,laser?2.57f:1.7f,rng,laser?7:4,tint);
-            if(!laser) fx.gas(e.to+up*(.4f*h),.35f+.75f*h,dust,.42f*(1-h),0,rng.unit());
+    }
+
+    void bullet(const Effect& e,float t,Rng& rng) const {
+        const Vec3 dir=normalize(e.to-e.from,up);
+        const float muzzle=fadeOut(t,0.f,.60f);
+        fx.glow(e.from+dir*.4f,1.15f,spark,7.f*muzzle);
+        fx.ribbon(e.from+dir*(.9f+1.1f*muzzle),e.from,.42f,spark,11.f*muzzle,.1f);
+        const float u=std::min(1.f,.17f+1.33f*t);
+        const Vec3 head=lerp(e.from,e.to,u);
+        fx.ribbon(head-dir*std::min(length(head-e.from),8.f),head,.13f,{1,.70f,.32f},15.f*fadeOut(t,.55f,.81f),.1f);
+        if(t>=.58f) {
+            const float h=(t-.58f)/(1-.58f);
+            fx.glow(e.to,1.1f,spark,6.f*(1-h));
+            sparks(e.to,h,1.7f,rng,4);
+            fx.gas(e.to+up*(.4f*h),.35f+.75f*h,dust,.42f*(1-h),0,rng.unit());
         }
     }
 
@@ -604,7 +617,8 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
                 e.kind==Fx::Shell?3.f+10.f*std::exp(-s/.07f):7.f*fadeOut(t,.6f,1.f));
             break;
         case Fx::Laser:
-            for(const auto p:{e.from,e.to}) add(p+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-t));
+            add(e.from+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-s/e.laserBeamTime()));
+            if(e.shotPower>0) add(e.to+up*2.7f,14.f,fire,7.f*fadeOut(s,.02f,.19f));
             break;
         case Fx::Bullet: add(e.from+up*.6f,10.f,{1,.66f,.34f},4.5f*fadeOut(t,0.f,.6f)); break;
         case Fx::CounterPing: break; // HUD only, including through fog.
@@ -799,7 +813,8 @@ void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Ba
         switch(e.kind) {
         case Fx::Flame: pen.flamethrower(e,t,rng); break;
         case Fx::Cannon: pen.cannon(e,t,rng); break;
-        case Fx::Laser: case Fx::Bullet: pen.shot(e,t,rng); break;
+        case Fx::Laser: pen.laser(e,t,rng); break;
+        case Fx::Bullet: pen.bullet(e,t,rng); break;
         case Fx::Shell: case Fx::Rocket: pen.missile(e,t,rng); break;
         case Fx::Explosion: case Fx::Wreck: pen.explosion(e,rng); break;
         case Fx::Impact: pen.impact(e,rng); break;

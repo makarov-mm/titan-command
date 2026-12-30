@@ -22,7 +22,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 23. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 24. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -58,11 +58,13 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 
 | Faction | Facility | Vehicle | Field order |
 |---|---|---|---|
-| Standard | Signal station | [Kestrel](preview/Kestrel.png) | Mark a target for allied artillery using an ordinary attack order. |
+| Standard | Signal station | [Kestrel](preview/Kestrel.png) | Use an attack order to mark a target for allied artillery. Four steady turquoise corners show the active mark. |
 | Foundry Union | Walker forge | [Rampart](preview/Rampart.png) | Press **R** to plant four outriggers for longer reach and extra armor. |
 | Caravan | Reclamation yard | [Wayfarer](preview/Wayfarer.png) | Press **R** to repair vehicles and recover credits from nearby losses. |
 
 ![Faction facilities and signature vehicles](preview/Factions.png)
+
+**Laser hits.** Combat lasers throw sparks and a brief amber flash on impact. Above a visible target, the orange number shows the HP your side's lasers took off, rounded to the nearest point. Simultaneous beams from one team count together. The Kestrel's artillery mark deals no damage.
 
 **Caravan fire support.** Deploy a Surveyor with **R** to improve your Striders' howitzers. They reach 140 m before the Radar bonus and fire every 4 seconds for up to 324 damage. Packing up or losing the last deployed Surveyor restores the ordinary weapon. The [faction guide](docs/factions.md#caravan) explains the counters.
 
@@ -138,7 +140,7 @@ From a solo pause, **Main menu** keeps the current match in memory. **Resume** r
 
 On macOS, **Settings → Graphics on restart** offers Automatic, Metal and OpenGL. The MSAA and ray tracing settings are independent and take effect on restart. A command-line renderer flag forces that API for the session.
 
-Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing support (M3 and newer). Rays add contact shadows, indirect sky occlusion and reflections of scene geometry in water, wet ground and polished surfaces. Other Macs and OpenGL use shadow maps and planar reflections.
+Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing support (M3 and newer). Rays add contact shadows, indirect sky occlusion and reflections of scene geometry in water, wet ground and polished surfaces. Short upward rays pick up the undersides of vehicles. At night, nearby flashes light both the battlefield and the objects seen in reflections. Other Macs and OpenGL use shadow maps and planar reflections.
 
 | Ray tracing | Launch for one session | Lighting resolution |
 | --- | --- | --- |
@@ -207,6 +209,8 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 | Fortress | Fortify the base, patrol the approaches and keep part of the army at home. |
 | Economy | Expand mining, add storage and prioritize technology. |
 | Rush | Buy fast reinforcements and send the opening force out early. |
+
+On **Hard** and **Very Hard**, commanders compare visible threats with available escorts and artillery. A main attack can send a second group around visible guns. Standard keeps its mixed column, Union adds armored Line tanks and Caravan favors fast Flankers with a wider raiding party. A damaged vehicle can leave an attack for a reachable powered Repair pad. Veterans withdraw earlier and critical casualties remain eligible for rescue flights.
 
 See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for examples.
 
@@ -404,7 +408,7 @@ Streets now run between compact housing, long residential wings in both directio
 | F9 / F11 | Record a replay or review one. Shift + F11 cycles earlier recordings. |
 | B / G or Ctrl + A / F | Stop, select the army, or center the selection. The army shortcut selects Harvesters only if no other controllable units remain. |
 | Ctrl + 0–9 / 0–9 | Save or recall a group. Recall again to center it. |
-| Z / X / C / V | Queue Brawler, Flanker, Marksman or Artillery. |
+| Z / X / C / V | Queue a Brawler (120 credits), Flanker (115), Marksman (140) or Artillery (170). |
 | Left-click / right-click a unit or design card | Order one / cancel the newest matching order. |
 | Ctrl + left-click / Ctrl + right-click a card | Add or cancel up to five orders within the 50-order tab limit. |
 | Right-click during placement or tool use | Cancel the pending action. |

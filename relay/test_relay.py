@@ -19,7 +19,10 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         for client in self.clients:
-            await client.close()
+            # A rejected oversized frame may have already closed the transport.
+            # Don't abort it again after asyncio has released its event loop.
+            if client.close_code is None:
+                await client.close()
         self.server.close()
         await self.server.wait_closed()
         self.assertEqual(self.relay.queued, 0)
@@ -51,29 +54,29 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_host_before_lock_vacancy_and_browser(self):
         viewer, host, guest, another = [await self.client() for _ in range(4)]
-        self.assertEqual(await self.ask(host, b"LIST 23"), b"LIST")
-        code, _ = await self.member(host, b"HOST 23 1 19 6 2", 1)
+        self.assertEqual(await self.ask(host, b"LIST 24"), b"LIST")
+        code, _ = await self.member(host, b"HOST 24 1 19 6 2", 1)
         listing = b"LIST\n" + code + b" 19 6 2 1"
-        self.assertEqual(await self.ask(guest, b"LIST 23"), listing)
-        await self.member(guest, b"JOIN 23 " + code, 2)
-        self.assertEqual(await self.ask(viewer, b"LIST 23"), b"LIST")
-        self.assertEqual(await self.ask(another, b"JOIN 23 " + code), b"ERR FULL")
+        self.assertEqual(await self.ask(guest, b"LIST 24"), listing)
+        await self.member(guest, b"JOIN 24 " + code, 2)
+        self.assertEqual(await self.ask(viewer, b"LIST 24"), b"LIST")
+        self.assertEqual(await self.ask(another, b"JOIN 24 " + code), b"ERR FULL")
         await self.open(guest, host)
         await guest.close()
         self.assertEqual(await self.read(host), b"C\x02")
-        self.assertEqual(await self.ask(viewer, b"LIST 23"), listing)
-        await self.member(another, b"JOIN 23 " + code, 2)
+        self.assertEqual(await self.ask(viewer, b"LIST 24"), listing)
+        await self.member(another, b"JOIN 24 " + code, 2)
         await host.close()
         with self.assertRaises(ConnectionClosed):
             await self.read(another)
-        self.assertEqual(await self.ask(viewer, b"JOIN 23 " + code), b"ERR NOT_FOUND")
+        self.assertEqual(await self.ask(viewer, b"JOIN 24 " + code), b"ERR NOT_FOUND")
 
     async def test_private_isolation_and_message_boundaries(self):
         host, guest, stranger, browser = [await self.client() for _ in range(4)]
-        code, _ = await self.member(host, b"HOST 23 0 0 4 4", 1)
-        await self.member(guest, b"JOIN 23 " + code, 2)
-        await self.member(stranger, b"HOST 23 0 1 2 2", 1)
-        self.assertEqual(await self.ask(browser, b"LIST 23"), b"LIST")
+        code, _ = await self.member(host, b"HOST 24 0 0 4 4", 1)
+        await self.member(guest, b"JOIN 24 " + code, 2)
+        await self.member(stranger, b"HOST 24 0 1 2 2", 1)
+        self.assertEqual(await self.ask(browser, b"LIST 24"), b"LIST")
         self.assertEqual(await self.ask(stranger, b"O\x02"), b"C\x02")
         await stranger.send(b"D\x02discard")
         await host.send(b"D\x02not open")
@@ -91,22 +94,22 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_migration_and_reconnect(self):
         host, a, b, outsider = [await self.client() for _ in range(4)]
-        code, token = await self.member(host, b"HOST 23 1 18 8 8", 1)
+        code, token = await self.member(host, b"HOST 24 1 18 8 8", 1)
         for i, peer in enumerate((a, b), 2):
-            await self.member(peer, b"JOIN 23 " + code, i)
+            await self.member(peer, b"JOIN 24 " + code, i)
             await self.open(peer, host, i)
         self.assertEqual(await self.ask(a, b"LOCK"), b"ERR INVALID")
         await host.send(b"LOCK")
         self.assertEqual(await self.ask(host, b"PING 1"), b"PONG 1")
-        self.assertEqual(await self.ask(outsider, b"LIST 23"), b"LIST")
-        self.assertEqual(await self.ask(outsider, b"JOIN 23 " + code), b"ERR LOCKED")
+        self.assertEqual(await self.ask(outsider, b"LIST 24"), b"LIST")
+        self.assertEqual(await self.ask(outsider, b"JOIN 24 " + code), b"ERR LOCKED")
         await host.close()
         for peer in (a, b):
             self.assertEqual(await self.read(peer), b"C\x01")
         await self.open(b, a, 3, 2)
         await a.send(b"D\x03new host")
         self.assertEqual(await self.read(b), b"D\x02new host")
-        resume = b"RESUME 23 " + code + b" "
+        resume = b"RESUME 24 " + code + b" "
         self.assertEqual(await self.ask(outsider, resume + b"0" * 32), b"ERR INVALID")
         replacement = await self.client()
         self.assertEqual(await self.member(replacement, resume + token, 1), (code, token))
@@ -129,9 +132,9 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unlinked_guest_does_not_hold_a_slot(self):
         host, absent, guest = [await self.client() for _ in range(3)]
-        code, _ = await self.member(host, b"HOST 23 1 4 4 3", 1)
-        await self.member(absent, b"JOIN 23 " + code, 2)
-        await self.member(guest, b"JOIN 23 " + code, 3)
+        code, _ = await self.member(host, b"HOST 24 1 4 4 3", 1)
+        await self.member(absent, b"JOIN 24 " + code, 2)
+        await self.member(guest, b"JOIN 24 " + code, 3)
         await self.open(guest, host, 3)
         members = self.relay.rooms[code].members
         for member in members.values():
@@ -145,7 +148,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.01)
         self.assertEqual(await self.ask(guest, b"PING 1"), b"PONG 1")
         replacement = await self.client()
-        await self.member(replacement, b"JOIN 23 " + code, 2)
+        await self.member(replacement, b"JOIN 24 " + code, 2)
         await self.open(replacement, host)
         # Repeated or crossing opens get an ACK and never duplicate an incoming link.
         self.assertEqual(await self.ask(host, b"O\x02"), b"A\x02")
@@ -153,17 +156,17 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_eight_participants(self):
         host = await self.client()
-        code, _ = await self.member(host, b"HOST 23 0 0 8 8", 1)
+        code, _ = await self.member(host, b"HOST 24 0 0 8 8", 1)
         guests = []
         for i in range(2, 9):
             ws = await self.client()
-            await self.member(ws, b"JOIN 23 " + code, i)
+            await self.member(ws, b"JOIN 24 " + code, i)
             await self.open(ws, host, i)
             guests.append(ws)
         for i, ws in enumerate(guests, 2):
             await host.send(b"D" + bytes([i]) + b"game")
             self.assertEqual(await self.read(ws), b"D\x01game")
-        self.assertEqual(await self.ask(await self.client(), b"JOIN 23 " + code), b"ERR FULL")
+        self.assertEqual(await self.ask(await self.client(), b"JOIN 24 " + code), b"ERR FULL")
 
     async def test_directory_lifetime_and_health(self):
         port = self.server.sockets[0].getsockname()[1]
@@ -186,11 +189,11 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_registration_is_retryable(self):
         host = await self.client()
-        self.assertEqual(await self.ask(host, b"JOIN 23 MISSING"), b"ERR NOT_FOUND")
-        self.assertEqual(await self.ask(host, b"LIST 23"), b"LIST")
-        code, _ = await self.member(host, b"HOST 23 1 4 4 3", 1)
+        self.assertEqual(await self.ask(host, b"JOIN 24 MISSING"), b"ERR NOT_FOUND")
+        self.assertEqual(await self.ask(host, b"LIST 24"), b"LIST")
+        code, _ = await self.member(host, b"HOST 24 1 4 4 3", 1)
         guest = await self.client()
-        await self.member(guest, b"JOIN 23 " + code, 2)
+        await self.member(guest, b"JOIN 24 " + code, 2)
         self.assertEqual(await self.ask(guest, b"O\x02"), b"C\x02")
         await self.open(guest, host)
         await guest.send(b"D\x01" + bytes(MAX_WIRE - 1))
@@ -204,18 +207,18 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(InvalidStatus):
             await connect(self.url + "/tc", origin="https://invalid.example", proxy=None)
         ws = await self.client()
-        self.assertEqual(await self.ask(ws, b"HOST 20 1 0 8 8"), b"ERR VERSION")
-        for bad in (b"HOST 23 2 0 4 4", b"HOST 23 1 20 8 8", b"HOST 23 0 1 2 9",
-                    b"HOST 23 1 0 1 1", b"LIST 23\nextra", b"O\x01"):
+        self.assertEqual(await self.ask(ws, b"HOST 23 1 0 8 8"), b"ERR VERSION")
+        for bad in (b"HOST 24 2 0 4 4", b"HOST 24 1 20 8 8", b"HOST 24 0 1 2 9",
+                    b"HOST 24 1 0 1 1", b"LIST 24\nextra", b"O\x01"):
             self.assertTrue((await self.ask(ws, bad)).startswith(b"ERR "))
         self.assertFalse(self.relay.rooms)
-        await ws.send("LIST 23")
+        await ws.send("LIST 24")
         with self.assertRaises(ConnectionClosed):
             await self.read(ws)
         host = await self.client()
-        await self.member(host, b"HOST 23 1 0 2 2", 1)
+        await self.member(host, b"HOST 24 1 0 2 2", 1)
         self.relay.max_rooms = 1
-        self.assertEqual(await self.ask(await self.client(), b"HOST 23 1 0 2 2"), b"ERR FULL")
+        self.assertEqual(await self.ask(await self.client(), b"HOST 24 1 0 2 2"), b"ERR FULL")
         with patch("relay.MAX_QUEUED", 5):
             await host.send(b"PING 1234")
             with self.assertRaises(ConnectionClosed):

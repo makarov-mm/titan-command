@@ -48,7 +48,7 @@ void rules() {
     for(int t=0;t<8;++t) {
         check((site(b,t,Structure::Factory).yaw>1.f)==(b.bases[t].z<0),"producer faces front");
         check(b.produce(Role::Flanker,t) && b.queue[t].size()==1,"independent orders");
-        check(b.credits[t]==1310 && b.capacity[t]==3000,"independent economy");
+        check(b.credits[t]==1400-spec(Role::Flanker).cost && b.capacity[t]==3000,"independent economy");
     }
     check(!b.produce(Role::Flanker,8) && !b.produce(Role::Flanker,-1),"invalid slot");
     run(b,6*tickRate);
@@ -658,8 +658,9 @@ void tools() {
     const auto p=factory.pos;
     const int funds=b.credits[0];
     factory.hp*=.5f;
-    check(!b.passable(p) && b.saleValue(id)==120+90 && b.sell(id),"condition based refund");
-    check(b.passable(p) && !b.building(id) && b.queue[0].empty() && b.credits[0]==funds+210 &&
+    const int refund=120+spec(Role::Flanker).cost;
+    check(!b.passable(p) && b.saleValue(id)==refund && b.sell(id),"condition based refund");
+    check(b.passable(p) && !b.building(id) && b.queue[0].empty() && b.credits[0]==funds+refund &&
           !b.sell(id) && b.demand[0]==25,"sale clears path, orders and power");
 }
 }

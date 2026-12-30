@@ -418,8 +418,8 @@ struct Manual {
              {"Disrupts enemy vision within 94 m. Both side weapons remain available.",
               "Подавляет вражеский обзор в радиусе 94 м. Оба бортовых орудия продолжают стрелять."});
         part(Slot::Roof,{0,0,0,0,3},"Target designator",
-             {"Helps allied artillery lead moving targets and increases shell damage by 15%. The beam deals no damage and can mark occupied enemy houses.",
-              "Помогает союзной артиллерии брать упреждение и увеличивает урон снарядов на 15%. Луч не наносит урона и может отмечать дома с вражеским гарнизоном."});
+             {"Four steady turquoise corners mark the target, including an enemy garrison. The silent marker deals no damage. Allied artillery leads moving targets and deals 15% more shell damage.",
+              "Четыре бирюзовых уголка отмечают цель, в том числе дом с вражеским гарнизоном. Метка бесшумна и не наносит урона. Союзная артиллерия берёт упреждение и наносит на 15% больше урона."});
         part(Slot::Roof,{0,0,0,0,4},"Heavy mortar",
              {"Fires every four seconds for up to 324 damage within 18 m. Anchored Siege legs extend its reach to 135 m.",
               "Стреляет каждые четыре секунды. Взрыв наносит до 324 урона в радиусе 18 м. С закреплёнными осадными ногами бьёт на 135 м."});

@@ -522,7 +522,7 @@ void garrisonFlag(HudPaint& ui,Vec2 p,int id) {
     }
     ui.label({p.x-22,p.y-13,44,21},15,std::to_string(count)+"/"+std::to_string(b.seats(id)),ink);
 }
-void cityOverlay(Client& c,HudPaint& ui,int focus) {
+void cityOverlay(Client& c,HudPaint& ui,int focus,const auto& marked) {
     for(int i=0;i<2;++i) {
         const auto& yard=c.battle.works[i];
         if(!yard.active || !c.battle.canSee(0,yard.pos)) continue;
@@ -568,10 +568,12 @@ void cityOverlay(Client& c,HudPaint& ui,int focus) {
             if(worker && worker->crossing==paired && b.cityVisible(0,paired)) continue;
             if(!worker && paired<i && b.cityVisible(0,paired)) continue;
         }
-        auto at=onGround(b.ground(),box.center);
+        const auto ground=onGround(b.ground(),box.center);
+        auto at=ground;
         if(!site.open) at.y=std::max(at.y+3.f,2*damagedPlot(b.arena,box,site.stage(),site.depot).half.y);
         const auto p=c.camera.screen(at+Vec3{0,2,0})/ui.s;
         if(p.x<12 || p.x>ui.side-12 || p.y<64 || p.y>ui.h-20) continue;
+        if(site.owner>=0) marked(id,site.owner,ground+Vec3{0,box.half.y,0});
         const auto owner=site.owner>=0?ui.team(site.owner):white;
         if(site.depot) {
             serviceMarker(ui.g,p*ui.s,13*ui.s,site.depot,owner);
@@ -696,18 +698,35 @@ void selection(Client& c,HudPaint& ui) {
         if(locks.empty() || !std::binary_search(locks.begin(),locks.end(),id) || c.battle.allied(0,team)) return;
         const auto p=c.camera.screen(center)/s;
         if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h || !c.battle.designated(0,id)) return;
-        // A ring with four ticks distinguishes artillery locks from selection.
-        hud.ring(p*s,8*s,3.8f*s,shade);
-        hud.ring(p*s,8*s,1.8f*s,mineral);
-        for(auto dir:{Vec2{-1,0},Vec2{1,0},Vec2{0,-1},Vec2{0,1}}) {
-            ui.stroke(p+dir*5,p+dir*12,3.5f,shade);
-            ui.stroke(p+dir*5,p+dir*12,1.6f,white);
+        // Steady, open corners leave the target visible between them.
+        for(float x:{-1.f,1.f}) for(float y:{-1.f,1.f}) {
+            const auto corner=p+Vec2{x,y}*11;
+            for(bool outline:{true,false}) {
+                const auto ink=outline?shade:rgb(0x64ffdf);
+                const float width=outline?4.f:2.f;
+                ui.stroke(corner+Vec2{x,0},corner-Vec2{x*6,0},width,ink);
+                ui.stroke(corner+Vec2{0,y},corner-Vec2{0,y*6},width,ink);
+            }
         }
     };
     for(const auto& e:c.battle.effects) if(e.kind==Fx::Service && e.phase>0 && e.age<.42f &&
             c.battle.allied(0,e.team) && c.battle.canSee(0,e.from)) {
         const auto p=c.camera.screen(e.from)/s;
         ui.label({p.x-42,p.y-48-36*e.age,84,24},18,"+"+value(e.phase),mineral);
+    }
+    // At most one number per target, even under sustained crossfire.
+    std::vector<int> hits;
+    for(auto it=c.battle.effects.rbegin();it!=c.battle.effects.rend();++it) {
+        const auto& e=*it;
+        if(e.kind!=Fx::Laser || e.shooter<0 || e.shotPower<.5f || e.age>=e.duration ||
+           !c.battle.allied(0,e.team) || c.camera.clipW(e.to)<Camera::minW) continue;
+        const auto p=c.camera.screen(e.to)/s;
+        if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h || !c.battle.canSee(0,e.to)) continue;
+        if(std::find(hits.begin(),hits.end(),e.shooter)!=hits.end()) continue;
+        hits.push_back(e.shooter);
+        const float t=e.age/e.duration;
+        ui.label({p.x-42,p.y-52-16*t,84,24},18,"-"+value(e.shotPower),
+                 alpha(rgb(0xffc15c),1-smoothstep(.64f,1.f,t)));
     }
     const auto* producer=c.rallyProducer();
     if(producer && producer->rallySet && !c.tool && !c.buildingMode()) rallyFlag(c,ui,*producer);
@@ -820,7 +839,7 @@ void selection(Client& c,HudPaint& ui) {
     }
     const auto buildingHover=hover||c.hoverId>=0?-1:c.hitBuilding(c.cursor,-1);
     const auto cityHover=hover||c.hoverId>=0||buildingHover>=0||c.tool||c.dragging||c.buildingMode()?-1:c.hitCity(c.cursor);
-    cityOverlay(c,ui,cityHover);
+    cityOverlay(c,ui,cityHover,marked);
     for(const auto& a:c.battle.wildlife) {
         if(a.hp<=0 || !c.battle.canSee(0,a.pos)) continue;
         const auto center=c.camera.screen(a.aim());

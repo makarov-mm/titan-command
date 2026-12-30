@@ -3,28 +3,43 @@
 #include <algorithm>
 #include <charconv>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string_view>
 
 namespace {
 using namespace tc;
 
-void run(Arena arena,int compact,int a,int b,int seconds) {
-    constexpr std::string_view names[]={"Standard","Foundry Union","Caravan"};
-    auto rules=preset(2);
+constexpr std::string_view names[]={"Standard","Foundry Union","Caravan"};
+constexpr std::string_view tactics[]={"balanced","fortress","economy","rush"};
+static_assert(std::size(tactics)==int(Tactic::Count));
+
+void run(Arena arena,int compact,int a,int b,int seconds,Tactic tactic) {
+    // Same-faction runs test every geographic start at the map's full capacity.
+    const bool starts=a==b;
+    auto rules=preset(starts?(compact?compact:maxPlayers):2);
     rules.compact=compact;
     rules.victory=VictoryRule::AllBases;
     rules.weatherMode=WeatherMode::Dynamic;
     rules.difficulty.fill(Difficulty::Hard);
-    rules.tactic.fill(Tactic::Balanced);
-    rules.doctrine[0]=Doctrine(a);
-    rules.doctrine[1]=Doctrine(b);
+    rules.tactic.fill(tactic);
+    std::fill_n(rules.doctrine.begin(),rules.players,Doctrine(a));
+    if(!starts) rules.doctrine[1]=Doctrine(b);
     auto world=std::make_unique<Battle>();
     world->reset(arena,rules);
-    world->autoplay={true,true};
+    std::fill_n(world->autoplay.begin(),rules.players,true);
     while(world->winner<0 && world->ticks<seconds*tickRate) world->step();
     const auto name=compact==2?"Knife Pass":compact==4?"Fern Basin":titan::arenaCodes[int(arena)];
     const int winning=world->winner;
+    if(starts) {
+        for(int seat=0;seat<rules.players;++seat) {
+            const auto& score=world->stats[seat];
+            std::cout<<name<<','<<names[a]<<','<<seat+1<<','<<rules.startIndex(seat)+1<<','
+                     <<world->ticks<<','<<score.income<<','<<world->count(seat)<<','
+                     <<score.kills<<','<<int(world->defeated[seat])<<','<<winning+1<<'\n';
+        }
+        return;
+    }
     std::cout<<name<<','<<names[a]<<','<<names[b]<<','<<world->ticks<<','
              <<(winning<0?"timeout":names[winning?b:a])<<','<<winning+1;
     for(int seat:{0,1}) {
@@ -41,24 +56,35 @@ void run(Arena arena,int compact,int a,int b,int seconds) {
 int main(int argc,char** argv) {
     const std::string_view map=argc>1?argv[1]:"compact";
     const auto usage=[] {
-        std::cerr<<"Usage: simulation_duels [compact|knife|fern|all|ARENA] [1..7200 seconds per game]\n";
+        std::cerr<<"Usage: simulation_duels [compact|knife|fern|all|ARENA] [1..7200 seconds per game]"
+                    " [balanced|fortress|economy|rush|starts]\n";
     };
     if(map=="--help") {usage();return 0;}
     int seconds=1200;
-    if(argc>3) {usage();return 2;}
-    if(argc==3) {
+    if(argc>4) {usage();return 2;}
+    if(argc>=3) {
         const std::string_view arg=argv[2];
         const auto* end=arg.data()+arg.size();
         const auto result=std::from_chars(arg.data(),end,seconds);
         if(result.ec!=std::errc{} || result.ptr!=end || seconds<1 || seconds>7200) {usage();return 2;}
     }
+    const std::string_view mode=argc==4?argv[3]:"balanced";
+    const auto tactic=std::find(std::begin(tactics),std::end(tactics),mode);
+    if(mode!="starts" && tactic==std::end(tactics)) {usage();return 2;}
     bool ran=false;
     const auto series=[&](Arena arena,int compact) {
-        if(!ran) std::cout<<"map,seat1,seat2,ticks,winner,winning_seat,units1,bases1,income1,kills1,units2,bases2,income2,kills2\n";
+        if(!ran) std::cout<<(mode=="starts"
+            ?"map,faction,seat,pad,ticks,income,units,kills,defeated,winning_seat\n"
+            :"map,seat1,seat2,ticks,winner,winning_seat,units1,bases1,income1,kills1,units2,bases2,income2,kills2\n");
         ran=true;
+        if(mode=="starts") {
+            for(int a=0;a<3;++a) run(arena,compact,a,a,seconds,Tactic::Balanced);
+            return;
+        }
+        const auto choice=Tactic(tactic-std::begin(tactics));
         for(int a=0;a<3;++a) for(int b=a+1;b<3;++b) {
-            run(arena,compact,a,b,seconds);
-            run(arena,compact,b,a,seconds);
+            run(arena,compact,a,b,seconds,choice);
+            run(arena,compact,b,a,seconds,choice);
         }
     };
     if(map=="compact" || map=="knife" || map=="all") series(compactArena(2),2);

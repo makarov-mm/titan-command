@@ -99,6 +99,20 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     }
     vec3 radiance=distantLight(reflected,normal,sun,look);
 #ifdef TC_METAL
+    // Shade the reflected surface at the hit, not the water underneath
+    // the camera. Use the same visibility-filtered lights as the main pass.
+    if(scene.weather.y<0.) for(int i=0;i<int(scene.limits.x);++i) {
+        vec4 lamp=scene.lamps[i].place;
+        vec3 delta=lamp.xyz-hitPos;
+        float r2=max(.25,dot(delta,delta));
+        float fall=1.-r2/(lamp.w*lamp.w);
+        if(fall<=0.) continue;
+        vec4 hue=scene.lamps[i].color;
+        vec3 L=delta*inversesqrt(r2);
+        float wrap=clamp((dot(normal,L)+.3)/1.3,0.,1.);
+        float glint=pow(max(0.,dot(reflect(-L,normal),-direction)),24.);
+        radiance+=hue.rgb*(fall*fall/(1.+r2*hue.w))*(reflected.rgb*wrap+.12*glint);
+    }
     return vec4(radiance,fade);
 #else
     return mix(environment,radiance,fade);

@@ -720,6 +720,7 @@ void mixed() {
     auto& temporary=r.add();
     r.pump([&]{return listener.joinedCount()==2 && temporary.duel->seat>0;},"waiting for first guest");
     const int vacant=temporary.duel->seat;
+    check(vacant==2,"first guest takes the first open human seat");
     temporary.key(VK_ESCAPE,false,false);
     check(!temporary.networked && temporary.panel==Panel::Network,"cancel waiting guest");
     r.clients.pop_back();

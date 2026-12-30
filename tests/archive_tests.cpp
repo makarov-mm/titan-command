@@ -69,6 +69,13 @@ void roundTrip() {
               after.effects[n-2].design==signature(Doctrine::Caravan) &&
               after.effects.back().kind==Fx::Service,"faction wrecks and repairs");
         check(archive::encode(after,read)==bytes,"lossless first round trip");
+        if(i==0) {
+            before.effects.push_back({Fx::Laser,p,p,0,.05f,.16f,Role::LaserBot});
+            before.effects.push_back({Fx::Laser,p,p,0,.05f,.24f,Role::Custom,Structure::Count,signature(Doctrine::Standard)});
+            check(archive::decode(archive::encode(before,map),after,read) && after.effects.size()==n+1 &&
+                  after.effects.back().role==Role::LaserBot,"discard only the legacy designator beam");
+            before.effects.pop_back();
+        }
         for(int tick=0;tick<45;++tick){before.step();after.step();}
         check(archive::encode(before,map)==archive::encode(after,read),"deterministic continuation");
         const auto tick=after.ticks;

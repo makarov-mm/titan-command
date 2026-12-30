@@ -404,6 +404,10 @@ struct Snapshot {
             checkPoint(e.from);checkPoint(e.to);
         };
         io.list(b.effects,65536,fx);
+        // Older saves can contain a designator pulse in the middle of its fade.
+        if constexpr(IO::reading) std::erase_if(b.effects,[](const Effect& e) {
+            return e.kind==Fx::Laser && e.role==Role::Custom && e.design.roof==3;
+        });
         io.list(b.remains,remainsBudget,fx);
         io.list(b.scars,scarBudget,[&](auto& mark){io(mark.pos,mark.halfX,mark.halfZ,mark.foundation);checkPoint(mark.pos);});
         const auto scar=io.count(b.nextScar,scarBudget-1);

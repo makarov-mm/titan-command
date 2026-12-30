@@ -7,6 +7,7 @@ namespace tc {
 // mining and combined forces in isolation. The game has no alternate start.
 struct BattleFixture {
     static void rebuildObstacles(Battle& b) { b.buildGraph(); }
+    static void refreshPower(Battle& b) { b.refresh(); }
     // Reference broad phase for comparing line tests against a full scan.
     static void allObstacles(Battle& b) {
         std::vector<int> all;

@@ -118,6 +118,29 @@ void ranks() {
     check(!b.find(503),"earning a promotion cannot cancel lethal incoming fire");
 }
 
+void laserVolley() {
+    for(float hp:{1250.f,25.f}) {
+        auto b=setup();
+        const auto p=lane(b);
+        b.units={make(Role::Marksman,501,0,p),make(Role::Tank,502,1,p-Vec3{0,0,44})};
+        b.units[0].ready[2]=1000;
+        b.units[1].hp=hp;
+        b.updateSight();
+        check(b.attack({501},502),"twin laser attack");
+        b.step();
+        int beams=0,flashes=0;
+        float loss=0;
+        for(const auto& e:b.effects) if(e.kind==Fx::Laser && e.team==0) {
+            check(e.shooter==502 && e.duration>e.laserBeamTime(),"impact outlasts its beam");
+            ++beams;
+            if(e.shotPower>0) ++flashes;
+            loss+=e.shotPower;
+        }
+        check(beams==2 && flashes==1 && close(loss,std::min(hp,40.f)) &&
+              close(loss,b.find(501)->damageDealt),"one laser flash reports actual HP lost, including overkill");
+    }
+}
+
 void weapons() {
     constexpr struct {Role role; Fx effect; int cooldown; float damage,wallDamage;} shots[]={
         {Role::Tank,Fx::Cannon,65,100.f,100.f},
@@ -270,6 +293,7 @@ void storedVeteran() {
 int main() {
     actualLoss();
     ranks();
+    laserVolley();
     weapons();
     areaWeapons();
     mineCredit();

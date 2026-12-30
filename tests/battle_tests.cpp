@@ -112,8 +112,14 @@ void openings(Arena arena) {
     b.reset(arena,options);
     b.autoplay[0]=true;
     bool sailed[2]{};
-    for (int i=0;i<1500*tickRate && b.winner<0;++i) {
+    // An active mirror siege can run past 25 minutes. Require recent
+    // combat at that checkpoint and still require an outright win by 30.
+    int kills=0;
+    for (int i=0;i<1800*tickRate && b.winner<0;++i) {
         b.step();
+        if(i==1380*tickRate) kills=b.stats[0].kills+b.stats[1].kills;
+        if(i==1500*tickRate && b.winner<0)
+            check(b.stats[0].kills+b.stats[1].kills>kills,"late assault stalled before 25 minutes");
         if (i%60==0) {
             valid(b);
             for(const auto& u:b.units) if(u.role==Role::Gunboat) sailed[u.team]=true;
@@ -347,6 +353,11 @@ void production() {
     const int factory=site(b,Structure::Factory);
     complete(b,Structure::Radar);
     complete(b,Structure::Tech);
+    b.credits[0]=114;
+    check(!b.produce(Role::Flanker) && b.credits[0]==114 && b.queue[0].empty(),"Flanker requires 115 credits");
+    b.credits[0]=115;
+    check(b.produce(Role::Flanker) && b.credits[0]==0 && b.cancel(factory) && b.credits[0]==115,
+          "charge and refund the full Flanker price");
     b.credits[0]=1400;
     const auto armed=b;
     const Design d{3,1,1,0,1};

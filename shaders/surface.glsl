@@ -243,6 +243,11 @@ vec3 illuminate(Finish f,Light l,vec3 geometric,vec3 mirror,float mirrored) {
     color+=direct*f0*(nl*min(9.,highlight(N,V,L,max(f.rough,.17))));
     vec3 R=reflect(-V,N);
     vec3 environment=mix(skyRadiance(R,f.rough),mirror,mirrored);
+#if defined(TC_METAL) && defined(TC_RAYS)
+    // Broad reflections on brushed metal, crisp ones on polished panels.
+    float polish=f.metal*mirrored*(1.-smoothstep(.2,.48,f.rough));
+    environment*=1.+.24*polish;
+#endif
     color+=environment*mirrorTint(f0,f.rough,nv)*(f.ao*mix(.45+.55*l.sun,1.,.6)*l.access);
     color+=lampLight(N,V,diffuse,f0,f.rough);
     return color+f.glow;
@@ -258,7 +263,11 @@ vec3 shadeWater(Water w,Light l,vec3 N,vec3 mirror,float mirrored) {
     vec3 sky=skyRadiance(vec3(R.x,abs(R.y),R.z),.05);
     // Lift the reflections. At the fixed camera angle the physical amount
     // would leave the surface without a visible sky or skyline.
-    color=mix(color,mix(sky,mirror,mirrored),clamp(1.9*fresnel+.05,0.,1.));
+    float reflection=1.9*fresnel+.05;
+#if defined(TC_METAL) && defined(TC_RAYS)
+    if(scene.limits.w<.5) reflection+=(1.-w.foam)*(.07+.09*(1.-nv));
+#endif
+    color=mix(color,mix(sky,mirror,mirrored),clamp(reflection,0.,1.));
     // In the camera turn that faces the sun, calm water would mirror it on
     // every wave at once. Steeper facets leave scattered flashes instead,
     // over a soft sheen.

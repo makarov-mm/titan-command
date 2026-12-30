@@ -72,14 +72,14 @@ The four checks cover the relay protocol, a game lobby and two multi-process mat
 
 ## Wire protocol and lifetime
 
-The service accepts binary WebSocket messages at `/tc`. The current game protocol is 23. Control messages contain ASCII without a trailing newline. Browser-origin traffic is rejected. This relay has no generic TCP proxy, URL fetch or file transfer API.
+The service accepts binary WebSocket messages at `/tc`. The current game protocol is 24. Control messages contain ASCII without a trailing newline. Browser-origin traffic is rejected. This relay has no generic TCP proxy, URL fetch or file transfer API.
 
 | Request | Result |
 | --- | --- |
-| `LIST 22` | `LIST` followed by at most 64 newline-prefixed rows of code, map index, player count, human capacity and joined humans. Only available public rooms appear. |
-| `HOST 22 PUBLIC MAP PLAYERS HUMANS` | Create a room. Public is 0 or 1. Indices 0–18 are stock maps and index 19 denotes a custom layout. A host reserves 2–8 human slots up to the number of commanders. |
-| `JOIN 22 CODE` | Join a public or private waiting room by its ten-character code. |
-| `RESUME 22 CODE TOKEN` | Restore a disconnected member’s identity within 60 seconds after a sealed room loses that socket. `ERR FULL` means the previous connection still occupies this slot. |
+| `LIST 24` | `LIST` followed by at most 64 newline-prefixed rows of code, map index, player count, human capacity and joined humans. Only available public rooms appear. |
+| `HOST 24 PUBLIC MAP PLAYERS HUMANS` | Create a room. Public is 0 or 1. Indices 0–18 are stock maps and index 19 denotes a custom layout. A host reserves 2–8 human slots up to the number of commanders. |
+| `JOIN 24 CODE` | Join a public or private waiting room by its ten-character code. |
+| `RESUME 24 CODE TOKEN` | Restore a disconnected member’s identity within 60 seconds after a sealed room loses that socket. `ERR FULL` means the previous connection still occupies this slot. |
 | `LOCK` | The host closes membership when the match starts. No further joins or listings are allowed. |
 | `PING N` | The server returns `PONG N`. |
 

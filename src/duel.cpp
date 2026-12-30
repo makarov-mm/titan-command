@@ -242,14 +242,18 @@ bool Duel::hostLobby(Client& c) {
     const auto now=Clock::now();
     if(!greeting) {
         const int before=joined;
+        // A nonblocking accept can miss a connection by microseconds.
+        // Retry the first free seat next poll, while servicing existing peers.
+        bool accepting=true;
         for(int i=1;i<settings.players;++i) if(has(humans,i)) {
             auto& channel=link(i);
             auto& entry=remotes[i];
-            if(!entry.assigned && listener.accept(channel)) {
+            if(!entry.assigned) {
+                if(!accepting) continue;
+                if(!listener.accept(channel)) {accepting=false;continue;}
                 entry.assigned=true;
                 entry.deadline=now+15s;
             }
-            if(!entry.assigned) continue;
             channel.poll();
             Bytes data;
             bool lost=channel.failed() || (!has(joined,i) && now>entry.deadline);
@@ -260,6 +264,7 @@ bool Duel::hostLobby(Client& c) {
             if(lost) {
                 channel.close();
                 entry.assigned=false;
+                accepting=false;
                 joined&=~(1<<i);
             }
         }

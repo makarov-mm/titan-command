@@ -2,6 +2,60 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Flanker price
+
+The stock Flanker now costs 115 credits, matching its Workshop loadout. Production still takes six seconds. The 30-second close-range test measured 3,534 damage, or 102.4 DPS per 100 credits. The tournament and price experiments below used the previous 90-credit production price.
+
+## Metal lighting and computer commanders · protocol 24
+
+The revised Hard AI played each of the 19 stock maps, all three faction pairings and both start orders with each of four shared tactics. All Bases and dynamic weather were enabled. The [456 duels](stress.md#mirrored-faction-trials) are deterministic scenarios. Each faction played 304 times. At the 45-minute cutoff 452 games had a winner. Four extended runs reproduced both armies' unit and base counts, income and kills at the cutoff and finished by 50:07. Each contributes one result.
+
+| Faction | Balanced | Fortress | Economy | Rush | Overall | Previous |
+|---|---:|---:|---:|---:|---:|---:|
+| Standard | 34 | 43 | 39 | 40 | 156/304 (51.3%) | 58.9% |
+| Foundry Union | 37 | 38 | 36 | 30 | 141/304 (46.4%) | 42.4% |
+| Caravan | 43 | 33 | 39 | 44 | 159/304 (52.3%) | 48.7% |
+
+Seat one won 222 games. Union still struggles in Rush (30/76) and on Pripyat (4/16 across tactics). These figures describe these commanders and scenarios. They cannot establish human win rates. In the separate stock mirror checks, Desert and Autumn ended at ticks 92,222 and 105,568. The test checks for kills in the last two minutes at the original 25-minute cutoff and requires a winner by 30 minutes.
+
+The [firing trials](stress.md#weapon-trials) cover 288 unique ground designs, ten naval and six air designs, plus 32 stock, deployed and defensive cases. The stock Flanker delivers 117.8 close DPS for 90 credits. Its 115-credit Workshop counterpart has the same HP, speed, range and damage. In 3,276 separate attack-move fights, 14 homogeneous groups faced each other with reversed sides on open lanes on Pier, Polar and Desert. Initial separations were 42 and 100 m and budgets were 720, 900 and 1,100 credits, rounded down to whole units. At 45 seconds the Flanker had 407 wins, no losses and 61 undecided fights. Changing only its group size to simulate a 115-credit price produced 207 wins, 199 losses and 62 undecided fights. The experiment excludes production time, mixed armies and siege objectives. Production prices and damage remain unchanged.
+
+On M5, an instrumented Release build played Giza Plateau 4v4 with Hard Rush and the same roster as the previous run. At normal speed the game ended on tick 29,675 and peaked at 96 units. Metal Balanced, 4× MSAA, 1920×1080 output, 1491×839 world and 980×551 lighting ran in a partially offscreen window with muted audio. The camera tracked visible combat. Other simulation and build jobs were active. After five warm-up presentations, 29,656 intervals averaged 59.986 FPS with p99 16.671 ms. Seven intervals exceeded 20 ms, all between 283 and 286 seconds, with a maximum of 33.333 ms. Replaying from tick 16,500 at the same settings yielded 1,074 intervals at 60.001 FPS with none above 20 ms.
+
+## Wildlife, wind and road bridges · macOS arm64
+
+The final Release build passed **105/105** CTest checks, with four relay checks and one demo check run separately. The unpacked, ad hoc signed 0.15.0 app contained 19 map files and 16 Metal shaders. It presented frames using both Metal RT and OpenGL, and its Giza Plateau capture matched the separate clean build byte for byte. On this Mac, glslang compiled 14 Vulkan variants and 14 raster HLSL variants. All Vulkan outputs passed SPIR-V validation. Native Windows builds, DirectX and public relay hosting were outside this run.
+
+The Apple M5 Release run covered Metal, OpenGL 4.1, the three Metal lighting modes, renderer fallback and local multi-process matches. The offline demo passed its separate check. All four loopback relay tests passed with Python 3.12 and websockets 15.0.1. The server test now avoids closing an already terminated transport twice after rejecting an oversized frame. Ten consecutive server runs passed after this change.
+
+The additional raster comparisons use the same tick, camera and weather on both backends. On Blossom Pass, Giza Plateau, Timberland, Icebreaker and Pripyat the mean absolute RGB channel difference at 960×540 stayed below 0.011 on a 0–255 scale. Metal RT images were inspected separately. The five scenes are part of the macOS GPU test configuration.
+
+An instrumented Release build played a complete four-versus-four game on Giza Plateau at normal speed with eight Hard AI commanders using Rush. Each team used Standard, Foundry Union, Caravan and Standard in that order. Dynamic weather and All Bases were enabled. The camera followed visible combat every four seconds after the first 15 seconds. The match ended at tick 25,619 (7:07) and peaked at 98 units.
+
+Metal Balanced used 4× MSAA, a 960×540-point window with 1920×1080 output, a 1491×839 scene and 980×551 lighting. Audio was muted and the window was partially offscreen. With five warm-up presentations removed, Metal reported 25,604 display intervals in 426.75 seconds, averaging 59.998 FPS. Both p95 and p99 were 16.67 ms. One interval reached 33.33 ms at 298.8 seconds and all others were below 20 ms. This single run does not characterize fullscreen performance or every map.
+
+### Faction and starting-position checks · protocol 23
+
+The [simulation tool](stress.md#mirrored-faction-trials) ran 456 Hard AI duels in 228 pairs. On each of the 19 maps all three faction pairings exchanged starts for each of the four shared tactics. With a 45-minute limit, 454 games finished. Two repeats reproduced both armies' unit and base counts, income and kills at the original cutoff. Caravan defeated Foundry Union at 45:27 on Polar Station and 46:35 on Red Canyon. Counting each game once gives the following wins out of 76 per tactic per faction.
+
+| Faction | Balanced | Fortress | Economy | Rush | Overall |
+|---|---:|---:|---:|---:|---:|
+| Standard | 39 | 45 | 44 | 51 | 179/304 (58.9%) |
+| Foundry Union | 32 | 35 | 38 | 24 | 129/304 (42.4%) |
+| Caravan | 43 | 34 | 32 | 39 | 148/304 (48.7%) |
+
+The first duel start won 227 games and the second won 229. That aggregate conceals local differences. First versus second wins were 18–6 on Red Canyon, 6–18 on Fern Basin, 7–17 on both Polar Station and Icebreaker, and 13–11 on Industrial Wasteland. These are deterministic samples with one tactic shared by both armies. They cannot separate a physical advantage from player order or establish competitive win rates.
+
+The separate opening check filled every start for 180 seconds with Hard, Balanced AI. All commanders used the same faction in each game. Three factions across 19 maps yielded 57 games and 426 seat observations. Three low-income positions were checked in all eight cyclic rotations of player numbers per faction, including the original order. These are full-size eight-player free-for-alls, with a different ore layer from the default duels.
+
+| Map and physical pad (one-based) | Eliminations by 3 min | Mean income | Map mean | Mean income with other armies idle |
+|---|---:|---:|---:|---:|
+| Concrete Jungle 3 | 21/24 | 1,155 | 3,976 | 6,137 |
+| Jungle Ruins 7 | 18/24 | 1,848 | 4,147 | 6,687 |
+| Polar Station 7 | 9/24 | 1,930 | 3,829 | 6,712 |
+
+In the last column only the measured player ran the AI. Other armies could return fire. Each of the three factions survived at these positions in that control. Early pressure merits investigation alongside terrain and targeting. Income stops growing after elimination, so this measure alone cannot identify a mining problem. This verification pass kept layouts and combat stats unchanged.
+
 ## Wildlife, wind and road bridges · Windows x64
 
 The Release build passed **39/39** checks from `tests.bat`. The [wildlife tests](../tests/strategy_tests.cpp) cover habitat, reproducible spawning, flight, predation, deliberate attacks and death. The [network tests](../tests/duel_tests.cpp) compare the negotiated wildlife seed. The [city suite](../tests/city_tests.cpp) covers repair and demolition. All four ground chassis traversed the restored crossings across the 17 full-size sectors. The compact sectors remain separate layouts.

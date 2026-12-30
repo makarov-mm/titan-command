@@ -42,10 +42,15 @@ vec3 filteredReflection(vec3 environment,int material,vec3 normal) {
         vec2 w=1.-abs(f-vec2(x,y));
         float a=w.x*w.y;
         if((int(point.w)&reflectionMask)!=material) continue;
-        a*=1.-smoothstep(.15,.85,abs(dot(delta,normal)));
+        // Keep small, steep metal facets distinct from adjacent panels.
+        // Water is a continuous receiver even when its wave normal changes.
+        float offset=abs(dot(delta,normal));
+        a*=1.-smoothstep(.12,material==8?.52:.85,offset);
         a*=1.-smoothstep(3.,9.,dot(delta,delta));
         hit+=texelFetch(rayColor,cell,0)*a;
         sum+=a;
     }
-    return environment+(hit.rgb-environment*hit.a)/max(.25,sum);
+    // Normalize partial footprints near the shore. Fade only the last
+    // subpixel of support instead of leaving a sky fringe around objects.
+    return environment+(hit.rgb-environment*hit.a)*(smoothstep(0.,.12,sum)/max(.001,sum));
 }

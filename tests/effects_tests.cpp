@@ -80,6 +80,17 @@ void flameVisibility(Client& c) {
     illuminate(scene,c.camera,b);
     check(scene.limits.x==0,"hidden neutral explosion lit the scene");
 
+    b.effects={{Fx::Laser,target,source,1,.04f,.38f}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==0,"laser hit revealed a hidden target");
+    b.effects={{Fx::Laser,source,target,1,.17f,.38f}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==1 && scene.lamps[0].color.x>scene.lamps[0].color.z,
+          "only warm impact light remains after the laser stops");
+    b.effects[0].age=.24f;
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==0,"laser light outlived the flash");
+
     // The impact is just inside the first visible cell. Even the last
     // three percent of the shot starts outside it.
     constexpr int n=Battle::sightSide;

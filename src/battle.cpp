@@ -185,7 +185,7 @@ const StructureSpec& spec(Structure type) {
 const Blueprint& spec(Role role) {
     static constexpr Blueprint catalog[] = {
         {"Brawler",   120,  8,  8.5f, 1500, 40, {1,0,0,0}, {2,1,0,0,0}},
-        {"Flanker",    90,  6, 15.f,  1000, 48, {2,1,0,0}, {1,0,1,0,0}},
+        {"Flanker",   115,  6, 15.f,  1000, 48, {2,1,0,0}, {1,0,1,0,0}},
         {"Marksman",  140,  9, 11.f,  1150, 69, {0,1,1,0}, {2,0,1,1,0}},
         {"Artillery", 170, 11, 15.f,  1000, 94, {2,0,0,1}, {1,0,0,0,1}},
         {"Rifleman",   35,  3, 10.f,   410, 36, {}},
@@ -485,20 +485,21 @@ const char* Battle::move(const std::vector<int>& ids,Vec3 dest,bool attackMove,F
 }
 void Battle::stop(const std::vector<int>& ids) {
     if (winner>=0) return;
-    for (Unit& u : units) if (selected(ids,u)) {
-        u.clearOrders();
-        cancelRepair(u);
-        u.path.clear();
-        u.focus = u.target = -1;
-        u.attackMove = false;
-        abandonService(u);
-        cancelRefit(u);
-        cancelSortie(u);
-        u.extraction=0;
-        u.dock=-1;
-        u.gathering=false;
-        u.velocity = {};
-    }
+    for (Unit& u : units) if (selected(ids,u)) stopUnit(u);
+}
+void Battle::stopUnit(Unit& u) {
+    u.clearOrders();
+    cancelRepair(u);
+    u.path.clear();
+    u.focus = u.target = -1;
+    u.attackMove = false;
+    abandonService(u);
+    cancelRefit(u);
+    cancelSortie(u);
+    u.extraction=0;
+    u.dock=-1;
+    u.gathering=false;
+    u.velocity = {};
 }
 bool Battle::attack(const std::vector<int>& ids,int target,bool append) {
     return attackFor(0,ids,target,append);
@@ -1034,13 +1035,17 @@ constexpr int decisionTicks(Difficulty level) {
 constexpr int scoutLane=-5, flankLane=-6, loadingLane=-7, landingLane=-8;
 
 struct Contacts {
-    int aircraft{}, infantry{}, armour{}, batteries{};
+    int aircraft{}, infantry{}, armour{}, batteries{}, ships{};
     bool flak{}, indirect{};
 
-    Role response(Role fallback) const {
-        if(aircraft>=2) return Role::Flanker;
-        if(infantry>=3 && infantry>armour) return Role::FlameTank;
-        if(batteries>=2 || armour>=3) return Role::Artillery;
+    Role response(Role fallback,Doctrine doctrine,int escorts,int guns) const {
+        if(aircraft>=2 && escorts<2*aircraft)
+            return doctrine==Doctrine::Caravan?Role::Flanker:Role::Rocketeer;
+        if(infantry>=3 && infantry>armour)
+            return doctrine==Doctrine::Caravan?Role::FlameBot:Role::FlameTank;
+        if((batteries>=2 || armour>=3 || ships>=2) && guns<1+(batteries+armour+ships)/3)
+            return Role::Artillery;
+        if(indirect && !batteries) return doctrine==Doctrine::Union?Role::Tank:Role::Flanker;
         return fallback;
     }
 };
@@ -1309,14 +1314,20 @@ void Battle::think(int team) {
     // local missile teams. Do not recall the entire assault column.
     constexpr float airPerimeter=120.f;
     Contacts seen;
+    int escorts=0,guns=0;
     const Unit* raider=nullptr;
     float nearest=airPerimeter;
     for(const auto& u:units) {
+        if(u.team==team && u.repairPad<0 && u.refitPad<0) {
+            if(canAttackAir(u)) ++escorts;
+            if(u.kit.secondary) ++guns;
+        }
         if(allied(team,u.team) || !canSeeUnit(team,u) || u.range<=0) continue;
         if(!air(u)) {
             if(u.kit.secondary) seen.indirect=true;
             if(infantry(u.role)) ++seen.infantry;
-            else if(mobility(u)!=Mobility::Water) ++seen.armour;
+            else if(mobility(u)==Mobility::Water) ++seen.ships;
+            else ++seen.armour;
             continue;
         }
         ++seen.aircraft;
@@ -1479,6 +1490,11 @@ void Battle::think(int team) {
         if(time>=115 && cycle==2 && !techIssue(Role::Strider,team)) r=Role::Strider;
         const auto doctrine=settings.doctrine[team];
         const auto siege=deployableFor(doctrine);
+        // Keep a faction-specific backbone even before signature rigs unlock.
+        if(!normal && cycle==2 && r!=Role::Strider) {
+            if(doctrine==Doctrine::Union) r=Role::Tank;
+            if(doctrine==Doctrine::Caravan && !turtle) r=Role::Flanker;
+        }
         if(time>=135 && cycle==5 && !techIssue(siege,team) &&
            (siege!=Role::Surveyor || std::none_of(units.begin(),units.end(),[&](const Unit& u){
                return u.team==team && u.role==Role::Surveyor;
@@ -1507,10 +1523,10 @@ void Battle::think(int team) {
            })<2 && produce(Role::Custom,team,rig)) {
             ++productionCycle[team];
         } else {
-            // Adapt two orders in each eight-unit rotation. Keep the
+            // Adapt two orders, plus an emergency anti-air slot. Keep the
             // faction rig, siege, mining and technology budgets intact.
-            const auto response=seen.response(r);
-            if(!normal && (cycle==0 || cycle==3) && response!=r &&
+            const auto response=seen.response(r,doctrine,escorts,guns);
+            if(!normal && (cycle==0 || cycle==3 || (cycle==1 && seen.aircraft>=2)) && response!=r &&
                !canProduce(response,team)) r=response;
             const bool skim=cycle==4 && r!=Role::Listener;
             if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
@@ -1659,7 +1675,19 @@ void Battle::think(int team) {
     }
     // A mobile wing takes a second approach while the main column keeps
     // pressure on the front. Orders end on a position, never a hidden ID.
-    int flanking=0;
+    std::vector<Unit*> flank;
+    // Avoid the more heavily defended approach using only visible batteries.
+    const auto approach=goal-front*66.f;
+    float danger=0;
+    if(raid && !normal && seen.batteries) for(const auto& site:buildings) {
+        if(allied(team,site.team) || site.disabled || site.progress<1 || !canSee(team,site.pos)) continue;
+        const float reach=spec(site.type).range;
+        if(reach<=0) continue;
+        for(float sign:{-1.f,1.f})
+            danger+=sign*std::max(0.f,reach+60.f-range(approach+side*(128.f*sign),site.pos));
+    }
+    const Vec3 corner=approach+side*(danger>0?-128.f:128.f);
+    const int wingSize=settings.doctrine[team]==Doctrine::Caravan?3:2;
     int column=0;
     for (auto& u:units) {
         if (u.team!=team || u.range==0 || u.recall || u.returnTarget>=0 || u.refitPad>=0 || u.repairPad>=0) continue;
@@ -1667,6 +1695,23 @@ void Battle::think(int team) {
         // cannot claim it or join a land formation racing for a distant HQ.
         if(canEntrench(u) && u.deploying) continue;
         if(u.boarding>=0) continue;
+        // Leave critical cases to the rescue aircraft. Withdraw under our
+        // own power while the workshop still has a free approach.
+        if(!normal && u.hp>u.maxHp*.30f && u.hp<u.maxHp*(u.stars?.60f:.48f) &&
+           unitSize(u)>2 && isLand(mobility(u)) && !lowPower(team) && &u!=lead && &u!=wing) {
+            const Building* pad=nullptr;
+            float distance=std::min(240.f,u.speed*16.f);
+            for(const auto& site:buildings) {
+                if(site.team!=team || site.type!=Structure::Repair || site.progress<1 || site.disabled ||
+                   site.hp<=0 || repairQueue(site.id)>=2) continue;
+                const float gap=range(u.pos,site.pos);
+                if(gap<distance) {pad=&site;distance=gap;}
+            }
+            if(pad && !queueRepairFor(team,{u.id},pad->id)) {
+                u.lane=-1;
+                continue;
+            }
+        }
         // Infantry already exchanging fire can take nearby cover. Do not
         // abandon a march to occupy a building on a quiet street.
         if((turtle || veryHard) && infantry(u.role) && u.target>=0 && u.hp<u.maxHp) {
@@ -1774,15 +1819,10 @@ void Battle::think(int team) {
         if((u.lane==flankLane && (!u.path.empty() || !u.orders.empty())) ||
            (u.lane==scoutLane && !u.path.empty() && !targetBase)) continue;
         if(!normal && !sentry && raid && !sweeping && !air(u) && !infantry(u.role) && !canEntrench(u) &&
-           u.speed>=13 && u.focus<0 && u.target<0 && range(u.pos,goal)>165 &&
-           ticks>opening+4*tickRate && flanking<2 && (targetBase || seen.batteries || wave%2)) {
-            const auto corner=goal-front*66.f+side*128.f;
-            if(formation({&u},corner,true) &&
-               formation({&u},goal,true,Formation::Box,March::Queue)) {
-                u.lane=flankLane;
-                ++flanking;
-                continue;
-            }
+           u.speed>=12 && !u.kit.secondary && u.focus<0 && u.target<0 && range(u.pos,goal)>165 &&
+           ticks>opening+4*tickRate && int(flank.size())<wingSize && (targetBase || seen.batteries || wave%2)) {
+            flank.push_back(&u);
+            continue;
         }
         if(sentry && u.focus<0) {
             if(u.path.empty() && u.target<0 && (u.lane!=-3 || range(u.pos,bases[team])>105)) {
@@ -1846,6 +1886,17 @@ void Battle::think(int team) {
         if (u.path.empty() && range(u.pos,rig.pos)>relayRadius-2) {
             const float angle=strength[u.lane]==1 ? 0.f : (u.id%2 ? 1.4f : -1.4f);
             formation({&u},rig.pos+forward((bases[team].z<0?0.f:tau*.5f)+angle)*13.f,true);
+        }
+    }
+    // The main force is already committed. Give the mobile wing spaced
+    // lanes into the same objective and fall back to a direct route per unit.
+    if(!flank.empty()) {
+        for(auto* u:flank) u->lane=-1;
+        formation(flank,corner,true,Formation::Line);
+        for(auto* u:flank) {
+            if(!u->path.empty() && range(u->path.back(),corner)<40 &&
+               formation({u},goal,true,Formation::Box,March::Queue)) u->lane=flankLane;
+            else if(formation({u},goal,true)) u->lane=-2;
         }
     }
 }
@@ -2340,10 +2391,10 @@ void promote(Unit& u) {
 }
 } // namespace
 
-void Battle::dealDamage(int source,int team,int target,float amount,bool machineGun) {
-    if(!(amount>0) || !std::isfinite(amount)) return;
+float Battle::dealDamage(int source,int team,int target,float amount,bool machineGun) {
+    if(!(amount>0) || !std::isfinite(amount)) return 0;
     const auto pool=damagePool(*this,target);
-    if(!pool.incoming || pool.hp<=0 || allied(team,pool.owner)) return;
+    if(!pool.incoming || pool.hp<=0 || allied(team,pool.owner)) return 0;
     if(machineGun && pool.wall) amount*=.15f;
     if(const auto* v=find(target);v && siegeWalker(*v) && v->deployment>=1)
         amount*=!lowPower(v->team) && online(*this,v->team,Structure::Forge)?.65f:.75f;
@@ -2353,10 +2404,16 @@ void Battle::dealDamage(int source,int team,int target,float amount,bool machine
     *pool.incoming+=amount;
     if(source>=0 && pool.owner>=0 && pool.owner<settings.players)
         damageClaims.push_back({source,team,target,amount});
+    return amount;
 }
 void Battle::creditDamage() {
     // All simultaneous hits share the actual loss of HP proportionally,
     // including damage from defenses which grant no unit experience.
+    for(auto& e:effects) if(e.kind==Fx::Laser && e.age==0 && e.shotPower>0) {
+        const auto pool=damagePool(*this,e.shooter);
+        if(pool.incoming && *pool.incoming>pool.hp && *pool.incoming>0)
+            e.shotPower*=pool.hp / *pool.incoming;
+    }
     for(const auto& hit:damageClaims) {
         const auto pool=damagePool(*this,hit.target);
         if(!pool.incoming || *pool.incoming<=0 || pool.hp<=0) continue;
@@ -2375,6 +2432,23 @@ void Battle::creditDamage() {
     }
     damageClaims.clear();
 }
+
+namespace {
+void laserHit(Battle& b,int source,int team,int target,float damage,Vec3 from,Vec3 to,
+              Role role=Role::Rifleman,Structure site=Structure::Count) {
+    Effect beam{Fx::Laser,from,to,team,0,.38f,role,site};
+    beam.shooter=target;
+    beam.shotPower=b.dealDamage(source,team,target,damage);
+    // Keep every beam, but only one flash and damage number per volley.
+    for(auto it=b.effects.rbegin();it!=b.effects.rend() && it->age==0;++it) {
+        if(it->kind!=Fx::Laser || it->team!=team || it->shooter!=target || it->shotPower<=0) continue;
+        it->shotPower+=beam.shotPower;
+        beam.shotPower=0;
+        break;
+    }
+    b.effects.push_back(beam);
+}
+} // namespace
 
 // The same guns are mounted on coastal defenses and escorts. A stable roll
 // gives the same burst and miss direction to every peer after migration.
@@ -2475,8 +2549,7 @@ void Battle::guard(Building& b) {
     }
     if(b.type==Structure::LaserTower) {
         b.reload=42;
-        dealDamage(-1,b.team,b.target,100.f);
-        effects.push_back({Fx::Laser,muzzle,hit,b.team,0,.21f,Role::LaserBot,b.type});
+        laserHit(*this,-1,b.team,b.target,100.f,muzzle,hit,Role::LaserBot,b.type);
         return;
     }
     b.reload=missile?130.f:cannon?80.f:8.f;
@@ -2632,8 +2705,7 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
     if(u.role==Role::LaserBot) {
         u.ready[0]=ticks+36;
         u.recoil=1;
-        strike(52.f);
-        effects.push_back({Fx::Laser,tip,hit,u.team,0,.16f,u.role});
+        laserHit(*this,u.id,u.team,targetId,52.f*firepower(u),tip,hit,u.role);
         return;
     }
     if(u.role==Role::Tank || u.role==Role::GunnerBot) {
@@ -2703,24 +2775,29 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
         const bool rocket=u.role==Role::Rocketeer || missile;
         u.ready[0]=ticks+(missile?90:boat?45:laser?24:air(u)?8:rocket?90:12);
         u.recoil=1;
-        strike(missile?178.f:boat?83.f:laser?32.f:rocket?108.f:9.f,
-               !boat && !rocket && !laser);
-        effects.push_back({rocket?Fx::Rocket:laser?Fx::Laser:Fx::Bullet,
-                           tip,hit,u.team,0,rocket?.25f:laser?.16f:.1f});
+        if(laser) laserHit(*this,u.id,u.team,targetId,32.f*firepower(u),tip,hit);
+        else {
+            strike(missile?178.f:boat?83.f:rocket?108.f:9.f,!boat && !rocket);
+            effects.push_back({rocket?Fx::Rocket:Fx::Bullet,tip,hit,u.team,0,rocket?.25f:.1f});
+        }
         return;
     }
     for(int i=0;i<2;++i) {
         if(!lines.clear[i]) continue;
         const bool laser=(i ? u.kit.right : u.kit.left)!=0;
         u.ready[i]=ticks+(laser ? 25 : 8);
-        effects.push_back({laser?Fx::Laser:Fx::Bullet,lines.muzzle[i],hit,u.team,0,laser?.16f:.09f});
-        strike(u.role==Role::Strider?38.f:laser?20.f:6.f,!laser);
+        const float damage=u.role==Role::Strider?38.f:laser?20.f:6.f;
+        if(laser) laserHit(*this,u.id,u.team,targetId,damage*firepower(u),lines.muzzle[i],hit);
+        else {
+            effects.push_back({Fx::Bullet,lines.muzzle[i],hit,u.team,0,.09f});
+            strike(damage,true);
+        }
         (i ? u.recoilRight : u.recoil)=1;
     }
     if(!lines.clear[2]) return;
     if(u.design.roof==3) {
+        // Renew the artillery mark silently. The HUD reads it via designated().
         u.ready[2]=ticks+tickRate;
-        effects.push_back({Fx::Laser,lines.muzzle[2],hit,u.team,0,.24f,Role::Custom,Structure::Count,u.design});
         return;
     }
     if (u.kit.secondary) {
