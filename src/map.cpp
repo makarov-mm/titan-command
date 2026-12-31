@@ -44,12 +44,13 @@ bool SectorMap::editableLot(int index) const {
 
 namespace {
 float paintedDepth(const SectorMap&,Vec3);
-bool stampBlocks(const SectorMap&,Vec3,float,bool);
+bool stampBlocks(const SectorMap&,Vec3,float);
+std::shared_ptr<const titan::TerrainLayer> buildLayer(const SectorMap&,bool fullShore);
 float halfSize(const MapPiece& v) {
     if(!v.unit) return .5f*buildCell*footprint(Structure(v.kind));
     return producer(Role(v.kind))==Structure::Shipyard?5.8f:unitRadius;
 }
-bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece> earlier) {
+bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece> earlier,titan::Ground ground) {
     if(v.pad<0 || v.pad>=maxPlayers || !m.hasPad(v.pad) || !inside(v.pos) || v.kind<0) return false;
     if(v.unit) {
         if(v.kind>=int(Role::Custom) || v.kind==int(Role::Carrier)) return false;
@@ -79,32 +80,33 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
         if(overlaps(home,15,15) || overlaps(home+Vec3{0,0,home.z<0?30.f:-30.f},17,13)) return false;
     }
     if(air) return true;
-    if(stampBlocks(m,p,h,v.unit) || titan::crossing::overlaps(titan::coverFor(m.arena),p,{h,0,h})) return false;
+    const auto& lots=titan::coverFor(ground);
+    if(stampBlocks(m,p,h) || titan::crossing::overlaps(lots,p,{h,0,h})) return false;
     const auto depth=paintedDepth(m,p);
     if(ship?depth<h:depth>-(v.unit?h:1.42f*h)) return false;
-    if(titan::touchesCliff(m.arena,p,{h,0,h})) return false;
+    if(titan::touchesCliff(ground,p,{h,0,h})) return false;
     if(!v.unit) {
-        const float y=titan::groundHeight(m.arena,p);
+        const float y=titan::groundHeight(ground,p);
         for(float dx:{-h,h}) for(float dz:{-h,h})
-            if(std::abs(titan::groundHeight(m.arena,p+Vec3{dx,0,dz})-y)>3.f) return false;
+            if(std::abs(titan::groundHeight(ground,p+Vec3{dx,0,dz})-y)>3.f) return false;
         if(v.kind==int(Structure::Refinery)) {
             const auto dock=p+Vec3{0,0,13};
             if(dock.z+unitRadius>sectorLimit(m.compact) || paintedDepth(m,dock)>-unitRadius ||
-               stampBlocks(m,dock,unitRadius,true) ||
-               titan::crossing::overlaps(titan::coverFor(m.arena),dock,{unitRadius,0,unitRadius}) ||
-               titan::touchesCliff(m.arena,dock,{unitRadius,0,unitRadius})) return false;
+               stampBlocks(m,dock,unitRadius) ||
+               titan::crossing::overlaps(lots,dock,{unitRadius,0,unitRadius}) ||
+               titan::touchesCliff(ground,dock,{unitRadius,0,unitRadius})) return false;
             const auto blocked=[&](Vec3 center,float half) {
                 return std::abs(dock.x-center.x)<half+unitRadius && std::abs(dock.z-center.z)<half+unitRadius;
             };
             for(int i=0;i<maxPlayers;++i)
                 if(m.hasPad(i) && blocked(m.starts[i],.5f*buildCell*footprint(Structure::HQ))) return false;
             for(const auto drill:m.drills) if(blocked(drill,6)) return false;
-            for(const auto& b:titan::coverFor(m.arena))
+            for(const auto& b:lots)
                 if(std::abs(b.center.x-dock.x)<b.half.x+unitRadius &&
                    std::abs(b.center.z-dock.z)<b.half.z+unitRadius) return false;
         }
     }
-    for(const auto& b:titan::coverFor(m.arena)) if(overlaps(b.center,b.half.x,b.half.z)) return false;
+    for(const auto& b:lots) if(overlaps(b.center,b.half.x,b.half.z)) return false;
     for(const auto drill:m.drills) if(overlaps(drill,6,6)) return false;
     if(!v.unit) for(int layer=0;layer<(m.compact?1:2);++layer)
         for(int i=0;i<m.deposits();++i) if(overlaps(m.ore[layer][i],5,5)) return false;
@@ -114,7 +116,9 @@ bool acceptsPiece(const SectorMap& m,const MapPiece& v,std::span<const MapPiece>
 #include "landform.inc"
 
 bool SectorMap::accepts(const MapPiece& piece) const {
-    return pieces.size()<maxMapPieces && acceptsPiece(*this,piece,pieces);
+    if(pieces.size()>=maxMapPieces) return false;
+    const auto layer=buildLayer(*this,false);
+    return acceptsPiece(*this,piece,pieces,{arena,layer.get()});
 }
 
 bool SectorMap::valid() const {
@@ -166,8 +170,10 @@ bool SectorMap::valid() const {
     for(size_t i=0;i<terrain.size();++i)
         if(!brushClear(*this,terrain[i],std::span{terrain}.first(i))) return false;
     if(pieces.size()>maxMapPieces) return false;
+    if(pieces.empty()) return true;
+    const auto layer=buildLayer(*this,false);
     for(size_t i=0;i<pieces.size();++i)
-        if(!acceptsPiece(*this,pieces[i],std::span{pieces}.first(i))) return false;
+        if(!acceptsPiece(*this,pieces[i],std::span{pieces}.first(i),{arena,layer.get()})) return false;
     return true;
 }
 
@@ -184,8 +190,8 @@ std::string SectorMap::encode() const {
     if(!valid()) return {};
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out<<std::setprecision(9)<<(!terrain.empty()?"TCMAP 4 ":!pieces.empty()?"TCMAP 3 ":compact?"TCMAP 2 ":"TCMAP 1 ")<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
-    if(compact || !pieces.empty() || !terrain.empty()) out<<"capacity "<<compact<<"\n";
+    out<<std::setprecision(9)<<"TCMAP "<<formatVersion()<<" "<<titan::arenaCodes[int(arena)]<<"\nname "<<name<<"\n";
+    if(formatVersion()>=2) out<<"capacity "<<compact<<"\n";
     for(int i=0;i<capacity();++i) {
         const auto p=starts[compact?compactPads[i]:i];
         out<<"start "<<p.x<<" "<<p.z<<"\n";

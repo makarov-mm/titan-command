@@ -82,6 +82,9 @@ void checkFingerprint() {
     change(carrier.path.back().z,22.f,"movement path missing from fingerprint");
     auto& site=b.buildings.emplace_back();
     change(site.disabled,true,"disabled building missing from fingerprint");
+    auto& order=site.queue.emplace_back();
+    change(order.sequence,3,"production order missing from fingerprint");
+    change(order.paid,115,"production payment missing from fingerprint");
     b.effects.push_back({Fx::Shell});
     change(b.effects.back().to.x,91.f,"shell impact missing from fingerprint");
     change(vehicle.hp,320.f,"suspended vehicle HP missing from fingerprint");

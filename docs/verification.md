@@ -2,13 +2,62 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Terrain and editor audit · protocol 26
+
+The 0.15.0 audit was checked against the working tree with protocol 25 and TCS7. Protocol 26 keeps the TCMAP 4 and TCS7 formats. All players and the relay need the same protocol because edits can affect fire lines, targets and neutral production sites.
+
+| Finding | Change and verification |
+|---|---|
+| M1 · Walkers and tracks | The animation rig, track sampler and muzzle solver receive the edited ground. The [city suite](../tests/city_tests.cpp) places light and heavy walkers and a tracked vehicle on a slope over flat Pier 07. It checks both feet and the chassis normal. |
+| M2 · Civilian buildings | Floors, podiums, rubble, billboards, shelter capacity, firing heights, selection and HP markers use the same local elevation as damage and navigation. The health and cover test uses an elevated four-story house and verifies the remaining roof after damage and a graph rebuild. The editor normally keeps a House stamp separate from a hill stamp. The test constructs the height field directly to exercise this case. |
+| M3 · Foundations and neutral sites | The old editor rejected all building overlap with Raise or Lower. The [map suite](../tests/map_tests.cpp) checks that a silo fits on a summit while a larger factory fails the corner test. Erasing or repainting terrain revalidates existing structures. A neutral factory moves when a painted road intersects its foundation or an exit. |
+| L1 · Scenery | Street and coast objects, lights and verge plants follow local ground. Displaced props retain inert slots so saved street targets keep their IDs. The [model suite](../tests/model_tests.cpp) restores a match with old street state and verifies the edited positions and hidden objects. |
+| L2 · Replay on quit | The [editor suite](../tests/editor_tests.cpp) suspends an F9 recording, starts a test with F5, quits and reopens the original replay. It checks the final state and verifies that a second shutdown creates no duplicate file. |
+| L3 · Camera input | The editor test exercises Windows scan codes for AZERTY and Dvorak, a changed combat binding and text input. Physical keyboards were not switched during the test. |
+| L4 · Ray tracing | Metal waits for outstanding submissions before discarding acceleration structures during fallback. This path was reviewed in source only. The reflection shaders for Vulkan, DX12 and Metal skip the shadow map lookup when shadows are off. |
+| L5 · Documentation | The field guide lists 17 campaign operations. Both demo guides list 19 maps. The Russian network guide now calls for matching builds. |
+
+The editor overview and file writer now derive the map format number from the same function. A separate Windows check loaded [Mill Pond](examples/mill-pond.tcmap), built its scene and ran 600 ticks with four AI players. It repeated the check after adding Raise and Lower edits. Both runs retained the two authored houses.
+
+The Windows x64 Release build passed **91/91** checks with `TC_GPU_TESTS` and `TC_RELAY_TESTS` enabled, including host migration and four- and eight-client loopback rooms. The offline Demo passed **1/1**. The illustrated catalog was regenerated and passed its consistency check.
+
+On the GeForce RTX 4060 Laptop GPU, Vulkan validation and synchronization checks reported no errors in the presentation and lobby tests, Blossom Pass with RT, Icebreaker with raster lighting and the Autumn Frontier terrain editor. A separate Giza Plateau smoke test confirmed DX12 RT. All 14 SPIR-V modules in each Windows build passed validation against Vulkan 1.3. No macOS build or public Internet server was used.
+
 ## Flanker price
 
-The stock Flanker now costs 115 credits, matching its Workshop loadout. Production still takes six seconds. The 30-second close-range test measured 3,534 damage, or 102.4 DPS per 100 credits. The tournament and price experiments below used the previous 90-credit production price.
+The stock Flanker now costs 115 credits, matching its Workshop loadout. Production still takes six seconds. The [firing trials](stress.md#weapon-trials) checked 336 cases on Windows x64. Both versions of this vehicle delivered 3,534 damage in 30 seconds at 22 m against armor. That is 117.8 DPS, or 102.4 DPS per 100 credits at 115 compared with 130.9 at 90. The change reduces damage per credit by 21.7% without altering the weapon.
+
+We ran the same 456 Hard AI duels twice on Windows x64. Both builds used the revised repair routing. The control changed only the stock Flanker to 90 credits. All 19 maps, four shared tactics, three faction pairings and both start orders were included. Each faction played 76 times per tactic. Matches used dynamic weather and All Bases. [Reproduction steps](stress.md#mirrored-faction-trials) · [Paired match data](flanker-duels.csv)
+
+| Faction | Wins at 90 | Wins at 115 | Change in percentage points | Gained wins | Lost wins |
+|---|---:|---:|---:|---:|---:|
+| Standard | 156/304 (51.3%) | 167/304 (54.9%) | +3.6 | 69 | 58 |
+| Foundry Union | 141/304 (46.4%) | 139/304 (45.7%) | −0.7 | 57 | 59 |
+| Caravan | 159/304 (52.3%) | 150/304 (49.3%) | −3.0 | 55 | 64 |
+
+The winner changed in 181 of 456 paired scenarios. A second run of 42 control matches reproduced the same winners, finish ticks and end-of-match statistics. These repeats were counted only once. The spread between the highest and lowest win rates grew from 5.9 to 9.2 percentage points. Caravan had the largest drop in Rush, from 44 wins to 34. Its Balanced result held at 43. Standard gained six Rush wins. Foundry Union lost five Fortress games on net but gained four Rush wins. These results describe fixed AI matchups. Human players may adapt their build orders differently.
+
+The next table shows wins at **90 → 115** credits. Each tactic has 76 games per faction.
+
+| Faction | Balanced | Fortress | Economy | Rush | Overall |
+|---|---:|---:|---:|---:|---:|
+| Standard | 34 → 37 | 43 → 45 | 39 → 39 | 40 → 46 | 156 → 167 |
+| Foundry Union | 37 → 34 | 38 → 33 | 36 → 38 | 30 → 34 | 141 → 139 |
+| Caravan | 43 → 43 | 33 → 36 | 39 → 37 | 44 → 34 | 159 → 150 |
+
+At 115 credits, Standard beat Foundry Union 83–69 and Caravan 84–68. Caravan beat Foundry Union 82–70. All 456 matches ended within 45 minutes. The median duration was 15:28 and the longest match lasted 40:36. Seat one won 249 games (54.6%), up from 222 (48.7%). Each faction occupied each seat equally often. Foundry Union won only 3 of 16 games on each of Breadbasket, Concrete Jungle and Polar Station. These small map samples warrant more starts and tactics before changing unit stats.
+
+## Windows x64 · protocol 25
+
+The Release build passed **91/91** tests via `tests.bat` with GPU and relay checks enabled. These covered 39 standard suites, 43 graphics and presentation checks, five local multi-process matches including host migration and four loopback relay tests including four- and eight-client rooms. The offline Demo passed **1/1**. All 14 SPIR-V modules passed validation for Vulkan 1.3. The catalog regenerated with 86 entries and 33 Workshop parts. This run did not test macOS or a public relay.
+
+* Two allied Laser bots each dealt 52 damage in the same tick. The team readout was 104 and each bot received credit for 52. The free-for-all test kept opponents' hits separate. Simultaneous hits on an 85 HP deer capped the number at 85 and awarded no experience. A mixed shell and laser volley credited only the laser share to the readout.
+* A Hard commander routed a damaged attacker to the next accessible powered pad when walls enclosed the closest one.
+* A TCS6 snapshot produced by `b6d0f84` contained a 90-credit Flanker, a 115-credit Workshop design and a 130-credit Line tank. Loading it, ordering a new Flanker, saving and reloading TCS7, then cancelling all four jobs restored exactly 1,400 starting credits. [Legacy files](archive.md) cannot identify Flankers bought at 115 before TCS7.
 
 ## Metal lighting and computer commanders · protocol 24
 
-The revised Hard AI played each of the 19 stock maps, all three faction pairings and both start orders with each of four shared tactics. All Bases and dynamic weather were enabled. The [456 duels](stress.md#mirrored-faction-trials) are deterministic scenarios. Each faction played 304 times. At the 45-minute cutoff 452 games had a winner. Four extended runs reproduced both armies' unit and base counts, income and kills at the cutoff and finished by 50:07. Each contributes one result.
+This earlier run used the 90-credit stock Flanker. The revised Hard AI played each of the 19 stock maps, all three faction pairings and both start orders with each of four shared tactics. All Bases and dynamic weather were enabled. The [456 duels](stress.md#mirrored-faction-trials) are deterministic scenarios. Each faction played 304 times. At the 45-minute cutoff 452 games had a winner. Four extended runs reproduced both armies' unit and base counts, income and kills at the cutoff and finished by 50:07. Each contributes one result.
 
 | Faction | Balanced | Fortress | Economy | Rush | Overall | Previous |
 |---|---:|---:|---:|---:|---:|---:|
@@ -18,7 +67,7 @@ The revised Hard AI played each of the 19 stock maps, all three faction pairings
 
 Seat one won 222 games. Union still struggles in Rush (30/76) and on Pripyat (4/16 across tactics). These figures describe these commanders and scenarios. They cannot establish human win rates. In the separate stock mirror checks, Desert and Autumn ended at ticks 92,222 and 105,568. The test checks for kills in the last two minutes at the original 25-minute cutoff and requires a winner by 30 minutes.
 
-The [firing trials](stress.md#weapon-trials) cover 288 unique ground designs, ten naval and six air designs, plus 32 stock, deployed and defensive cases. The stock Flanker delivers 117.8 close DPS for 90 credits. Its 115-credit Workshop counterpart has the same HP, speed, range and damage. In 3,276 separate attack-move fights, 14 homogeneous groups faced each other with reversed sides on open lanes on Pier, Polar and Desert. Initial separations were 42 and 100 m and budgets were 720, 900 and 1,100 credits, rounded down to whole units. At 45 seconds the Flanker had 407 wins, no losses and 61 undecided fights. Changing only its group size to simulate a 115-credit price produced 207 wins, 199 losses and 62 undecided fights. The experiment excludes production time, mixed armies and siege objectives. Production prices and damage remain unchanged.
+The [firing trials](stress.md#weapon-trials) cover 288 unique ground designs, ten naval and six air designs, plus 32 stock, deployed and defensive cases. At the time of this test, the stock Flanker delivered 117.8 close DPS for 90 credits. Its 115-credit Workshop counterpart has the same HP, speed, range and damage. In 3,276 separate attack-move fights, 14 homogeneous groups faced each other with reversed sides on open lanes on Pier, Polar and Desert. Initial separations were 42 and 100 m and budgets were 720, 900 and 1,100 credits, rounded down to whole units. At 45 seconds the Flanker had 407 wins, no losses and 61 undecided fights. Changing only its group size to simulate a 115-credit price produced 207 wins, 199 losses and 62 undecided fights. The experiment excludes production time, mixed armies and siege objectives. The experiment did not modify the production build.
 
 On M5, an instrumented Release build played Giza Plateau 4v4 with Hard Rush and the same roster as the previous run. At normal speed the game ended on tick 29,675 and peaked at 96 units. Metal Balanced, 4× MSAA, 1920×1080 output, 1491×839 world and 980×551 lighting ran in a partially offscreen window with muted audio. The camera tracked visible combat. Other simulation and build jobs were active. After five warm-up presentations, 29,656 intervals averaged 59.986 FPS with p99 16.671 ms. Seven intervals exceeded 20 ms, all between 283 and 286 seconds, with a maximum of 33.333 ms. Replaying from tick 16,500 at the same settings yielded 1,074 intervals at 60.001 FPS with none above 20 ms.
 
@@ -82,7 +131,9 @@ The separate 0.15.0 Release demo passed [its automated suite](../tests/demo_test
 
 All 14 demo SPIR-V files passed `spirv-val`. Eight Vulkan captures covered the main menu, setup with two and eight seats, gameplay, Training and the Workshop. The validation layer with synchronization checks reported no errors or warnings. The full game's `vk_present` and `lobby_view` also passed. See the [title screen](../preview/DemoTitle.png) and [locked controls in match setup](../preview/DemoSkirmish.png).
 
-The Windows packager rejected a full-game executable supplied with `-Demo`. The extracted ZIP contained 225 files. Checked file types, the English and Russian instructions, credits and binary hashes against the Demo build. Hidden-window smoke runs from that extraction presented frames for the main menu, Archipelago with eight seats, Russian Training, the Workshop, French map setup and a Direct3D 11 match on Knife Pass. The executable refused campaign, host, internet, lobby and both tested editor launches. macOS packaging scripts passed a shell syntax check only.
+The current Windows demo ZIP has two top-level entries, `TitanCommand.exe` and `assets/`. Its 200 files are the executable, 182 Ogg files, three PCM recordings and 14 SPIR-V shaders. Stock maps are compiled into the game. The Windows executable embeds the audio credits and the decoder license as an RCDATA resource. The demo suite passed. All extracted files matched the build. The extracted copy started the menu and eight-seat setup on Vulkan RT, Russian Training on DX11 and an eight-player AI exhibition on Archipelago on DX12 RT. The log went to the demo profile.
+
+The previous Windows packager rejected a full-game executable supplied with `-Demo`. Hidden-window smoke runs from that extraction presented frames for the main menu, Archipelago with eight seats, Russian Training, the Workshop, French map setup and a Direct3D 11 match on Knife Pass. The executable refused campaign, host, internet, lobby and both tested editor launches. macOS packaging scripts passed a shell syntax check only.
 
 ## Windows 0.15.0 · Internet rooms and terrain
 

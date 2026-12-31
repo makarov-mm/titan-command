@@ -24,6 +24,7 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t paymentTag=0x37534354; // TCS7, purchase price for each queued order
 constexpr std::uint32_t wildlifeTag=0x36534354; // TCS6, neutral wildlife and match seed
 constexpr std::uint32_t terrainTag=0x35534354; // TCS5, authored terrain
 constexpr std::uint32_t objectsTag=0x34534354; // TCS4, authored units and structures
@@ -133,10 +134,11 @@ struct Codec {
         }
     }
 
-    std::uint32_t seal(std::uint32_t tag,std::uint32_t legacy=0,std::uint32_t original=0,std::uint32_t fallback=0,std::uint32_t first=0,std::uint32_t oldest=0) {
+    template<class... Legacy>
+    std::uint32_t seal(std::uint32_t tag,Legacy... older) {
         unsigned id=tag;
         field(id);
-        require(id==tag || (legacy && id==legacy) || (original && id==original) || (fallback && id==fallback) || (first && id==first) || (oldest && id==oldest));
+        require(id==tag || ((id==older) || ...));
         if constexpr(read) {
             std::uint32_t sum{};
             field(sum);
@@ -208,7 +210,7 @@ View unpack(View data,Bytes& buffer) {
     Reader reader(data);
     unsigned tag{},size{};
     reader(tag,size);
-    if(tag>=snapshotTag && tag<=wildlifeTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
+    if(tag>=snapshotTag && tag<=paymentTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
     require(tag==packedTag && size<=archive::maxBytes && size<=data.size()*44);
     unsigned sum{};
     reader(sum);
@@ -276,7 +278,7 @@ void unitFields(IO& io,U& u, unsigned depth) {
 }
 
 template<class IO,class T>
-void siteFields(IO& io,T& s) {
+void siteFields(IO& io,T& s,std::uint32_t version) {
     io(s.id,s.team,s.type,s.pos,s.hp,s.maxHp,s.progress,s.yaw,s.recoil);
     require(s.type<Structure::Count && s.maxHp>0 && s.progress>=0 && s.progress<=1);
     checkPoint(s.pos);
@@ -284,6 +286,13 @@ void siteFields(IO& io,T& s) {
         io(j.role,j.design,j.progress,j.planName,j.sequence);
         roleCheck(j.role,j.design);
         require(producer(j.role)==s.type && j.progress>=0 && j.progress<=1);
+        if(version>=paymentTag) io(j.paid);
+        else if constexpr(IO::reading) {
+            // Both Flanker prices shipped with TCS6, which recorded neither
+            // the price nor the build. Never refund more than the lower price.
+            j.paid=j.role==Role::Flanker ? 90 : orderType(j.role,j.design).cost;
+        }
+        require(j.paid>0 && j.paid<=10000);
     });
     io(s.incoming,s.pitch,s.reload,s.target,s.nextScan,s.repairing,s.disabled,s.harvesterPending,
        s.rally,s.rallySet,s.rallyBlocked,s.builder,s.completedAt);
@@ -296,7 +305,7 @@ struct Snapshot {
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
         // Legacy snapshots replay with no wildlife, exactly as recorded.
-        const auto version=io.seal(wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
+        const auto version=io.seal(paymentTag,wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
         if(version>=weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
@@ -350,9 +359,16 @@ struct Snapshot {
             require(site.knownStage<=3);
         }
         if constexpr(IO::reading) {
-            for(const auto& prop:titan::streetPlan(b.arena)) b.street.push_back({prop});
+            for(const auto& prop:titan::streetPlan(b.ground())) b.street.push_back({prop});
         }
-        for(auto& site:b.street) io(site.hp,site.incoming,site.knownGone);
+        for(auto& site:b.street) {
+            io(site.hp,site.incoming,site.knownGone);
+            if constexpr(IO::reading) if(site.prop.omitted) {
+                // Older snapshots could have live props under painted water.
+                site.hp=site.incoming=0;
+                site.knownGone=true;
+            }
+        }
         if(version>=wildlifeTag) {
             io(s.wildlifeSeed);
             io.list(b.wildlife,wildlifeLimit,[&](auto& a){
@@ -374,7 +390,7 @@ struct Snapshot {
             io(m.pos,m.team,m.source,m.armedAt,m.power);
             require(unsigned(m.team)<unsigned(s.players));checkPoint(m.pos);
         });
-        io.list(b.buildings,15000,[&](auto& site){siteFields(io,site);});
+        io.list(b.buildings,15000,[&](auto& site){siteFields(io,site,version);});
         io.list(b.units,32768,[&](auto& u){unitFields(io,u,0);});
         auto crew=[&](auto& members){
             io.list(members,64,[&](auto& u){unitFields(io,u,0);});
@@ -512,7 +528,7 @@ struct Snapshot {
                 const bool blueprint=job.role==Role::Helicopter && job.design.platform==2 && !job.planName.empty();
                 if((availableTo(side,job.role) || blueprint) && (part<0 || part==int(side))) return false;
                 auto& funds=b.credits[site.team];
-                funds=std::min(1000000000,funds+orderType(job.role,job.design).cost);
+                funds=std::min(1000000000,funds+job.paid);
                 return true;
             });
         }

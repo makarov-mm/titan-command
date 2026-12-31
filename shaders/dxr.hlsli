@@ -64,6 +64,6 @@ float3 rayMirror(float3 origin,float3 direction,float3 environment,int material,
     normal=surfaceNormal(columns[0],columns[1],columns[2],normal);
     float sun=max(0.,dot(normal,scene.sun.xyz));
     float3 shadowUV=reflectionShadowUV(at,normal);
-    if(!SHADOW_NONE && shadowUV.z>0. && sun>0.) sun*=SHADOW_TEST(shadowUV.xy,shadowUV.z);
+    if(scene.limits.z<.5 && !SHADOW_NONE && shadowUV.z>0. && sun>0.) sun*=SHADOW_TEST(shadowUV.xy,shadowUV.z);
     return lerp(environment,distantLight(reflected,normal,sun,look),fade);
 }

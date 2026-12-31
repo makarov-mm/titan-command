@@ -574,7 +574,7 @@ void Client::drawEditor() {
     }
     hud.outline(px(chart),border,2*s);
     fit({734,10,350,36},26,t("Map editor"),white,0);
-    fit({1095,10,161,36},15,!m.pieces.empty()?"TCMAP  /  03":m.compact?"TCMAP  /  02":"TCMAP  /  01",dim,1);
+    fit({1095,10,161,36},15,"TCMAP  /  0"+std::to_string(m.formatVersion()),dim,1);
     fit({734,59,175,32},16,t("Map name"),ice,0);
     button(Sky,t(weatherNames[int(setup.weatherMode)]));
     button(Light,t(setup.night?"Night":"Daylight"));

@@ -1,4 +1,5 @@
 #include "models.hpp"
+#include "archive.hpp"
 #include "battery.hpp"
 #include "gunboat.hpp"
 
@@ -654,6 +655,43 @@ void visibility(const Fixture& f) {
     check(visible.draws.size()>2*drillCount,"Camera recenter skipped visible structures");
 }
 
+void editedStreets() {
+    auto map=stockMap(Arena::Pier);
+    const auto stock=titan::streetPlan(map.arena);
+    const auto place=[&](TerrainTool tool,titan::StreetKind kind) {
+        for(size_t i=0;i<stock.size();++i)
+            if(stock[i].kind==kind && map.paint(tool,stock[i].pos)) return i;
+        throw std::runtime_error("No editable utility span");
+    };
+    const auto raised=place(TerrainTool::Raise,titan::StreetKind::Pole);
+    const auto wet=place(TerrainTool::Water,titan::StreetKind::Pole);
+    const auto road=place(TerrainTool::Road,titan::StreetKind::Light);
+    Battle b;
+    b.reset(map.arena,{},&map);
+    check(b.street.size()==stock.size(),"Edits changed street target count");
+    for(size_t i=0;i<stock.size();++i) {
+        const auto& p=b.street[i].prop;
+        check(p.kind==stock[i].kind && p.pos.x==stock[i].pos.x && p.pos.z==stock[i].pos.z &&
+              p.cableTo==stock[i].cableTo,"Edits shifted street target IDs");
+        check(p.pos.y==groundHeight(b.ground(),p.pos),"Street object ignores edited ground");
+    }
+    check(b.street[raised].prop.pos.y>1 && !b.street[raised].prop.omitted,"Pole did not follow raised terrain");
+    check(!b.streetLightOn(int(road)) && !b.streetLightOn(int(wet/5)*5+3),"Missing utility still lights street");
+    for(auto i:{wet,road}) {
+        auto& s=b.street[i];
+        check(s.prop.omitted && s.knownGone && !s.hp,"Street object intersects painted road or pond");
+        // Simulate the old archive state, with a live target in an edited cell.
+        s.hp=s.prop.durability();
+        s.knownGone=false;
+    }
+    Battle restored;
+    SectorMap chart;
+    check(archive::decode(archive::encode(b,map),restored,chart) && restored.street.size()==stock.size(),
+          "Cannot restore custom street slots");
+    check(!restored.street[wet].hp && restored.street[road].knownGone &&
+          restored.street[raised].prop.pos==b.street[raised].prop.pos,"Restored street lost terrain edits");
+}
+
 void fairground(const Fixture& f) {
     WorldData park;
     auto& w=park.wheel;
@@ -721,6 +759,7 @@ int main() try {
     debris(f);
     visibility(f);
     shipyardFacing(f);
+    editedStreets();
     fairground(f);
     largeArmy(f);
     std::cout << "Structures, debris, vehicles and 288 combat designs passed for all eight player slots.\n";

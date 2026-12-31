@@ -29,7 +29,8 @@ void channelSurface(WorldData& world, Ground ground) {
 
 // Only the margins carry these details. They sit lower than the gun mounts
 // and leave the middle of the islands clear for hovercraft.
-void foreshore(WorldData& world, Arena arena) {
+void foreshore(WorldData& world, Ground ground) {
+    const Arena arena=ground.arena;
     const auto& coast=coasts[std::size_t(arena)];
     const bool quay=arena==Arena::Pier || arena==Arena::Wind || arena==Arena::Industrial ||
                     arena==Arena::Concrete || arena==Arena::Flooded || arena==Arena::Pripyat;
@@ -44,10 +45,11 @@ void foreshore(WorldData& world, Arena arena) {
     };
     auto decorate=[&](Vec3 p, Vec3 sea) {
         if (bank.mesh.vertices.size()>3800) flush();
-        if (std::max(std::abs(p.x),std::abs(p.z))>kLimit-1 || std::abs(waterDepth(arena,p))>.65f) return;
-        if(touchesRoad(arena,p)) return;
+        if (std::max(std::abs(p.x),std::abs(p.z))>kLimit-1 || std::abs(waterDepth(ground,p))>.65f) return;
+        const float radius=quay?1.3f:3.6f;
+        if(touchesRoad(arena,p) || displacedScenery(ground,p,{radius,0,radius})) return;
         if (quay) {
-            const Vec3 foot=p-.66f*sea;
+            const Vec3 foot=onGround(ground,p-.66f*sea);
             bank.paint(ink);
             bank.cylinder(foot,foot+up*.24f,.56f,.49f,8);
             bank.paint(ochre);
@@ -60,14 +62,14 @@ void foreshore(WorldData& world, Arena arena) {
             const int count=1+int(rng.range(0,3.8f));
             for (int j=0;j<count;++j) {
                 const float size=rng.range(.17f,1.05f);
-                const Vec3 foot=p+sea*rng.range(-1.3f,polar?2.45f:.65f)
-                                +cross(up,sea)*rng.range(-1.9f,1.9f)-up*.14f;
+                const Vec3 foot=onGround(ground,p+sea*rng.range(-1.3f,polar?2.45f:.65f)
+                                +cross(up,sea)*rng.range(-1.9f,1.9f))-up*.14f;
                 const Vec3 high=foot+up*(.28f+(polar?.14f:.55f)*size);
                 bank.paint(rock*rng.range(.58f,1.24f),M::Concrete);
                 bank.cylinder(foot,high+sea*.08f,size,size*(polar?.91f:.68f),5+j%3);
             }
             if ((arena==Arena::Jungle || arena==Arena::Archipelago) && rng.chance(.79f))
-                fronds(bank,p-sea*.83f+up*.34f,rng.range(1.1f,2.4f),9,4,rng);
+                fronds(bank,onGround(ground,p-sea*.83f)+up*.34f,rng.range(1.1f,2.4f),9,4,rng);
         }
     };
     for (size_t i=1;i<coast.bank.size();++i) {
@@ -99,7 +101,7 @@ void foreshore(WorldData& world, Arena arena) {
                 float lo=0,hi=radius;
                 for(int k=0;k<8;++k) {
                     const float mid=.5f*(lo+hi);
-                    if(waterDepth(arena,center+sea*mid)>0) hi=mid; else lo=mid;
+                    if(waterDepth(ground,center+sea*mid)>0) hi=mid; else lo=mid;
                 }
                 radius=.5f*(lo+hi);
             }
@@ -110,7 +112,7 @@ void foreshore(WorldData& world, Arena arena) {
     // A row of lit floats marks the chart boundary, including the open sides
     // of the two landscaped maps where there is no concrete retaining wall.
     auto buoy=[&](Vec3 p) {
-        if (waterDepth(arena,p)<4) return;
+        if (waterDepth(ground,p)<4) return;
         bank.paint(ink);
         bank.cylinder(p,p+up*.29f,.95f,.89f,10);
         bank.paint(orange);

@@ -31,7 +31,7 @@ void verifyTerrain() {
     check(map.paint(Water,end),"connected channel");
     const auto ridge=paint(Raise),road=paint(Road),rock=paint(Rock),house=paint(House);
     const auto text=map.encode();
-    check(text.starts_with("TCMAP 4 ") && SectorMap::decode(text)==map,"terrain map round trip");
+    check(map.formatVersion()==4 && text.starts_with("TCMAP 4 ") && SectorMap::decode(text)==map,"terrain map round trip");
     auto malformed=text;
     malformed.insert(malformed.find("end\n"),"ground 2 2147483640 0\n");
     check(!SectorMap::decode(malformed),"reject out-of-bounds terrain");
@@ -50,6 +50,22 @@ void verifyTerrain() {
           stock.currentSurface(channel)!=Surface::Water,"simultaneous stock game");
     check(b.currentSurface(road)==Surface::Road && groundHeight(b.ground(),ridge)>6 &&
           groundHeight(stock.ground(),ridge)==0,"graded terrain and road material");
+    for(const auto p:{road,rock,house,channel}) {
+        check(titan::displacedScenery(b.ground(),p,{1,0,1}) &&
+              !titan::displacedScenery(stock.ground(),p,{1,0,1}),
+              "painted sites suppress automatic verge and shoreline props");
+    }
+    check(!titan::displacedScenery(b.ground(),ridge,{1,0,1}),"open slope retains ground cover");
+    const MapPiece factory{0,false,int(Structure::Factory),ridge};
+    const MapPiece silo{0,false,int(Structure::Silo),ridge};
+    check(!map.accepts(factory) && map.accepts(silo),"measure foundation corners on a painted ridge");
+    auto terrace=map;
+    terrace.pieces.push_back(silo);
+    check(terrace.valid() && SectorMap::decode(terrace.encode())==terrace,"small building on level summit");
+    terrace.pieces.back()=factory;
+    check(!terrace.valid() && terrace.paint(Erase,ridge) && terrace.valid(),"level ground supports a factory");
+    check(!terrace.canPaint(Raise,ridge) && !terrace.paint(Raise,ridge) && terrace.valid(),
+          "brush cannot introduce a slope under an existing factory");
     check(!b.passable(rock) && !b.passable(rock,Mobility::Hover) && b.passable(rock,Mobility::Air) &&
           titan::touchesCliff(b.ground(),rock),"stone obstacle");
     const auto& lots=coverFor(b.ground());
@@ -65,6 +81,19 @@ void verifyTerrain() {
     check(b.passable(house) && groundHeight(b.ground(),ridge)==0,"restored template");
     b.reset(map.arena,preset(2));
     check(!b.landform && b.passable(channel) && !b.passable(channel,Mobility::Water),"release custom shore");
+    // Cover a corner of the original neutral Factory, then only its east exit.
+    const auto yard=stock.works[0].pos;
+    for(auto offset:{Vec3{10,0,10},Vec3{20,0,0}}) {
+        auto paved=stockMap(Arena::Pier);
+        check(paved.paint(Road,yard+offset),"road at original neutral factory");
+        b.reset(paved.arena,preset(2),&paved);
+        const auto at=b.works[0].pos;
+        check(b.works[0].active && at!=yard && !titan::touchesPaintedRoad(b.ground(),at,{15,0,15}),
+              "neutral factory avoids authored roads under its footprint");
+        for(auto exit:{Vec3{22,0,0},Vec3{-22,0,0},Vec3{0,0,22},Vec3{0,0,-22}})
+            check(!titan::touchesPaintedRoad(b.ground(),at+exit,{unitRadius,0,unitRadius}),
+                  "neutral factory exits avoid authored roads");
+    }
 }
 
 void verifyFactionSlots() {

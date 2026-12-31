@@ -252,6 +252,7 @@ struct Job {
     float progress{};
     std::string planName;
     int sequence{};
+    int paid{}; // Refund the actual purchase, even after a balance update.
 };
 struct Building {
     int id{}, team{};

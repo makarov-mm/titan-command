@@ -90,7 +90,7 @@ vec3 tracedReflection(vec3 origin,vec3 direction,vec3 environment) {
     normal=surfaceNormal(basis[0],basis[1],basis[2],normal);
     float sun=max(0.,dot(normal,scene.sun.xyz));
     vec3 shadowUV=reflectionShadowUV(hitPos,normal);
-    if(shadowUV.z>0. && sun>0.) {
+    if(scene.limits.z<.5 && shadowUV.z>0. && sun>0.) {
 #ifdef TC_METAL
         sun*=textureLod(reflectedShadow,shadowUV,0.);
 #else

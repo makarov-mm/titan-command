@@ -776,6 +776,26 @@ void withdrawForRepair() {
     BattleFixture::refreshPower(dark);
     dark.step();
     check(dark.lowPower(1) && dark.find(id)->repairPad<0,"do not retreat to an unpowered pad");
+    // A closer, powered pad has every approach blocked by a ring of walls.
+    auto blocked=b;
+    auto sealed=pad;
+    sealed.id=1001;
+    sealed.pos=tank.pos+Vec3{0,0,tank.pos.z<0?35.f:-35.f};
+    check(length(tank.pos-sealed.pos)<length(tank.pos-pad.pos),"sealed pad is closest");
+    blocked.buildings.push_back(sealed);
+    auto wall=sealed;
+    wall.type=Structure::Wall;
+    for(float x:{-15.f,-5.f,5.f,15.f}) for(float z:{-15.f,-5.f,5.f,15.f}) {
+        if(std::abs(x)<15 && std::abs(z)<15) continue;
+        ++wall.id;
+        wall.pos=sealed.pos+Vec3{x,0,z};
+        blocked.buildings.push_back(wall);
+    }
+    BattleFixture::rebuildObstacles(blocked);
+    BattleFixture::refreshPower(blocked);
+    blocked.step();
+    check(blocked.find(id)->repairPad==pad.id && blocked.repairQueue(sealed.id)==0,
+          "AI tries a reachable repair pad when the nearest one is sealed");
     b.step();
     check(b.find(id)->repairPad==pad.id && b.find(id)->focus<0,"AI withdraws a damaged attacker");
     run(b,22*tickRate);

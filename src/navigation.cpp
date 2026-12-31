@@ -212,7 +212,7 @@ void Battle::buildGraph() {
     for(int i=0;i<citySiteCount;++i)
         if(city[i].maxHp>0 && !city[i].bridge && city[i].hp<=0) rubble.push_back(cover[i]);
     for(int i=0;i<citySiteCount;++i)
-        obstacles[i]=titan::damagedPlot(arena,cover[i],city[i].stage(),city[i].depot);
+        obstacles[i]=titan::damagedPlot(ground(),cover[i],city[i].stage(),city[i].depot);
     const auto& cliffs=titan::cliffsFor(ground());
     obstacles.insert(obstacles.end(),cliffs.begin(),cliffs.end());
     for(const Relay& r:relays) obstacles.push_back({r.pos+Vec3{0,3,0},{2,3,2}});

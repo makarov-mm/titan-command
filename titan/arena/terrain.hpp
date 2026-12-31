@@ -253,6 +253,23 @@ inline bool touchesCliff(Ground g,Vec3 center,Vec3 half={}) {
     }
     return false;
 }
+// Painted roads occupy 10 m cells. An adjacent foundation may touch an
+// edge, but its interior must not overlap a painted cell.
+inline bool touchesPaintedRoad(Ground g,Vec3 center,Vec3 half={}) {
+    if(!g.layer) return false;
+    if(half.x==0 && half.z==0) return g.layer->road(center);
+    constexpr int side=TerrainLayer::side,mid=side/2;
+    const int left=std::max(0,mid+int(std::floor((center.x-half.x+5.f)/10.f)));
+    const int top=std::max(0,mid+int(std::floor((center.z-half.z+5.f)/10.f)));
+    const int right=std::min(side,mid+int(std::ceil((center.x+half.x+5.f)/10.f)));
+    const int bottom=std::min(side,mid+int(std::ceil((center.z+half.z+5.f)/10.f)));
+    for(int z=top;z<bottom;++z) for(int x=left;x<right;++x)
+        if(g.layer->roads[z*side+x]) return true;
+    return false;
+}
+inline bool touchesRoad(Ground g,Vec3 center,Vec3 half={}) {
+    return touchesRoad(g.arena,center,half) || touchesPaintedRoad(g,center,half);
+}
 inline float groundHeight(Ground g,Vec3 p) { return g.layer?g.layer->mesh.height(p):groundHeight(g.arena,p); }
 inline Vec3 onGround(Ground g,Vec3 p) { p.y=groundHeight(g,p); return p; }
 inline float waterDepth(Ground g,Vec3 p) {

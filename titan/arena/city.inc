@@ -20,12 +20,13 @@ void rubblePile(Yard& b,Rng& rng,Vec3 center,Vec2 spread,float scale,int count) 
 // Residential rows and high-rises use separate wings. The main wing always
 // reaches the ballistic roof. Shorter wings can collapse to the podium and
 // expose the fire wall between units, without changing the street footprint.
-void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) {
+void cityWings(Yard& b,Ground ground,const Cover& c,int id,int damage,bool tower) {
+    const auto arena=ground.arena;
     Rng plan(hash32(id,int(arena),8703));
     const bool across=c.half.x>=c.half.z;
     const auto base=yaw({c.center.x,0,c.center.z},(across?0.f:.5f)*pi+plan.index(2)*pi);
     const float x=std::max(c.half.x,c.half.z)-.93f,z=std::min(c.half.x,c.half.z)-1.04f;
-    const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
+    const auto [podium,rise,top,floors]=blockLevels(ground,c,damage);
     const bool office=tower && plan.chance(arena==Arena::Concrete?.87f:.58f);
     const bool brick=!tower && plan.chance(arena==Arena::Industrial?.88f:.46f);
     const Vec3 stone=arena==Arena::Polar || arena==Arena::Icebreaker?Vec3{.63f,.67f,.69f}:
@@ -174,17 +175,18 @@ void cityWings(Yard& b,Arena arena,const Cover& c,int id,int damage,bool tower) 
     b.transform=base;
 }
 
-void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
-    const auto form=cityForm(arena,c);
+void tenement(Yard& b,Ground ground,const Cover& c,int id,int damage) {
+    const auto arena=ground.arena;
+    const auto form=cityForm(ground,c);
     if(form!=CityForm::Compact) {
-        cityWings(b,arena,c,id,damage,form==CityForm::Tower);
+        cityWings(b,ground,c,id,damage,form==CityForm::Tower);
         return;
     }
     Rng rng(hash32(id,int(arena),14827));
     const int spin=rng.index(4);
     const Vec3 h=spin%2?Vec3{c.half.z,c.half.y,c.half.x}:c.half;
     const auto base=yaw({c.center.x,0,c.center.z},spin*pi*.5f);
-    const auto [podium,rise,top,floors]=blockLevels(arena,c,damage);
+    const auto [podium,rise,top,floors]=blockLevels(ground,c,damage);
     const bool hotel=id%3==0,polar=arena==Arena::Polar || arena==Arena::Icebreaker,jungle=arena==Arena::Jungle;
     const Vec3 clay{.54f,.195f,.098f};
     const auto facade=id%3==1?M::FacadeBrick:M::FacadeConcrete;
@@ -344,7 +346,7 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
         for(int k=0;k<4;++k) {
             const float a=lerp(-.67f,.81f,k*.33f);
             Vec3 p=side>0?Vec3{x,0,a*z}:Vec3{a*x,0,z};
-            p.y=groundHeight(arena,transformPoint(base,p))+.09f;
+            p.y=groundHeight(ground,transformPoint(base,p))+.09f;
             rubblePile(b,rng,p,{1.14f,1.03f},1.14f,7);
             b.paint(steel*.41f,M::GalvanizedSteel);
             b.beam(p+up*.62f,p+Vec3{.85f,1.53f,1.01f},.115f,.14f);
@@ -365,12 +367,12 @@ void tenement(Yard& b,Arena arena,const Cover& c,int id,int damage) {
 // from the severed span. Their concrete footings stay inside the solid plots.
 
 // Low demolition debris is cosmetic, so a convoy can drive through the lot.
-void clearing(Yard& b,Arena arena,const Cover& c,int id) {
-    Rng rng(hash32(id,int(arena),81434));
+void clearing(Yard& b,Ground ground,const Cover& c,int id) {
+    Rng rng(hash32(id,int(ground.arena),81434));
     const auto base=yaw({c.center.x,0,c.center.z},0);
     const auto h=c.half;
     const auto point=[&](float x,float z) {
-        return Vec3{x,groundHeight(arena,{c.center.x+x,0,c.center.z+z})+.09f,z};
+        return Vec3{x,groundHeight(ground,{c.center.x+x,0,c.center.z+z})+.09f,z};
     };
     for(int q=0;q<42;++q) {
         const auto p=point(rng.range(-h.x+1,h.x-1),rng.range(-h.z+1,h.z-1));

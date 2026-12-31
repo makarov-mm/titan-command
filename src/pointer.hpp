@@ -31,6 +31,16 @@ inline constexpr int physicalKey(int fallback,LPARAM message) {
     for(int i=0;i<26;++i) if(letterScan[i]==scan) return 'A'+i;
     return fallback>='A' && fallback<='Z'?0:fallback;
 }
+inline int keyFromMessage(const Client& c,int key,LPARAM message) {
+    const bool physical=(c.panel==Panel::None && !c.chatting) ||
+        (c.inField() && !c.typing) ||
+        (c.panel==Panel::Settings && c.bindingPage && c.bindingEdit>=0);
+    return physical?physicalKey(key,message):key;
+}
+inline unsigned char panScan(const Client& c,char key) {
+    // The field camera uses fixed QWERTY positions, independent of battle bindings.
+    return letterScan[(c.inField()?key:c.profile.prefs.keyFor(key))-'A'];
+}
 
 inline RECT centerPixel(RECT client) {
     const LONG x=client.left+(client.right-client.left)/2;

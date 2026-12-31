@@ -71,7 +71,7 @@ int main() {
     b.buildings.clear();
     b.wildlife.clear();
     b.power[0]=1000;
-    std::fill(b.sight.begin(),b.sight.end(),3);
+    std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(3));
     std::cout<<"group,name,platform,drive,hull,left,right,roof,cost,hp,speed,range,"
                 "near_m,armor_close,armor_48,armor_90,infantry_close,air_38,ship_38,close_dps_per_100\n";
     auto row=[&](const char* group,Role r,Design d={},Structure site=Structure::Count,bool deployed=false) {

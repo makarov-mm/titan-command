@@ -54,6 +54,8 @@ struct Hud {
     void ring(Vec2 p,float radius,float width,Ink ink,float progress=1);
     void rect(Rect r,Ink ink);
     void enamel(Rect r,float scale);
+    void cover(Rect r);
+    void masthead(Vec2 position,float scale,Ink ink);
     void outline(Rect r,Ink ink,float width=1);
     void image(Rect r,Rect uv,Ink ink);
     void text(float x,float y,float size,std::string_view s,Ink ink=white,float align=0,bool bold=true,float tracking=0);

@@ -271,6 +271,9 @@ struct Metal final:Backend {
     }
     void disableRays(const std::string& reason) {
         gpuLog("Metal: falling back to raster lighting: "+reason);
+        // The other submission may still reference the acceleration structures.
+        // drain() also processes errors and quality changes, which can re-enter here.
+        for(auto& frame:frames) [frame.command waitUntilCompleted];
         rays.reset();
         rayPipeline=nil;
         surfacePipeline=nil;

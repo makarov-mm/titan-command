@@ -82,7 +82,7 @@ void railway(WorldData& w,Arena arena) {
 
 // Mount painted enamel advertising on the intact roof, with triangular
 // struts and a rear service walkway. Removing the roof removes the sign.
-void billboard(Yard& b,Arena arena,const Cover& c,int id) {
+void billboard(Yard& b,Ground arena,const Cover& c,int id) {
     if(cityForm(arena,c)!=CityForm::Row || hash32(id,812)%3) return;
     const float roof=blockLevels(arena,c,0).roof;
     const auto origin=yaw({c.center.x,roof,c.center.z},c.half.x>=c.half.z?0.f:.5f*pi);
@@ -145,12 +145,13 @@ void wreck(Yard& b,Vec3 p,int id) {
 
 // Short kerbside utility runs are separate from the rooftop transmission
 // lines. Each span and the lit lens can disappear without a mesh upload.
-void streetFurniture(WorldData& world,Arena arena) {
-    const auto plan=streetPlan(arena);
+void streetFurniture(WorldData& world,Ground ground) {
+    const auto plan=streetPlan(ground);
     int id=0;
     for(const auto& prop:plan) {
         ++id;
         auto& mesh=world.streetMeshes.emplace_back();
+        if(prop.omitted) continue;
         Yard b,ruin;
         const auto p=prop.pos;
         const float side=prop.side;
@@ -179,7 +180,7 @@ void streetFurniture(WorldData& world,Arena arena) {
             }
             b.paint(oxide,M::DarkMetal);
             for(float s:sides) b.beam({0,8.48f,0},{s*1.52f,10,0},.082f,.067f);
-            if(prop.cableTo>=0) {
+            if(prop.cableTo>=0 && !plan[prop.cableTo].omitted) {
                 Yard wire;
                 wire.paint(ink,M::DarkMetal);
                 for(float x:{-1.6f,0.f,1.6f}) {
@@ -203,7 +204,7 @@ void streetFurniture(WorldData& world,Arena arena) {
             b.paint(ochre*.76f,M::PaintedMetal);
             b.cylinder({0,-.1f,0},{0,1.53f,0},.34f,.29f,7);
             Yard lens;
-            lens.use(arena==Arena::Polar?M::LampCold:M::LampWarm);
+            lens.use(ground.arena==Arena::Polar?M::LampCold:M::LampWarm);
             lens.box(prop.head(),{.72f,.073f,.33f});
             mesh.lens=append(world,lens.mesh);
             ruin.paint(steel*.48f,M::GalvanizedSteel);

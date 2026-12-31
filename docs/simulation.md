@@ -32,7 +32,7 @@ Each active animal checks for threats every ten ticks, staggered by slot, and ag
 
 Direct attacks check visibility and use the standard weapon and damage paths. Explosive splash checks cover. A threatened infantryman can return fire without diverting an entire squad. Animals grant no combat experience. [Animation](../src/wildlife_models.inc) uses the simulation clock and stored stride. The carcass fades by 6.2 seconds and the last ground or water mark disappears at nine seconds.
 
-Protocol 23 includes the shared seed in match setup. The synchronization check covers positions, heading, health, targets, movement phase and timers. [TCS6 saves and replay frames](archive.md) store the seed and the complete slot array, including dead slots. Loading a TCS1–TCS5 snapshot leaves wildlife empty to avoid introducing new enemies into an existing battle.
+Match setup has included the shared seed since protocol 23. The synchronization check covers positions, heading, health, targets, movement phase and timers. [TCS6 saves and replay frames](archive.md) store the seed and the complete slot array, including dead slots. Loading a TCS1–TCS5 snapshot leaves wildlife empty to avoid introducing new enemies into an existing battle.
 
 ## Computer commanders
 
@@ -59,6 +59,8 @@ On Hard, Balanced spreads the opening units among the drills and starts coordina
 On Normal and above, a Factory under construction can delay a Harvester order without blocking unrelated construction. If no truck is available, the commander sets aside the cost of the first replacement and can spend the surplus.
 
 The eight-order combat production cycle varies by tactic. Rush requests a Flame bot, Fortress a Laser bot and Economy a Gunner bot. Balanced keeps Riflemen and Rocketeers as its infantry choices. On Hard and Very Hard, a commander with one Factory and two or more Factory orders can add a second Factory after higher-priority construction. The decision requires 2,000 credits on hand and 30 spare power. Both lines use the same balancing rules as the player's buildings.
+
+On Hard and Very Hard, a vehicle withdrawing for repairs considers powered, completed pads with fewer than two reservations within its retreat range. It tries them from nearest to farthest, breaking ties by building ID. A failed route does not end the search.
 
 When placing a building, the AI searches outward from the requested cell. It first tries to leave a lane between foundations. On crowded plots it can reduce the spacing while keeping Barracks and Factory exits clear. If a planned vehicle is unlocked but too expensive, the commander keeps the order in its production cycle and saves for it. Aircraft can escort a column, but they do not count toward the force holding a drill.
 
@@ -144,7 +146,7 @@ The local commander can toggle repair on an owned, completed, damaged structure.
 
 Every commissioned, enabled producer advances its own front job on the simulation tick. New purchases go to a shortest queue. The [line balancer](../src/skirmish.cpp) keeps started jobs on working lines while redistributing the backlog whenever queues differ by more than one or a disabled line holds work. It fills empty lines first, prioritizes jobs with progress and uses purchase sequence to break ties. Jobs retain their blueprint, charge and completion fraction. A blocked launch keeps its place.
 
-When a building is sold, destroyed or captured, its orders move to a surviving completed building of the same type and team before rebalancing. If all remaining lines are off, work waits for power to be switched back on. Selling the last line refunds its orders. Destruction or capture of the last line loses its orders. A new owner never inherits the previous owner's purchases.
+When a building is sold, destroyed or captured, its orders move to a surviving completed building of the same type and team before rebalancing. If all remaining lines are off, work waits for power to be switched back on. Selling the last line refunds its orders. A job carries the original payment and sequence number through rebalancing and saves. See [snapshot compatibility](archive.md) for orders from older builds. Destruction or capture of the last line loses its orders. A new owner never inherits the previous owner's purchases.
 
 ### Recovery, boarding and deployment
 
@@ -195,6 +197,8 @@ Move allows fire on the march. Attack-move pauses to fight. Focus follows a spec
 Aircraft targeting uses the same eligibility check for explicit orders, AI orders, target retention and automatic acquisition. Rocketeers, ships with missiles, Gatling guns or flak, gun and laser aircraft, and vehicles carrying roof rockets can select aircraft. A vehicle attacking a drone holds its side weapons and fires the roof rack alone. Bombers and vehicles with a jammer or howitzer have no anti-air weapon. Ground blasts do not splash passing aircraft. Shells and bombs can still damage an aircraft if they detonate inside its hull.
 
 Most direct fire resolves immediately. A Standard battery instead commits damage to a guided missile and checks the target again at impact. Target selection and route searches test the aimed pose, including barrel elevation, side arms, roof mounts and boat motion. A direct shot requires a clear view from the hull and an unobstructed path from hull to muzzle and from muzzle to target. An open gun keeps the unit in place while it reloads. If all firing lines are blocked during a focused attack, mobile units seek a different angle. At release, each ready weapon checks its actual muzzle. A deployed Bastion and a roof howitzer check the launch segment before following the shell arc.
+
+Laser impacts share one damage number per target, alliance and simulation tick. Each shooter keeps its own damage claim. When combined hits exceed the remaining HP, the readout uses the laser share of actual HP lost. A lethal hit stops wildlife before movement or attacks. The simulation applies the loss after computing the readout and awards no experience for wildlife.
 
 Custom vehicles have a separate range for their side arms. Zero, one and two lasers give both arms 40, 48 and 69 m respectively. A howitzer can reach 94 m without extending the side weapons. Powered Radar adds 8 m. A structure comes into range at its nearest wall.
 

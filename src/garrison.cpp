@@ -28,7 +28,7 @@ int Battle::seats(int id) const {
         if(c.bridge || c.depot || c.hp<=0) return 0;
         const auto& lot=titan::coverFor(ground())[i];
         // Damage never evicts occupants before the final collapse.
-        return std::clamp(2+titan::blockLevels(arena,lot,0).floors/2+
+        return std::clamp(2+titan::blockLevels(ground(),lot,0).floors/2+
                           int(lot.half.x*lot.half.z/85),4,10);
     }
     const auto* site=building(id);
@@ -213,7 +213,7 @@ void Battle::defendShelters() {
         const auto box=shelterBox(id);
         const auto* fort=building(id);
         if(!fort && !plot(id)) continue;
-        const auto levels=fort?titan::BlockLevels{}:titan::blockLevels(arena,
+        const auto levels=fort?titan::BlockLevels{}:titan::blockLevels(ground(),
             titan::coverFor(ground())[id-cityTargetBase],city[id-cityTargetBase].stage());
         for(auto& u:crew) {
             if(u.range<=0 || u.ready[0]>ticks || u.nextScan>ticks) continue;

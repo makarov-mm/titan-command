@@ -53,6 +53,7 @@ struct SectorMap {
     std::bitset<std::tuple_size_v<titan::Layout>> altered;
     std::vector<MapPiece> pieces;
     std::vector<titan::TerrainStamp> terrain;
+    int formatVersion() const { return !terrain.empty()?4:!pieces.empty()?3:compact?2:1; }
     bool canPaint(TerrainTool tool,titan::Vec3 point) const;
     bool paint(TerrainTool tool,titan::Vec3 point);
     std::shared_ptr<const titan::TerrainLayer> landform() const;

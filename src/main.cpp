@@ -138,9 +138,7 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_CAPTURECHANGED: c->cancelDrag(); return 0;
         case WM_KEYDOWN:
             if(wp==VK_BACK || !(lp&(1LL<<30))) {
-                const bool physical=(c->panel==Panel::None && !c->chatting) ||
-                    (c->panel==Panel::Settings && c->bindingPage && c->bindingEdit>=0);
-                c->key(physical?physicalKey(int(wp),lp):int(wp),down(VK_CONTROL),down(VK_SHIFT));
+                c->key(keyFromMessage(*c,int(wp),lp),down(VK_CONTROL),down(VK_SHIFT));
             }
             return 0;
         case WM_CHAR: c->character(wchar_t(wp)); return 0;
@@ -206,7 +204,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     const auto wnd=window.get();
     auto& c=*client;
     gpuLog("Building HUD atlas");
-    Renderer renderer(wnd,root,c.hud.makeAtlas(),opts.graphics);
+    Renderer renderer(wnd,demoEdition?root/"assets":root,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
     WindowState state{&c,{},{}};
@@ -264,9 +262,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
         if((c.panel==Panel::None || c.inField()) && !c.chatting && GetForegroundWindow()==wnd && !down(VK_CONTROL)) {
             const auto pressed=[&](char key) {
-                if(c.inField()) return down(key);
-                const auto scan=letterScan[c.profile.prefs.keyFor(key)-'A'];
-                return down(int(MapVirtualKeyW(scan,MAPVK_VSC_TO_VK_EX)));
+                return down(int(MapVirtualKeyW(panScan(c,key),MAPVK_VSC_TO_VK_EX)));
             };
             float x=float(pressed('D')||down(VK_RIGHT))-float(pressed('A')||down(VK_LEFT));
             float y=float(pressed('S')||down(VK_DOWN))-float(pressed('W')||down(VK_UP));
@@ -289,7 +285,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         if(const auto file=opts.duelProbe>=0?probe.capture(c):nullptr) {
             if(renderer.draw(c.frame,fs::current_path()/file)!=DrawResult::Presented)
                 throw std::runtime_error("Cannot capture connection panel");
-        } else screenshots.draw(c,renderer,root);
+        } else screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
         if(opts.smoke && opts.duelProbe<0) {
             if(++frames==5) benchStart=Clock::now();
             if(frames==opts.smoke) {
@@ -321,13 +317,15 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
     wchar_t file[32768]{};
     GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
     const fs::path root=fs::path(file).parent_path();
+    fs::path logRoot=demoEdition?fs::path{}:root;
     int result=1;
     try {
         if(FAILED(com)) throw std::runtime_error("COM initialization failed.");
         auto opts=arguments();
         const bool interactive=opts.capture.empty() && !opts.smoke;
         const auto filePath=Profile::defaultPath();
-        startLog(opts.duelProbe>=0?fs::current_path():root,filePath.parent_path(),interactive);
+        if constexpr(demoEdition) logRoot=filePath.parent_path();
+        if(!logRoot.empty()) startLog(opts.duelProbe>=0?fs::current_path():logRoot,filePath.parent_path(),interactive);
         if(interactive) {
             Profile profile;
             profile.read(filePath);
@@ -363,7 +361,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
     } catch(const std::exception& e) {
         gpuLog(std::string("Fatal: ")+e.what());
         clearPending();
-        std::ofstream(root/"TitanCommand-error.log")<<e.what()<<'\n';
+        if(!logRoot.empty()) std::ofstream(logRoot/"TitanCommand-error.log")<<e.what()<<'\n';
         if(!wcsstr(GetCommandLineW(),L"--capture") && !wcsstr(GetCommandLineW(),L"--smoke"))
             MessageBoxA(nullptr,e.what(),"Titan Command",MB_OK|MB_ICONERROR);
     }

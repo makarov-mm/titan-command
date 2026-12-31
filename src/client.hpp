@@ -25,6 +25,13 @@ struct Client {
     void recordFrame(bool finish=false);
     void finishSession() {
         recordFrame(true);
+        if(editorTest && editorTest->archive.recording) {
+            // Write the suspended match's final frame without rebuilding
+            // the editor scene while the application is shutting down.
+            editorTest->exchange(*this);
+            recordFrame(true);
+            editorTest->exchange(*this);
+        }
         if(networked && duel && duel->ready) duel->leave();
     }
     void playFrame();

@@ -68,7 +68,7 @@ void Duel::flip(Battle& b,int seatNumber) {
     for(std::size_t i=0;i<b.street.size();++i) {
         auto& s=b.street[i];
         const bool known=s.knownGone;
-        s.knownGone=view.gone[i] || (s.hp<=0 && b.canSee(0,s.prop.pos));
+        s.knownGone=s.prop.omitted || view.gone[i] || (s.hp<=0 && b.canSee(0,s.prop.pos));
         view.gone[i]=known;
     }
     for(int i=0;i<citySiteCount;++i) {

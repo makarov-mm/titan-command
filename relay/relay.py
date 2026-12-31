@@ -14,7 +14,7 @@ from http import HTTPStatus
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-VERSION = b"24"
+VERSION = b"26"
 ALPHABET = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_WIRE = 1100 * 1024 + 2
 MAX_QUEUED = 4 * 1024 * 1024

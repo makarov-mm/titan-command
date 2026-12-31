@@ -300,6 +300,25 @@ void play(int width,int height) {
     c.reset(Arena::Pier);
     c.goHome(false);
     require(c.mainBackground && !c.canContinue && !c.playing(),"fresh launch");
+    // Switching to the keyboard with the mouse still on a different row
+    // must move the visible selection and the Enter action together.
+    const LayoutUI main(c);
+    auto point=main.px(main.box(FrontCampaign));
+    c.pointer({point.x+point.w*.5f,point.y+point.h*.5f});
+    require(FrontBattle+c.focusMenu==FrontCampaign,"hover takes menu focus");
+    c.key(VK_DOWN,false,false);
+    c.pointer(c.cursor);
+    require(FrontBattle+c.focusMenu==FrontWorkshop,"stationary cursor preserves keyboard focus");
+    c.hud.vertices=&c.frame.overlay;
+    c.frame.overlay.clear();
+    c.drawFront();
+    const auto focused=main.px(main.box(FrontWorkshop));
+    int corners=0;
+    for(const auto& v:c.frame.overlay) if(v.color==chrome::selected && focused.contains(v.position)) ++corners;
+    require(corners>=6,"focused row is visible");
+    c.key(VK_RETURN,false,false);
+    require(c.panel==Panel::Workshop,"Enter opens highlighted item");
+    click(c,Back);
     click(c,FrontWorkshop);
     require(c.panel==Panel::Workshop,"main workshop");
     c.compose();

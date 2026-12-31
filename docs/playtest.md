@@ -2,6 +2,12 @@
 
 This is a local Windows playtest candidate. The version number tracks the build. Work on later milestones can land before they are complete. No installer, server account or telemetry collector is required.
 
+## Production, repair and laser feedback
+
+* Queue a Flanker for 115 credits. Open another Factory, save the game, load it and cancel the order. The refund should equal the purchase price. Try the same test by selling the last Factory. See [older saves](archive.md) for the 90-credit exception.
+* In a team game, have two allied Laser bots hit the same unarmored target at the same instant. Expect one damage number for both shots. Each bot earns only its share. A deer with 85 HP should show 85 damage when both lasers hit, with no experience awarded.
+* Give a Hard commander two nearby powered Repair pads. Enclose the nearest one with walls. A withdrawing vehicle should use the open pad if it is in range and has room.
+
 ## Five new skirmish maps
 
 * In Blossom Pass, compare a walker's route across a hillside with a wheeled column's route by road. In Giza Plateau, try breaking line of fire behind a pyramid.

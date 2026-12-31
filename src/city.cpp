@@ -20,13 +20,13 @@ int peer(const titan::Cover& box,int i) {
 void Battle::initCity() {
     city={};
     street.clear();
-    for(const auto& prop:titan::streetPlan(arena)) {
+    for(const auto& prop:titan::streetPlan(ground())) {
         const auto covered=std::any_of(buildings.begin(),buildings.end(),[&](const Building& b){
             const auto lot=foundation(b);
             return std::abs(lot.center.x-prop.pos.x)<lot.half.x+prop.half.x &&
                    std::abs(lot.center.z-prop.pos.z)<lot.half.z+prop.half.z;
         });
-        street.push_back({prop,covered?0.f:prop.durability()});
+        street.push_back({prop,(prop.omitted || covered)?0.f:prop.durability(),0.f,prop.omitted});
     }
     const auto& plots=titan::coverFor(this->ground());
     for(int i=0;i<citySiteCount;++i) {
@@ -245,7 +245,7 @@ void Battle::updateCity() {
             effects.push_back(blast);
         }
         if(stage==3) changed=true;
-        else obstacles[i]=titan::damagedPlot(arena,plot,stage,site.depot);
+        else obstacles[i]=titan::damagedPlot(ground(),plot,stage,site.depot);
     }
     // A work order belongs to one Engineer. Its partner ramp shares the same
     // progress. Death or an explicit order to leave breaks the operation.

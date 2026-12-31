@@ -4,7 +4,7 @@
 
 ## Mirrored faction trials
 
-The separate `simulation_duels` target uses the same simulation library without Windows memory sampling. It runs each of the three faction pairings twice, exchanging their starts. The rules are Hard AI, Balanced tactics, All Bases and dynamic weather. Each row gives the game length in 60 Hz ticks, winning side, remaining units, surviving victory buildings, income and kills. An undecided match has winning seat zero. Keep the two seat orders together when comparing builds.
+The separate `simulation_duels` target uses the same simulation library without Windows memory sampling. It runs each of the three faction pairings twice, exchanging their starts. Both sides use Hard AI and the same tactic. The default is Balanced. Victory requires destroying all bases and the weather changes during play. Each row gives the game length in 60 Hz ticks, winning side, remaining units, surviving victory buildings, income and kills. An undecided match has winning seat zero. Keep the two seat orders together when comparing builds.
 
 ```powershell
 cmake --build build/Release --target simulation_duels
@@ -13,6 +13,16 @@ cmake --build build/Release --target simulation_duels
 ```
 
 Choose `knife`, `fern`, `compact`, a full-size map code such as `pier`, or `all` for all nineteen maps. The second parameter limits each game to 1–7,200 simulated seconds and defaults to 1,200. Use `all 1` to check all 114 duel configurations quickly. The optional third parameter selects a shared tactic for both sides. The default is `balanced`. Keep the tactic name with each CSV because the original duel columns are unchanged.
+
+For the [Flanker comparison](verification.md#flanker-price), run the four tactics at each price. Keep the source revision, compiler options, OS, AI, maps, tick limit and settings identical. Change only the stock Flanker price in the unit catalog. Use a separate control build with the price set to 90. Leave Workshop costs unchanged. The production price is 115.
+
+```powershell
+foreach ($tactic in 'balanced','fortress','economy','rush') {
+    .\build\Release\simulation_duels.exe all 4200 $tactic > "duels-$tactic.csv"
+}
+```
+
+Pair rows by map, tactic, seat 1 faction and seat 2 faction. Each price should have 456 distinct rows, including 76 games per faction per tactic. A later finish counts only once. Report undecided matches separately. In the [paired CSV](flanker-duels.csv), the suffixes `_90` and `_115` identify the stock price. Fields ending in 1 or 2 before that suffix refer to the corresponding seat. Each row represents two matches.
 
 On macOS, after configuring the Release tree, run the following from the repository root.
 

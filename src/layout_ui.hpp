@@ -252,10 +252,10 @@ struct LayoutUI {
         return RadarProjection(view,sectorBox()).project(c.charts.choice.starts[c.setup.startIndex(player)]);
     }
     Rect px(Rect r) const { return {r.x*s,r.y*s,r.w*s,r.h*s}; }
-    void drawPadlock(Hud& hud,Vec2 p,Ink ink) const {
+    void drawPadlock(Hud& hud,Vec2 p,Ink ink,Ink cutout=chrome::well) const {
         hud.ring((p+Vec2{0,-2})*s,3.8f*s,1.8f*s,ink);
         hud.rect(px({p.x-5.5f,p.y-1,11,7}),ink);
-        hud.rect(px({p.x-1,p.y,2,4}),chrome::well);
+        hud.rect(px({p.x-1,p.y,2,4}),cutout);
     }
     const Unit* context(const Client& c,int a) const {
         if(c.battle.autoplay[0] || c.battle.defeated[0]) return nullptr;
@@ -271,15 +271,18 @@ struct LayoutUI {
         }
         return nullptr;
     }
+    static constexpr float coverWidth=452, coverHeight=320;
+    // Keep the illustration and the commands together on wide or tall displays.
+    float coverTop() const {return h*.5f-410.f;}
     Rect box(int a) const {
-        const float fx=std::max(57.f,w*.072f);
         if(a>=LanRow && a<LanRow+lanRows) return {w/2-78,h/2-178+(a-LanRow)*77.f,606,70};
         if(a>=SeatPick && a<SeatPick+maxPlayers)
             return {w/2-541+(a-SeatPick)%4*105.f,h/2-3+(a-SeatPick)/4*58.f,99,52};
         if(a==FrontArchive && paused) return {w/2-214,h/2+15,428,45};
         if(a>=FrontBattle && a<=FrontResume) {
             const int pos=int(std::find(std::begin(menuOrder),std::end(menuOrder),a)-std::begin(menuOrder));
-            return {fx,h/2+(a==FrontResume?-173.f:-122.f+50.f*pos),364,46};
+            const float gap=(pos>=3?10.f:0.f)+(pos>=5?10.f:0.f);
+            return {28,coverTop()+(a==FrontResume?332.f:376.f+43.f*pos+gap),coverWidth-56,41};
         }
         if(a==MissionPrev || a==MissionNext) return {mid+(a==MissionPrev?-365.f:315.f),h-246,50,48};
         if(a==LessonPanel) return {16,80,std::min(560.f,mid*2-32),76};
@@ -309,7 +312,7 @@ struct LayoutUI {
                 return {side-198,h-116.f-orderRow[a-Disembark]*44.f,180,39};
             case Home:return {side+13,11,166,35};
             case Mini:return {side+14,52,302,179};
-            case ChooseMap:return {16,16,269,58};
+            case ChooseMap:return {16,16,254,48};
             case Languages:return {side-171-(showSpeed?72.f:0.f),16,52,44};
             case Help:return {side-113-(showSpeed?72.f:0.f),16,45,44};
             case FastForward:return {side-134,16,66,44};

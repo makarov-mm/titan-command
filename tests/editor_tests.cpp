@@ -1,5 +1,8 @@
 #include "keys.hpp"
 #include "layout_ui.hpp"
+#ifdef _WIN32
+#include "pointer.hpp"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -133,15 +136,78 @@ void draftPlaytest(const fs::path& folder) {
     check(e.draft.pieces.empty() && e.chosenFile.empty(),"no implicit save on test");
 }
 
+void exitDraftRecording(const fs::path& folder) {
+    const auto profile=folder/"test-profile.dat";
+    auto owner=std::make_unique<Client>();
+    auto& c=*owner;
+    c.audio.mute(true);
+    c.profile.file=profile;
+    c.reset(Arena::Pier);
+    c.staging=false;
+    c.key(VK_F9,false,false);
+    check(c.archive.recording,"record the main match");
+    for(int i=0;i<8;++i) c.tick();
+    c.battle.credits[0]=451;
+    const auto last=archive::encode(c.battle,c.charts.active);
+    c.openEditor();
+    c.charts.draft.name="Throwaway draft";
+    c.key(VK_F5,false,false);
+    check(c.editorTest && c.editorTest->archive.recording && !c.archive.recording,
+          "the running preview holds a suspended recording");
+    c.tick();
+    c.finishSession();
+    c.finishSession();
+    owner.reset();
+
+    const auto dir=folder/"replays";
+    check(fs::is_directory(dir),"closing the preview saves the main replay");
+    int files=0;
+    for(const auto& item:fs::directory_iterator(dir)) {
+        check(item.path().extension()==".tcreplay","completed replay file");
+        ++files;
+    }
+    check(files==1,"save a single recording on shutdown");
+    auto reader=std::make_unique<Client>();
+    reader->audio.mute(true);
+    reader->profile.file=profile;
+    reader->reset(Arena::Pier);
+    reader->key(VK_F11,false,false);
+    check(reader->archive.playing && reader->battle.ticks==0,"open the suspended recording");
+    for(int i=0;i<8;++i) reader->tick();
+    check(reader->archive.ended && archive::encode(reader->battle,reader->charts.active)==last,
+          "the last replay frame belongs to the suspended match");
+    fs::remove(reader->archive.playback);
+    fs::remove(dir);
+}
+
 void terrainEditing() {
     auto owner=std::make_unique<Client>();
     auto& c=*owner;
     c.audio.mute(true);
     c.camera.resize(960,540);
     c.reset(Arena::Pier);
+#ifdef _WIN32
+    auto& keys=c.profile.prefs.keys;
+    std::swap(keys[battleKeys.find('W')],keys[battleKeys.find('S')]);
+    check(panScan(c,'W')==0x1f,"battle camera follows custom bindings");
+#endif
     c.openEditor();
     c.key(VK_TAB,false,false);
     auto& e=c.charts;
+#ifdef _WIN32
+    check(panScan(c,'W')==0x11 && panScan(c,'A')==0x1e &&
+          panScan(c,'S')==0x1f && panScan(c,'D')==0x20,"fixed field camera scan codes");
+    const int turn=e.view.turn;
+    c.key(keyFromMessage(c,'Q',0x1e<<16),false,false);
+    check(e.view.turn==turn,"AZERTY left pan must not turn the field camera");
+    c.key(keyFromMessage(c,'A',0x10<<16),false,false);
+    check(e.view.turn==(turn+3)%4,"physical Q rotates left on AZERTY");
+    c.key(keyFromMessage(c,VK_OEM_PERIOD,0x12<<16),false,false);
+    check(e.view.turn==turn,"physical E rotates right on Dvorak");
+    c.typing=true;
+    check(keyFromMessage(c,'A',0x10<<16)=='A',"text input keeps the current layout");
+    c.typing=false;
+#endif
     const auto click=[&](Vec2 p,int button=0) {
         c.pointer(p);c.press(button,false);c.release(button,false);
     };
@@ -406,6 +472,7 @@ int main(int argc,char** argv) try {
     }
     editableLots();
     draftPlaytest(folder);
+    exitDraftRecording(folder);
     terrainEditing();
     fieldEditing(folder);
     const auto bad=folder/"bad.tcmap";

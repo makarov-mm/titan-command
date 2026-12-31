@@ -75,7 +75,7 @@ bool Battle::cancelOrder(Role role,Design d,std::string_view name) {
     }
     if(!producer) return false;
     auto& jobs=producer->queue;
-    credits[0]+=orderType(jobs[index].role,jobs[index].design).cost;
+    credits[0]+=jobs[index].paid;
     jobs.erase(jobs.begin()+index);
     refresh();
     return true;
@@ -241,7 +241,7 @@ int Battle::saleValue(int id) const {
         })) return 0;
     int amount=std::max(1,int(spec(site->type).cost*.5f*site->hp/site->maxHp));
     if(!alternateLine(*site)) for(const auto& job:site->queue)
-        amount+=orderType(job.role,job.design).cost;
+        amount+=job.paid;
     return amount;
 }
 

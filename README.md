@@ -22,7 +22,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 24. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 26. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -50,6 +50,8 @@ In network games, click once to place a wall segment and click farther along the
 
 ![Field editor with building palette](preview/FieldEditor.png)
 
+The field editor checks each building against the edited slope. Walkers plant their feet on the new surface and vehicle gun mounts follow the same terrain as their models. Painted roads reserve space around neutral factories and helipads. On Windows and macOS the field camera uses the physical **WASD** and **Q/E** positions. Quitting during **Test map** finishes an active recording of the suspended match.
+
 Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier example with a pond, a side road, two houses and a rocky outcrop. [Install a custom map](docs/map-editor.md#share-a-map)
 
 ![Terrain brush on Mill Pond](preview/TerrainEditor.png)
@@ -64,7 +66,7 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 
 ![Faction facilities and signature vehicles](preview/Factions.png)
 
-**Laser hits.** Combat lasers throw sparks and a brief amber flash on impact. Above a visible target, the orange number shows the HP your side's lasers took off, rounded to the nearest point. Simultaneous beams from one team count together. The Kestrel's artillery mark deals no damage.
+**Laser hits.** Combat lasers throw sparks and a brief amber flash on impact. Above a visible target, the orange number shows the HP your side's lasers took off, rounded to the nearest point. Beams from allies that hit the same target on the same tick share one number. Overkill is excluded, even when shells and lasers hit wildlife together. The Kestrel's artillery mark deals no damage.
 
 **Caravan fire support.** Deploy a Surveyor with **R** to improve your Striders' howitzers. They reach 140 m before the Radar bonus and fire every 4 seconds for up to 324 damage. Packing up or losing the last deployed Surveyor restores the ordinary weapon. The [faction guide](docs/factions.md#caravan) explains the counters.
 
@@ -101,11 +103,13 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 
 **Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the `assets` and `shaders` folders beside the EXE.
 
-**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
+**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Keep the single `assets` folder next to it. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
 
-The main menu runs its own skirmish. Two columns approach from opposite corners, replace casualties and bring in reserves when a side loses ground. Returning to the menu leaves your own battle paused.
+The cover of the field manual shows a Brawler at the rolling mill. A live skirmish runs beside it. Two columns approach from opposite corners and bring in reserves as they lose ground. Returning to the menu leaves your own battle paused. The highlighted row follows the mouse or the arrow keys. Press **Enter** or **Space** to open it.
 
-**Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`. The Windows package also includes `TitanCommand-Windowed.cmd`.
+On the [deployment map](preview/Setup.png), the small boxed digits are shortcuts for the eight maps on the current page. The counter above the map gives its position in the full list. The scale bar measures 100 metres horizontally. Each player’s chosen color has a check mark. Move the pointer over the swatches in a row to see all eight colors at full size.
+
+**Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`. The full Windows package also includes `TitanCommand-Windowed.cmd`.
 
 **Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
@@ -210,7 +214,7 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 | Economy | Expand mining, add storage and prioritize technology. |
 | Rush | Buy fast reinforcements and send the opening force out early. |
 
-On **Hard** and **Very Hard**, commanders compare visible threats with available escorts and artillery. A main attack can send a second group around visible guns. Standard keeps its mixed column, Union adds armored Line tanks and Caravan favors fast Flankers with a wider raiding party. A damaged vehicle can leave an attack for a reachable powered Repair pad. Veterans withdraw earlier and critical casualties remain eligible for rescue flights.
+On **Hard** and **Very Hard**, commanders compare visible threats with available escorts and artillery. A main attack can send a second group around visible guns. Standard keeps its mixed column, Union adds armored Line tanks and Caravan favors fast Flankers with a wider raiding party. The stock Flanker and the same Workshop design both cost 115 credits. See the [mirrored faction trials](docs/verification.md#flanker-price). Damaged vehicles try nearby powered Repair pads in order of distance. If the nearest approach is blocked, they try the next pad. Veterans withdraw earlier and critical casualties remain eligible for rescue flights.
 
 See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for examples.
 
@@ -285,7 +289,7 @@ Production tabs show their total orders. Hover over a card to check its queue, p
 
 Each active Barracks, Factory, Shipyard or Helipad works on one order at a time. Completing a second Factory automatically splits the work. Switching off, selling or losing a line moves its orders to the remaining compatible buildings and preserves progress. With all lines switched off, work waits. Selling the last line refunds the remaining orders. Losing it in combat or to capture forfeits them.
 
-**Left-click** a unit or design to order one. **Right-click** the same card to cancel its newest matching order for a full refund. Hold **Ctrl** with either button for up to five. Each tab allows **50 outstanding orders**, including work in progress. This limit applies to the whole tab across all producers and pages. Fielded units have no cap.
+**Left-click** a unit or design to order one. **Right-click** the same card to cancel its newest matching order and recover the amount paid. [Older saves](docs/archive.md) estimate the price of pending orders. Hold **Ctrl** with either button for up to five. Each tab allows **50 outstanding orders**, including work in progress. This limit applies to the whole tab across all producers and pages. Fielded units have no cap.
 
 Every unit portrait has the same size. Its badge counts matching orders, and the strip along its lower edge tracks the most advanced one. Hover over the tab icon to check total orders. If you edit or delete a blueprint with work pending, its old card remains available for refunds under **Designs**.
 
@@ -508,7 +512,7 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 36 presentation and graphics checks and five multi-process network tests for a total of 80. See the [verification results](docs/verification.md#windows-0140-playtest-build) for the tested configurations.
+`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 43 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 91. See the [verification results](docs/verification.md) for the tested configurations.
 
 Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
 
@@ -521,7 +525,7 @@ Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime swit
 .\tools\package.ps1 -Demo
 ```
 
-Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. It includes English and Russian playtest instructions and credits. The packager checks the executable's edition, includes only the 19 standard map filenames and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
+Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. Extracting the ZIP gives you `TitanCommand.exe` and a single `assets` folder. This folder contains audio and the Vulkan shaders. The executable contains all 19 maps and the [credits and decoder license](assets/demo-credits.txt). The Windows demo keeps logs and F12 captures under `%LOCALAPPDATA%\TitanCommandDemo`. Pass `--safe` or `--windowed` to the same executable for troubleshooting. The packager checks the edition and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
 
 On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The [verification record](docs/verification.md#offline-demo-on-windows-x64) covers Windows.
 

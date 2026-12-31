@@ -510,7 +510,8 @@ void ridgeGrowth(Yard& b,Arena arena,Vec3 crest,Vec3 axis,Rng& rng) {
 // Short tufts never close a lane. Follow the plot edges of Breadbasket,
 // the wet margins of the flood channels and the understory of wooded cuts.
 // Bound work by tile so the camera can reject all but a few strips at once.
-void vergeGrowth(WorldData& w,Arena arena) {
+void vergeGrowth(WorldData& w,Ground ground) {
+    const Arena arena=ground.arena;
     if(arena!=Arena::Breadbasket && arena!=Arena::Autumn && arena!=Arena::Flooded &&
        arena!=Arena::Archipelago && arena!=Arena::Timberland && arena!=Arena::Blossom &&
        arena!=Arena::Pripyat) return;
@@ -523,8 +524,8 @@ void vergeGrowth(WorldData& w,Arena arena) {
         Rng rng(hash32(row,col,3917+int(arena)));
         for(float u=0;u<120;u+=step) for(float v=0;v<120;v+=step) {
             Vec3 p{120*col+u+rng.range(0,step),0,120*row+v+rng.range(0,step)};
-            if(touchesRoad(arena,p)) continue;
-            const auto bank=waterDepth(arena,p);
+            if(touchesRoad(arena,p) || displacedScenery(ground,p,{2.8f,0,2.8f})) continue;
+            const auto bank=waterDepth(ground,p);
             if(bank>(wet?1.14f:-.64f) || (wet && bank<-3.7f)) continue;
             if(crop && std::abs(std::remainder(p.x-130.f,100.f))>3.f &&
                        std::abs(std::remainder(p.z-36.f,80.f))>3.f) continue;
@@ -534,7 +535,7 @@ void vergeGrowth(WorldData& w,Arena arena) {
             const float size=rng.range(.63f,1.08f)*(wet?1.67f:.85f);
             for(int j=0;j<(wet?25:10);++j) {
                 const auto axis=radial(j*2.39f);
-                const auto foot=onGround(arena,p+axis*rng.range(.05f,2.4f))-up*.14f;
+                const auto foot=onGround(ground,p+axis*rng.range(.05f,2.4f))-up*.14f;
                 const auto side=cross(up,axis)*rng.range(.09f,.29f);
                 const auto head=foot+(up+axis*rng.range(.21f,.76f))*size*rng.range(.67f,1.2f);
                 const auto n=normalize(up*.72f+axis);

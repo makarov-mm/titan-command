@@ -141,6 +141,61 @@ void laserVolley() {
     }
 }
 
+void sharedLaserVolley() {
+    // The same two players may fire together in a 2v2 or compete in an FFA.
+    for(int allianceSize:{2,1}) {
+        Battle b;
+        b.reset(Arena::Pier,preset(4,allianceSize));
+        b.autoplay={};
+        b.effects.clear();
+        const auto p=lane(b);
+        b.units={make(Role::LaserBot,501,0,p),make(Role::LaserBot,502,1,p+Vec3{0,0,9}),
+                 make(Role::Tank,503,2,p-Vec3{0,0,24})};
+        for(int i=0;i<2;++i) b.units[i].focus=b.units[i].target=503;
+        b.updateSight();
+        b.step();
+        int beams=0,flashes=0;
+        float friendly=0;
+        for(const auto& e:b.effects) if(e.kind==Fx::Laser && e.shooter==503) {
+            ++beams;
+            if(e.shotPower>0) ++flashes;
+            if(b.allied(0,e.team)) friendly+=e.shotPower;
+        }
+        check(beams==2 && flashes==2/allianceSize && close(friendly,52.f*allianceSize),
+              "one visible laser total per alliance without enemy damage");
+        check(close(b.find(503)->maxHp-b.find(503)->hp,104.f) &&
+              close(b.find(501)->damageDealt,52.f) && close(b.find(502)->damageDealt,52.f),
+              "sharing a laser flash does not share individual experience");
+    }
+}
+
+void wildlifeLaserVolley() {
+    for(bool shell:{false,true}) {
+        auto b=setup();
+        const auto p=lane(b);
+        b.units={make(Role::LaserBot,501,0,p),make(Role::LaserBot,502,0,p+Vec3{0,0,9})};
+        Animal deer;
+        deer.kind=AnimalKind::Deer;
+        deer.hp=deer.stats().hp;
+        deer.pos=deer.home=onGround(b.ground(),p-Vec3{0,0,24});
+        b.wildlife={deer};
+        b.updateSight();
+        check(b.attack({501,502},animalTargetBase),"focus lasers on a deer");
+        // Detonate above the surface. The 0.4 m falloff leaves 176 damage.
+        if(shell) b.effects.push_back({Fx::Shell,p,deer.pos+Vec3{0,.4f,0},0,0,.01f,Role::Artillery});
+        b.step();
+        float loss=0;
+        for(const auto& e:b.effects) if(e.kind==Fx::Laser && e.shooter==animalTargetBase)
+            loss+=e.shotPower;
+        const auto& a=b.wildlife.front();
+        check(a.hp==0 && a.incoming==0 && a.deathTick==b.ticks && a.pos==deer.pos,
+              "a fatal volley stops wildlife on the impact tick");
+        check(close(loss,deer.hp*104.f/(104.f+(shell?176.f:0.f))) &&
+              b.find(501)->damageDealt==0 && b.find(502)->damageDealt==0,
+              "wildlife laser flash reports its share of actual HP lost without experience");
+    }
+}
+
 void weapons() {
     constexpr struct {Role role; Fx effect; int cooldown; float damage,wallDamage;} shots[]={
         {Role::Tank,Fx::Cannon,65,100.f,100.f},
@@ -294,6 +349,8 @@ int main() {
     actualLoss();
     ranks();
     laserVolley();
+    sharedLaserVolley();
+    wildlifeLaserVolley();
     weapons();
     areaWeapons();
     mineCredit();

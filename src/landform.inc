@@ -48,9 +48,9 @@ bool brushClear(const SectorMap& map,Stamp s,std::span<const Stamp> earlier) {
     return true;
 }
 
-bool stampBlocks(const SectorMap& map,Vec3 p,float h,bool unit) {
+bool stampBlocks(const SectorMap& map,Vec3 p,float h) {
     for(const auto& s:map.terrain) {
-        if(s.tool==Water || s.tool==Road || (unit && (s.tool==Raise || s.tool==Lower))) continue;
+        if(s.tool!=House && s.tool!=Rock) continue;
         const float r=h+terrainRadius(s.tool);
         if(std::abs(p.x-s.x)<r && std::abs(p.z-s.z)<r) return true;
     }
@@ -75,8 +75,10 @@ bool tryBrush(SectorMap& map,TerrainTool tool,Vec3 point) {
         if(stamps.size()>=maxTerrainStamps || !brushClear(map,s,stamps)) return false;
         stamps.push_back(s);
     }
-    // A ship may be supported only by the stamp being erased.
-    for(const auto& v:map.pieces) if(!acceptsPiece(map,v,{})) return false;
+    // Erasing a stamp may strand a ship or expose a slope under a building.
+    if(map.pieces.empty()) return true;
+    const auto layer=buildLayer(map,false);
+    for(const auto& v:map.pieces) if(!acceptsPiece(map,v,{},{map.arena,layer.get()})) return false;
     return true;
 }
 }
@@ -93,6 +95,13 @@ bool SectorMap::paint(TerrainTool tool,Vec3 p) {
 }
 
 std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
+    return buildLayer(*this,true);
+}
+
+namespace {
+std::shared_ptr<const titan::TerrainLayer> buildLayer(const SectorMap& map,bool fullShore) {
+    const auto arena=map.arena;
+    const auto& terrain=map.terrain;
     if(terrain.empty()) return {};
     auto layer=std::make_shared<titan::TerrainLayer>(arena);
     layer->stamps=terrain;
@@ -102,20 +111,32 @@ std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
     constexpr int L=int(titan::kLimit);
     constexpr int side=titan::TerrainLayer::side;
     std::unique_ptr<Shore> water;
+    std::vector<float> vertexDepth;
     auto nodes=[&](Stamp s,float extent,auto change) {
         const auto lo=[&](float v){return std::max(0,int((v+L-extent)/Grid::step));};
         const auto hi=[&](float v){return std::min(Grid::cells,int((v+L+extent)/Grid::step));};
         for(int j=lo(float(s.z));j<=hi(float(s.z));++j)
             for(int i=lo(float(s.x));i<=hi(float(s.x));++i) {
                 const float x=i*Grid::step-L,z=j*Grid::step-L;
-                change(mesh.grid[j][i],x,z);
+                change(i,j,x,z);
             }
     };
     for(const auto& s:terrain) {
         const float r=terrainRadius(s.tool);
-        if(s.tool==Road) {
+        if(s.tool==Road && fullShore) {
             layer->roads[(s.z/10+side/2)*side+s.x/10+side/2]=true;
         } else if(s.tool==Water) {
+            // Editor previews need only the depths at mesh vertices within
+            // the 22 m grading band. Avoid the full one-metre navigation field.
+            if(!fullShore) {
+                constexpr int n=Grid::cells+1;
+                if(vertexDepth.empty()) vertexDepth.assign(n*n,-22.f);
+                nodes(s,r+22,[&](int i,int j,float x,float z) {
+                    auto& d=vertexDepth[j*n+i];
+                    d=std::max(d,r-std::sqrt(titan::sq(x-s.x)+titan::sq(z-s.z)));
+                });
+                continue;
+            }
             // Truncating only the dry tail bounds the work per stamp. The
             // field stays continuous, so long ground rays cannot skip a cut.
             constexpr int tail=120;
@@ -130,7 +151,8 @@ std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
                     d=std::max(d,r-std::sqrt(float((z-s.z)*(z-s.z)+(x-s.x)*(x-s.x))));
                 }
         } else if(s.tool==Raise || s.tool==Lower) {
-            nodes(s,r,[&](float& y,float x,float z) {
+            nodes(s,r,[&](int i,int j,float x,float z) {
+                auto& y=mesh.grid[j][i];
                 const float dist=std::sqrt(titan::sq(x-s.x)+titan::sq(z-s.z));
                 const float w=1-titan::smoothstep(3.f,r,dist);
                 const float limit=std::min(19.f,.38f*(L-std::max(std::abs(x),std::abs(z))));
@@ -140,11 +162,11 @@ std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
             });
         }
     }
-    if(water) {
+    if(water || !vertexDepth.empty()) {
         for(int j=0;j<=Grid::cells;++j) for(int i=0;i<=Grid::cells;++i) {
             Vec3 p{i*Grid::step-L,0,j*Grid::step-L};
-            const float d=water->sample(p);
-            if(d>waterDepth(arena,p)) mesh.grid[j][i]*=titan::smoothstep(6.f,22.f,-d);
+            const float d=water?water->sample(p):vertexDepth[j*(Grid::cells+1)+i];
+            if(d>-22.f && d>waterDepth(arena,p)) mesh.grid[j][i]*=titan::smoothstep(6.f,22.f,-d);
         }
         layer->water=std::move(water);
     }
@@ -163,7 +185,8 @@ std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
             layer->cliffs.push_back(*slot);
             const float roof=floor+16;
             *slot={{float(s.x),roof*.5f,float(s.z)},{10,roof*.5f,8},titan::CoverKind::Tenement};
-            nodes(s,18,[&](float& y,float x,float z) {
+            nodes(s,18,[&](int i,int j,float x,float z) {
+                auto& y=mesh.grid[j][i];
                 const float verge=std::max(std::abs(x-s.x)-10,std::abs(z-s.z)-8);
                 y=titan::lerp(floor,y,titan::smoothstep(3.f,8.f,verge));
             });
@@ -172,4 +195,5 @@ std::shared_ptr<const titan::TerrainLayer> SectorMap::landform() const {
     mesh.peak=0;
     for(const auto& row:mesh.grid) mesh.peak=std::max(mesh.peak,*std::max_element(row.begin(),row.end()));
     return layer;
+}
 }

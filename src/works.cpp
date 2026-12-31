@@ -23,7 +23,7 @@ void Battle::initWorks() {
         for(int z=-310;z<=310;z+=10) for(int x=-495;x<=495;x+=10) {
             const auto p=snapBuild(type,{float(x),0,float(z)});
             if(side*p.x<65 || planarDistance(p,ideal)>best ||
-               titan::touchesRoad(arena,p,{h,0,h}) || waterDepth(ground(),p)>-h*1.5f-12) continue;
+               titan::touchesRoad(ground(),p,{h,0,h}) || waterDepth(ground(),p)>-h*1.5f-12) continue;
             const auto overlap=[&](Vec3 center,float w,float d) {
                 return std::abs(p.x-center.x)<w+h && std::abs(p.z-center.z)<d+h;
             };
@@ -53,7 +53,8 @@ void Battle::initWorks() {
             // The chosen yard gets a graded apron in buildGraph. Ignore
             // steep-ground masks here, but still require four dry exits.
             const auto exitClear=[&](Vec3 exit) {
-                return waterDepth(ground(),exit)<=bankLimit(arena,Mobility::Land) &&
+                return !titan::touchesPaintedRoad(ground(),exit,{unitRadius,0,unitRadius}) &&
+                       waterDepth(ground(),exit)<=bankLimit(arena,Mobility::Land) &&
                        passable(exit,Mobility::Walker);
             };
             if(!exitClear(p+Vec3{22,0,0}) || !exitClear(p-Vec3{22,0,0}) ||

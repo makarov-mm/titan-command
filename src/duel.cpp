@@ -51,7 +51,7 @@ unsigned signature(const Battle& b) {
         if(site.rallySet) point(site.rally);
         add(site.target);add(site.nextScan);real(site.reload);add(site.harvesterPending);
         add(unsigned(site.queue.size()));
-        for(const auto& job:site.queue) {add(unsigned(job.role));real(job.progress);addDesign(job.design);}
+        for(const auto& job:site.queue) {add(unsigned(job.role));real(job.progress);addDesign(job.design);add(job.sequence);add(job.paid);}
     }
     const auto unit=[&](auto& self,const Unit& u)->void {
         add(u.id);add(u.team);add(unsigned(u.role));real(u.pos.x);real(u.pos.z);

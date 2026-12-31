@@ -199,12 +199,12 @@ void restoreInvariants() {
     developed(b,Arena::Pier);
     b.credits[0]=1700;
     for(auto& site:b.buildings) if(!site.team && site.type==Structure::Factory) {
-        site.queue.push_back({Role::Bastion,spec(Role::Bastion).design,.6f,{},0});
-        site.queue.push_back({Role::AtlasLauncher,spec(Role::AtlasLauncher).design,.1f,{},1});
+        site.queue.push_back({Role::Bastion,spec(Role::Bastion).design,.6f,{},0,450});
+        site.queue.push_back({Role::AtlasLauncher,spec(Role::AtlasLauncher).design,.1f,{},1,spec(Role::AtlasLauncher).cost});
     }
     b.settings.doctrine[0]=Doctrine::Union;
     const auto orders=archive::encode(b,map);
-    check(archive::decode(orders,copy,chart) && copy.credits[0]==1700+spec(Role::Bastion).cost &&
+    check(archive::decode(orders,copy,chart) && copy.credits[0]==1700+450 &&
           copy.queue[0].size()==1 && copy.queue[0].front()==Role::AtlasLauncher,
           "refund obsolete faction orders while retaining temporarily locked production");
 }
@@ -245,6 +245,37 @@ void deploymentHistory() {
     check(archive::decode(legacy,copy,chart) && !copy.guestLayout,"legacy save clears guest order");
     b.reset(map.arena);
     check(!b.guestLayout && lengthSq(b.startingPoint(0)-b.bases[0])<.01f,"new match resets seats");
+}
+
+void paidOrders() {
+    Battle b,copy;
+    SectorMap chart;
+    developed(b);
+    const auto map=stockMap(b.arena);
+    const int initial=b.credits[0],current=spec(Role::Flanker).cost;
+    const auto factory=std::find_if(b.buildings.begin(),b.buildings.end(),[](const Building& site){
+        return !site.team && site.type==Structure::Factory;
+    });
+    check(factory!=b.buildings.end(),"missing test factory");
+    const int id=factory->id,buildingPrice=b.saleValue(id);
+    check(buildingPrice>0 && b.produce(Role::Flanker) && factory->queue.front().paid==current &&
+          b.credits[0]==initial-current,"record the actual Flanker payment");
+    // A migrated order at the old price can share a queue with a new one.
+    factory->queue.front().paid=90;
+    b.credits[0]+=current-90;
+    check(b.produce(Role::Flanker),"queue another Flanker");
+    const auto bytes=archive::encode(b,map);
+    check(!bytes.empty() && archive::decode(bytes,copy,chart),"read mixed-price production");
+    check(copy.cancelOrder(Role::Flanker) && copy.credits[0]==initial-90 &&
+          copy.cancel(id) && copy.credits[0]==initial && !copy.cancel(id),
+          "return each payment exactly once, newest first");
+    check(archive::decode(bytes,copy,chart) && copy.saleValue(id)==buildingPrice+90+current &&
+          copy.sell(id) && copy.credits[0]==initial+buildingPrice,
+          "sell the last factory and refund both original payments");
+    for(int invalid:{-1,0,1000000000}) {
+        factory->queue.front().paid=invalid;
+        check(archive::encode(b,map).empty(),"reject invalid production payments");
+    }
 }
 
 void yard() {
@@ -566,6 +597,7 @@ int main() try {
     placedRoster();
     restoreInvariants();
     deploymentHistory();
+    paidOrders();
     yard();
     authoredObjects();
     customMapIdentity();

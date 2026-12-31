@@ -766,8 +766,8 @@ void stack(Yard& b, int id, const Cover& c, bool detail) {
 
 #include "industrial.inc"
 
-void tenement(Yard&,Arena,const Cover&,int,int);
-void clearing(Yard&,Arena,const Cover&,int);
+void tenement(Yard&,Ground,const Cover&,int,int);
+void clearing(Yard&,Ground,const Cover&,int);
 void fieldCrossing(Yard&,Arena,const Cover&,int);
 void viaduct(Yard&,Arena,const Cover&,int);
 void installation(Yard&,Arena,const Cover&,int,bool);
@@ -780,7 +780,7 @@ void shelters(WorldData& w,Ground ground) {
     const Arena arena=ground.arena;
     escarpments(w,ground);
     const district::District buildings(w,arena);
-    district::streetFurniture(w,arena);
+    district::streetFurniture(w,ground);
     int id=0;
     for (const Cover& c : coverFor(ground)) {
         Yard site;
@@ -792,9 +792,9 @@ void shelters(WorldData& w,Ground ground) {
                 Yard layer;
                 if(c.kind==CoverKind::Tenement) {
                     if(stage==1 || stage==2) layer.vents=&lot.vents[stage-1];
-                    if(stage<3) tenement(layer,arena,c,id,stage);
-                    else clearing(layer,arena,c,id);
-                    if(!stage) district::billboard(layer,arena,c,id);
+                    if(stage<3) tenement(layer,ground,c,id,stage);
+                    else clearing(layer,ground,c,id);
+                    if(!stage) district::billboard(layer,ground,c,id);
                 } else if(!stage) viaduct(layer,arena,c,id);
                 else fieldCrossing(layer,arena,c,stage);
                 lot.stages[stage]=append(w,layer.mesh);
@@ -1760,14 +1760,14 @@ void buildArena(WorldData& world,Ground ground) {
     const Arena arena=ground.arena;
     channels(world,ground);
     channelSurface(world,ground);
-    foreshore(world,arena);
+    foreshore(world,ground);
     if (arena==Arena::Jungle || arena==Arena::Desert) {
         landscape(world,ground);
         shelters(world,ground);
         return;
     }
     deck(world,ground);
-    vergeGrowth(world,arena);
+    vergeGrowth(world,ground);
     if(arena<Arena::Industrial) perimeter(world);
     shelters(world,ground);
     if (arena!=Arena::Pier) {

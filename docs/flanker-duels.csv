@@ -1,0 +1,457 @@
+map,tactic,seat1,seat2,winner_90,ticks_90,winning_seat_90,units1_90,bases1_90,income1_90,kills1_90,units2_90,bases2_90,income2_90,kills2_90,winner_115,ticks_115,winning_seat_115,units1_115,bases1_115,income1_115,kills1_115,units2_115,bases2_115,income2_115,kills2_115
+Fern Basin,balanced,Caravan,Foundry Union,Foundry Union,33758,2,0,0,7335,44,32,15,19640,35,Foundry Union,31531,2,0,0,3020,31,35,15,17991,16
+Fern Basin,balanced,Caravan,Standard,Caravan,34834,1,33,14,15895,37,0,0,10450,30,Standard,30075,2,0,0,6320,28,30,14,17550,27
+Fern Basin,balanced,Foundry Union,Caravan,Caravan,38587,2,0,0,9640,42,38,14,19892,51,Caravan,35655,2,0,0,8405,41,41,14,19060,40
+Fern Basin,balanced,Foundry Union,Standard,Foundry Union,30517,1,58,14,13985,39,1,0,9485,51,Standard,32852,2,0,0,7830,51,32,14,16775,37
+Fern Basin,balanced,Standard,Caravan,Standard,29325,1,30,14,11455,33,1,0,9875,18,Caravan,39827,2,0,0,12440,40,40,14,19448,62
+Fern Basin,balanced,Standard,Foundry Union,Foundry Union,30056,2,0,0,6950,31,35,14,17390,41,Foundry Union,57616,2,0,0,15560,59,35,14,24850,80
+Fern Basin,economy,Caravan,Foundry Union,Caravan,54229,1,73,16,26950,51,2,0,14243,131,Caravan,47071,1,80,15,24075,67,0,0,14780,97
+Fern Basin,economy,Caravan,Standard,Caravan,47076,1,68,16,23800,29,1,0,11558,92,Standard,24890,2,0,0,5840,20,34,16,16140,13
+Fern Basin,economy,Foundry Union,Caravan,Caravan,61517,2,0,0,17590,82,51,16,33085,141,Foundry Union,65221,1,54,16,33750,68,2,0,15242,105
+Fern Basin,economy,Foundry Union,Standard,Standard,34480,2,0,0,8505,19,44,15,18700,40,Foundry Union,48571,1,69,15,24335,42,1,0,12217,115
+Fern Basin,economy,Standard,Caravan,Standard,62685,1,78,15,27910,74,2,0,16175,115,Caravan,32216,2,0,0,7675,21,40,16,18385,22
+Fern Basin,economy,Standard,Foundry Union,Foundry Union,40227,2,0,0,10590,29,47,15,21610,67,Foundry Union,67476,2,0,0,23641,120,69,16,36066,188
+Fern Basin,fortress,Caravan,Foundry Union,Caravan,78513,1,92,16,35095,67,2,0,15940,174,Foundry Union,70397,2,0,0,17095,91,53,16,35485,93
+Fern Basin,fortress,Caravan,Standard,Standard,44488,2,0,0,6420,30,64,16,24590,23,Standard,47495,2,0,0,8241,31,62,16,25080,29
+Fern Basin,fortress,Foundry Union,Caravan,Caravan,54010,2,0,0,11565,51,56,16,29125,83,Caravan,37994,2,1,0,6530,14,64,16,21325,16
+Fern Basin,fortress,Foundry Union,Standard,Standard,46636,2,0,0,6878,32,60,15,25265,23,Standard,37583,2,0,0,6985,11,55,15,18235,23
+Fern Basin,fortress,Standard,Caravan,Caravan,42549,2,0,0,7835,51,81,16,21340,32,Caravan,58546,2,0,0,11640,79,69,16,31070,53
+Fern Basin,fortress,Standard,Foundry Union,Foundry Union,72087,2,0,0,14670,115,108,16,34395,63,Foundry Union,95693,2,0,0,25930,115,57,16,43410,243
+Fern Basin,rush,Caravan,Foundry Union,Foundry Union,32369,2,0,0,5970,45,19,12,10095,33,Foundry Union,17466,2,1,0,2420,18,12,13,6945,15
+Fern Basin,rush,Caravan,Standard,Caravan,34719,1,27,9,8070,38,3,0,8150,37,Standard,10114,2,0,0,1540,3,15,9,3590,14
+Fern Basin,rush,Foundry Union,Caravan,Caravan,40869,2,0,0,8415,75,32,14,17100,63,Foundry Union,27338,1,35,9,7480,44,3,0,9780,17
+Fern Basin,rush,Foundry Union,Standard,Standard,24812,2,0,0,4015,19,27,14,10510,21,Standard,40605,2,0,0,7505,38,23,14,14400,53
+Fern Basin,rush,Standard,Caravan,Caravan,57436,2,2,0,10005,73,42,14,23235,63,Standard,50604,1,31,11,15770,83,2,0,17274,73
+Fern Basin,rush,Standard,Foundry Union,Foundry Union,38423,2,0,0,7738,49,33,15,19365,56,Foundry Union,30390,2,1,0,6895,35,20,14,10365,40
+Knife Pass,balanced,Caravan,Foundry Union,Foundry Union,60134,2,0,0,18451,75,36,13,25515,87,Caravan,46390,1,35,13,21210,66,2,0,15071,53
+Knife Pass,balanced,Caravan,Standard,Standard,27349,2,1,0,7280,41,32,13,14175,34,Caravan,16966,1,15,11,7005,29,3,0,6122,15
+Knife Pass,balanced,Foundry Union,Caravan,Caravan,26592,2,0,0,6520,40,31,13,13345,31,Caravan,20435,2,3,0,6815,24,21,2,8675,25
+Knife Pass,balanced,Foundry Union,Standard,Standard,22889,2,0,0,6360,39,25,13,11460,31,Standard,21054,2,1,0,8105,12,30,12,8720,32
+Knife Pass,balanced,Standard,Caravan,Caravan,17816,2,0,0,6985,22,32,12,7855,29,Caravan,31000,2,0,0,7885,43,28,14,14935,30
+Knife Pass,balanced,Standard,Foundry Union,Foundry Union,32928,2,0,0,8695,30,37,14,16635,40,Foundry Union,21428,2,0,0,6480,19,33,13,10295,30
+Knife Pass,economy,Caravan,Foundry Union,Foundry Union,45786,2,0,0,16036,55,47,15,23000,60,Foundry Union,45051,2,0,0,13866,47,45,15,23145,43
+Knife Pass,economy,Caravan,Standard,Standard,35892,2,0,0,10140,47,38,14,19280,36,Standard,42598,2,1,0,10370,59,35,14,23130,36
+Knife Pass,economy,Foundry Union,Caravan,Foundry Union,30539,1,42,15,22300,25,1,0,6460,34,Foundry Union,23188,1,34,14,16235,27,0,0,6285,16
+Knife Pass,economy,Foundry Union,Standard,Foundry Union,37196,1,48,15,27935,25,0,0,7740,49,Foundry Union,27113,1,38,15,18325,22,0,0,7100,23
+Knife Pass,economy,Standard,Caravan,Standard,40020,1,43,15,29375,33,1,0,8595,62,Standard,39236,1,46,15,26440,43,0,0,11128,52
+Knife Pass,economy,Standard,Foundry Union,Standard,40304,1,67,15,27025,34,0,0,8510,75,Standard,30220,1,41,15,21735,26,0,0,7945,35
+Knife Pass,fortress,Caravan,Foundry Union,Caravan,41363,1,30,16,16360,34,0,0,6633,28,Caravan,43111,1,49,14,22350,28,0,0,7385,32
+Knife Pass,fortress,Caravan,Standard,Caravan,53577,1,53,14,27575,38,0,0,9560,51,Caravan,45352,1,45,14,23090,33,0,0,8433,45
+Knife Pass,fortress,Foundry Union,Caravan,Foundry Union,73564,1,38,16,29045,86,0,0,14925,61,Foundry Union,42832,1,33,16,18535,20,0,0,6663,21
+Knife Pass,fortress,Foundry Union,Standard,Foundry Union,97055,1,37,15,37090,135,1,0,28320,92,Foundry Union,95595,1,94,16,37300,34,0,0,8650,33
+Knife Pass,fortress,Standard,Caravan,Standard,113829,1,32,15,46990,176,3,0,30580,175,Standard,45667,1,32,16,19065,32,1,0,7504,22
+Knife Pass,fortress,Standard,Foundry Union,Foundry Union,77560,2,0,0,17965,88,47,15,32555,67,Foundry Union,83568,2,0,0,25213,83,53,15,33540,105
+Knife Pass,rush,Caravan,Foundry Union,Foundry Union,19389,2,0,0,4815,18,14,13,7975,27,Caravan,18594,1,18,13,8215,21,2,0,3880,21
+Knife Pass,rush,Caravan,Standard,Caravan,16251,1,13,13,7420,15,6,0,2390,24,Caravan,12725,1,15,11,5520,14,2,0,2170,18
+Knife Pass,rush,Foundry Union,Caravan,Foundry Union,10624,1,21,9,4375,15,1,0,2085,9,Foundry Union,10943,1,23,8,4395,14,1,0,2160,7
+Knife Pass,rush,Foundry Union,Standard,Foundry Union,12558,1,17,8,4320,17,0,0,2285,14,Foundry Union,12497,1,20,7,4300,16,0,0,2240,13
+Knife Pass,rush,Standard,Caravan,Standard,14659,1,17,13,6805,18,0,0,2290,17,Standard,15337,1,21,13,7105,15,2,0,2070,13
+Knife Pass,rush,Standard,Foundry Union,Foundry Union,18340,2,1,0,5800,22,28,8,6360,35,Standard,18361,1,8,2,5855,26,8,0,6770,23
+archipelago,balanced,Caravan,Foundry Union,Foundry Union,73986,2,3,0,23855,112,57,14,36915,115,Foundry Union,55165,2,0,0,15015,76,57,14,31090,81
+archipelago,balanced,Caravan,Standard,Standard,59384,2,0,0,17450,93,48,15,32335,83,Standard,67273,2,0,0,19490,96,52,15,32265,95
+archipelago,balanced,Foundry Union,Caravan,Caravan,55370,2,2,0,20240,75,51,16,27280,92,Caravan,34658,2,1,0,12565,28,51,14,19215,32
+archipelago,balanced,Foundry Union,Standard,Standard,46188,2,0,0,12955,56,58,15,27565,50,Standard,43258,2,1,0,12215,53,50,15,24780,54
+archipelago,balanced,Standard,Caravan,Standard,67181,1,49,15,31605,97,0,0,20665,93,Standard,102534,1,33,14,48045,165,0,0,32735,148
+archipelago,balanced,Standard,Foundry Union,Foundry Union,41259,2,0,0,12140,59,42,13,23315,41,Foundry Union,63480,2,0,0,18370,78,59,14,31170,80
+archipelago,economy,Caravan,Foundry Union,Foundry Union,71928,2,0,0,26745,99,55,16,37410,116,Foundry Union,90640,2,4,0,32445,109,63,16,46835,135
+archipelago,economy,Caravan,Standard,Caravan,71490,1,59,16,39050,106,0,0,24365,94,Caravan,54925,1,63,15,35005,50,1,0,16840,73
+archipelago,economy,Foundry Union,Caravan,Caravan,86453,2,0,0,29510,154,55,15,45825,101,Foundry Union,66886,1,56,15,38670,106,0,0,23155,85
+archipelago,economy,Foundry Union,Standard,Standard,62034,2,0,0,16580,80,64,15,38005,62,Foundry Union,50698,1,58,16,31155,49,1,0,15995,61
+archipelago,economy,Standard,Caravan,Standard,63691,1,56,15,33865,111,0,0,24550,82,Standard,98456,1,63,16,56335,177,0,0,36450,155
+archipelago,economy,Standard,Foundry Union,Foundry Union,51420,2,0,0,19000,66,50,15,30890,71,Standard,90527,1,64,15,55560,94,0,0,26510,147
+archipelago,fortress,Caravan,Foundry Union,Caravan,97068,1,80,16,50305,74,0,0,20380,130,Caravan,65564,1,84,15,33430,53,0,0,16000,67
+archipelago,fortress,Caravan,Standard,Caravan,97094,1,67,15,49155,87,0,0,21470,177,Standard,104144,2,0,0,30160,136,71,15,44740,154
+archipelago,fortress,Foundry Union,Caravan,Foundry Union,112817,1,71,15,53590,167,0,0,31500,155,Caravan,71301,2,0,0,15735,93,71,15,34640,63
+archipelago,fortress,Foundry Union,Standard,Standard,89103,2,0,0,20235,123,78,15,42570,87,Foundry Union,118648,1,68,16,51400,166,0,0,36955,141
+archipelago,fortress,Standard,Caravan,Caravan,96391,2,0,0,25110,132,85,16,45435,96,Caravan,87139,2,0,0,22390,157,58,15,38015,92
+archipelago,fortress,Standard,Foundry Union,Standard,132208,1,119,16,61303,164,0,0,36415,220,Foundry Union,107555,2,0,0,30690,153,69,15,46515,128
+archipelago,rush,Caravan,Foundry Union,Caravan,50092,1,40,14,19335,89,1,0,15040,57,Caravan,54041,1,35,14,19425,102,0,0,15915,69
+archipelago,rush,Caravan,Standard,Standard,110973,2,0,0,36470,154,41,14,41595,199,Caravan,36526,1,32,14,14690,53,2,0,11540,43
+archipelago,rush,Foundry Union,Caravan,Caravan,65218,2,0,0,18140,100,30,14,22365,70,Foundry Union,46170,1,33,14,18530,75,3,0,10361,51
+archipelago,rush,Foundry Union,Standard,Standard,33590,2,2,0,12485,30,43,9,11225,50,Foundry Union,56628,1,33,14,20390,82,0,0,13780,54
+archipelago,rush,Standard,Caravan,Standard,47763,1,40,14,20520,66,0,0,12460,46,Standard,58080,1,46,13,22710,110,1,0,16415,72
+archipelago,rush,Standard,Foundry Union,Standard,44410,1,31,14,17515,60,0,0,12485,41,Standard,36266,1,30,14,15185,45,1,0,11040,42
+autumn,balanced,Caravan,Foundry Union,Caravan,54666,1,38,14,30470,64,0,0,17185,96,Caravan,53161,1,48,15,29090,73,0,0,19545,73
+autumn,balanced,Caravan,Standard,Caravan,30972,1,38,14,18325,35,2,0,10225,42,Caravan,58617,1,50,14,37480,59,0,0,15060,110
+autumn,balanced,Foundry Union,Caravan,Caravan,61164,2,3,0,20040,94,47,15,35850,72,Foundry Union,31881,1,38,14,17890,50,2,0,10495,35
+autumn,balanced,Foundry Union,Standard,Standard,82185,2,2,0,34435,128,45,14,42100,142,Standard,61239,2,3,0,27630,76,38,14,29625,118
+autumn,balanced,Standard,Caravan,Standard,32182,1,26,14,18435,35,2,0,8490,37,Standard,37960,1,38,15,20975,60,1,0,12125,68
+autumn,balanced,Standard,Foundry Union,Standard,39883,1,46,15,24310,38,1,0,11435,53,Foundry Union,67631,2,0,0,28460,94,48,15,34985,113
+autumn,economy,Caravan,Foundry Union,Foundry Union,98505,2,2,0,43065,175,83,16,58760,304,Foundry Union,87067,2,0,0,43152,146,60,16,56155,175
+autumn,economy,Caravan,Standard,Standard,107034,2,0,0,47435,189,56,16,61750,207,Standard,57308,2,0,0,23853,88,49,16,40520,81
+autumn,economy,Foundry Union,Caravan,Foundry Union,92302,1,68,16,52865,263,1,0,46769,138,Caravan,65872,2,0,0,28666,105,68,16,45300,96
+autumn,economy,Foundry Union,Standard,Standard,88044,2,0,0,35670,229,107,15,51195,139,Standard,80394,2,0,0,36775,156,54,16,54590,142
+autumn,economy,Standard,Caravan,Caravan,71393,2,0,0,33525,116,57,16,47245,124,Caravan,35306,2,3,0,15845,33,45,16,24030,46
+autumn,economy,Standard,Foundry Union,Foundry Union,63576,2,0,0,30860,100,52,15,41445,105,Standard,95293,1,66,16,61675,169,1,0,42585,175
+autumn,fortress,Caravan,Foundry Union,Foundry Union,99590,2,1,0,37703,139,76,15,55015,163,Caravan,66150,1,54,15,35105,83,0,0,20440,94
+autumn,fortress,Caravan,Standard,Standard,114558,2,0,0,40415,173,81,16,62560,175,Standard,109351,2,0,0,34178,182,63,16,60455,178
+autumn,fortress,Foundry Union,Caravan,Caravan,62456,2,0,0,16190,83,59,15,35345,50,Caravan,123047,2,0,0,32605,234,82,15,67670,141
+autumn,fortress,Foundry Union,Standard,Standard,71018,2,0,0,20585,83,81,15,39890,59,Foundry Union,97378,1,69,15,50930,122,0,0,33695,167
+autumn,fortress,Standard,Caravan,Standard,89199,1,74,15,53040,117,0,0,24070,131,Standard,102570,1,65,15,58180,148,0,0,31770,177
+autumn,fortress,Standard,Foundry Union,Foundry Union,107025,2,0,0,35495,201,66,15,58925,183,Foundry Union,132966,2,0,0,48135,320,113,15,64155,221
+autumn,rush,Caravan,Foundry Union,Foundry Union,26472,2,1,0,6100,35,12,10,9190,42,Foundry Union,45415,2,0,0,12941,48,28,13,16620,86
+autumn,rush,Caravan,Standard,Standard,48625,2,2,0,14460,55,41,15,23685,82,Standard,20551,2,4,0,5580,21,17,13,8445,27
+autumn,rush,Foundry Union,Caravan,Foundry Union,67185,1,27,14,32600,98,3,0,20515,120,Foundry Union,28279,1,25,9,8690,33,4,0,9535,37
+autumn,rush,Foundry Union,Standard,Foundry Union,32427,1,25,12,11715,36,3,0,9875,52,Standard,82679,2,0,0,26395,124,42,15,38820,122
+autumn,rush,Standard,Caravan,Caravan,21175,2,10,0,5530,34,12,14,8720,21,Standard,39266,1,24,11,13310,48,4,0,10180,64
+autumn,rush,Standard,Foundry Union,Standard,36934,1,24,9,11490,36,3,0,10310,51,Standard,40583,1,22,14,15205,42,4,0,11855,53
+blossom,balanced,Caravan,Foundry Union,Caravan,70328,1,39,14,42250,91,0,0,22305,132,Caravan,45034,1,44,14,26405,71,0,0,13385,77
+blossom,balanced,Caravan,Standard,Caravan,66078,1,41,15,37820,96,0,0,22470,113,Caravan,62804,1,51,14,40075,67,1,0,19095,120
+blossom,balanced,Foundry Union,Caravan,Foundry Union,124010,1,53,14,58125,224,0,0,49700,180,Foundry Union,58306,1,53,15,33560,79,1,0,19735,65
+blossom,balanced,Foundry Union,Standard,Foundry Union,102534,1,47,15,54700,166,0,0,39580,181,Foundry Union,34974,1,35,14,19845,43,1,0,11905,40
+blossom,balanced,Standard,Caravan,Standard,60538,1,36,14,32995,106,0,0,21545,78,Standard,71820,1,69,15,39915,114,1,0,24440,166
+blossom,balanced,Standard,Foundry Union,Foundry Union,84040,2,0,0,38870,118,51,16,42295,166,Standard,35132,1,33,15,21165,46,0,0,10213,47
+blossom,economy,Caravan,Foundry Union,Caravan,86317,1,103,16,49385,114,0,0,35867,266,Caravan,71949,1,69,16,49835,107,0,0,27595,124
+blossom,economy,Caravan,Standard,Caravan,92585,1,96,16,51430,175,0,0,42940,301,Caravan,74500,1,44,15,48190,134,4,0,33310,133
+blossom,economy,Foundry Union,Caravan,Caravan,57470,2,1,0,21475,100,51,16,39720,129,Foundry Union,72221,1,63,15,45865,128,0,0,33740,163
+blossom,economy,Foundry Union,Standard,Foundry Union,98803,1,53,16,60975,208,0,0,48150,173,Foundry Union,95708,1,49,16,49805,168,0,0,40140,213
+blossom,economy,Standard,Caravan,Caravan,55229,2,2,0,21770,102,91,16,35710,133,Standard,59162,1,55,15,41205,85,0,0,22510,103
+blossom,economy,Standard,Foundry Union,Standard,77543,1,82,15,44150,101,0,0,28565,259,Standard,54658,1,103,15,35720,61,1,0,18050,99
+blossom,fortress,Caravan,Foundry Union,Foundry Union,106649,2,0,0,37270,142,83,16,57610,167,Foundry Union,106237,2,0,0,31863,172,82,16,61045,157
+blossom,fortress,Caravan,Standard,Standard,83620,2,0,0,20815,158,132,15,44450,105,Standard,69692,2,0,0,15430,88,70,15,41210,76
+blossom,fortress,Foundry Union,Caravan,Caravan,91128,2,0,0,20365,150,63,16,52155,77,Foundry Union,136597,1,65,15,57113,278,0,0,56112,180
+blossom,fortress,Foundry Union,Standard,Standard,71752,2,0,0,16695,110,53,15,42345,72,Standard,122652,2,0,0,40780,238,63,16,66890,171
+blossom,fortress,Standard,Caravan,Caravan,68947,2,0,0,15070,92,60,14,40510,61,Caravan,92697,2,0,0,28725,143,65,15,52740,115
+blossom,fortress,Standard,Foundry Union,Foundry Union,113677,2,0,0,38825,199,65,15,63305,164,Standard,124557,1,65,15,67460,180,0,0,40880,215
+blossom,rush,Caravan,Foundry Union,Caravan,39988,1,32,14,15775,48,1,0,10860,42,Caravan,31159,1,35,11,11100,47,3,0,9055,43
+blossom,rush,Caravan,Standard,Standard,65888,2,0,0,14960,107,38,14,34105,71,Standard,57445,2,1,0,16320,77,47,15,28330,93
+blossom,rush,Foundry Union,Caravan,Caravan,41686,2,2,0,13375,48,26,14,19402,53,Foundry Union,144518,1,28,14,61575,249,1,0,51905,245
+blossom,rush,Foundry Union,Standard,Standard,33153,2,2,0,8900,39,27,14,15005,40,Standard,42987,2,3,0,12520,53,29,14,20505,64
+blossom,rush,Standard,Caravan,Caravan,48651,2,1,0,15590,64,39,14,24275,83,Standard,27439,1,34,10,9450,34,2,0,10485,23
+blossom,rush,Standard,Foundry Union,Standard,28648,1,42,13,10550,38,3,0,9025,20,Standard,26037,1,35,10,9365,30,2,0,8685,17
+breadbasket,balanced,Caravan,Foundry Union,Foundry Union,44609,2,1,0,15145,68,45,14,28460,59,Caravan,32350,1,29,14,16040,64,2,0,14925,36
+breadbasket,balanced,Caravan,Standard,Caravan,34187,1,31,14,17365,44,2,0,11330,43,Caravan,32558,1,38,15,18960,38,0,0,9695,33
+breadbasket,balanced,Foundry Union,Caravan,Caravan,34471,2,1,0,12590,43,30,15,18695,58,Caravan,19484,2,5,0,8910,26,12,11,8720,17
+breadbasket,balanced,Foundry Union,Standard,Foundry Union,34731,1,28,14,14785,71,0,0,16750,29,Standard,41335,2,1,0,17260,52,34,15,21515,65
+breadbasket,balanced,Standard,Caravan,Standard,32175,1,32,14,17270,43,1,0,10020,35,Caravan,22579,2,4,0,9620,29,29,13,12080,31
+breadbasket,balanced,Standard,Foundry Union,Foundry Union,43331,2,2,0,13560,68,42,14,25090,54,Foundry Union,46760,2,1,0,16395,64,56,14,28400,53
+breadbasket,economy,Caravan,Foundry Union,Caravan,130437,1,75,15,70175,377,3,0,48090,471,Caravan,62979,1,49,16,44780,121,1,0,26245,96
+breadbasket,economy,Caravan,Standard,Standard,90398,2,0,0,41770,169,74,16,53305,303,Standard,112784,2,0,0,48040,223,88,18,56620,346
+breadbasket,economy,Foundry Union,Caravan,Caravan,109417,2,1,0,45175,240,57,16,59475,316,Caravan,42103,2,2,0,18085,39,107,15,23690,41
+breadbasket,economy,Foundry Union,Standard,Foundry Union,103254,1,81,16,59180,337,1,0,47935,329,Standard,89711,2,1,0,33193,286,104,16,51595,155
+breadbasket,economy,Standard,Caravan,Caravan,44760,2,0,0,18525,63,101,16,27760,48,Standard,99429,1,57,18,57643,352,1,0,48505,148
+breadbasket,economy,Standard,Foundry Union,Standard,108395,1,59,16,63755,359,2,0,48165,208,Standard,92231,1,50,16,59610,193,2,0,36575,195
+breadbasket,fortress,Caravan,Foundry Union,Foundry Union,109696,2,0,0,35381,171,77,15,60275,163,Caravan,84992,1,59,16,47720,97,0,0,25090,147
+breadbasket,fortress,Caravan,Standard,Standard,108690,2,0,0,39532,239,91,15,54330,162,Standard,105819,2,0,0,37355,167,64,15,57615,177
+breadbasket,fortress,Foundry Union,Caravan,Foundry Union,93665,1,77,16,49095,162,0,0,33000,136,Caravan,64572,2,0,0,18020,109,58,15,34925,74
+breadbasket,fortress,Foundry Union,Standard,Standard,122271,2,0,0,38042,219,74,16,62725,151,Standard,78697,2,0,0,21785,98,83,15,45405,64
+breadbasket,fortress,Standard,Caravan,Standard,80607,1,62,15,45020,117,0,0,23785,133,Caravan,132791,2,0,0,42749,284,58,15,67305,171
+breadbasket,fortress,Standard,Foundry Union,Standard,94771,1,67,16,52875,112,0,0,26260,155,Foundry Union,74818,2,0,0,22480,92,68,15,41210,99
+breadbasket,rush,Caravan,Foundry Union,Caravan,14248,1,18,9,4840,14,0,0,2640,10,Caravan,18085,1,26,10,6445,16,1,0,2850,16
+breadbasket,rush,Caravan,Standard,Caravan,17053,1,25,9,5785,18,0,0,3300,15,Caravan,25393,1,13,10,8493,42,3,0,8280,37
+breadbasket,rush,Foundry Union,Caravan,Foundry Union,24368,1,13,8,8100,30,1,0,5660,31,Foundry Union,35423,1,15,14,14405,47,0,0,11453,61
+breadbasket,rush,Foundry Union,Standard,Standard,19924,2,0,0,3235,19,25,12,7480,17,Standard,19707,2,0,0,3235,19,24,12,7495,17
+breadbasket,rush,Standard,Caravan,Caravan,26305,2,2,0,6600,28,17,12,8500,33,Caravan,23331,2,5,0,5425,34,9,5,7195,21
+breadbasket,rush,Standard,Foundry Union,Standard,18300,1,28,10,6650,15,1,0,2860,13,Standard,31711,1,37,10,10945,39,2,0,10120,35
+canyon,balanced,Caravan,Foundry Union,Caravan,25654,1,31,14,15710,35,2,0,8080,38,Caravan,36718,1,48,14,22935,31,1,0,10770,46
+canyon,balanced,Caravan,Standard,Caravan,21989,1,36,14,11995,30,1,0,9210,17,Caravan,17171,1,26,13,8930,24,5,0,6590,16
+canyon,balanced,Foundry Union,Caravan,Foundry Union,26073,1,29,14,15435,42,1,0,9215,39,Foundry Union,44698,1,27,15,21350,61,0,0,18970,45
+canyon,balanced,Foundry Union,Standard,Standard,38733,2,2,0,16815,46,29,13,19025,53,Foundry Union,38567,1,37,14,22795,57,1,0,15350,50
+canyon,balanced,Standard,Caravan,Caravan,27262,2,2,0,10270,27,32,13,15325,22,Standard,22022,1,24,14,11905,31,5,0,9005,31
+canyon,balanced,Standard,Foundry Union,Standard,32248,1,36,15,18190,46,1,0,10590,44,Foundry Union,85599,2,0,0,35790,133,57,15,47270,151
+canyon,economy,Caravan,Foundry Union,Foundry Union,96982,2,0,0,47097,172,80,16,62263,201,Caravan,32687,1,59,16,23155,25,0,0,11035,26
+canyon,economy,Caravan,Standard,Caravan,32390,1,45,15,22595,42,0,0,12075,32,Caravan,25265,1,42,16,19520,21,2,0,6996,20
+canyon,economy,Foundry Union,Caravan,Foundry Union,74304,1,57,15,47475,215,1,0,40675,99,Foundry Union,18087,1,27,16,13600,11,3,0,5025,11
+canyon,economy,Foundry Union,Standard,Standard,120003,2,2,0,58575,376,69,15,59501,230,Foundry Union,26342,1,34,15,16290,31,1,0,10840,23
+canyon,economy,Standard,Caravan,Caravan,45472,2,0,0,19275,72,77,15,30770,64,Standard,28276,1,41,16,20405,32,0,0,11335,20
+canyon,economy,Standard,Foundry Union,Standard,31518,1,48,15,21985,37,0,0,10770,31,Foundry Union,82732,2,2,0,39070,147,52,15,54490,127
+canyon,fortress,Caravan,Foundry Union,Foundry Union,111201,2,0,0,38450,181,74,15,61620,238,Caravan,137577,1,105,16,66700,193,0,0,45530,430
+canyon,fortress,Caravan,Standard,Caravan,90525,1,48,15,49520,140,1,0,32890,180,Standard,101620,2,0,0,30810,180,51,16,57665,160
+canyon,fortress,Foundry Union,Caravan,Foundry Union,78914,1,72,15,43280,123,0,0,26880,115,Caravan,112461,2,1,0,35510,180,70,15,61055,144
+canyon,fortress,Foundry Union,Standard,Standard,109494,2,0,0,32600,234,93,16,56330,138,Foundry Union,113063,1,61,15,59320,173,0,0,40965,195
+canyon,fortress,Standard,Caravan,Standard,89573,1,67,15,47005,136,0,0,30955,156,Standard,78856,1,81,15,44875,75,0,0,16455,102
+canyon,fortress,Standard,Foundry Union,Foundry Union,116560,2,1,0,46505,224,111,16,56120,223,Standard,58816,1,56,15,32615,67,0,0,16860,75
+canyon,rush,Caravan,Foundry Union,Caravan,16576,1,5,2,3740,17,6,0,4840,17,Foundry Union,19710,2,6,0,4400,19,6,3,5335,25
+canyon,rush,Caravan,Standard,Standard,21207,2,2,0,5500,23,16,13,8845,26,Caravan,19858,1,22,6,6425,26,3,0,7040,20
+canyon,rush,Foundry Union,Caravan,Foundry Union,20310,1,26,10,7880,33,1,0,6960,24,Caravan,42603,2,2,0,10960,52,29,14,18960,70
+canyon,rush,Foundry Union,Standard,Foundry Union,16413,1,9,13,6875,21,4,0,4595,22,Foundry Union,23236,1,10,11,8845,30,3,0,6585,23
+canyon,rush,Standard,Caravan,Caravan,25012,2,7,0,6820,33,11,5,9055,30,Caravan,38832,2,1,0,14110,53,25,13,14255,68
+canyon,rush,Standard,Foundry Union,Foundry Union,24999,2,2,0,5940,24,12,8,10189,23,Foundry Union,22788,2,2,0,6580,24,15,14,10870,22
+concrete,balanced,Caravan,Foundry Union,Foundry Union,43483,2,2,0,12070,58,45,14,26730,59,Caravan,35246,1,34,15,17520,47,3,0,14220,36
+concrete,balanced,Caravan,Standard,Standard,64028,2,0,0,18640,107,44,15,32525,92,Standard,29282,2,2,0,8265,35,44,15,17280,28
+concrete,balanced,Foundry Union,Caravan,Caravan,46500,2,1,0,12775,85,37,14,28697,75,Caravan,43082,2,2,0,13755,64,26,14,23077,67
+concrete,balanced,Foundry Union,Standard,Standard,45884,2,2,0,10545,71,44,16,27020,35,Standard,115204,2,0,0,42685,181,42,14,53565,171
+concrete,balanced,Standard,Caravan,Caravan,48044,2,0,0,13425,84,39,14,28915,55,Caravan,53922,2,0,0,18135,87,46,15,29660,80
+concrete,balanced,Standard,Foundry Union,Standard,68525,1,34,14,34010,114,0,0,20785,84,Standard,75754,1,35,14,39340,102,0,0,20995,132
+concrete,economy,Caravan,Foundry Union,Foundry Union,103018,2,1,0,48455,274,81,16,52080,309,Caravan,58698,1,92,16,35338,72,0,0,18620,116
+concrete,economy,Caravan,Standard,Caravan,82707,1,92,15,46035,185,1,0,28380,244,Standard,63241,2,0,0,17650,154,100,15,38030,101
+concrete,economy,Foundry Union,Caravan,Caravan,52660,2,0,0,19710,85,54,16,34785,103,Foundry Union,116360,1,115,15,62590,207,0,0,42620,352
+concrete,economy,Foundry Union,Standard,Foundry Union,79299,1,66,16,40945,156,3,0,33705,186,Standard,89110,2,0,0,36995,244,110,15,52116,250
+concrete,economy,Standard,Caravan,Standard,60989,1,61,15,35590,146,0,0,20875,154,Caravan,50586,2,0,0,16690,60,58,15,32595,37
+concrete,economy,Standard,Foundry Union,Standard,56348,1,59,16,36940,97,0,0,22170,66,Standard,51009,1,78,15,31310,96,0,0,17890,116
+concrete,fortress,Caravan,Foundry Union,Foundry Union,118798,2,0,0,32575,189,82,15,62410,182,Foundry Union,72974,2,0,0,17320,96,56,15,37015,82
+concrete,fortress,Caravan,Standard,Standard,97982,2,0,0,28810,180,56,15,54922,154,Standard,110858,2,0,0,33765,169,65,16,57705,154
+concrete,fortress,Foundry Union,Caravan,Caravan,54751,2,0,0,12850,60,63,15,28040,48,Caravan,106046,2,0,0,31705,172,58,16,53340,132
+concrete,fortress,Foundry Union,Standard,Standard,117287,2,0,0,30325,245,66,16,63090,119,Standard,78032,2,0,0,19450,99,70,15,41040,84
+concrete,fortress,Standard,Caravan,Standard,75927,1,75,16,37580,96,0,0,19100,104,Caravan,65883,2,0,0,17990,78,55,16,29875,81
+concrete,fortress,Standard,Foundry Union,Standard,76172,1,62,15,42590,76,0,0,18160,106,Standard,87683,1,65,15,47195,93,0,0,21450,133
+concrete,rush,Caravan,Foundry Union,Foundry Union,64036,2,0,0,20405,85,27,14,18785,141,Foundry Union,56663,2,1,0,16770,110,26,9,19615,109
+concrete,rush,Caravan,Standard,Caravan,28035,1,22,10,8340,47,2,0,7475,40,Caravan,24450,1,34,9,7875,26,3,0,5280,23
+concrete,rush,Foundry Union,Caravan,Foundry Union,67448,1,25,13,21570,111,1,0,15235,102,Caravan,44874,2,3,0,14750,60,33,9,11840,70
+concrete,rush,Foundry Union,Standard,Foundry Union,43857,1,28,9,12625,62,4,0,10740,65,Standard,35928,2,2,0,9460,49,29,9,11090,44
+concrete,rush,Standard,Caravan,Caravan,36828,2,2,0,8800,47,29,9,11955,43,Standard,28980,1,30,9,8945,31,3,0,5720,29
+concrete,rush,Standard,Foundry Union,Foundry Union,50154,2,2,0,12280,91,27,8,16995,82,Standard,46667,1,28,11,15220,30,3,0,10080,78
+desert,balanced,Caravan,Foundry Union,Caravan,104628,1,39,14,55960,184,0,0,43295,208,Caravan,36695,1,39,14,20945,40,2,0,11805,50
+desert,balanced,Caravan,Standard,Caravan,28923,1,36,14,17300,36,1,0,9280,34,Caravan,59981,1,39,16,32785,80,3,0,20120,87
+desert,balanced,Foundry Union,Caravan,Caravan,40625,2,0,0,13515,53,39,14,23215,53,Caravan,20608,2,1,0,7245,21,23,13,11735,22
+desert,balanced,Foundry Union,Standard,Foundry Union,75440,1,53,16,44520,121,2,0,27560,118,Standard,95259,2,0,0,28425,157,46,15,52340,117
+desert,balanced,Standard,Caravan,Caravan,56122,2,0,0,19150,77,46,14,29575,79,Standard,62056,1,45,15,33045,107,1,0,25905,82
+desert,balanced,Standard,Foundry Union,Standard,63098,1,44,15,38365,99,0,0,22990,97,Foundry Union,87058,2,0,0,35680,137,52,16,47800,146
+desert,economy,Caravan,Foundry Union,Caravan,140716,1,94,16,76225,356,1,0,50755,479,Caravan,22262,1,32,15,13655,19,2,0,10270,14
+desert,economy,Caravan,Standard,Standard,123484,2,0,0,47810,403,85,17,68015,351,Caravan,34749,1,47,15,25340,22,3,0,12355,60
+desert,economy,Foundry Union,Caravan,Foundry Union,95741,1,66,16,53775,207,0,0,49700,222,Caravan,131460,2,2,0,48545,462,87,15,71355,368
+desert,economy,Foundry Union,Standard,Foundry Union,106321,1,79,16,54780,212,0,0,52925,346,Foundry Union,118563,1,90,16,55525,197,0,0,53895,370
+desert,economy,Standard,Caravan,Caravan,81319,2,0,0,34100,158,62,15,51765,149,Caravan,84975,2,2,0,39895,185,41,15,51065,245
+desert,economy,Standard,Foundry Union,Foundry Union,104268,2,1,0,43902,284,90,16,58825,338,Standard,67067,1,84,15,40036,80,1,0,23705,168
+desert,fortress,Caravan,Foundry Union,Caravan,63047,1,52,15,34945,59,2,0,15560,91,Caravan,64009,1,55,15,35710,61,0,0,15310,90
+desert,fortress,Caravan,Standard,Standard,114849,2,0,0,42405,188,85,16,56820,205,Standard,127573,2,0,0,49660,222,50,16,61235,246
+desert,fortress,Foundry Union,Caravan,Caravan,96731,2,0,0,30980,160,58,15,50703,119,Foundry Union,90042,1,71,15,46305,129,0,0,28065,123
+desert,fortress,Foundry Union,Standard,Standard,102483,2,0,0,29810,174,71,14,58985,124,Foundry Union,89667,1,58,15,48565,113,0,0,26685,149
+desert,fortress,Standard,Caravan,Caravan,107355,2,1,0,35390,193,58,16,59720,215,Caravan,134690,2,0,0,38125,257,70,15,69580,166
+desert,fortress,Standard,Foundry Union,Foundry Union,114750,2,0,0,33355,177,73,15,57710,145,Standard,64530,1,76,15,36520,52,2,0,16060,79
+desert,rush,Caravan,Foundry Union,Caravan,23731,1,39,14,10635,28,2,0,7815,17,Caravan,30220,1,32,9,10075,27,1,0,9645,26
+desert,rush,Caravan,Standard,Standard,19178,2,3,0,3080,15,24,14,8860,16,Standard,15706,2,4,0,3080,10,19,14,7180,14
+desert,rush,Foundry Union,Caravan,Caravan,16198,2,2,0,3600,16,14,14,6920,15,Caravan,17201,2,2,0,3880,17,18,14,7250,15
+desert,rush,Foundry Union,Standard,Standard,16977,2,3,0,3290,10,20,13,7315,14,Standard,16957,2,2,0,3265,11,19,13,7340,14
+desert,rush,Standard,Caravan,Standard,60051,1,36,14,28405,97,2,0,16440,108,Caravan,32219,2,2,0,9735,35,32,14,13300,35
+desert,rush,Standard,Foundry Union,Standard,88821,1,28,14,36199,122,1,0,35405,165,Foundry Union,33164,2,1,0,11150,27,22,14,12390,36
+flooded,balanced,Caravan,Foundry Union,Foundry Union,66911,2,0,0,18165,82,48,15,32560,98,Caravan,140675,1,93,14,53074,221,0,0,41990,377
+flooded,balanced,Caravan,Standard,Standard,72739,2,0,0,19288,94,49,14,33995,101,Standard,77654,2,0,0,27930,97,37,14,32620,120
+flooded,balanced,Foundry Union,Caravan,Caravan,95988,2,0,0,26040,155,43,16,47235,115,Foundry Union,74219,1,34,14,35000,116,1,0,24140,97
+flooded,balanced,Foundry Union,Standard,Foundry Union,62120,1,62,15,31865,81,0,0,18210,77,Standard,76696,2,0,0,24480,108,39,14,35240,106
+flooded,balanced,Standard,Caravan,Standard,73159,1,35,14,31850,125,0,0,26880,94,Standard,72617,1,46,14,31270,119,0,0,26695,79
+flooded,balanced,Standard,Foundry Union,Foundry Union,79117,2,0,0,28630,85,42,14,32775,124,Standard,64078,1,55,14,31010,96,1,0,22200,85
+flooded,economy,Caravan,Foundry Union,Caravan,51431,1,98,15,23900,65,1,0,17005,91,Caravan,55721,1,97,16,29840,70,0,0,19120,112
+flooded,economy,Caravan,Standard,Caravan,52567,1,104,16,31300,45,0,0,15967,95,Caravan,58502,1,96,16,34545,50,0,0,16975,130
+flooded,economy,Foundry Union,Caravan,Caravan,53937,2,0,0,21300,54,51,16,27560,87,Caravan,69018,2,1,0,24140,86,43,15,33860,84
+flooded,economy,Foundry Union,Standard,Foundry Union,73935,1,92,15,35880,93,0,0,23265,145,Foundry Union,75121,1,145,16,37925,71,0,0,21560,151
+flooded,economy,Standard,Caravan,Standard,58643,1,116,15,31365,65,0,0,18735,106,Caravan,64015,2,4,0,24470,102,26,15,30870,112
+flooded,economy,Standard,Foundry Union,Foundry Union,66118,2,2,0,24850,88,38,16,35330,151,Standard,69976,1,100,15,35820,104,0,0,25460,162
+flooded,fortress,Caravan,Foundry Union,Foundry Union,110429,2,0,0,33560,118,55,16,40035,174,Foundry Union,113378,2,0,0,31050,145,52,16,45455,153
+flooded,fortress,Caravan,Standard,Standard,132526,2,0,0,32985,190,46,16,53945,196,Standard,88911,2,0,0,25250,97,47,15,36690,121
+flooded,fortress,Foundry Union,Caravan,Caravan,86568,2,0,0,18525,103,39,16,34585,71,Foundry Union,86870,1,65,15,32930,118,0,0,26250,83
+flooded,fortress,Foundry Union,Standard,Foundry Union,91999,1,73,15,39165,112,0,0,25040,107,Standard,83330,2,0,0,17525,86,56,15,39200,59
+flooded,fortress,Standard,Caravan,Caravan,166411,2,0,0,39930,278,51,15,65745,177,Caravan,115303,2,0,0,31885,172,51,15,45320,138
+flooded,fortress,Standard,Foundry Union,Foundry Union,113702,2,0,0,32225,129,66,15,43790,143,Foundry Union,97365,2,0,0,26210,107,44,15,38950,120
+flooded,rush,Caravan,Foundry Union,Foundry Union,28212,2,4,0,7220,28,33,9,8100,38,Caravan,70312,1,31,14,20505,108,1,0,17105,114
+flooded,rush,Caravan,Standard,Standard,35396,2,3,0,9640,34,30,9,10815,43,Caravan,39196,1,26,13,10520,42,2,0,9640,43
+flooded,rush,Foundry Union,Caravan,Caravan,32581,2,3,0,9340,51,16,10,8980,45,Foundry Union,35844,1,18,9,10220,62,3,0,8760,45
+flooded,rush,Foundry Union,Standard,Foundry Union,29304,1,37,7,10325,31,3,0,7070,29,Foundry Union,39238,1,22,14,14970,40,1,0,9600,41
+flooded,rush,Standard,Caravan,Caravan,53444,2,2,0,16480,79,41,9,14425,79,Standard,57785,1,46,14,22025,72,1,0,12620,64
+flooded,rush,Standard,Foundry Union,Standard,41180,1,27,8,13385,78,2,0,11910,54,Standard,38258,1,27,9,12600,50,7,0,8980,62
+giza,balanced,Caravan,Foundry Union,Caravan,36007,1,43,14,20205,58,1,0,12655,49,Caravan,43010,1,43,14,26175,61,1,0,14030,64
+giza,balanced,Caravan,Standard,Caravan,20600,1,32,14,12720,27,1,0,6580,30,Caravan,18379,1,24,14,9260,31,1,0,7575,20
+giza,balanced,Foundry Union,Caravan,Foundry Union,27821,1,36,14,15385,32,0,0,9705,31,Foundry Union,24295,1,34,14,11995,37,0,0,9160,17
+giza,balanced,Foundry Union,Standard,Foundry Union,31109,1,39,14,17500,40,1,0,11041,32,Foundry Union,37914,1,42,14,21605,45,1,0,11215,43
+giza,balanced,Standard,Caravan,Standard,35600,1,35,14,18360,47,3,0,12405,52,Caravan,64117,2,0,0,25825,102,38,15,36320,105
+giza,balanced,Standard,Foundry Union,Standard,41252,1,47,15,24520,55,0,0,13596,54,Foundry Union,26478,2,3,0,12660,19,26,15,16030,31
+giza,economy,Caravan,Foundry Union,Foundry Union,95251,2,0,0,51608,129,56,16,49270,196,Caravan,59312,1,49,16,41005,62,0,0,21960,99
+giza,economy,Caravan,Standard,Caravan,32903,1,43,16,22590,29,1,0,11280,43,Caravan,24816,1,29,16,16700,15,1,0,7005,22
+giza,economy,Foundry Union,Caravan,Foundry Union,89537,1,68,16,58550,153,0,0,37000,167,Foundry Union,50047,1,54,15,35877,74,0,0,19480,68
+giza,economy,Foundry Union,Standard,Standard,122390,2,0,0,51650,192,62,16,62995,369,Foundry Union,67584,1,72,16,41170,91,0,0,25177,189
+giza,economy,Standard,Caravan,Caravan,46845,2,1,0,14770,60,49,16,31140,50,Standard,98060,1,66,17,62705,186,2,0,44715,262
+giza,economy,Standard,Foundry Union,Foundry Union,46565,2,0,0,22000,54,49,15,29520,61,Standard,74665,1,73,16,47895,110,0,0,28140,184
+giza,fortress,Caravan,Foundry Union,Foundry Union,101883,2,0,0,38090,147,73,15,54605,171,Caravan,124991,1,58,15,69770,152,0,0,31390,268
+giza,fortress,Caravan,Standard,Standard,180393,2,0,0,69635,258,48,15,65605,363,Standard,118089,2,0,0,35360,223,66,15,65265,179
+giza,fortress,Foundry Union,Caravan,Foundry Union,107306,1,91,15,58240,185,1,0,34115,223,Foundry Union,101160,1,90,15,53830,187,0,0,33895,158
+giza,fortress,Foundry Union,Standard,Standard,54356,2,2,0,14865,57,51,16,27960,39,Standard,111462,2,0,0,35925,196,65,15,60965,158
+giza,fortress,Standard,Caravan,Standard,102669,1,59,15,54455,215,0,0,40375,162,Standard,109989,1,67,15,63540,155,0,0,32040,206
+giza,fortress,Standard,Foundry Union,Standard,64390,1,74,15,36950,52,0,0,14550,68,Standard,82049,1,80,15,47295,65,0,0,17675,121
+giza,rush,Caravan,Foundry Union,Caravan,17055,1,7,6,3740,18,1,0,3080,16,Caravan,20162,1,9,6,4400,18,1,0,3740,16
+giza,rush,Caravan,Standard,Standard,11743,2,3,0,1980,7,15,9,3760,13,Standard,11491,2,2,0,1980,4,18,9,3540,14
+giza,rush,Foundry Union,Caravan,Caravan,15309,2,2,0,2420,12,20,10,5080,12,Caravan,15042,2,2,0,2420,13,18,10,4860,12
+giza,rush,Foundry Union,Standard,Standard,18019,2,2,0,2420,17,22,9,5960,12,Standard,16631,2,2,0,2420,11,24,9,5545,12
+giza,rush,Standard,Caravan,Caravan,26462,2,3,0,2200,15,3,4,3080,12,Standard,15023,1,3,6,2200,13,3,0,2640,12
+giza,rush,Standard,Foundry Union,Standard,17442,1,2,4,2200,14,3,0,2860,13,Standard,17388,1,2,1,2200,12,5,0,2860,13
+icebreaker,balanced,Caravan,Foundry Union,Foundry Union,26589,2,1,0,6575,39,13,14,12225,34,Foundry Union,53135,2,1,0,12880,65,44,14,25985,81
+icebreaker,balanced,Caravan,Standard,Caravan,39692,1,39,15,18185,42,1,0,12320,35,Standard,38979,2,3,0,11630,41,36,14,18710,51
+icebreaker,balanced,Foundry Union,Caravan,Foundry Union,53211,1,41,14,22940,71,1,0,16675,58,Foundry Union,41667,1,39,14,18590,52,0,0,15365,48
+icebreaker,balanced,Foundry Union,Standard,Standard,45423,2,1,0,9330,58,33,13,22520,35,Foundry Union,33372,1,27,14,13575,44,1,0,9645,34
+icebreaker,balanced,Standard,Caravan,Caravan,25088,2,0,0,8360,22,30,14,11645,35,Standard,97703,1,51,14,45460,151,0,0,34615,134
+icebreaker,balanced,Standard,Foundry Union,Standard,33967,1,35,14,15270,42,2,0,10210,32,Standard,33796,1,41,14,13680,39,4,0,11155,29
+icebreaker,economy,Caravan,Foundry Union,Foundry Union,102041,2,1,0,40037,140,66,16,52345,172,Foundry Union,63847,2,0,0,20480,80,54,16,33465,87
+icebreaker,economy,Caravan,Standard,Caravan,66341,1,47,16,37885,91,0,0,26237,100,Standard,68006,2,0,0,24185,106,48,16,40435,97
+icebreaker,economy,Foundry Union,Caravan,Foundry Union,109138,1,89,16,55035,219,0,0,47830,225,Caravan,74426,2,0,0,26292,121,61,16,46832,106
+icebreaker,economy,Foundry Union,Standard,Standard,69152,2,1,0,19530,93,67,15,44405,60,Standard,64586,2,0,0,18160,105,50,15,42415,61
+icebreaker,economy,Standard,Caravan,Caravan,94606,2,0,0,35940,151,113,16,52255,133,Caravan,80935,2,0,0,29255,102,62,15,45120,99
+icebreaker,economy,Standard,Foundry Union,Foundry Union,84316,2,0,0,31790,123,63,16,49467,127,Foundry Union,86694,2,1,0,29220,130,68,16,53200,100
+icebreaker,fortress,Caravan,Foundry Union,Foundry Union,88953,2,0,0,18055,136,73,15,46970,81,Caravan,105184,1,63,16,44740,98,0,0,24770,121
+icebreaker,fortress,Caravan,Standard,Standard,80075,2,1,0,17610,121,34,16,37430,91,Standard,93932,2,0,0,23990,109,48,16,40480,128
+icebreaker,fortress,Foundry Union,Caravan,Caravan,49675,2,5,0,12315,42,45,15,20970,34,Caravan,55294,2,1,0,11660,67,96,15,24495,30
+icebreaker,fortress,Foundry Union,Standard,Standard,93023,2,0,0,16630,125,88,14,50120,58,Standard,93881,2,0,0,19270,115,63,15,48610,79
+icebreaker,fortress,Standard,Caravan,Caravan,56573,2,2,0,13095,54,62,15,27540,41,Standard,146185,1,55,15,65250,245,0,0,49360,243
+icebreaker,fortress,Standard,Foundry Union,Foundry Union,104301,2,0,0,23980,152,67,16,52176,98,Standard,64655,1,47,15,32475,55,0,0,12540,84
+icebreaker,rush,Caravan,Foundry Union,Caravan,37354,1,32,14,14915,49,0,0,8700,46,Foundry Union,42096,2,7,0,13385,63,19,7,12640,67
+icebreaker,rush,Caravan,Standard,Caravan,37714,1,18,10,10915,47,1,0,9210,68,Standard,32698,2,2,0,7015,41,36,9,11195,45
+icebreaker,rush,Foundry Union,Caravan,Caravan,24309,2,1,0,5060,37,35,11,9535,33,Foundry Union,27893,1,33,11,8285,29,1,0,8030,19
+icebreaker,rush,Foundry Union,Standard,Foundry Union,33387,1,24,9,9425,40,3,0,9240,38,Standard,51420,2,8,0,12130,70,27,9,16630,56
+icebreaker,rush,Standard,Caravan,Standard,93839,1,22,14,29460,90,1,0,18950,167,Caravan,41274,2,2,0,8900,60,23,13,14590,53
+icebreaker,rush,Standard,Foundry Union,Standard,33914,1,25,9,11480,46,3,0,7555,54,Standard,61156,1,47,9,21810,74,0,0,15900,114
+industrial,balanced,Caravan,Foundry Union,Caravan,16516,1,27,14,9405,20,0,0,5360,14,Caravan,29806,1,38,14,18285,38,1,0,9980,34
+industrial,balanced,Caravan,Standard,Caravan,34123,1,34,14,20335,50,0,0,14535,55,Caravan,22416,1,22,14,13515,32,0,0,6130,35
+industrial,balanced,Foundry Union,Caravan,Foundry Union,77249,1,60,15,45915,137,0,0,30490,112,Caravan,53145,2,0,0,17960,73,73,14,29560,72
+industrial,balanced,Foundry Union,Standard,Foundry Union,23213,1,30,14,12635,36,0,0,8950,17,Foundry Union,25255,1,37,14,13680,34,1,0,10435,21
+industrial,balanced,Standard,Caravan,Standard,20277,1,31,14,11340,29,0,0,7585,16,Caravan,37556,2,2,0,14550,55,39,14,20935,44
+industrial,balanced,Standard,Foundry Union,Foundry Union,53512,2,0,0,20285,78,45,14,32255,80,Standard,42714,1,50,15,26505,57,0,0,13950,49
+industrial,economy,Caravan,Foundry Union,Foundry Union,20971,2,1,0,8005,13,24,15,12378,19,Foundry Union,37140,2,1,0,12380,34,51,15,26055,34
+industrial,economy,Caravan,Standard,Standard,25379,2,2,0,9470,16,19,16,16215,18,Caravan,24853,1,25,15,13650,23,0,0,9905,16
+industrial,economy,Foundry Union,Caravan,Caravan,35762,2,4,0,16660,34,49,16,22205,38,Foundry Union,122508,1,74,15,57395,437,1,0,53555,392
+industrial,economy,Foundry Union,Standard,Standard,69477,2,0,0,26080,112,62,15,46420,162,Standard,97247,2,0,0,40950,196,57,15,62301,260
+industrial,economy,Standard,Caravan,Standard,72998,1,61,15,49857,126,0,0,31038,137,Caravan,29612,2,2,0,10641,24,28,15,17635,29
+industrial,economy,Standard,Foundry Union,Foundry Union,115270,2,1,0,54195,178,56,17,57272,406,Foundry Union,56038,2,0,0,21280,83,54,15,40850,86
+industrial,fortress,Caravan,Foundry Union,Caravan,46919,1,58,15,23295,46,0,0,11725,47,Caravan,53999,1,60,15,29165,36,2,0,13740,65
+industrial,fortress,Caravan,Standard,Standard,117454,2,1,0,38970,190,70,16,62215,188,Caravan,83053,1,53,15,43775,100,0,0,24240,149
+industrial,fortress,Foundry Union,Caravan,Foundry Union,113953,1,104,16,57605,216,0,0,44315,147,Foundry Union,76938,1,66,15,41895,109,1,0,23410,106
+industrial,fortress,Foundry Union,Standard,Foundry Union,115404,1,69,16,57770,201,0,0,45545,178,Standard,118414,2,1,0,40550,216,58,15,66520,173
+industrial,fortress,Standard,Caravan,Standard,114989,1,86,16,57600,200,0,0,45995,174,Standard,101140,1,67,16,55165,169,0,0,35905,141
+industrial,fortress,Standard,Foundry Union,Foundry Union,125907,2,1,0,58515,191,57,16,51850,235,Foundry Union,91717,2,0,0,29140,124,83,15,52035,125
+industrial,rush,Caravan,Foundry Union,Caravan,17734,1,20,6,5195,17,1,0,3080,14,Caravan,16435,1,16,9,5500,16,2,0,3300,16
+industrial,rush,Caravan,Standard,Caravan,20548,1,26,9,7260,25,1,0,4620,16,Standard,22083,2,2,0,3300,18,28,10,7365,16
+industrial,rush,Foundry Union,Caravan,Foundry Union,22853,1,25,10,8140,32,0,0,5060,31,Foundry Union,24280,1,35,9,8470,33,3,0,6600,20
+industrial,rush,Foundry Union,Standard,Standard,26373,2,3,0,8360,21,25,14,9530,18,Foundry Union,28163,1,26,9,10180,44,3,0,7440,34
+industrial,rush,Standard,Caravan,Standard,17951,1,7,7,4150,16,0,0,2200,14,Standard,19718,1,5,5,3300,16,0,0,2200,12
+industrial,rush,Standard,Foundry Union,Standard,20352,1,28,10,7050,24,1,0,4620,18,Standard,22107,1,30,9,7480,28,0,0,5060,21
+jungle,balanced,Caravan,Foundry Union,Foundry Union,47476,2,0,0,14660,71,52,13,28515,67,Foundry Union,58859,2,0,0,18405,105,40,13,33790,91
+jungle,balanced,Caravan,Standard,Caravan,22611,1,29,14,10980,38,3,0,11220,18,Caravan,52746,1,27,14,22370,107,1,0,24635,74
+jungle,balanced,Foundry Union,Caravan,Caravan,39461,2,0,0,12360,70,44,13,23725,45,Foundry Union,77168,1,42,15,38925,146,1,0,31460,98
+jungle,balanced,Foundry Union,Standard,Standard,47524,2,1,0,13665,84,40,15,27185,63,Standard,40476,2,0,0,13840,56,44,14,21640,58
+jungle,balanced,Standard,Caravan,Caravan,52985,2,1,0,18780,91,49,14,32175,78,Standard,58805,1,43,14,30060,93,0,0,20640,69
+jungle,balanced,Standard,Foundry Union,Foundry Union,63649,2,0,0,21270,106,58,14,41145,102,Foundry Union,44099,2,1,0,13465,52,57,13,26305,42
+jungle,economy,Caravan,Foundry Union,Foundry Union,96854,2,0,0,41360,181,63,15,61345,175,Foundry Union,59191,2,0,0,26780,89,58,14,40690,100
+jungle,economy,Caravan,Standard,Standard,74250,2,1,0,33585,136,52,14,49210,188,Caravan,80798,1,51,17,43895,154,0,0,41260,129
+jungle,economy,Foundry Union,Caravan,Foundry Union,52942,1,54,16,35795,81,0,0,22685,63,Foundry Union,117023,1,84,15,58909,227,0,0,54960,364
+jungle,economy,Foundry Union,Standard,Foundry Union,95516,1,81,16,50240,205,0,0,52780,277,Standard,93991,2,0,0,39390,152,61,14,61570,285
+jungle,economy,Standard,Caravan,Standard,77812,1,109,16,48015,106,1,0,27666,146,Standard,60974,1,59,16,41845,96,0,0,24360,94
+jungle,economy,Standard,Foundry Union,Foundry Union,94914,2,1,0,42925,154,57,16,54830,311,Foundry Union,103938,2,1,0,48470,192,52,15,60200,282
+jungle,fortress,Caravan,Foundry Union,Foundry Union,139747,2,0,0,49110,234,72,15,66105,240,Caravan,72257,1,59,16,34845,98,0,0,24595,92
+jungle,fortress,Caravan,Standard,Standard,95937,2,0,0,34625,171,59,15,49640,153,Standard,127046,2,0,0,39755,297,99,15,64330,187
+jungle,fortress,Foundry Union,Caravan,Caravan,68019,2,0,0,16860,103,60,14,35115,63,Caravan,115005,2,1,0,31420,228,70,14,64255,120
+jungle,fortress,Foundry Union,Standard,Standard,95311,2,0,0,25720,168,59,14,53415,102,Standard,99751,2,0,0,34500,155,59,15,54370,131
+jungle,fortress,Standard,Caravan,Caravan,142762,2,0,0,45605,300,67,16,72050,182,Standard,73218,1,63,16,39730,94,0,0,17135,96
+jungle,fortress,Standard,Foundry Union,Foundry Union,138166,2,0,0,48940,236,72,15,67430,208,Foundry Union,102294,2,0,0,32815,181,60,15,58750,141
+jungle,rush,Caravan,Foundry Union,Caravan,54561,1,26,14,22380,68,2,0,14265,83,Caravan,31879,1,34,9,10625,54,3,0,11005,35
+jungle,rush,Caravan,Standard,Caravan,27908,1,28,10,9965,29,2,0,7815,37,Caravan,52335,1,25,13,19445,89,4,0,15085,89
+jungle,rush,Foundry Union,Caravan,Foundry Union,49886,1,25,14,17170,59,0,0,14795,57,Caravan,33425,2,5,0,9200,49,25,14,14080,53
+jungle,rush,Foundry Union,Standard,Foundry Union,54428,1,33,14,22945,76,1,0,14355,66,Standard,57372,2,0,0,14360,69,34,14,20410,57
+jungle,rush,Standard,Caravan,Caravan,61856,2,0,0,14965,90,37,15,26160,69,Standard,30531,1,13,14,10220,45,0,0,10915,24
+jungle,rush,Standard,Foundry Union,Standard,38724,1,29,14,16785,67,1,0,11585,53,Foundry Union,66855,2,2,0,20170,110,29,13,22855,98
+pier,balanced,Caravan,Foundry Union,Caravan,18467,1,32,14,9845,29,0,0,6315,12,Caravan,60684,1,50,14,35435,99,1,0,20575,110
+pier,balanced,Caravan,Standard,Caravan,31545,1,34,14,15855,48,1,0,10625,31,Standard,39297,2,1,0,12075,60,29,14,24035,48
+pier,balanced,Foundry Union,Caravan,Foundry Union,55014,1,54,13,34305,71,0,0,16910,96,Foundry Union,44386,1,40,14,26385,63,0,0,13865,75
+pier,balanced,Foundry Union,Standard,Foundry Union,40672,1,41,13,22010,54,0,0,12475,62,Foundry Union,32002,1,37,13,19050,46,0,0,10887,40
+pier,balanced,Standard,Caravan,Standard,48068,1,39,14,29205,70,1,0,15170,85,Standard,44635,1,37,15,26060,68,0,0,14610,78
+pier,balanced,Standard,Foundry Union,Foundry Union,57750,2,0,0,16975,88,57,14,33955,74,Foundry Union,101716,2,0,0,46700,172,37,15,48713,188
+pier,economy,Caravan,Foundry Union,Caravan,76439,1,70,16,51575,159,1,0,29290,122,Foundry Union,96668,2,0,0,45503,177,61,15,57440,185
+pier,economy,Caravan,Standard,Caravan,83752,1,46,16,52115,186,3,0,38235,169,Caravan,64728,1,43,16,41570,108,0,0,28465,103
+pier,economy,Foundry Union,Caravan,Caravan,85930,2,0,0,37242,138,64,17,55465,147,Foundry Union,84808,1,64,16,53925,162,0,0,41490,135
+pier,economy,Foundry Union,Standard,Foundry Union,63594,1,60,16,42555,98,0,0,24590,89,Foundry Union,54430,1,46,16,37710,73,0,0,22290,85
+pier,economy,Standard,Caravan,Standard,86048,1,66,16,51055,179,0,0,41990,147,Standard,94982,1,52,16,56065,179,0,0,45092,165
+pier,economy,Standard,Foundry Union,Standard,50922,1,58,15,35970,74,0,0,19170,65,Standard,58236,1,58,15,41155,72,0,0,20830,89
+pier,fortress,Caravan,Foundry Union,Foundry Union,121474,2,0,0,41830,220,84,15,63790,205,Foundry Union,110282,2,0,0,41955,182,71,16,58095,177
+pier,fortress,Caravan,Standard,Standard,102275,2,0,0,29325,154,73,16,57580,144,Standard,105992,2,1,0,31686,170,72,15,61555,148
+pier,fortress,Foundry Union,Caravan,Caravan,107383,2,0,0,28340,177,82,15,61035,118,Caravan,114285,2,0,0,34985,231,61,16,65205,154
+pier,fortress,Foundry Union,Standard,Standard,74757,2,0,0,20030,102,71,16,41720,77,Standard,115292,2,0,0,34830,213,65,15,64105,137
+pier,fortress,Standard,Caravan,Caravan,50095,2,2,0,17405,59,43,15,26060,63,Caravan,97388,2,0,0,33140,173,57,16,55790,135
+pier,fortress,Standard,Foundry Union,Foundry Union,108771,2,0,0,36975,191,70,15,57435,154,Standard,106336,1,51,15,61370,139,0,0,31867,214
+pier,rush,Caravan,Foundry Union,Foundry Union,24970,2,2,0,6735,28,14,14,8855,36,Foundry Union,27440,2,1,0,10540,29,20,14,9755,31
+pier,rush,Caravan,Standard,Caravan,57932,1,44,14,28150,77,0,0,16360,90,Standard,22917,2,1,0,6775,24,15,14,9100,39
+pier,rush,Foundry Union,Caravan,Caravan,27975,2,1,0,11460,42,17,13,9640,58,Foundry Union,40754,1,46,11,16655,76,0,0,14725,58
+pier,rush,Foundry Union,Standard,Foundry Union,50964,1,27,14,25470,50,1,0,10710,75,Standard,18878,2,1,0,3600,18,17,14,7470,17
+pier,rush,Standard,Caravan,Standard,66094,1,42,15,37690,86,0,0,17745,114,Caravan,41183,2,2,0,15285,57,42,14,18410,74
+pier,rush,Standard,Foundry Union,Standard,59582,1,36,14,24950,94,1,0,22190,76,Foundry Union,36880,2,3,0,13360,43,30,14,16625,40
+polar,balanced,Caravan,Foundry Union,Caravan,64097,1,49,15,32752,72,1,0,20406,92,Caravan,55773,1,52,14,30655,74,2,0,17580,72
+polar,balanced,Caravan,Standard,Standard,51340,2,1,0,16100,61,41,14,27280,88,Caravan,84543,1,22,14,40120,158,1,0,35375,195
+polar,balanced,Foundry Union,Caravan,Caravan,41959,2,1,0,11005,46,53,15,22930,39,Caravan,49094,2,2,0,15700,42,57,13,24865,52
+polar,balanced,Foundry Union,Standard,Standard,58144,2,2,0,17175,67,38,14,27495,66,Standard,53123,2,2,0,15395,76,32,13,28490,60
+polar,balanced,Standard,Caravan,Caravan,30756,2,2,0,9140,32,31,14,16710,30,Caravan,31621,2,2,0,9560,36,35,14,18325,34
+polar,balanced,Standard,Foundry Union,Foundry Union,76001,2,0,0,23305,102,31,16,35780,103,Foundry Union,50310,2,2,0,13620,65,74,14,25445,58
+polar,economy,Caravan,Foundry Union,Caravan,54801,1,64,15,35935,89,1,0,23010,84,Caravan,69708,1,68,15,48605,86,0,0,22845,91
+polar,economy,Caravan,Standard,Caravan,114000,1,50,15,58360,200,0,0,53210,184,Standard,79071,2,0,0,33413,134,55,16,52630,135
+polar,economy,Foundry Union,Caravan,Caravan,95182,2,1,0,37765,185,45,15,61950,243,Caravan,54095,2,0,0,18680,73,64,15,39025,55
+polar,economy,Foundry Union,Standard,Foundry Union,95268,1,87,15,52125,172,0,0,44645,295,Standard,88499,2,0,0,35490,150,63,15,56880,133
+polar,economy,Standard,Caravan,Standard,90856,1,94,16,51770,192,0,0,46295,181,Caravan,80866,2,0,0,32040,140,55,15,52250,111
+polar,economy,Standard,Foundry Union,Standard,175015,1,102,15,83700,281,0,0,66535,527,Standard,62836,1,65,15,40965,75,0,0,21805,83
+polar,fortress,Caravan,Foundry Union,Foundry Union,103585,2,0,0,31660,152,65,15,56635,158,Caravan,57165,1,61,15,27525,55,0,0,16065,70
+polar,fortress,Caravan,Standard,Standard,81461,2,0,0,18307,129,65,14,46519,92,Standard,80614,2,0,0,19640,122,58,15,43805,91
+polar,fortress,Foundry Union,Caravan,Caravan,52040,2,1,0,15375,55,58,14,24205,60,Caravan,61625,2,1,0,16290,78,53,14,31115,67
+polar,fortress,Foundry Union,Standard,Foundry Union,119617,1,65,16,52290,211,1,0,50425,163,Standard,58778,2,1,0,14005,67,59,14,31060,51
+polar,fortress,Standard,Caravan,Caravan,58057,2,2,0,16315,80,51,14,29035,62,Caravan,81781,2,0,0,20610,140,48,15,44245,86
+polar,fortress,Standard,Foundry Union,Standard,90215,1,58,15,47290,105,0,0,23645,142,Foundry Union,81934,2,0,0,20555,110,70,15,45410,70
+polar,rush,Caravan,Foundry Union,Caravan,29124,1,28,10,9495,44,4,0,7130,37,Caravan,21520,1,20,9,7100,34,3,0,5725,29
+polar,rush,Caravan,Standard,Standard,32492,2,5,0,9525,35,29,14,11540,40,Caravan,16937,1,14,13,6275,14,1,0,2200,15
+polar,rush,Foundry Union,Caravan,Caravan,33798,2,5,0,9390,49,28,13,11450,36,Caravan,34158,2,1,0,9060,34,27,14,11620,21
+polar,rush,Foundry Union,Standard,Foundry Union,32371,1,30,10,11665,45,3,0,8900,52,Foundry Union,50328,1,36,14,24390,91,1,0,14525,86
+polar,rush,Standard,Caravan,Caravan,68542,2,6,0,26440,113,21,14,20650,124,Standard,68611,1,39,13,24900,119,3,0,21720,90
+polar,rush,Standard,Foundry Union,Standard,35875,1,31,14,15480,47,2,0,10385,39,Standard,34502,1,20,14,13725,44,2,0,8175,46
+pripyat,balanced,Caravan,Foundry Union,Caravan,34554,1,37,14,20075,41,1,0,10695,43,Caravan,46431,1,48,14,26010,66,2,0,13655,70
+pripyat,balanced,Caravan,Standard,Caravan,97257,1,46,14,50720,145,1,0,37354,173,Caravan,48083,1,37,14,23735,61,1,0,16585,69
+pripyat,balanced,Foundry Union,Caravan,Foundry Union,49957,1,45,14,25715,80,0,0,18304,74,Foundry Union,36216,1,37,14,21900,56,2,0,10950,49
+pripyat,balanced,Foundry Union,Standard,Standard,59405,2,1,0,18210,97,42,14,33080,75,Standard,31558,2,1,0,9465,46,41,14,18285,33
+pripyat,balanced,Standard,Caravan,Caravan,51924,2,2,0,15805,60,59,14,26865,63,Standard,31682,1,27,14,15690,34,2,0,10765,28
+pripyat,balanced,Standard,Foundry Union,Standard,41876,1,40,15,21760,64,0,0,12920,46,Standard,47040,1,47,15,26740,62,1,0,13877,62
+pripyat,economy,Caravan,Foundry Union,Caravan,32109,1,38,16,20375,38,2,0,12149,37,Foundry Union,55645,2,0,0,23410,67,57,15,37590,84
+pripyat,economy,Caravan,Standard,Caravan,70009,1,63,16,41091,117,0,0,32095,104,Standard,58693,2,0,0,25015,75,68,14,41580,87
+pripyat,economy,Foundry Union,Caravan,Caravan,45611,2,0,0,15765,52,57,14,33710,48,Caravan,63969,2,0,0,23530,89,68,14,44920,82
+pripyat,economy,Foundry Union,Standard,Standard,48830,2,0,0,15870,61,60,14,35205,52,Standard,72164,2,0,0,25435,133,58,15,50710,99
+pripyat,economy,Standard,Caravan,Standard,44907,1,44,16,27255,42,1,0,12064,43,Caravan,85624,2,1,0,43415,136,55,16,49880,187
+pripyat,economy,Standard,Foundry Union,Standard,51536,1,58,15,36575,65,0,0,17740,70,Foundry Union,97638,2,1,0,38041,149,71,16,52635,226
+pripyat,fortress,Caravan,Foundry Union,Foundry Union,171126,2,0,0,68325,233,61,16,63440,366,Foundry Union,109679,2,0,0,45595,215,94,16,50600,236
+pripyat,fortress,Caravan,Standard,Standard,109952,2,2,0,30955,206,74,14,61351,155,Caravan,115505,1,63,15,62331,133,0,0,33440,237
+pripyat,fortress,Foundry Union,Caravan,Caravan,69904,2,0,0,19270,94,61,14,36725,71,Caravan,87111,2,0,0,22445,196,120,14,42150,88
+pripyat,fortress,Foundry Union,Standard,Standard,118452,2,0,0,39150,193,62,15,61030,172,Foundry Union,116632,1,55,15,56745,186,0,0,43415,222
+pripyat,fortress,Standard,Caravan,Caravan,74954,2,0,0,21690,110,63,14,38620,93,Standard,108285,1,69,15,53015,184,0,0,41885,143
+pripyat,fortress,Standard,Foundry Union,Foundry Union,116871,2,0,0,37225,251,90,16,56160,175,Foundry Union,101625,2,0,0,34650,166,58,15,53600,151
+pripyat,rush,Caravan,Foundry Union,Caravan,26013,1,25,10,8050,42,0,0,9455,35,Caravan,45801,1,34,14,18635,42,3,0,10750,59
+pripyat,rush,Caravan,Standard,Caravan,31428,1,19,14,12055,35,1,0,5460,44,Caravan,50640,1,36,14,20244,80,2,0,14465,89
+pripyat,rush,Foundry Union,Caravan,Caravan,33679,2,4,0,11680,56,15,9,8940,69,Foundry Union,29365,1,17,9,10420,48,3,0,6960,50
+pripyat,rush,Foundry Union,Standard,Foundry Union,46765,1,13,7,15785,59,2,0,9925,99,Foundry Union,29248,1,13,9,9370,28,3,0,6340,35
+pripyat,rush,Standard,Caravan,Standard,41591,1,23,14,15870,61,3,0,8980,54,Standard,45339,1,32,12,17735,51,3,0,10815,51
+pripyat,rush,Standard,Foundry Union,Standard,55013,1,32,14,19085,76,1,0,15510,63,Foundry Union,30127,2,2,0,9835,36,36,10,10395,42
+timberland,balanced,Caravan,Foundry Union,Caravan,49404,1,36,14,27150,73,0,0,16925,79,Caravan,50101,1,46,15,28770,64,2,0,13997,72
+timberland,balanced,Caravan,Standard,Caravan,32471,1,31,14,17450,50,1,0,11510,46,Caravan,26000,1,20,14,13765,35,1,0,6610,34
+timberland,balanced,Foundry Union,Caravan,Foundry Union,37531,1,46,14,22515,49,0,0,9681,41,Foundry Union,37716,1,39,14,22745,53,0,0,11070,46
+timberland,balanced,Foundry Union,Standard,Standard,87753,2,0,0,29992,131,34,14,41520,118,Foundry Union,52875,1,34,14,23975,70,0,0,16687,57
+timberland,balanced,Standard,Caravan,Standard,36409,1,44,15,20030,65,1,0,12050,41,Standard,23265,1,16,9,10640,32,5,0,6610,37
+timberland,balanced,Standard,Foundry Union,Foundry Union,57670,2,2,0,17845,72,47,14,27505,78,Standard,51121,1,35,14,23700,80,2,0,16759,64
+timberland,economy,Caravan,Foundry Union,Caravan,99885,1,83,16,57530,152,0,0,36635,320,Caravan,24363,1,55,15,16035,16,2,0,6310,16
+timberland,economy,Caravan,Standard,Standard,90045,2,2,0,37358,150,59,16,56020,261,Standard,49486,2,0,0,25395,45,37,15,24900,142
+timberland,economy,Foundry Union,Caravan,Caravan,30085,2,2,0,14180,23,30,15,14685,36,Foundry Union,76781,1,115,16,45400,141,0,0,32105,186
+timberland,economy,Foundry Union,Standard,Foundry Union,82062,1,77,16,45585,150,3,0,40760,166,Foundry Union,62063,1,49,15,40595,86,0,0,22915,129
+timberland,economy,Standard,Caravan,Standard,95553,1,89,15,49700,195,0,0,44355,224,Caravan,68473,2,0,0,30545,108,47,16,40190,114
+timberland,economy,Standard,Foundry Union,Standard,78396,1,86,15,43415,98,0,0,28600,199,Standard,54991,1,61,16,39405,55,0,0,16009,66
+timberland,fortress,Caravan,Foundry Union,Caravan,82565,1,63,15,41520,78,0,0,20415,131,Foundry Union,141938,2,0,0,51440,191,76,16,60790,410
+timberland,fortress,Caravan,Standard,Standard,124380,2,0,0,36868,354,123,15,60125,182,Caravan,60109,1,41,15,27950,89,2,0,21005,90
+timberland,fortress,Foundry Union,Caravan,Caravan,112115,2,0,0,31165,189,60,16,61927,121,Foundry Union,100116,1,96,15,51040,130,0,0,27065,138
+timberland,fortress,Foundry Union,Standard,Foundry Union,92044,1,66,15,44520,123,0,0,31025,114,Foundry Union,97508,1,59,15,52385,109,0,0,25690,174
+timberland,fortress,Standard,Caravan,Standard,72154,1,72,15,37985,85,0,0,16045,92,Standard,78780,1,72,15,44440,102,0,0,19205,102
+timberland,fortress,Standard,Foundry Union,Standard,90497,1,67,15,46470,93,0,0,22349,130,Standard,111830,1,64,15,57205,93,0,0,23135,188
+timberland,rush,Caravan,Foundry Union,Caravan,16299,1,21,10,5290,11,3,0,2420,12,Caravan,16637,1,22,11,5520,14,1,0,2640,10
+timberland,rush,Caravan,Standard,Standard,21705,2,4,0,3255,12,20,9,5720,15,Standard,23434,2,3,0,5280,11,19,9,5575,18
+timberland,rush,Foundry Union,Caravan,Caravan,21768,2,4,0,2294,22,11,4,6115,10,Caravan,18016,2,1,0,2074,15,13,14,7125,12
+timberland,rush,Foundry Union,Standard,Foundry Union,25803,1,4,7,2640,16,2,0,3080,9,Foundry Union,25951,1,4,7,2640,16,2,0,3080,9
+timberland,rush,Standard,Caravan,Caravan,31651,2,9,0,8740,47,5,1,8480,42,Standard,25271,1,8,2,5510,39,4,0,7280,26
+timberland,rush,Standard,Foundry Union,Standard,14303,1,23,9,4770,11,2,0,2200,6,Standard,14303,1,24,9,4770,11,2,0,2200,6
+wind,balanced,Caravan,Foundry Union,Caravan,24466,1,25,14,13035,34,5,0,7100,28,Caravan,78191,1,51,14,44225,112,1,0,26550,150
+wind,balanced,Caravan,Standard,Caravan,23078,1,28,14,13565,34,1,0,6865,32,Caravan,23514,1,22,14,10600,40,2,0,10050,23
+wind,balanced,Foundry Union,Caravan,Foundry Union,32578,1,36,14,18035,55,2,0,11600,41,Foundry Union,31895,1,34,14,18285,43,2,0,10155,32
+wind,balanced,Foundry Union,Standard,Foundry Union,23293,1,28,14,12945,38,1,0,7615,33,Foundry Union,52309,1,60,14,31270,51,2,0,15765,66
+wind,balanced,Standard,Caravan,Standard,24968,1,28,14,14320,40,1,0,7920,33,Standard,36729,1,41,15,21735,40,0,0,12215,64
+wind,balanced,Standard,Foundry Union,Standard,28943,1,30,14,16375,32,1,0,9260,25,Standard,52926,1,40,14,26710,65,0,0,16230,62
+wind,economy,Caravan,Foundry Union,Foundry Union,109510,2,1,0,47977,324,98,16,60580,319,Foundry Union,107967,2,0,0,51845,288,121,16,59456,213
+wind,economy,Caravan,Standard,Standard,101461,2,0,0,40720,300,119,16,58445,294,Caravan,127894,1,81,16,63935,411,0,0,53045,435
+wind,economy,Foundry Union,Caravan,Caravan,94452,2,0,0,37235,156,64,15,61560,227,Foundry Union,102487,1,126,15,58770,265,0,0,46522,283
+wind,economy,Foundry Union,Standard,Standard,111240,2,1,0,48260,218,56,16,65580,322,Standard,81668,2,1,0,29229,243,97,15,46355,173
+wind,economy,Standard,Caravan,Standard,82426,1,90,15,47285,270,0,0,35334,228,Standard,52654,1,87,16,32880,64,0,0,21280,110
+wind,economy,Standard,Foundry Union,Standard,99152,1,77,15,55050,242,1,0,40682,346,Foundry Union,124498,2,1,0,55760,206,38,15,58685,435
+wind,fortress,Caravan,Foundry Union,Caravan,104516,1,61,15,57985,123,1,0,29350,197,Caravan,56026,1,64,15,27390,63,1,0,16515,58
+wind,fortress,Caravan,Standard,Standard,112086,2,0,0,46395,165,97,16,51360,235,Standard,118026,2,0,0,41065,225,120,16,59845,205
+wind,fortress,Foundry Union,Caravan,Foundry Union,84878,1,63,15,45571,132,0,0,24190,126,Foundry Union,122760,1,59,15,65610,197,0,0,35235,236
+wind,fortress,Foundry Union,Standard,Foundry Union,118485,1,66,15,58770,183,0,0,41570,205,Foundry Union,70605,1,66,15,38445,72,0,0,18205,80
+wind,fortress,Standard,Caravan,Caravan,65106,2,0,0,17695,98,51,15,33390,71,Standard,59852,1,52,15,29875,74,0,0,15650,74
+wind,fortress,Standard,Foundry Union,Foundry Union,120720,2,1,0,44620,179,53,16,54885,179,Standard,86606,1,47,15,44355,86,0,0,22720,132
+wind,rush,Caravan,Foundry Union,Foundry Union,28269,2,3,0,7920,19,29,11,8205,21,Foundry Union,23515,2,8,0,7260,31,18,13,9870,24
+wind,rush,Caravan,Standard,Caravan,14324,1,13,9,5375,15,5,0,3210,13,Caravan,15399,1,14,9,5830,16,4,0,3740,15
+wind,rush,Foundry Union,Caravan,Foundry Union,30627,1,6,9,9240,37,3,0,8308,27,Foundry Union,24245,1,4,2,7040,32,11,0,6464,19
+wind,rush,Foundry Union,Standard,Standard,19776,2,1,0,2860,21,27,10,7800,16,Standard,19595,2,4,0,4180,22,21,13,7485,13
+wind,rush,Standard,Caravan,Standard,17345,1,8,7,5570,24,4,0,4975,18,Standard,16333,1,14,9,5635,22,3,0,4920,14
+wind,rush,Standard,Foundry Union,Standard,30689,1,12,9,9895,45,3,0,7785,35,Foundry Union,21815,2,9,0,6820,24,8,10,9840,20

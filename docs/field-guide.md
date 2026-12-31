@@ -6,7 +6,7 @@ Open the [illustrated catalog](catalog.html) in a browser to compare models, pri
 
 ## Campaign and field controls
 
-Press **C** on the main menu for [three linked operations](operations.md). The first two missions have drill objectives and the last is a two-front headquarters battle. **F7** saves a local game, **F8** loads it, **F9** toggles recording and **F11** opens the [replay viewer](archive.md).
+Press **C** on the main menu for [17 linked operations](operations.md). Each faction leads five missions before the two-part finale. **F7** saves a local game, **F8** loads it, **F9** toggles recording and **F11** opens the [replay viewer](archive.md).
 
 Use **Shift + right-click** for a queued attack-move or attack. Add **Ctrl** for a travel waypoint. Press **P** to patrol to the cursor, **K** to cycle stance and **L** to set the next formation. Each unit can store 32 extra legs. Idle Repair trucks service nearby machinery automatically. [Order details](tactics.md)
 
@@ -359,7 +359,7 @@ Completed production buildings work in parallel. When a new line opens, it takes
 | Input on a purchase card | Result |
 |---|---|
 | Left-click | Order one. |
-| Right-click | Cancel the newest matching order for a full refund. |
+| Right-click | Cancel the newest matching order and refund its purchase price. See [legacy saves](archive.md) for older Flankers. |
 | Ctrl + left-click | Add up to five, limited by available credits and remaining slots. |
 | Ctrl + right-click | Cancel up to five matching orders. |
 
@@ -389,7 +389,7 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Wayfarer | Factory | 330 | 22 s | 1,950 | 12.48 m/s | 40 m | Caravan workshop. Requires a Reclamation yard. **R** deploys the crane for automatic repairs and salvage. |
 | Line tank | Factory | 130 | 8 s | 1,250 | 14 m/s | 54 m | Tracked direct-fire cannon. Deals 100 damage every 65 ticks (about 1.08 s). Union has 1,400 HP and 12.5 m/s. Caravan has 1,125 HP and 16 m/s. |
 | Brawler | Factory | 120 | 8 s | 1,500 | 8.5 m/s | 40 m | Heavy legs, twin rotary guns and rockets. Lead a push or hold a drill under fire. |
-| Flanker | Factory | 115 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. |
+| Flanker | Factory | 115 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. The same loadout costs 115 in the Workshop. |
 | Marksman | Factory | 140 | 9 s | 1,150 | 11 m/s | 69 m | Light legs, twin lasers and rockets. Support a slower front line from an open lane. |
 | Flame tank | Factory | 160 | 10 s | 1,550 | 13 m/s | 30 m | Armored tracked chassis. Uses the Flame turret’s damage and firing interval. Secondary hits deal 42 to infantry and 17 to other vehicles. |
 | Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |

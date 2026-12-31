@@ -1,6 +1,7 @@
 // Titan chain and gameplay attachment points. Positions use metres, angles radians.
 #pragma once
 #include "world/world.hpp"
+#include "arena/terrain.hpp"
 #include "modules.hpp"
 #include "layout.hpp"
 #include <cstdint>
@@ -14,7 +15,7 @@ struct RigInput {
     Loadout kit{};
     float heavyRecoil{}, baseYaw{}, elevation{}; // carriage angle, tube elevation in radians
     float recoilRight{};                     // independent of left barrel recoil
-    Arena arena{Arena::Pier};
+    Ground arena{Arena::Pier};
 };
 
 struct RigPose {

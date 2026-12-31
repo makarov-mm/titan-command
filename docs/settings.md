@@ -26,7 +26,7 @@ Try **Reduced** particle detail first if busy battles slow down. On a laptop, tr
 
 Choose **Battle keys** or press **Tab** in Settings. Click an action and press a letter. With the keyboard, use the arrows to highlight an action and **Enter** to start editing it. If the letter is in use, press **Enter** to swap the two actions, choose another letter, or press **Esc** to cancel. **Tab** switches back to Settings.
 
-The labels refer to physical US QWERTY positions on both Windows and macOS. Switching the typing language leaves those positions unchanged. Chat, names, menus and editor commands keep their own controls. **M** is reserved for mute. Arrow keys, number groups, function keys and **Ctrl+A** remain available independently.
+The labels refer to physical US QWERTY positions on both Windows and macOS. Switching the typing language leaves those positions unchanged. The 3D map editor always uses the physical WASD and Q/E positions for the camera, independent of combat bindings. Chat, names and menus keep their own controls. **M** is reserved for mute. Arrow keys, number groups, function keys and **Ctrl+A** remain available independently.
 
 | Starting keys | Actions, in order |
 | --- | --- |

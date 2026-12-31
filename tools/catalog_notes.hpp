@@ -125,8 +125,8 @@ inline Notes notes(Role role) {
         return {"Heavy walker with twin rotary guns. A four-rocket salvo every five seconds lets it fight aircraft as well as ground units.",
                 "Тяжёлый шагоход с двумя пулемётами. Каждые пять секунд выпускает четыре ракеты по наземной или воздушной цели."};
     case Role::Flanker:
-        return {"Tracked scout with 151 m sight, a laser, a rotary gun and rockets. Use its speed to find an exposed Harvester.",
-                "Гусеничный разведчик с обзором 151 м, лазером, пулемётом и ракетами. Скорость позволяет охотиться на беззащитных сборщиков."};
+        return {"Tracked scout with 151 m sight, a laser, a rotary gun and rockets. Hunt exposed Harvesters. The same Workshop loadout costs just as much.",
+                "Гусеничный разведчик с обзором 151 м, лазером, пулемётом и ракетами. Охотьтесь на сборщиков без прикрытия. Такая же сборка в мастерской стоит столько же."};
     case Role::Marksman:
         return {"Light walker with rockets and twin lasers. Each laser deals 20 damage per hit from beyond most infantry weapons.",
                 "Лёгкий шагоход с ракетами и двумя лазерами. Каждый лазер наносит 20 урона за выстрел с безопасной для большинства пехотинцев дистанции."};

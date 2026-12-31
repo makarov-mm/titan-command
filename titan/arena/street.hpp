@@ -9,16 +9,43 @@ struct StreetProp {
     Vec3 pos{},half{};
     float side{};
     int cableTo=-1;
+    bool omitted{}; // Preserve this slot even if an edit has displaced the prop.
     Vec3 head() const { return pos+Vec3{-side*2.7f,8.55f,0}; }
     float durability() const {
         return kind==StreetKind::Car ? 145.f : kind==StreetKind::Pole ? 110.f : 65.f;
     }
 };
 
+// Preserve shallow-water reeds and shoreline details on the stock coast.
+// A new inlet, road or solid object takes priority over automatic scenery.
+inline bool displacedScenery(Ground g,Vec3 p,Vec3 half) {
+    if(!g.layer) return false;
+    if(touchesPaintedRoad(g,p,half)) return true;
+    if(g.layer->water) {
+        const float depth=waterDepth(g,p);
+        if(depth>-std::max(half.x,half.z) && depth>waterDepth(g.arena,p)) return true;
+    }
+    const auto overlaps=[&](const Cover& c) {
+        return std::abs(c.center.x-p.x)<half.x+c.half.x &&
+               std::abs(c.center.z-p.z)<half.z+c.half.z;
+    };
+    const auto& lots=coverFor(g);
+    const auto& original=coverFor(g.arena);
+    for(size_t i=0;i<lots.size();++i)
+        if(lots[i].kind!=original[i].kind && overlaps(lots[i])) return true;
+    const auto& rocks=cliffsFor(g);
+    for(size_t i=cliffsFor(g.arena).size();i<rocks.size();++i)
+        if(overlaps(rocks[i])) return true;
+    return false;
+}
+
 // Street furniture is breakaway scenery. It has a ballistic target but
 // never closes a lane in the traffic graph. Every backend and the simulation
 // use the same positions and ordering, independently of camera or match seed.
-inline std::vector<StreetProp> streetPlan(Arena arena) {
+inline std::vector<StreetProp> streetPlan(Ground ground) {
+    // Select utility runs against the original map. Saves store the state
+    // of each slot in this order, without a count or per-prop coordinates.
+    const Arena arena=ground.arena;
     std::vector<StreetProp> result;
     const auto starts=deploymentSites(arena);
     // Keep breakable street object IDs and positions stable across objective edits.
@@ -32,7 +59,7 @@ inline std::vector<StreetProp> streetPlan(Arena arena) {
         const auto v=hash32(lane+3,row+4,int(arena)+17);
         for(float side:{-1.f,1.f}) {
             const float x=axis+side*11.9f;
-            const auto c=onGround(arena,{x,0,z0});
+            const Vec3 c{x,0,z0};
             auto closeTo=[&](Vec3 p,float w,float d) {
                 return std::abs(c.x-p.x)<w+3.4f && std::abs(c.z-p.z)<d+29;
             };
@@ -44,7 +71,8 @@ inline std::vector<StreetProp> streetPlan(Arena arena) {
             for(int i=-30;i<=30;i+=5) if(waterDepth(arena,{x,0,z0+i})>-5) free=false;
             if(!free) continue;
             auto add=[&](StreetKind kind,float z,Vec3 half,int wire=-1) {
-                result.push_back({kind,onGround(arena,{x,0,z0+z}),half,side,wire});
+                const auto p=onGround(ground,{x,0,z0+z});
+                result.push_back({kind,p,half,side,wire,displacedScenery(ground,p,half)});
             };
             // A short utility span, yard fence, parked wreck and road light.
             const float sign=(v&1)?1.f:-1.f;

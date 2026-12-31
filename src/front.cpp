@@ -282,111 +282,39 @@ void Client::drawFront() {
     const int hover=action(cursor);
     const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
     if(panel==Panel::Main) {
-        const float left=ui.box(FrontBattle).x;
-        box({0,0,w,h},rgb(0x0a0d10,23));
-        box({0,0,left+409,h},rgb(0x0d1318,214));
-        // The title is a stencil. Its diagonal cuts follow the armor seams.
-        const float top=y-326;
-        const auto stencil=[&](Ink ink,float off) {
-            auto bar=[&](float a,float b,float width,float height) {
-                box({left+5+a,top+b+off,width,height},ink);
-            };
-            for(float pos:{0.f,110.f}) {
-                bar(pos,0,67,17);bar(pos+24,17,19,64);
-            }
-            bar(78,0,19,81);
-            auto slash=[&](Vec2 a,Vec2 b,float width) {
-                Vec2 p{left+5,top+off};
-                hud.tri((p+a)*s,(p+b)*s,(p+a+Vec2{width,0})*s,ink);
-                hud.tri((p+b)*s,(p+b+Vec2{width,0})*s,(p+a+Vec2{width,0})*s,ink);
-            };
-            slash({199,0},{166,81},21);
-            slash({207,0},{240,81},21);
-            bar(192,51,43,14);
-            bar(271,0,18,81);bar(335,0,18,81);
-            slash({272,0},{331,81},21);
-        };
-        stencil(rgb(0x3d4449),3);
-        stencil(white,0);
-        // The middle T is the front plate of a walker. Cut the visor and
-        // attachment slots into the letter so the mark reads at 720p too.
-        const auto notch=[&](float a,float b,float width,float height,Ink ink=panelColor) {
-            box({left+5+a,top+b,width,height},ink);
-        };
-        notch(122,7,43,5);
-        notch(126,8,35,3,ice);
-        notch(142,7,3,5);
-        notch(133,23,21,4);
-        notch(142,27,3,54);
-        for(float offset:{0.f,7.f,14.f}) notch(77,47+offset,21,2);
-        notch(1,7,16,3);
-        notch(50,7,16,3);
-        notch(270,17,20,3);
-        notch(334,61,20,3);
-        notch(192,56,43,3);
-        fit({left+6,top+93,355,40},31,"COMMAND",ice,0,34.f);
-        const int active=hover>=FrontBattle && hover<=FrontResume?hover:FrontBattle+focusMenu;
+        const float top=ui.coverTop(),width=ui.coverWidth;
+        box({0,0,width,h},panelColor);
+        hud.cover(ui.px({0,top,width,ui.coverHeight}));
+        hud.masthead(Vec2{27,top+36}*s,s,white);
+        fit({26,top+117,207,39},36,"COMMAND",ice,0,6);
+        const std::string_view shortcut[]={"F2","F4","","F1","","C","T","",canContinue?t("Esc"):""};
         for(int i=0;i<frontRows+int(canContinue || archive.savedMatch);++i) {
             const int a=FrontBattle+i;
-            auto r=ui.box(a);
+            const auto r=ui.box(a);
             const bool locked=editionLocked(a);
-            const bool hot=!locked && a==active;
-            const Ink fill=locked?chrome::disabled:hot?chrome::primary(false):chrome::button(false);
-            box(r,fill);
-            const Ink stroke=locked?chrome::muted:hot?panelColor:ice;
-            auto ox=r.x+32,oy=r.y+r.h*.5f;
-            auto line=[&](float x1,float y1,float x2,float y2){edge({ox+x1,oy+y1},{ox+x2,oy+y2},2.4f,stroke);};
-            if(i==0) {
-                for(float step:{-5.f,2.f}) {line(-11,step+6,0,step);line(0,step,11,step+6);}
-            } else if(i==1) {
-                hud.ring(Vec2{ox,oy}*s,8*s,3*s,stroke);
-                for(int t=0;t<8;t++) {
-                    const float u=t*kPi<float>*.25f;
-                    line(8*std::sin(u),8*std::cos(u),12*std::sin(u),12*std::cos(u));
-                }
-                hud.circle(Vec2{ox,oy}*s,2.7f*s,stroke);
-            } else if(i==2) {
-                for(int k=-1;k<=1;k++) {
-                    float d=k?5.f:-4.f;
-                    line(-12,k*8.f,12,k*8.f);line(d,k*8.f-3,d,k*8.f+3);
-                }
-            } else if(i==3) {
-                hud.outline(ui.px({ox-12,oy-9,24,18}),stroke,2*s);
-                for(int k=-1;k<=1;k++)line(k*6.f-1, -3,k*6.f+1,-3);
-                line(-6,3,6,3);
-            } else if(i==4) {
-                hud.ring(Vec2{ox,oy+1}*s,9*s,2.6f*s,stroke);
-                box({ox-5,oy-11,10,8},fill);
-                line(0,-12,0,1);
-            } else if(a==FrontTraining) {
-                for(float dx:{-1.f,1.f}) {
-                    line(0,-6,dx*12,-10);line(dx*12,-10,dx*12,6);line(dx*12,6,0,10);
-                }
-                line(0,-6,0,10);
-            } else if(a==FrontArchive) {
-                hud.outline(ui.px({ox-10,oy-5,20,15}),stroke,2*s);
-                hud.outline(ui.px({ox-12,oy-10,24,5}),stroke,2*s);
-                line(-4,0,4,0);
-            } else hud.tri({(ox-6)*s,(oy-10)*s},{(ox+10)*s,oy*s},{(ox-6)*s,(oy+10)*s},stroke);
-            fit({r.x+68,r.y-1,r.w-134,r.h},22,t(a==FrontResume && !canContinue?"Continue":actions[i]),locked?chrome::muted:hot?panelColor:white);
-            const std::string_view shortcut[]={"F2","F4","","F1","","C","T","",canContinue?t("Esc"):""};
-            if(locked) ui.drawPadlock(hud,{r.x+r.w-28,oy},chrome::muted);
-            else fit({r.x+r.w-73,r.y,52,r.h},14,shortcut[i],hot?panelColor:dim,1);
+            const bool hot=!locked && i==focusMenu;
+            if(hot || locked) box(r,hot?chrome::selected:chrome::disabled);
+            const Ink ink=locked?chrome::muted:white;
+            fit({r.x+15,r.y-1,r.w-102,r.h},22,t(a==FrontResume && !canContinue?"Continue":actions[i]),ink);
+            if(locked) ui.drawPadlock(hud,{r.x+r.w-24,r.y+r.h*.5f},chrome::muted,chrome::disabled);
+            else fit({r.x+r.w-77,r.y,60,r.h},15,shortcut[i],hot?white:dim,1);
         }
-        const auto edition=demoEdition?std::string(t("Demo"))+"     /     ":"";
-        fit({left,h-66,muted?282.f:400.f,32},14,edition+"0.15.0     /     "+std::string(languageName(profile.language)),dim,0,1);
-        if(noticeTime>0) fit({left,y+284,399,36},18,t(notice),ice);
+        const float footer=top+771;
+        const auto edition=demoEdition?std::string(t("Demo"))+"   /   ":"";
+        fit({43,footer,muted?203.f:366.f,30},15,edition+"0.15.0   /   "+std::string(languageName(profile.language)),dim);
+        if(noticeTime>0) fit({43,top+741,366,28},16,t(notice),ice);
         if((reportFPS || software) && renderer && fps>0) {
             box({w-536,16,520,36},panelColor);
             fit({w-524,16,492,36},17,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,1);
         }
-        if(muted) fit({left+285,h-66,188,32},15,t("Audio muted"),chrome::hint,1);
+        if(muted) fit({246,footer,163,30},15,t("Audio muted"),ice,1);
     } else if(panel==Panel::Settings) {
         box({0,0,w,h},rgb(0x080b0d,135));
         const Rect panelBox{x-549,y-365,1098,730};
         box(panelBox,panelColor);
-        hud.outline(ui.px(panelBox),chrome::border,s);
-        fit({x-514,y-350,370,50},31,t(bindingPage?"Battle keys":"Settings"),white);
+        box({x-549,y-365,1098,74},chrome::well);
+        hud.masthead(Vec2{x-514,y-346}*s,s*.45f,ice);
+        fit({x-401,y-353,248,50},30,t(bindingPage?"Battle keys":"Settings"),white);
         const auto& p=profile.prefs;
         const auto hint=[&]() -> std::string {
             if(bindingConflict>=0) return std::string(t(bindingLabels[bindingConflict]))+"   /   "+std::string(t("Key in use. Enter swaps keys."));
@@ -397,20 +325,19 @@ void Client::drawFront() {
             if(renderer) return renderer->gpuName();
             return {};
         };
-        fit({x-142,y-350,656,50},16,hint(),bindingConflict>=0?red:chrome::hint,1);
+        fit({x-142,y-353,656,50},16,hint(),bindingConflict>=0?red:chrome::hint,1);
         for(int j=0;j<2;j++) {
             const float left=j?x+22:x-514;
             const auto group=bindingPage?(j?"Camera and production":"Unit orders"):(j?"Controls and sound":"Graphics");
-            fit({left,y-288,486,28},17,t(group),ice,0,1);
-            box({left,y-249,492,1},rgb(0x51575b));
+            fit({left,y-283,486,39},21,t(group),white);
         }
         if(bindingPage) {
             for(int i=0;i<bindingCount;++i) {
                 const Rect r=ui.box(BindingFirst+i);
                 const bool capture=bindingEdit==i;
-                const bool hot=hover==BindingFirst+i || focusMenu==i;
-                box(r,chrome::button(hot));
-                fit({r.x+14,r.y,390,r.h},18,t(bindingLabels[i]),capture?ice:white);
+                const bool hot=focusMenu==i;
+                box(r,hot?chrome::selected:hover==BindingFirst+i?chrome::button(true):chrome::disabled);
+                fit({r.x+14,r.y,390,r.h},18,t(bindingLabels[i]),white);
                 box({r.x+408,r.y,84,r.h},capture?chrome::primary(false):chrome::well);
                 fit({r.x+410,r.y,80,r.h},19,capture?"...":std::string(1,p.keys[i]),
                     capture?panelColor:bindingConflict==i?red:ice,.5f);
@@ -432,18 +359,18 @@ void Client::drawFront() {
             static_assert(std::size(values)==optionCount);
             for(int i=0;i<optionCount;i++) {
                 Rect r=ui.box(OptionLeft+i);
-                const bool hot=hover==OptionLeft+i || hover==OptionRight+i || focusMenu==i;
-                const auto ink=hot?ice:white;
+                const bool hot=focusMenu==i;
+                const auto ink=hot?white:ice;
                 const float ox=r.x-216;
-                box({ox,r.y,492,42},hot?rgb(0x253039):rgb(0x171f25));
+                box({ox,r.y,492,42},hot?chrome::selected:chrome::disabled);
                 fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
                 fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
                 for(int j:{OptionLeft+i,OptionRight+i}) {
                     auto k=ui.box(j);
-                    box(k,chrome::button(j==hover));
+                    if(j==hover) box(k,chrome::button(true));
                     Vec2 p1{k.x+20,k.y+21};
                     for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
-                        p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover?white:ice);
+                        p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover || hot?white:dim);
                 }
             }
 #ifndef __APPLE__

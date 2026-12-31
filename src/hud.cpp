@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "cover_slot.hpp"
 #include "water.hpp"
 #include "core/random.hpp"
 
@@ -43,8 +44,10 @@ static_assert(extraTop+(arenaCount-firstSheet+pairsPerRow-1)/pairsPerRow*pairH<=
 
 // A brushed, dark enamel sheet in the free strip beside the radar atlas.
 // One texel of padding keeps filtered samples off the neighboring imagery.
-constexpr int metalX=3500,metalY=480,metalW=332,metalH=424;
-static_assert(metalX>=previewWidth+Atlas::width/2 && metalX>=previewWidth+radarW*firstSheet);
+constexpr int metalX=3764,metalY=480,metalW=332,metalH=424;
+static_assert(coverArt::left>=previewWidth+Atlas::width/2 && coverArt::left>=previewWidth+radarW*firstSheet);
+static_assert(coverArt::left+coverArt::width<=metalX && coverArt::top>=sheetHeight);
+static_assert(coverArt::top+coverArt::height<=extraTop);
 static_assert(metalX+metalW<=Atlas::width && metalY>=sheetHeight && metalY+metalH<=1024);
 void makeEnamel(Atlas& atlas) {
     for(int y=0;y<metalH;++y) for(int x=0;x<metalW;++x) {
@@ -458,6 +461,26 @@ Atlas Hud::makeAtlas() {
     return atlas;
 }
 
+// Hand-set TITAN mark, shared by the cover, map plate and settings.
+void Hud::masthead(Vec2 position,float scale,Ink ink) {
+    const auto bar=[&](float x,float y,float w,float h) {
+        rect({position.x+x*scale,position.y+y*scale,w*scale,h*scale},ink);
+    };
+    const auto slash=[&](float from,float to,float width) {
+        const Vec2 p=position+Vec2{from,0}*scale,q=position+Vec2{to,79}*scale,offset{width*scale,0};
+        tri(p,q,p+offset,ink);
+        tri(q,q+offset,p+offset,ink);
+    };
+    for(float dx:{0.f,65.f}) {bar(dx,0,41,16);bar(dx+11,16,19,63);}
+    bar(44,0,18,79);
+    slash(117,103,17); slash(125,139,17); bar(117,51,25,13);
+    bar(159,0,15,79);bar(189,0,15,79);slash(159,189,15);
+}
+
+void Hud::cover(Rect r) {
+    using namespace coverArt;
+    image(r,{left+1.f,top+1.f,width-2.f,height-2.f},rgb(0xffffff));
+}
 void Hud::enamel(Rect r,float scale) {
     if(scale<=0 || r.w<=0 || r.h<=0) return;
     const float pitch=(metalH-2)*scale;

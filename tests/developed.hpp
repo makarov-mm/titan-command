@@ -15,6 +15,10 @@ struct BattleFixture {
         for(auto& bin:b.movementBins) bin=all;
     }
     static void settleCityDamage(Battle& b) { b.updateCity(); }
+    static float obstacleRoof(const Battle& b,int i) {
+        const auto& box=b.obstacles.at(i);
+        return box.center.y+box.half.y;
+    }
     static void spotterShot(Battle& b) {
         const auto& v=b.units[1];
         Unit howitzer;

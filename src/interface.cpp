@@ -1,4 +1,5 @@
 #include "layout_ui.hpp"
+#include "production_icons.hpp"
 #include "convoy.hpp"
 #include "arena/district.hpp"
 #include <cstdio>
@@ -158,17 +159,33 @@ void elapsed(HudPaint& ui,float mid,int seconds) {
 
 // Use the deployment camera for every card, even when setup was opened
 // from a rotated match. Only the terrain is shared between map variants.
-void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& rules,int humans,int selected=-1,int hovered=-1) {
+void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& rules,int humans,int selected=-1,int hovered=-1,bool printed=false) {
     auto& h=ui.g;
     const auto s=ui.s;
     const auto frame=ui.px(box);
-    h.rect(frame,chrome::well);
+    if(!printed) h.rect(frame,chrome::well);
     Camera view;
     view.turn=1;
     view.mapLimit=sectorLimit(map.compact);
     const RadarProjection radar(view,frame);
     h.radarImage(radar,map.arena,true);
     h.terrainMarks(radar.center,radar.east,radar.south,radar.extent,map.terrain);
+    if(printed) {
+        const auto grid=alpha(ice,.105f);
+        for(int i=1;i<12;++i) {
+            const float u=box.x+i*box.w/12;
+            ui.stroke({u,box.y},{u,box.y+box.h},.8f,grid);
+        }
+        for(int i=1;i<6;++i) {
+            const float v=box.y+i*box.h/6;
+            ui.stroke({box.x,v},{box.x+box.w,v},.8f,grid);
+        }
+        // A 100 m scale along the horizontal screen axis at this projection.
+        const float bar=100.f*std::hypot(radar.east.x,radar.south.x)/s;
+        const float left=box.x+8, base=box.y+box.h-13;
+        for(int i=0;i<4;i++) ui.rect({left+i*bar/4,base,bar/4,5},i%2?chrome::border:white);
+        ui.fit({left,base-22,72,20},14,"100 m",white,0);
+    }
     const auto& lots=coverFor(map.arena);
     for(int i=0;i<citySiteCount;++i) {
         const auto& lot=lots[i];
@@ -570,7 +587,7 @@ void cityOverlay(Client& c,HudPaint& ui,int focus,const auto& marked) {
         }
         const auto ground=onGround(b.ground(),box.center);
         auto at=ground;
-        if(!site.open) at.y=std::max(at.y+3.f,2*damagedPlot(b.arena,box,site.stage(),site.depot).half.y);
+        if(!site.open) at.y=std::max(at.y+3.f,2*damagedPlot(b.ground(),box,site.stage(),site.depot).half.y);
         const auto p=c.camera.screen(at+Vec3{0,2,0})/ui.s;
         if(p.x<12 || p.x>ui.side-12 || p.y<64 || p.y>ui.h-20) continue;
         if(site.owner>=0) marked(id,site.owner,ground+Vec3{0,box.half.y,0});
@@ -1173,36 +1190,19 @@ void productionTabs(const Client& c,HudPaint& ui,int hover) {
         const Tab tab=Tab(i);
         const auto r=ui.box(Category+i);
         const bool over=hover==Category+i, selected=c.tab==tab, ready=c.tabAvailable(tab);
-        ui.rect(r,selected && ready?chrome::primary(over):ready?chrome::button(over):
-                  selected?faint:chrome::disabled);
-        const Ink ink=!ready?chrome::muted:selected?bg:over?white:ice;
+        const Ink fill=selected && ready?chrome::selected:ready?chrome::button(over):selected?faint:chrome::disabled;
+        ui.rect(r,fill);
+        const Ink ink=!ready?(selected?dim:chrome::muted):selected || over?white:ice;
         const Vec2 p{r.x+r.w*.5f,r.y+r.h*.5f};
         const int count=totals[i];
         const auto center=(count?p-Vec2{3,4}:p)*ui.s;
         const float size=(count?25.f:29.f)*ui.s;
-        switch(tab) {
-            case Tab::Base: ui.g.buildingIcon(int(Structure::HQ),center,size,ink); break;
-            case Tab::Defense:
-                // A split shield keeps the defense silhouette distinct from the tank.
-                for(float side:{-1.f,1.f}) {
-                    auto point=[&](float x,float y){return (p+Vec2{x*side,y})*ui.s;};
-                    const auto a=point(1,-13),b=point(12,-9),d=point(10,4),e=point(1,13);
-                    ui.g.tri(a,b,d,ink);
-                    ui.g.tri(a,d,e,ink);
-                }
-                break;
-            case Tab::Designs: ui.g.roleIcon(int(Role::Custom),center,size,ink); break;
-            case Tab::Infantry: ui.g.roleIcon(int(Role::Rifleman),center,size,ink); break;
-            case Tab::Vehicles: ui.g.roleIcon(int(Role::Tank),center,size,ink); break;
-            case Tab::Naval: ui.g.roleIcon(int(Role::Gunboat),center,size,ink); break;
-            case Tab::Air: ui.g.roleIcon(int(Role::Helicopter),center,size,ink); break;
-            case Tab::Count: break;
-        }
+        productionIcon(ui.g,tab,center,size,ink,fill);
         if(count) {
             const float width=count>=10?20.f:14.f;
             const Rect badge{r.x+r.w-width,r.y+r.h-15,width,15};
-            ui.rect(badge,count>=orderLimit?red:selected && ready?bg:ice);
-            ui.fit(badge,13,std::to_string(count),selected && ready && count<orderLimit?ice:bg);
+            ui.rect(badge,count>=orderLimit?red:chrome::hint);
+            ui.fit(badge,13,std::to_string(count),chrome::well);
         }
         if(!over) continue;
         const auto roles=tabRoles(tab,c.battle.settings.doctrine[0]);
@@ -1322,7 +1322,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         const float height=96.f+24.f*(int(note!=nullptr)+int(bot)+int(issue!=nullptr)+
             int(count>0)+int(power!=0))+(orders?52.f:0.f);
         const float left=x-width-28, y=std::clamp(r.y-12,96.f,h-height-14);
-        ui.panel({left-15,y,width+30,height},rgb(0x0f171c,250));
+        ui.panel({left-15,y,width+30,height},chrome::panel);
         ui.fit({left,y+10,width,25},20,name,white,0);
         ui.fit({left,y+40,width,21},16,line1,dim,0,false);
         ui.fit({left,y+64,width,21},16,line2,color,0,false);
@@ -1353,7 +1353,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     for(int a:{RepairTool,SellTool,PowerTool}) {
         const int i=a-RepairTool;
         const auto r=ui.box(a);
-        const Ink ink=toolInk[i],fill=c.tool==a?chrome::selected:chrome::button(hover==a);
+        const Ink ink=c.tool==a?white:ice,fill=c.tool==a?chrome::selected:chrome::button(hover==a);
         ui.rect(r,fill);
         toolIcon(ui,a,{r.x+17,r.y+r.h*.5f},ink,fill);
         ui.fit({r.x+33,r.y,r.w-39,r.h},15,c.t(toolNames[i]),white,0);
@@ -1546,7 +1546,7 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     if(c.networked) return;
     auto r=ui.box(Workshop);
     ui.button(r,hover==Workshop);
-    g.roleIcon(int(Role::Custom),Vec2{r.x+24,r.y+r.h*.5f}*s,27*s,ice);
+    productionIcon(g,Tab::Designs,Vec2{r.x+25,r.y+r.h*.5f}*s,29*s,white,chrome::button(hover==Workshop));
     ui.fit({r.x+56,r.y,182,r.h},20,c.t("Workshop"),white,0);
     ui.keycap({r.x+249,r.y+11,39,24},"F4");
 }
@@ -1629,12 +1629,11 @@ void Client::drawHud() {
     const float s=ui.s,mid=ui.mid;
     int hover=panel==Panel::None?action(cursor):Block;
     selection(*this,ui);
-    ui.button(ui.box(ChooseMap),hover==ChooseMap);
-    ui.socket({23,23,47,44});
-    ui.fit({23,23,47,44},26,two(stockIndex(battle.arena,battle.settings.compact)+1),white);
-    ui.text(81,23,12,"TITAN COMMAND",ice,0,true,2.2f);
-    ui.fit({80,37,153,29},23,mapTitle(),white,0);
-    ui.keycap({239,32,34,25},"F2");
+    const auto location=ui.box(ChooseMap);
+    ui.button(location,hover==ChooseMap);
+    hud.masthead(Vec2{26,29}*s,.28f*s,ice);
+    ui.fit({94,16,132,48},21,mapTitle(),white,0);
+    ui.fit({232,16,31,48},15,"F2",white);
     ui.panel({mid-203,16,406,48});
     ui.fit({mid-194,17,76,45},16,t("Drills"),dim);
     ui.rect({mid-96,39,192,2},line);
@@ -1767,7 +1766,7 @@ void Client::drawWorkshop() {
     ui.fit({39,24,202,48},17,"<   "+std::string(t(mainBackground?"Main menu":"Back to battle")),white,0);
     // Keep the antenna and the rotors clear of the blueprint name.
     const float labelWidth=std::min(345.f,mid-96.f);
-    ui.fit({29,100,labelWidth,23},14,"TITAN COMMAND    /    "+std::string(t("Workshop")),ice,0);
+    ui.fit({29,100,labelWidth,23},17,t("Workshop"),ice,0);
     ui.fit({28,127,labelWidth,44},35,draft.name,white,0);
     const int presetCount=workshopPresetCount(*this);
     if(presetCount) ui.fit({29,170,labelWidth,22},15,t("Drag to rotate"),dim,0);
@@ -1789,7 +1788,7 @@ void Client::drawWorkshop() {
             ui.fit({r.x+61,r.y+23,r.w-74,25},19,t(orderType(presetRole,kit).name),white,0);
             if(issue) ui.padlock({r.x+r.w-16,r.y+14},dim);
             if(!mainBackground)
-                ui.fit({r.x+r.w+16,r.y,466,r.h},17,t(factionHints[int(faction)]),chrome::hint,0);
+                ui.label({r.x+r.w+16,r.y+8,466,r.h},17,t(factionHints[int(faction)]),white,0);
             if(hot && !d.platform) presetHint=factionHints[int(faction)];
         }
     }
@@ -1799,13 +1798,13 @@ void Client::drawWorkshop() {
     const float values[]={float(stats.cost),stats.hp,stats.speed,d.harvester?float(cargoCapacity):stats.range,stats.buildTime};
     for(int i=0;i<5;++i) {
         float col=mid-365+146.f*i;
-        if(i) ui.rect({col,h-96,1,52},line);
-        ui.fit({col+6,h-101,134,25},16,t(names[i]),dim);
+        if(i) ui.rect({col,h-96,1,52},alpha(white,.23f));
+        ui.fit({col+6,h-101,134,25},16,t(names[i]),white);
         std::string number=value(values[i]);
         if(i==2) {
             char v[32];std::snprintf(v,sizeof(v),"%.1f",double(values[i]));number=v;
         }
-        ui.fit({col+6,h-72,134,31},28,number,i==0?chrome::hint:white);
+        ui.fit({col+6,h-72,134,31},28,number,i==0?ice:white);
     }
     hud.enamel(ui.px({x,0,493,h}),s);
     ui.rect({x,0,493,h},rgb(0x0f171c,124));
@@ -1813,8 +1812,8 @@ void Client::drawWorkshop() {
         ui.fastener({x+16,y},1);
         ui.fastener({x+477,y},-1);
     }
-    ui.rect({x+32,76,427,1},line);
-    ui.fit({x+32,27,365,43},32,t(editing<0?"New blueprint":"Edit"),white,0);
+    hud.masthead(Vec2{x+32,35}*s,.32f*s,chrome::hint);
+    ui.fit({x+115,24,278,46},29,t(editing<0?"New blueprint":"Edit"),white,0);
     ui.fit({x+32,84,420,26},17,t("Name"),dim,0);
     auto name=ui.box(Name);
     ui.socket(name,typing?active:chrome::well);
@@ -2170,45 +2169,45 @@ void Client::drawPanel() {
         return;
     }
     if(panel==Panel::Maps) {
-        ui.panel({x-647,y-352,1294,704});
+        ui.rect({x-647,y-352,1294,704},bg);
+        ui.rect({x-647,y-352,640,604},chrome::well);
+        const auto ink=white,secondary=dim;
         const bool custom=!charts.chosenFile.empty();
         ui.fit({x-562,y-326,210,22},14,std::string(t("Skirmish"))+"   /   "+
-            std::string(t(custom?"Custom maps":"Select map")),dim,0);
-        ui.fit({x-351,y-326,93,22},14,two(charts.current+1)+" / "+two(int(charts.library.size())),ice,1);
-        ui.fit({x-562,y-304,304,34},22,custom?std::string_view(charts.choice.name):
-            charts.choice.compact?t(charts.choice.name):t(maps[int(arenaChoice)]),custom?chrome::hint:white,0);
-        for(int id:{MapLeft,MapRight,EditorOpen}) {
+            std::string(t(custom?"Custom maps":"Select map")),secondary,0);
+        ui.fit({x-351,y-326,93,22},14,two(charts.current+1)+" / "+two(int(charts.library.size())),secondary,1);
+        ui.fit({x-562,y-305,304,37},27,custom?std::string_view(charts.choice.name):
+            charts.choice.compact?t(charts.choice.name):t(maps[int(arenaChoice)]),ink,0);
+        for(int id:{MapLeft,MapRight,EditorOpen,PageBack,PageForward}) {
+            if((id==PageBack || id==PageForward) && charts.library.size()<=Cartography::pageSize) continue;
             const auto r=ui.box(id);
             if(editionLocked(id)) {ui.lockedButton(r,t("Map editor"));continue;}
-            ui.button(r,hover==id);
-            ui.fit({r.x+4,r.y,r.w-8,r.h},id==EditorOpen?18.f:24.f,
-                id==EditorOpen?t("Map editor"):id==MapLeft?"<":">",ice);
+            if(hover==id || id==EditorOpen) ui.button(r,hover==id);
+            const auto text=id==EditorOpen?t("Map editor"):id==MapLeft?"<":id==MapRight?">":id==PageBack?"<<":">>";
+            ui.fit({r.x+4,r.y,r.w-8,r.h},id==EditorOpen?18.f:id==PageBack || id==PageForward?18.f:25.f,
+                text,hover==id?white:ice);
         }
         const int first=charts.firstCard();
         const auto chart=ui.sectorBox();
-        sectorPreview(ui,chart,charts.choice,setup,1,charts.swapPlayer,hover-SwapStart);
+        sectorPreview(ui,chart,charts.choice,setup,1,charts.swapPlayer,hover-SwapStart,true);
         const auto span=value(2*sectorLimit(setup.compact));
-        ui.fit({chart.x+12,chart.y+7,157,24},15,span+" x "+span+" m",chrome::hint,0);
-        if(charts.library.size()>Cartography::pageSize) {
-            for(int id:{PageBack,PageForward}) {
-                const auto box=ui.box(id);
-                ui.button(box,hover==id);
-                ui.fit(box,18,id==PageBack?"<<":">>",ice);
-            }
-        }
+        ui.fit({chart.x+8,chart.y+7,138,24},15,span+" x "+span+" m",ink,0);
         ui.fit({chart.x+54,chart.y+chart.h+2,chart.w-108,34},16,
                t(charts.swapPlayer<0?"Click two circles to move or swap players.":"Choose a second start or click again to cancel."),
-               charts.swapPlayer<0?dim:white);
+               charts.swapPlayer<0?secondary:ice);
         for(int i=0;i<Cartography::pageSize && first+i<int(charts.library.size());++i) {
             const Rect r=ui.box(Change+i);
             const auto& entry=charts.library[first+i];
             const bool chosen=charts.current==first+i;
             const auto& m=entry.data;
-            ui.rect(r,chosen?chrome::selected:chrome::button(hover==Change+i));
-            ui.fit({r.x+7,r.y,29,r.h},15,two(i+1),chosen?white:ice);
+            if(chosen || hover==Change+i) ui.rect(r,chosen?chrome::selected:chrome::button(true));
+            // These are keyboard shortcuts for this page, not map numbers.
+            const Rect key{r.x+8,r.y+8,21,21};
+            ui.boxLine(key,chosen?white:secondary);
+            ui.fit(key,14,std::to_string(i+1),chosen?white:secondary);
             const auto name=entry.path.empty()?(m.compact?t(m.name):t(maps[int(m.arena)])):std::string_view(m.name);
-            ui.fit({r.x+43,r.y,176,r.h},17,name,white,0);
-            ui.fit({r.x+223,r.y,58,r.h},15,m.compact==2?"1v1":m.compact==4?"2v2":"2 - 8",chosen?white:chrome::hint,1);
+            ui.fit({r.x+39,r.y,184,r.h},17,name,chosen?white:ink,0);
+            ui.fit({r.x+227,r.y,55,r.h},15,m.compact==2?"1v1":m.compact==4?"2v2":"2 - 8",chosen?white:secondary,1);
         }
         const auto sky=ui.box(WeatherChoice);
         ui.button(sky,hover==WeatherChoice);
@@ -2232,7 +2231,7 @@ void Client::drawPanel() {
             const bool enabled=match.players<=charts.choice.capacity();
             ui.rect(r,!enabled?chrome::disabled:chosen?chrome::selected:chrome::button(hover==Preset+i));
             const auto mode=i==3?"4  /  "+std::string(t(formations[i])):std::string(formations[i]);
-            ui.fit({r.x+7,r.y,r.w-14,r.h},18,mode,!enabled?line:chosen?white:dim);
+            ui.fit({r.x+7,r.y,r.w-14,r.h},18,mode,!enabled?chrome::muted:chosen?white:ice);
         }
         ui.fit({x+15,y-198,86,32},16,t("Faction"),dim,0);
         ui.fit({x+108,y-198,84,32},16,t("Team"),dim);
@@ -2246,23 +2245,21 @@ void Client::drawPanel() {
             if(i>=2 && directSetup()) break;
             const bool enabled=i<setup.players;
             const bool ally=setup.alliance[0]==setup.alliance[i];
-            const Ink ink=enabled?white:line;
-            ui.rect({x+5,top-3,612,44},enabled?rgb(0x1c2023):rgb(0x161a1c));
-            ui.fit({x+16,top,26,38},16,two(i+1),ink);
-            if(!enabled) {
-                ui.rect({x+55,top+19,548,1},faint);
-                continue;
-            }
+            if(!enabled) continue;
+            const int paletteStart=Swatch+maxPlayers*i;
+            const bool picking=hover>=paletteStart && hover<paletteStart+maxPlayers;
+            const bool pointed=hover==SwapStart+i || hover==DoctrineChoice+i || charts.swapPlayer==i;
+            ui.rect({x+5,top-4,612,46},pointed?steel:i%2?chrome::disabled:chrome::panel);
             const auto card=ui.box(DoctrineChoice+i);
-            ui.button(card,hover==DoctrineChoice+i || hover==SwapStart+i || charts.swapPlayer==i);
-            ui.fit({x+14,top,24,18},13,two(i+1),ink);
+            if(pointed) ui.button(card,true);
+            ui.fit({x+14,top,24,18},14,two(i+1),white);
             ui.fit({x+39,top,62,18},13,t(i?(ally?"Ally":"Enemy"):"You"),ally?mineral:white);
             ui.fit({x+12,top+17,88,20},14,t(setup.doctrine[i]==Doctrine::Union?"Union":
-                   setup.doctrine[i]==Doctrine::Caravan?"Caravan":"Standard"),setup.doctrine[i]==Doctrine::Standard?dim:chrome::hint);
+                   setup.doctrine[i]==Doctrine::Caravan?"Caravan":"Standard"),ice);
             if(i) {
                 for(int id:{SkillChoice+i,StyleChoice+i}) {
                     auto r=ui.box(id);
-                    ui.button(r,hover==id);
+                    if(hover==id) ui.button(r,true);
                     auto name=id==SkillChoice+i?difficulties[int(setup.difficulty[i])]:tactics[int(setup.tactic[i])];
                     const auto caption=t(name);
                     const auto split=caption.find(' ');
@@ -2275,17 +2272,18 @@ void Client::drawPanel() {
             } else ui.fit({x+198,top,217,38},16,"—",dim);
             for(int j=0;j<2;++j) {
                 auto r=ui.box(a+j);
-                ui.button(r,hover==a+j);
+                if(hover==a+j) ui.button(r,true);
                 ui.fit({r.x+(j?17:1),top,24,38},17,j?">":"<",ice);
             }
             ui.fit({left.x+25,top,34,38},19,std::string(1,char('A'+setup.alliance[i])));
             for(int j=0;j<maxPlayers;++j) {
-                const int swatch=Swatch+maxPlayers*i+j;
+                const int swatch=paletteStart+j;
                 const auto chip=ui.box(swatch);
                 Vec2 center{chip.x+chip.w*.5f,chip.y+chip.h*.5f};
                 const bool chosen=setup.colors[i]==j;
                 if(chosen || hover==swatch) hud.ring(center*ui.s,10.5f*ui.s,1.45f*ui.s,chosen?white:dim);
-                hud.circle(center*ui.s,8.f*ui.s,faction(j));
+                const bool open=chosen || picking || pointed;
+                hud.circle(center*ui.s,(open?8.f:4.f)*ui.s,open?faction(j):alpha(faction(j),.55f));
                 if(chosen) {
                     ui.stroke(center+Vec2{-4,0},center+Vec2{-1,3},1.7f,bg);
                     ui.stroke(center+Vec2{-1,3},center+Vec2{4,-4},1.7f,bg);
@@ -2294,7 +2292,7 @@ void Client::drawPanel() {
         }
         const bool valid=setup.valid();
         if(directSetup()) {
-            ui.rect({x+5,y-21,612,191},rgb(0x191e21));
+            ui.rect({x+5,y-21,612,191},chrome::disabled);
             ui.fit({x+21,y-8,342,32},20,t("Direct duel"),demoEdition?chrome::muted:white,0);
             const auto input=ui.box(PeerAddress);
             if constexpr(demoEdition) {
@@ -2306,7 +2304,7 @@ void Client::drawPanel() {
             } else {
                 ui.fit({x+398,y-8,203,32},16,"TCP  /  "+std::to_string(Duel::defaultPort),ice,1);
                 ui.fit({x+21,y+25,580,26},15,t("The host selects the map, factions and colors."),dim,0);
-                ui.rect(input,rgb(0x0c1012));
+                ui.rect(input,chrome::well);
                 if(addressFocused || hover==PeerAddress) ui.boxLine(input,ice);
                 const auto address=duelAddress.empty() && !addressFocused ? std::string(t("Host IPv4 or invite code")) :
                                    duelAddress+(addressFocused?"_":"");
@@ -2319,7 +2317,7 @@ void Client::drawPanel() {
                 ui.fit({x+21,y+124,580,32},15,t(noticeTime>0?notice:"Use a trusted LAN or private VPN."),noticeTime>0?red:chrome::hint,0);
             }
         }
-        ui.rect({x-617,y+252,1234,1},line);
+        ui.rect({x-647,y+252,1294,100},chrome::well);
         ui.fit({x-617,y+265,195,39},18,t("Victory condition"),white,0);
         for(int a:{VictoryBases,VictoryHQ}) {
             const auto r=ui.box(a);

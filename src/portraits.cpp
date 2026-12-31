@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include "portrait_raster.hpp"
+#include "cover.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -43,6 +44,7 @@ void bakePortraits(Atlas& atlas) {
     WorldData world;
     Models models;
     models.build(world);
+    coverArt::bake(atlas,models,world);
     // The cards are independent of each other and only read the meshes.
     std::atomic<int> next{};
     const auto render=[&] {

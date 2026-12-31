@@ -1,5 +1,7 @@
 #include "battle.hpp"
 #include "developed.hpp"
+#include "arena/district.hpp"
+#include "mech/skeleton.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -24,6 +26,56 @@ Unit soldier(int id,Role role,Vec3 p,int team=0) {
     u.hp=u.maxHp=spec(role).hp;
     u.range=spec(role).range;
     return u;
+}
+void editedGround() {
+    // Pier has no stock height field. A sloping test patch catches accidental
+    // conversion to the flat template even when the chassis origin is correct.
+    auto layer=std::make_shared<titan::TerrainLayer>(Arena::Pier);
+    auto& mesh=layer->mesh;
+    constexpr int mid=titan::Terrain::cells/2;
+    for(int z=-6;z<=6;++z) for(int x=-6;x<=6;++x)
+        mesh.grid[mid+z][mid+x]=9.f+.7f*x;
+    mesh.peak=14;
+    const titan::Ground ground{Arena::Pier,layer.get()};
+    titan::RigInput input;
+    input.arena=ground;
+    input.pos=titan::onGround(ground,{});
+    for(int drive:{0,1,2}) {
+        input.kit.drive=static_cast<decltype(input.kit.drive)>(drive);
+        const auto pose=titan::animateRig(0,input);
+        if(drive==2) {
+            const auto up=pose.parts[titan::mech::Crawler].col[1].xyz();
+            check(length(up-titan::groundNormal(ground,input.pos,3.5f))<.001f,
+                  "tracks follow a slope painted on a flat map");
+        } else for(auto foot:{titan::mech::ShoeL,titan::mech::ShoeR}) {
+            const auto p=titan::transformPoint(pose.parts[foot],{});
+            check(std::abs(p.y-titan::groundHeight(ground,p))<.001f,
+                  "both planted feet touch the edited surface");
+        }
+    }
+
+    // Isolate the height contract from brush placement restrictions.
+    // The box extends from sea level to the absolute roof height.
+    Battle b;
+    b.reset(Arena::Pier);
+    b.landform=layer;
+    constexpr float floor=9.f,roof=floor+16;
+    auto& lot=mesh.cover[0];
+    lot={{0,roof*.5f,0},{10,roof*.5f,8},titan::CoverKind::Tenement};
+    auto& house=b.city[0];
+    house={};
+    house.hp=house.maxHp=870;
+    const auto levels=titan::blockLevels(ground,lot,0);
+    check(levels.floors==4 && levels.podium==floor+.75f && levels.roof==roof &&
+          b.seats(cityTargetBase)==4,"floor count and garrison use local ground");
+    BattleFixture::rebuildObstacles(b);
+    house.incoming=620;
+    BattleFixture::settleCityDamage(b);
+    const auto damaged=titan::blockLevels(ground,lot,2);
+    check(house.stage()==2 && damaged.floors==1 && damaged.roof>floor &&
+          BattleFixture::obstacleRoof(b,0)==damaged.roof,"ruin still provides cover on a hill");
+    BattleFixture::rebuildObstacles(b);
+    check(BattleFixture::obstacleRoof(b,0)==damaged.roof,"rebuilt cover retains the same height");
 }
 void houses(Arena map) {
     Battle b;
@@ -413,6 +465,7 @@ void exercise(Arena map) {
 }
 }
 int main() {
+    editedGround();
     for(int i=0;i<titan::arenaCount;++i) claimWorks(Arena(i));
     for(int i=0;i<titan::arenaCount;++i) utilities(Arena(i));
     streetFight();

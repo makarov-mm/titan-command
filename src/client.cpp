@@ -199,7 +199,7 @@ static void sampleTracks(const Battle& battle,std::deque<Client::Trail>& trails,
                 RigInput v{u.pos,u.velocity,u.role==Role::Harvester?u.baseYaw:u.yaw,u.pitch,
                            phase+pi*j,u.recoil,u.hurt,0,battle.time,u.kit};
                 if(four) v.pos+=j?rear:-rear;
-                v.arena=battle.arena;
+                v.arena=battle.ground();
                 RigPose pose;
                 mech::locomotion(pose,u.team==0?0:1,v);
                 const auto& sole=pose.parts[mech::ShoeL+(contact+j)%2];
@@ -813,7 +813,7 @@ void Client::compose() {
         return;
     }
     if(showingFinalBlast()) return;
-    if(!hideUI && panel!=Panel::Connection) drawHud();
+    if(!hideUI && panel!=Panel::Connection && panel!=Panel::Maps && panel!=Panel::Network) drawHud();
     if(panel!=Panel::None) drawPanel();
     if(chatAvailable() && (!hideUI || panel==Panel::Pause)) drawChat();
 }
@@ -903,7 +903,7 @@ int Client::hitCity(Vec2 p) const {
         if(!battle.cityVisible(0,i)) continue;
         auto half=box.half;
         const auto foot=onGround(battle.ground(),box.center);
-        half.y=site.open?1.f:std::max(2.f,damagedPlot(battle.arena,box,site.stage(),site.depot).half.y-foot.y*.5f);
+        half.y=site.open?1.f:std::max(2.f,damagedPlot(battle.ground(),box,site.stage(),site.depot).half.y-foot.y*.5f);
         const float top=boxHeight(ray,foot+Vec3{0,half.y,0},half);
         if(top>depth) {id=i;depth=top;}
     }
@@ -1831,6 +1831,12 @@ void Client::order(Vec2 p,bool engage,bool ctrl,bool append) {
     audio.play(Cue::Order);
 }
 void Client::pointer(Vec2 p) {
+    // Movement transfers focus to a menu item. A stationary mouse must
+    // never obscure the item that Enter will actually activate.
+    if(panel==Panel::Main && (p.x!=cursor.x || p.y!=cursor.y)) {
+        const int id=frontAction(p/scale());
+        if(id>=FrontBattle && id<=FrontResume) focusMenu=id-FrontBattle;
+    }
     if(inField() && dragging && p.x<camera.width-charts.view.sidebar && p.x>=0 && p.y>=0 && p.y<camera.height)
         fieldClick(p/scale(),false);
     if(mapping) camera.center(mapPosition(p));

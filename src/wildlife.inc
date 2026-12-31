@@ -60,16 +60,10 @@ void Battle::spawnWildlife() {
 void Battle::updateWildlife() {
     for(int i=0;i<int(wildlife.size());++i) {
         auto& a=wildlife[i];
-        if(a.hp<=0) continue;
+        // A lethal hit already stops movement and bites. Preserve the damage
+        // pool until creditDamage has capped this tick's laser readout.
+        if(a.hp<=0 || a.incoming>=a.hp) continue;
         const bool alarm=a.incoming>0;
-        a.hp=std::max(0.f,a.hp-a.incoming);
-        a.incoming=0;
-        if(a.hp<=0) {
-            a.deathTick=ticks;
-            a.threat=-1;
-            a.speed=0;
-            continue;
-        }
         const auto m=a.aquatic()?Mobility::Water:Mobility::Land;
         auto& p=a.pos;
         // A newly placed foundation can cover a grazing animal. Move it

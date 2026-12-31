@@ -773,7 +773,7 @@ bool Battle::produce(Role role,int team,Design design,std::string planName) {
     }
     const auto type=orderType(role,design);
     credits[team]-=type.cost;
-    factory->queue.push_back({role,type.design,0,std::move(planName),nextOrder++});
+    factory->queue.push_back({role,type.design,0,std::move(planName),nextOrder++,type.cost});
     refresh();
     return true;
 }
@@ -781,7 +781,7 @@ bool Battle::cancel(int id) {
     if (winner>=0) return false;
     for (auto& b:buildings) if (!b.team && b.id==id && !b.queue.empty()) {
         const auto& job=b.queue.back();
-        credits[0]+=orderType(job.role,job.design).cost;
+        credits[0]+=job.paid;
         b.queue.pop_back();
         refresh();
         return true;
@@ -1699,18 +1699,21 @@ void Battle::think(int team) {
         // own power while the workshop still has a free approach.
         if(!normal && u.hp>u.maxHp*.30f && u.hp<u.maxHp*(u.stars?.60f:.48f) &&
            unitSize(u)>2 && isLand(mobility(u)) && !lowPower(team) && &u!=lead && &u!=wing) {
-            const Building* pad=nullptr;
-            float distance=std::min(240.f,u.speed*16.f);
+            const float distance=std::min(240.f,u.speed*16.f);
+            std::vector<std::pair<float,int>> pads;
             for(const auto& site:buildings) {
                 if(site.team!=team || site.type!=Structure::Repair || site.progress<1 || site.disabled ||
                    site.hp<=0 || repairQueue(site.id)>=2) continue;
                 const float gap=range(u.pos,site.pos);
-                if(gap<distance) {pad=&site;distance=gap;}
+                if(gap<distance) pads.emplace_back(gap,site.id);
             }
-            if(pad && !queueRepairFor(team,{u.id},pad->id)) {
+            // A nearby pad may be cut off. Try routes in distance order, breaking ties by ID.
+            std::sort(pads.begin(),pads.end());
+            for(const auto& pad:pads) if(!queueRepairFor(team,{u.id},pad.second)) {
                 u.lane=-1;
-                continue;
+                break;
             }
+            if(u.repairPad>=0) continue;
         }
         // Infantry already exchanging fire can take nearby cover. Do not
         // abandon a march to occupy a building on a quiet street.
@@ -2439,9 +2442,10 @@ void laserHit(Battle& b,int source,int team,int target,float damage,Vec3 from,Ve
     Effect beam{Fx::Laser,from,to,team,0,.38f,role,site};
     beam.shooter=target;
     beam.shotPower=b.dealDamage(source,team,target,damage);
-    // Keep every beam, but only one flash and damage number per volley.
+    // Share one impact per target and alliance this tick. Each beam keeps
+    // its original owner and its shooter gets an independent damage claim.
     for(auto it=b.effects.rbegin();it!=b.effects.rend() && it->age==0;++it) {
-        if(it->kind!=Fx::Laser || it->team!=team || it->shooter!=target || it->shotPower<=0) continue;
+        if(it->kind!=Fx::Laser || it->shooter!=target || it->shotPower<=0 || !b.allied(it->team,team)) continue;
         it->shotPower+=beam.shotPower;
         beam.shotPower=0;
         break;
@@ -2658,7 +2662,7 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
                     (predict || u.ready[2]<=ticks);
     if(!rack && (!sides || (!predict && u.ready[0]>ticks && u.ready[1]>ticks))) return lines;
     const auto pose=titan::animateRig(u.team==0?0:1,{u.pos,u.velocity,yaw,pitch,u.phase,
-        u.recoil,u.hurt,0,time,u.kit,u.heavyRecoil,u.baseYaw,elevation,u.recoilRight,arena});
+        u.recoil,u.hurt,0,time,u.kit,u.heavyRecoil,u.baseYaw,elevation,u.recoilRight,ground()});
     for(int i=0;sides && i<2;++i) {
         if(!predict && u.ready[i]>ticks) continue;
         test(i,i?pose.gun:pose.gunLeft);
@@ -3012,6 +3016,15 @@ void Battle::step() {
     updateWildlife();
     // End-of-tick damage lets opposing units destroy each other simultaneously.
     creditDamage();
+    for(auto& a:wildlife) if(a.incoming>0) {
+        a.hp=std::max(0.f,a.hp-a.incoming);
+        a.incoming=0;
+        if(a.hp<=0) {
+            a.deathTick=ticks;
+            a.threat=-1;
+            a.speed=0;
+        }
+    }
     for (Unit& u:units) if (u.incoming>0) {
         u.hp-=u.incoming;
         u.hurt=std::min(1.f,u.hurt+.18f+u.incoming*.004f);

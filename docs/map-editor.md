@@ -37,7 +37,7 @@ Both the overview and field view have **Check routes** and **Test map** buttons.
 
 ![Pier 07 with the building palette open](../preview/FieldEditor.png)
 
-The editor renders a separate, frozen deployment with full sight. The current battle stays untouched. **WASD** or the arrow keys pan, **Shift** speeds up panning, **Q / E** rotate the view and a click on the minimap moves the camera. The line around a compact sector marks its playable edge.
+The editor renders a separate, frozen deployment with full sight. The current battle stays untouched. Camera letters use the physical US QWERTY positions even if you have changed combat bindings. **WASD** or the arrow keys pan, **Shift** speeds up panning, **Q / E** rotate the view and a click on the minimap moves the camera. The line around a compact sector marks its playable edge.
 
 1. Click a colored commander number to choose an owner and center on that starting pad. Keys **1–8** change the owner without moving the camera. All pads on the map are editable, including vacant ones. Compact maps offer two or four pads.
 2. Select **Buildings** or **Units**. The palette contains 19 building slots and 27 unit slots. The selected pad determines which faction is previewed. Hover over a portrait for its name. Click the ground to place one object, or drag to paint a row. Red feedback marks blocked ground. Boats need deep water. Aircraft can share a tile with a ground unit or structure. Keep the Refinery unloading bay clear of headquarters and drills. Keep clear of the starting force and reserve room for production exits.
@@ -63,6 +63,10 @@ In the field view, choose **Terrain**. The counter shows the number of terrain e
 | Erase terrain | Remove the nearest terrain edit under the pointer. The original template stays intact. |
 
 Click to place one edit or hold the left button and drag. The footprint snaps to a 10 m grid. Red marks blocked ground. The outlines show accepted edits while dragging. Release to rebuild the terrain and minimap together. Right-click with a terrain brush to remove one edit. Use **Erase terrain** for a continuous eraser. One stroke takes one step in the same **Ctrl+Z** and **Ctrl+Y** history as objects and markers.
+
+You can place a building on raised or lowered ground if the footprint is clear and no corner differs from the center by more than 3 m. The editor checks the finished slope again when you change or erase a terrain stamp. A painted road keeps automatically placed neutral production buildings and their exits clear. It does not reserve the ground against player construction.
+
+The overview shows the same format number as the saved file. Any terrain edit selects TCMAP 4. Street lights, parked cars, fences and roadside plants follow edited elevations. Painting a pond, road, house or rock can remove scenery that would overlap it.
 
 Keep clear of starting forces, ore, drills and existing structures. An edit that would strand a placed ship or invalidate a deployment is blocked. Move the affected objects first. Run **Check routes** after changing a crossing and test income, travel times and room to expand for every intended team size.
 

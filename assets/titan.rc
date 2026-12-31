@@ -1,6 +1,7 @@
 #include <winres.h>
 #ifdef TC_DEMO_EDITION
 #define TC_PRODUCT "Titan Command Demo"
+CREDITS RCDATA "demo-credits.txt"
 #else
 #define TC_PRODUCT "Titan Command"
 #endif
