@@ -18,6 +18,7 @@ layout(set=0,binding=1) uniform sampler2DShadow shadow;
 #define TC_COMPARE
 #define SHADOW_TEST(uv,z) textureLod(shadow,vec3(uv,z),0.)
 #else
+layout(set=0,binding=7) uniform sampler2D finishMap;
 layout(set=0,binding=1) uniform sampler2D shadow;
 #define SHADOW_DEPTH(uv) textureLod(shadow,uv,0.).r
 #endif
@@ -39,6 +40,7 @@ layout(set=0,binding=4) uniform sampler2D mirrorImage;
 #include "marks.glsl"
 #include "water.glsl"
 #include "finish.glsl"
+#define FINISH_SAMPLE(uv,dx,dy) textureGrad(finishMap,uv,dx,dy)
 #include "surface.glsl"
 
 #if defined(TC_RAYS)

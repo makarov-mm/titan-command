@@ -45,17 +45,16 @@ struct Event {
 };
 enum Pass { Shadow, WorldPass, RayPass, EffectPass, AmbientPass, BloomPass, WidenPass, FinishPass,
             ResamplePass, HudPass, PassCount };
-struct ObjectData { Mat4 model; Vec4 params; };
-static_assert(sizeof(ObjectData)==80 && sizeof(OverlayVertex)==20 && sizeof(Vertex)==32);
+static_assert(sizeof(OverlayVertex)==20 && sizeof(Vertex)==32);
 
 struct Flight {
     ComPtr<ID3D12CommandAllocator> commands;
     UINT64 ticket{};
-    Resource uniforms,marks,ui,sprites;
+    Resource uniforms,marks,ui,sprites,instances;
 };
 // Shader-visible descriptors: the images of the screen-space passes follow
-// the shadow map and the atlas, then one buffer of ground marks per flight.
-enum Texture : UINT { ShadowMap, Icons, Image0, Ground0=Image0+UINT(post::Display) };
+// the shadow map, atlas and finish, then one buffer of ground marks per flight.
+enum Texture : UINT { ShadowMap, Icons, Finish, Image0, Ground0=Image0+UINT(post::Display) };
 // Color views: the swapchain, the multisampled scene and interface, images.
 enum View : UINT { SceneView=buffered, InterfaceView, ImageView0 };
 struct Dx12 final : Backend {
@@ -93,7 +92,8 @@ struct Dx12 final : Backend {
     std::array<Flight,buffered> frames;
     std::array<Resource,buffered> output;
     std::array<Resource,post::Display> images;
-    Resource atlas,shadow,depth,msaa,display,geometry;
+    Resource atlas,finishMap,shadow,depth,msaa,display,geometry;
+    InstanceBatches batches;
     D3D12_VERTEX_BUFFER_VIEW vertices{};
     D3D12_INDEX_BUFFER_VIEW indices{};
 
@@ -120,11 +120,11 @@ struct Dx12 final : Backend {
                       D3D12_HEAP_TYPE type,const D3D12_CLEAR_VALUE* clear=nullptr);
     Resource buffer(UINT64 size,D3D12_HEAP_TYPE type);
     Resource surface(UINT w,UINT h,DXGI_FORMAT format,D3D12_RESOURCE_STATES state,UINT samples=1);
-    void copyAtlas(const Atlas& image);
+    void copyTextures(const Atlas& image);
     void resize(UINT w,UINT h);
     void viewport(UINT w,UINT h);
     void populate(const Frame& frame,UINT flight);
-    void models(const Frame& frame,Pass pass);
+    void models(const Flight& flight,Pass pass);
     void screenPass(Pass pass,UINT view,post::Extent size,const post::Params& params,std::initializer_list<int> sources);
     void postprocess(const Frame& frame);
     void report();
@@ -301,19 +301,18 @@ void Dx12::init(const DeviceRequest& request,const Atlas& image) {
     s.Texture2D.MipLevels=1;
     s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     device->CreateShaderResourceView(shadow.Get(),&s,cpu(srv,ShadowMap));
-    log12("shadow map ready, uploading HUD atlas");
-    copyAtlas(image);
-    log12("atlas ready");
+    log12("shadow map ready, uploading HUD atlas and material texture");
+    copyTextures(image);
+    log12("textures ready");
 }
 
 void Dx12::buildPipelines() {
-    // b0 is shared by the frame. b1 is supplied as 20 inline values for
-    // every indexed batch, avoiding hundreds of small transient buffers.
+    // b0 is shared by the frame. Only screen-space passes use b1.
     D3D12_ROOT_PARAMETER params[10]{};
     params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].Descriptor={0,0};
     params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    params[1].Constants={1,0,sizeof(ObjectData)/4};
+    params[1].Constants={1,0,sizeof(post::Params)/4};
     D3D12_DESCRIPTOR_RANGE ranges[4]{};
     for(UINT i=0;i<4;i++) {
         ranges[i]={D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,i,0,0};
@@ -327,18 +326,19 @@ void Dx12::buildPipelines() {
         params[2+i].Descriptor={i,0};
         params[2+i].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
     }
-    D3D12_STATIC_SAMPLER_DESC samplers[2]{};
-    for(UINT i=0;i<2;++i) {
+    D3D12_STATIC_SAMPLER_DESC samplers[3]{};
+    for(UINT i=0;i<std::size(samplers);++i) {
         auto& s=samplers[i];
-        s.Filter=i?D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT:D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-        s.AddressU=s.AddressV=s.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        s.ComparisonFunc=i?D3D12_COMPARISON_FUNC_GREATER_EQUAL:D3D12_COMPARISON_FUNC_ALWAYS;
+        s.Filter=i==1?D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT:
+                 i==2?D3D12_FILTER_MIN_MAG_MIP_LINEAR:D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        s.AddressU=s.AddressV=s.AddressW=i==2?D3D12_TEXTURE_ADDRESS_MODE_WRAP:D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        s.ComparisonFunc=i==1?D3D12_COMPARISON_FUNC_GREATER_EQUAL:D3D12_COMPARISON_FUNC_ALWAYS;
         s.MaxAnisotropy=1;
         s.MaxLOD=D3D12_FLOAT32_MAX;
         s.ShaderRegister=i;
         s.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
     }
-    D3D12_ROOT_SIGNATURE_DESC signature{UINT(std::size(params)),params,2,samplers,
+    D3D12_ROOT_SIGNATURE_DESC signature{UINT(std::size(params)),params,UINT(std::size(samplers)),samplers,
                                          D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
     ComPtr<ID3DBlob> blob,error;
     HRESULT hr=D3D12SerializeRootSignature(&signature,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);
@@ -346,23 +346,14 @@ void Dx12::buildPipelines() {
     check(hr,"serialize root signature");
     check(device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root)),
           "create root signature");
-    constexpr D3D12_INPUT_ELEMENT_DESC model[]{
-        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,position),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"NORMAL",0,DXGI_FORMAT_R16G16B16A16_SNORM,0,offsetof(Vertex,normal),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(Vertex,uv),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"COLOR",0,rgba,0,offsetof(Vertex,color),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}
-    };
+    constexpr auto model=dx::modelLayout<D3D12_INPUT_ELEMENT_DESC,
+        D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA>(false);
     constexpr D3D12_INPUT_ELEMENT_DESC overlay[]{
         {"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(OverlayVertex,position),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(OverlayVertex,uv),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"COLOR",0,rgba,0,offsetof(OverlayVertex,color),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}
     };
-    constexpr D3D12_INPUT_ELEMENT_DESC effect[]{
-        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(SpriteVertex,position),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(SpriteVertex,uv),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"COLOR",0,rgba,0,offsetof(SpriteVertex,color),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"LOOK",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(SpriteVertex,gain),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}
-    };
+    constexpr auto effect=dx::particleLayout<D3D12_INPUT_ELEMENT_DESC,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA>();
     auto make=[&](Pass pass,const char* stage,D3D12_SHADER_BYTECODE vs,D3D12_SHADER_BYTECODE ps,
                   D3D12_INPUT_LAYOUT_DESC layout) {
         const bool world=pass==WorldPass || pass==RayPass || pass==EffectPass;
@@ -406,12 +397,13 @@ void Dx12::buildPipelines() {
         check(device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipelines[pass])),stage);
     };
     auto code=[]<size_t N>(const BYTE(&bytes)[N]) {return D3D12_SHADER_BYTECODE{bytes,N};};
-    make(Shadow,"shadow",code(dx::shadowVS),{},{model,2});
-    make(WorldPass,"scene",code(dx::sceneVS),full?code(dx::scenePS):code(dx::sceneLitePS),{model,4});
-    make(EffectPass,"effects",code(dx::spriteVS),full?code(dx::spritePS):code(dx::spriteLitePS),{effect,4});
+    const D3D12_INPUT_LAYOUT_DESC modelInputs{model.data(),UINT(model.size())};
+    make(Shadow,"shadow",code(dx::shadowVS),{},{model.data(),UINT(model.size()-1)});
+    make(WorldPass,"scene",code(dx::sceneVS),full?code(dx::scenePS):code(dx::sceneLitePS),modelInputs);
+    make(EffectPass,"effects",code(dx::spriteVS),full?code(dx::spritePS):code(dx::spriteLitePS),{effect.data(),UINT(effect.size())});
 #ifdef TC_DXR_SHADERS
     if(tracing) try {
-        make(RayPass,"DXR",code(dx::dxrVS),code(dx::dxrPS),{model,4});
+        make(RayPass,"DXR",code(dx::dxrVS),code(dx::dxrPS),modelInputs);
     } catch(const std::runtime_error& error) {
         log12("DXR shader rejected: {}. Using raster lighting",error.what());
         tracing=false;
@@ -436,7 +428,7 @@ void write(const Resource& resource,const void* data,size_t bytes) {
 #ifdef TC_DXR_SHADERS
 #include "dxr12.inl"
 #endif
-void Dx12::copyAtlas(const Atlas& image) {
+void Dx12::copyTextures(const Atlas& image) {
     constexpr UINT pitch=4*Atlas::width;
     static_assert(pitch%D3D12_TEXTURE_DATA_PITCH_ALIGNMENT==0);
     if(image.pixels.size()!=size_t(Atlas::width)*Atlas::height)
@@ -446,6 +438,28 @@ void Dx12::copyAtlas(const Atlas& image) {
     atlas=allocate(desc,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_HEAP_TYPE_DEFAULT);
     auto upload=buffer(size_t(pitch)*Atlas::height,D3D12_HEAP_TYPE_UPLOAD);
     write(upload,image.pixels.data(),size_t(pitch)*Atlas::height);
+    // Align each mip and its rows to the device's texture-copy layout.
+    desc.Width=desc.Height=FinishMap::size;
+    desc.MipLevels=dx::finishMips;
+    finishMap=allocate(desc,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT levels[dx::finishMips]{};
+    UINT64 bytes{};
+    device->GetCopyableFootprints(&desc,0,dx::finishMips,0,levels,nullptr,nullptr,&bytes);
+    auto material=buffer(bytes,D3D12_HEAP_TYPE_UPLOAD);
+    const auto pixels=finishLevels();
+    D3D12_RANGE noRead{};
+    void* ptr{};
+    check(material->Map(0,&noRead,&ptr),"map material texture");
+    auto row=pixels.data();
+    for(const auto& level:levels) {
+        const auto& layout=level.Footprint;
+        auto out=static_cast<BYTE*>(ptr)+level.Offset;
+        for(UINT y=0;y<layout.Height;++y) {
+            std::memcpy(out+y*layout.RowPitch,row,layout.Width*4);
+            row+=layout.Width*4;
+        }
+    }
+    material->Unmap(0,nullptr);
     D3D12_TEXTURE_COPY_LOCATION src{},dst{};
     src.pResource=upload.Get();
     src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
@@ -455,8 +469,17 @@ void Dx12::copyAtlas(const Atlas& image) {
     begin(frames.front());
     list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
     barrier(atlas,D3D12_RESOURCE_STATE_COPY_DEST,sampled);
+    src.pResource=material.Get();
+    dst.pResource=finishMap.Get();
+    for(UINT i=0;i<dx::finishMips;++i) {
+        src.PlacedFootprint=levels[i];
+        dst.SubresourceIndex=i;
+        list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+    }
+    barrier(finishMap,D3D12_RESOURCE_STATE_COPY_DEST,sampled);
     wait(execute());
     device->CreateShaderResourceView(atlas.Get(),nullptr,cpu(srv,Icons));
+    device->CreateShaderResourceView(finishMap.Get(),nullptr,cpu(srv,Finish));
 }
 
 void Dx12::upload(const MeshData& mesh) {
@@ -465,6 +488,7 @@ void Dx12::upload(const MeshData& mesh) {
     rays={};
 #endif
     geometry.Reset();
+    batches.upload(mesh);
     vertices={};
     indices={};
     if(mesh.vertices.empty() || mesh.indices.empty()) return;
@@ -602,6 +626,7 @@ void Dx12::report() {
     };
     add(geometry);
     add(atlas);
+    add(finishMap);
     add(depth);
     add(msaa);
     add(display);
@@ -619,6 +644,7 @@ void Dx12::report() {
         add(f.marks);
         add(f.ui);
         add(f.sprites);
+        add(f.instances);
     }
     log12("estimated allocation {:.1f} MiB including output",total/1048576.);
     ComPtr<IDXGIAdapter3> info;
@@ -669,18 +695,22 @@ void Dx12::populate(const Frame& frame,UINT flight) {
         device->CreateShaderResourceView(f.marks.Get(),&desc,cpu(srv,Ground0+flight));
     }
     if(!frame.overlay.empty()) stream(f.ui,frame.overlay.data(),frame.overlay.size()*sizeof(OverlayVertex));
-    if(!frame.sprites.empty()) stream(f.sprites,frame.sprites.data(),frame.sprites.size()*sizeof(SpriteVertex));
+    if(!frame.particles.empty()) stream(f.sprites,frame.particles.data(),frame.particles.size()*sizeof(Particle));
+    batches.prepare(frame);
+    if(!batches.instances.empty()) stream(f.instances,batches.instances.data(),batches.instances.size()*sizeof(ModelInstance));
 }
-void Dx12::models(const Frame& frame,Pass pass) {
-    if(!geometry || frame.draws.empty()) return;
+void Dx12::models(const Flight& flight,Pass pass) {
+    if(!geometry || batches.groups.empty()) return;
     list->SetPipelineState(pipelines[pass].Get());
-    list->IASetVertexBuffers(0,1,&vertices);
+    const D3D12_VERTEX_BUFFER_VIEW streams[]{vertices,{flight.instances->GetGPUVirtualAddress(),
+        UINT(batches.instances.size()*sizeof(ModelInstance)),sizeof(ModelInstance)}};
+    list->IASetVertexBuffers(0,2,streams);
     list->IASetIndexBuffer(&indices);
-    for(const auto& d:frame.draws) {
-        if(pass==Shadow && !d.shadow) continue;
-        const ObjectData object{d.model,d.params};
-        list->SetGraphicsRoot32BitConstants(1,sizeof(object)/4,&object,0);
-        list->DrawIndexedInstanced(d.mesh.indexCount,1,d.mesh.firstIndex,0,0);
+    const auto count=pass==Shadow?batches.casters.size():batches.groups.size();
+    for(size_t i=0;i<count;++i) {
+        const auto& group=batches.groups[pass==Shadow?batches.casters[i]:i];
+        const auto n=pass==Shadow?group.count:group.visible;
+        if(n) list->DrawIndexedInstanced(group.mesh.indexCount,UINT(n),group.mesh.firstIndex,0,UINT(group.first));
     }
 }
 
@@ -745,7 +775,7 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
     barrier(shadow,sampled,D3D12_RESOURCE_STATE_DEPTH_WRITE);
     list->OMSetRenderTargets(0,nullptr,FALSE,&sun);
     list->ClearDepthStencilView(sun,D3D12_CLEAR_FLAG_DEPTH,0,0,0,nullptr);
-    if(frame.scene.limits.z<.5f) models(frame,Shadow);
+    if(frame.scene.limits.z<.5f) models(f,Shadow);
     barrier(shadow,D3D12_RESOURCE_STATE_DEPTH_WRITE,sampled);
 
     const auto& color=images[post::Scene];
@@ -757,16 +787,22 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
     list->ClearRenderTargetView(scene,black,0,nullptr);
     bind(0,ShadowMap);
     bind(2,Ground0+flight);
-    models(frame,scenePass);
+    bind(3,Finish);
+    models(f,scenePass);
     const auto drawVertices=[&](const Resource& data,size_t count,UINT stride) {
         const D3D12_VERTEX_BUFFER_VIEW view{data->GetGPUVirtualAddress(),UINT(count*stride),stride};
         list->IASetVertexBuffers(0,1,&view);
         list->DrawInstanced(UINT(count),1,0,0);
     };
-    if(!frame.sprites.empty()) {
+    if(!frame.particles.empty()) {
         // Smoke, fire and light over the opaque scene, against its depth.
         list->SetPipelineState(pipelines[EffectPass].Get());
-        drawVertices(f.sprites,frame.sprites.size(),sizeof(SpriteVertex));
+        const D3D12_VERTEX_BUFFER_VIEW view{f.sprites->GetGPUVirtualAddress(),
+            UINT(frame.particles.size()*sizeof(Particle)),sizeof(Particle)};
+        list->IASetVertexBuffers(0,1,&view);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        list->DrawInstanced(4,UINT(frame.particles.size()),0,0);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
     if(full) {
         barrier(msaa,renderTarget,D3D12_RESOURCE_STATE_RESOLVE_SOURCE);

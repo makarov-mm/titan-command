@@ -4,6 +4,8 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include "backend.hpp"
+#include "batches.hpp"
+#include "finish_map.hpp"
 #include <format>
 #include <algorithm>
 #include <cstring>
@@ -46,7 +48,7 @@ struct Image {
     VkImageView view{};
     VkDeviceMemory memory{};
 };
-struct ObjectParams { Mat4 model; Vec4 params; };
+constexpr uint32_t finishMipCount=std::bit_width(unsigned(FinishMap::size));
 constexpr VkFormat colorFormat=VK_FORMAT_B8G8R8A8_UNORM, depthFormat=VK_FORMAT_D32_SFLOAT;
 // Linear scene light and world height, then half-resolution sky visibility.
 // Blending and filtering of both formats is mandatory in Vulkan.
@@ -95,7 +97,7 @@ void transition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
     b.newLayout=after;
     b.image=image;
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-    b.subresourceRange={aspect,0,1,0,1};
+    b.subresourceRange={aspect,0,VK_REMAINING_MIP_LEVELS,0,1};
     vkCmdPipelineBarrier(cmd,srcStage,dstStage,0,0,nullptr,0,nullptr,1,&b);
 }
 } // namespace
@@ -133,9 +135,9 @@ struct Vulkan final:Backend {
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
     // The interface is drawn into multisampled display colors. Its slanted
     // edges and icons are plain triangles.
-    Image images[post::ImageCount],display,depth,msaa,shadow,atlas,reflection,reflectionDepth;
+    Image images[post::ImageCount],display,depth,msaa,shadow,atlas,finishMap,reflection,reflectionDepth;
     VkExtent2D reflectionExtent{};
-    VkSampler point{},linear{};
+    VkSampler point{},linear{},repeat{};
     VkDescriptorSetLayout descriptors{};
     VkDescriptorPool descriptorPool{};
     VkDescriptorSet set{};
@@ -147,7 +149,8 @@ struct Vulkan final:Backend {
     VkDescriptorSet postSets[post::Display]{};
     VkPipelineLayout postLayout{};
     VkPipeline ambientPipeline{},bloomPipeline{},widenPipeline{},finishPipeline{};
-    Buffer vertices,indices,uniforms,ui,sprites,readback,marks;
+    Buffer vertices,indices,uniforms,ui,sprites,readback,marks,models;
+    InstanceBatches batches;
 
     void init(const DeviceRequest&,const Atlas&);
     ~Vulkan();
@@ -218,12 +221,13 @@ struct Vulkan final:Backend {
         b={};
     }
     void create(Image& im,uint32_t w,uint32_t h,VkFormat format,VkImageUsageFlags use,
-                VkSampleCountFlagBits aa=VK_SAMPLE_COUNT_1_BIT) {
+                VkSampleCountFlagBits aa=VK_SAMPLE_COUNT_1_BIT,uint32_t mips=1) {
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType=VK_IMAGE_TYPE_2D;
         ci.format=format;
         ci.extent={w,h,1};
-        ci.mipLevels=ci.arrayLayers=1;
+        ci.mipLevels=mips;
+        ci.arrayLayers=1;
         ci.samples=aa;
         ci.usage=use;
         VKCHECK(vkCreateImage(device,&ci,nullptr,&im.handle));
@@ -238,7 +242,7 @@ struct Vulkan final:Backend {
         vi.image=im.handle;
         vi.format=format;
         vi.viewType=VK_IMAGE_VIEW_TYPE_2D;
-        vi.subresourceRange={VkImageAspectFlags(format==depthFormat?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT),0,1,0,1};
+        vi.subresourceRange={VkImageAspectFlags(format==depthFormat?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT),0,mips,0,1};
         VKCHECK(vkCreateImageView(device,&vi,nullptr,&im.view));
     }
     void release(Image& im) {
@@ -409,15 +413,21 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
 
     allocate(uniforms,sizeof(Uniforms),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     allocate(ui,4*1024*1024,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    allocate(sprites,2*1024*1024,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     gpuLog("Vulkan: device ready. Creating 3072x3072 shadow and HUD atlas");
     create(shadow,shadowSize,shadowSize,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
     create(atlas,tex.width,tex.height,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+    create(finishMap,FinishMap::size,FinishMap::size,VK_FORMAT_R8G8B8A8_UNORM,
+           VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_SAMPLE_COUNT_1_BIT,finishMipCount);
     require(tex.pixels.size()==size_t(tex.width)*tex.height,"Invalid HUD atlas dimensions.");
+    // Upload both textures in one submission. The shared mip chain also
+    // works on drivers without filtered image blits.
+    const auto finish=finishLevels();
+    const size_t atlasBytes=tex.pixels.size()*4;
     Buffer stage{};
     ScopeExit releaseStage([&]{release(stage);});
-    allocate(stage,tex.pixels.size()*4,VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    memcpy(stage.cpu,tex.pixels.data(),size_t(stage.size));
+    allocate(stage,atlasBytes+finish.size(),VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    memcpy(stage.cpu,tex.pixels.data(),atlasBytes);
+    memcpy(static_cast<char*>(stage.cpu)+atlasBytes,finish.data(),finish.size());
     begin();
     transition(cmd,atlas.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                0,VK_ACCESS_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -426,6 +436,21 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
     copy.imageExtent={tex.width,tex.height,1};
     vkCmdCopyBufferToImage(cmd,stage.handle,atlas.handle,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
     transition(cmd,atlas.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+               VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    VkBufferImageCopy levels[finishMipCount]{};
+    VkDeviceSize tail=atlasBytes;
+    for(uint32_t level=0;level<finishMipCount;++level) {
+        const uint32_t side=FinishMap::size>>level;
+        levels[level].bufferOffset=tail;
+        levels[level].imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};
+        levels[level].imageExtent={side,side,1};
+        tail+=side*side*4;
+    }
+    require(tail==stage.size,"Invalid material mip chain.");
+    transition(cmd,finishMap.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+               0,VK_ACCESS_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);
+    vkCmdCopyBufferToImage(cmd,stage.handle,finishMap.handle,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,finishMipCount,levels);
+    transition(cmd,finishMap.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     flush();
     bindResources();
@@ -452,28 +477,31 @@ void Vulkan::bindResources() {
     VKCHECK(vkCreateSampler(device,&si,nullptr,&point));
     si.minFilter=si.magFilter=VK_FILTER_LINEAR;
     VKCHECK(vkCreateSampler(device,&si,nullptr,&linear));
+    si.addressModeU=si.addressModeV=si.addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    si.mipmapMode=VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    si.maxLod=float(finishMipCount-1);
+    VKCHECK(vkCreateSampler(device,&si,nullptr,&repeat));
+    // Static bindings first, followed by ground, reflection and the RT pair.
     VkDescriptorSetLayoutBinding bindings[]={
         {0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {2,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+        {7,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {3,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {4,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {5,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
         {6,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount=rays?7:5;
+    dl.bindingCount=rays?8:6;
     dl.pBindings=bindings;
     VKCHECK(vkCreateDescriptorSetLayout(device,&dl,nullptr,&descriptors));
-    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(ObjectParams)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount=1;
     pl.pSetLayouts=&descriptors;
-    pl.pushConstantRangeCount=1;
-    pl.pPushConstantRanges=&range;
     VKCHECK(vkCreatePipelineLayout(device,&pl,nullptr,&layout));
     // Keep raster draws independent of the lifetime of the TLAS.
     const uint32_t sets=rays?2u:1u;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,sets},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,3*sets},
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,sets},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,4*sets},
                                   {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,rays?4u:1u},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,sets}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.flags=VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -488,19 +516,20 @@ void Vulkan::bindResources() {
     VKCHECK(vkAllocateDescriptorSets(device,&alloc,&set));
     VkDescriptorBufferInfo buf{uniforms.handle,0,sizeof(Uniforms)};
     VkDescriptorImageInfo samplers[]={{point,shadow.view,VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
-                                      {linear,atlas.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    VkWriteDescriptorSet writes[3]{};
-    for(uint32_t i=0;i<3;++i) {
+                                      {linear,atlas.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                      {repeat,finishMap.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+    VkWriteDescriptorSet writes[4]{};
+    for(uint32_t i=0;i<4;++i) {
         auto& wr=writes[i];
         wr.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         wr.dstSet=set;
-        wr.dstBinding=i;
+        wr.dstBinding=bindings[i].binding;
         wr.descriptorCount=1;
         wr.descriptorType=bindings[i].descriptorType;
         if(i) wr.pImageInfo=&samplers[i-1];
         else wr.pBufferInfo=&buf;
     }
-    vkUpdateDescriptorSets(device,3,writes,0,nullptr);
+    vkUpdateDescriptorSets(device,4,writes,0,nullptr);
     bindPost();
 }
 
@@ -574,23 +603,33 @@ VkPipeline Vulkan::pipeline(const std::string& vertex,const std::string& fragmen
         VKCHECK(vkCreateShaderModule(device,&sm,nullptr,&module));
         stages[i].module=module;
     }
-    VkVertexInputBindingDescription binding{0,uint32_t(overlay?sizeof(OverlayVertex):effect?sizeof(SpriteVertex):sizeof(Vertex)),
-                                            VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputBindingDescription bindings[]={
+        {0,uint32_t(overlay?sizeof(OverlayVertex):effect?sizeof(Particle):sizeof(Vertex)),
+         effect?VK_VERTEX_INPUT_RATE_INSTANCE:VK_VERTEX_INPUT_RATE_VERTEX},
+        {1,sizeof(ModelInstance),VK_VERTEX_INPUT_RATE_INSTANCE}};
+    // Shadows need only position, normal (wind) and the four model columns.
     VkVertexInputAttributeDescription attributes[]={
         {0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R16G16B16A16_SNORM,12},
-        {2,0,VK_FORMAT_R32G32_SFLOAT,20},{3,0,VK_FORMAT_R8G8B8A8_UNORM,28}};
+        {4,1,VK_FORMAT_R32G32B32A32_SFLOAT,0},{5,1,VK_FORMAT_R32G32B32A32_SFLOAT,16},
+        {6,1,VK_FORMAT_R32G32B32A32_SFLOAT,32},{7,1,VK_FORMAT_R32G32B32A32_SFLOAT,48},
+        {2,0,VK_FORMAT_R32G32_SFLOAT,20},{3,0,VK_FORMAT_R8G8B8A8_UNORM,28},
+        {8,1,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(ModelInstance,params)}};
     VkVertexInputAttributeDescription hudAttrs[]={
         {0,0,VK_FORMAT_R32G32_SFLOAT,0},{1,0,VK_FORMAT_R32G32_SFLOAT,8},{2,0,VK_FORMAT_R8G8B8A8_UNORM,16}};
     VkVertexInputAttributeDescription spriteAttrs[]={
-        {0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32G32_SFLOAT,12},
-        {2,0,VK_FORMAT_R8G8B8A8_UNORM,20},{3,0,VK_FORMAT_R32G32_SFLOAT,24}};
+        {0,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Particle,start)},
+        {1,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Particle,end)},
+        {2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Particle,extra)},
+        {3,0,VK_FORMAT_R8G8B8A8_UNORM,offsetof(Particle,color)},
+        {4,0,VK_FORMAT_R32G32_SFLOAT,offsetof(Particle,gain)},
+        {5,0,VK_FORMAT_R32_UINT,offsetof(Particle,shape)}};
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount=post?0:1;
-    vi.pVertexBindingDescriptions=&binding;
-    vi.vertexAttributeDescriptionCount=post?0:overlay?3:light?2:4;
+    vi.vertexBindingDescriptionCount=post?0:(overlay || effect)?1:2;
+    vi.pVertexBindingDescriptions=bindings;
+    vi.vertexAttributeDescriptionCount=post?0:overlay?3:(light || effect)?6:9;
     vi.pVertexAttributeDescriptions=overlay?hudAttrs:effect?spriteAttrs:attributes;
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    ia.topology=effect?VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount=vp.scissorCount=1;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
@@ -725,6 +764,7 @@ void Vulkan::uploadGeometry(const MeshData& mesh) {
     if(rays) rays->clear();
     release(vertices);
     release(indices);
+    batches.upload(mesh);
     if(mesh.vertices.empty() || mesh.indices.empty()) return;
     const auto vb=mesh.vertices.size()*sizeof(Vertex), ib=mesh.indices.size()*sizeof(uint32_t);
     const auto flags=VK_BUFFER_USAGE_TRANSFER_DST_BIT|(rays?RayScene::inputFlags:0u);
@@ -800,19 +840,23 @@ void Vulkan::modelPass(const Frame& frame,Pass pass) {
         mirror?frame.scene.limits.w<.5f && !frame.ground.empty():true;
     if(render && vertices.handle && indices.handle && !frame.draws.empty()) {
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,light?shadowPipeline:mirror?reflectionPipeline:useRays?rayPipeline:scenePipeline);
-        vkCmdBindVertexBuffers(cmd,0,1,&vertices.handle,&offset);
+        const VkBuffer streams[]={vertices.handle,models.handle};
+        constexpr VkDeviceSize offsets[]={0,0};
+        vkCmdBindVertexBuffers(cmd,0,2,streams,offsets);
         vkCmdBindIndexBuffer(cmd,indices.handle,0,VK_INDEX_TYPE_UINT32);
-        for(const auto& draw:frame.draws) {
-            if((light || mirror) && !draw.shadow) continue;
-            ObjectParams constants{draw.model,draw.params};
-            vkCmdPushConstants(cmd,layout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(constants),&constants);
-            vkCmdDrawIndexed(cmd,draw.mesh.indexCount,1,draw.mesh.firstIndex,0,0);
+        // Off-screen casters can still contribute both shadows and reflections.
+        const bool casters=light || mirror;
+        const auto count=casters?batches.casters.size():batches.groups.size();
+        for(size_t i=0;i<count;++i) {
+            const auto& group=batches.groups[casters?batches.casters[i]:i];
+            const auto n=casters?group.count:group.visible;
+            if(n) vkCmdDrawIndexed(cmd,group.mesh.indexCount,uint32_t(n),group.mesh.firstIndex,0,uint32_t(group.first));
         }
     }
-    if(pass==Pass::Scene && !frame.sprites.empty()) {
+    if(pass==Pass::Scene && !frame.particles.empty()) {
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,spritePipeline);
         vkCmdBindVertexBuffers(cmd,0,1,&sprites.handle,&offset);
-        vkCmdDraw(cmd,uint32_t(frame.sprites.size()),1,0,0);
+        vkCmdDraw(cmd,4,uint32_t(frame.particles.size()),0,0);
     }
     vkCmdEndRendering(cmd);
     if(!light) {
@@ -890,6 +934,9 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
     if(!w || !h) return DrawResult::Skipped;
     if(w!=extent.width || h!=extent.height) resize(w,h);
     if(w!=extent.width || h!=extent.height) return DrawResult::Skipped;
+    // Pack the next frame on the CPU while the GPU can still be reading
+    // the previous upload. Leave the ray scene's draw order unchanged.
+    batches.prepare(frame);
     VKCHECK(vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX));
     uint32_t idx=0;
     if(window) {
@@ -914,18 +961,17 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         if(rays) rays->bindingsDirty=true;
     }
     if(markBytes) memcpy(marks.cpu,frame.ground.data(),markBytes);
-    const auto bytes=frame.overlay.size()*sizeof(OverlayVertex);
-    if(bytes>ui.size) {
-        release(ui);
-        allocate(ui,bytes*2,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    }
-    if(bytes) memcpy(ui.cpu,frame.overlay.data(),bytes);
-    const auto spriteBytes=frame.sprites.size()*sizeof(SpriteVertex);
-    if(spriteBytes>sprites.size) {
-        release(sprites);
-        allocate(sprites,spriteBytes*2,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    }
-    if(spriteBytes) memcpy(sprites.cpu,frame.sprites.data(),spriteBytes);
+    const auto stream=[&](Buffer& buffer,const auto& data) {
+        const size_t bytes=data.size()*sizeof(data[0]);
+        if(bytes>buffer.size) {
+            release(buffer);
+            allocate(buffer,std::max<size_t>(16384,bytes*2),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        }
+        if(bytes) memcpy(buffer.cpu,data.data(),bytes);
+    };
+    stream(ui,frame.overlay);
+    stream(sprites,frame.particles);
+    stream(models,batches.instances);
     if(rays) {
         try {
             useRays=rays->prepare(frame);
@@ -1015,11 +1061,11 @@ Vulkan::~Vulkan() {
         vkDeviceWaitIdle(device);
         cleanupTargets();
         rays.reset();
-        for(auto* b:{&vertices,&indices,&uniforms,&ui,&sprites,&readback,&marks}) release(*b);
-        release(atlas); release(shadow);
+        for(auto* b:{&vertices,&indices,&uniforms,&ui,&sprites,&readback,&marks,&models}) release(*b);
+        release(atlas); release(shadow); release(finishMap);
         for(auto p:{scenePipeline,hudPipeline,reflectionPipeline,shadowPipeline,rayPipeline,spritePipeline,
                     ambientPipeline,bloomPipeline,widenPipeline,finishPipeline}) vkDestroyPipeline(device,p,nullptr);
-        for(auto s:{point,linear}) vkDestroySampler(device,s,nullptr);
+        for(auto s:{point,linear,repeat}) vkDestroySampler(device,s,nullptr);
         vkDestroyPipelineLayout(device,layout,nullptr);
         vkDestroyDescriptorPool(device,descriptorPool,nullptr);
         vkDestroyDescriptorSetLayout(device,descriptors,nullptr);

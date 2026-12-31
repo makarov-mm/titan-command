@@ -1,6 +1,6 @@
 # Share the editable GLSL with Vulkan. The WGL path keeps all FBOs in
 # top-down logical order and flips once at presentation. Its depth range
-# requires a clip-space remap. A uniform struct replaces push constants.
+# requires a clip-space remap. Post passes still use push constants in Vulkan.
 if(APPLE)
     find_program(GLSLANG NAMES glslangValidator glslang REQUIRED)
     find_program(SPIRV_CROSS spirv-cross REQUIRED)
@@ -29,7 +29,7 @@ endif()
 set(gl_header "${CMAKE_CURRENT_BINARY_DIR}/generated/glsl.hpp")
 set(gl_text "#pragma once\nnamespace tc::glsl {\n")
 # Order matters: a part may use everything listed before it.
-set(shader_parts dialect common fog noise encoding grade daylight light ground marks water finish surface shade sprite post overlay)
+set(shader_parts dialect common fog noise encoding grade daylight light ground marks water finish surface shade sprite particle post overlay)
 foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag shadow.vert sprite.vert sprite.frag
                         post.vert ambient.frag bloom.frag finish.frag hud.vert hud.frag)
     set(file "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}")
@@ -42,7 +42,6 @@ foreach(shader IN ITEMS scene.vert scene.frag reflection.vert reflection.frag sh
         string(REPLACE "#include \"${dep}.glsl\"" "${body}" src "${src}")
     endforeach()
     if(APPLE)
-        # Reserve vertex buffer 1 for the per-object transform.
         string(REPLACE "layout(push_constant)" "layout(set=0,binding=1,std140)" msl_input "${src}")
         metal_stage("${shader}" "${msl_input}")
         if(shader STREQUAL "scene.frag")

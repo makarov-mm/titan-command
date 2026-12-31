@@ -3,6 +3,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "rays.hpp"
 #include "batches.hpp"
+#include "finish_map.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -41,7 +42,7 @@ struct Metal final:Backend {
         int quality{};
         Buffer grid,overlay,models,sprites;
     } frames[metalFrames];
-    MetalBatches batches;
+    InstanceBatches batches;
     unsigned slot{};
     NSMutableArray<NSNumber*>* presentationTimes;
     Pipeline shadow,reflection,scene,sprite,hud,rayPipeline,surfacePipeline;
@@ -69,46 +70,15 @@ struct Metal final:Backend {
     // Tileable pressed metal. RG stores tangent normals, B the grain and
     // A machining marks. Build once, then filter all four together on the GPU.
     void makeFinishMap() {
-        constexpr int size=128;
-        std::vector<float> height(size*size);
-        std::vector<uint8_t> pixels(size*size*4);
-        uint32_t seed=1789;
-        auto noise=[&] {
-            seed=1664525u*seed+1013904223u;
-            return float(seed>>24)/255.f;
-        };
-        auto index=[](int x,int y) { return ((y+size)%size)*size+(x+size)%size; };
-        for(int i=0;i<size*size;++i) {
-            float grain=noise();
-            height[i]=grain*.19f;
-            pixels[i*4+2]=uint8_t(grain*255);
-        }
-        for(int k=0;k<88;++k) {
-            int x=int(noise()*size), y=int(noise()*size);
-            float slope=noise()*.6f-.3f;
-            int length=6+int(37*noise());
-            for(int j=0;j<length;++j) {
-                int i=index(x+j,y+int(j*slope));
-                float depth=std::min(1.f,.24f*std::min(j,length-j));
-                height[i]-=.32f*depth;
-                pixels[i*4+3]=uint8_t(255*depth);
-            }
-        }
-        for(int y=0;y<size;++y) for(int x=0;x<size;++x) {
-            float dx=height[index(x-1,y)]-height[index(x+1,y)];
-            float dy=height[index(x,y-1)]-height[index(x,y+1)];
-            float scale=127.5f/std::sqrt(1+dx*dx+dy*dy);
-            auto pixel=pixels.data()+4*index(x,y);
-            pixel[0]=uint8_t(128+dx*scale);
-            pixel[1]=uint8_t(128+dy*scale);
-        }
+        const FinishMap finish;
+        constexpr auto size=FinishMap::size;
         auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
             width:size height:size mipmapped:YES];
         desc.usage=MTLTextureUsageShaderRead;
         finishMap=[device newTextureWithDescriptor:desc];
         require(finishMap!=nil,"material normal map");
         [finishMap replaceRegion:MTLRegionMake2D(0,0,size,size) mipmapLevel:0
-                       withBytes:pixels.data() bytesPerRow:size*4];
+                       withBytes:finish.pixels.data() bytesPerRow:size*4];
         auto cmd=[queue commandBuffer];
         auto blit=[cmd blitCommandEncoder];
         require(blit!=nil,"material mipmaps");
@@ -316,8 +286,8 @@ struct Metal final:Backend {
             reserve(current.sprites,bytes);
             std::memcpy(current.sprites.contents,f.particles.data(),bytes);
         }
-        reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(MetalModel));
-        batches.pack(f.draws,static_cast<MetalModel*>(current.models.contents));
+        reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(ModelInstance));
+        batches.pack(f.draws,static_cast<ModelInstance*>(current.models.contents));
     }
     void disableRays(const std::string& reason) {
         gpuLog("Metal: falling back to raster lighting: "+reason);
@@ -446,7 +416,7 @@ struct Metal final:Backend {
                 Pipeline debris=prepass?fadingSurface:fadingScene;
                 [encoder setRenderPipelineState:fade?debris:solid];
             }
-            [encoder setVertexBufferOffset:draw.first*sizeof(MetalModel) atIndex:1];
+            [encoder setVertexBufferOffset:draw.first*sizeof(ModelInstance) atIndex:1];
             [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:draw.mesh.indexCount
                 indexType:MTLIndexTypeUInt32 indexBuffer:indices indexBufferOffset:draw.mesh.firstIndex*4ull
                 instanceCount:instances];
@@ -579,7 +549,7 @@ struct Metal final:Backend {
                     }
                 }
                 traced=rays->prepare(cmd,f,light,vertices,indices,slot);
-                if(traced) batches.cull(static_cast<MetalModel*>(current.models.contents),view,
+                if(traced) batches.cull(static_cast<ModelInstance*>(current.models.contents),view,
                     [&](MeshRange mesh){return rays->bounds(mesh);});
                 if(traced && reduced) {
                     view.light=light;

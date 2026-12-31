@@ -716,7 +716,7 @@ void Client::compose() {
     frame.overlay.clear();
     frame.sprites.clear();
     frame.particles.clear();
-    frame.gpuParticles=renderer && renderer->gpuParticles();
+    frame.gpuParticles=renderer!=nullptr;
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};

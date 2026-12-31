@@ -57,7 +57,7 @@ The Windows host creates a single client and rendering device per attempt. `Clie
 * **Vulkan** uses dynamic rendering, reversed depth, a multisampled RGBA16F scene, sun shadows and a separate planar water pass.
 * **OpenGL** creates a WGL core context and compiles embedded GLSL. It remaps Vulkan clip depth, handles the vertical orientation and runs the same shadow, reflection, scene, screen and HUD passes.
 * **D3D12** records explicit command lists and resource transitions and fences two frame slots. On UMA it uploads the mesh directly. On discrete hardware it stages chunks into local storage.
-* **D3D11** uses an immediate context, feature level 11_0, packed position and shading streams of 12 bytes each, an index buffer and batched per-draw constants. It releases the previous mesh at map change. Adapters below 4 GiB, Lite and WARP use a reduced pipeline that finishes display colors in one pass. The compatibility path avoids a full extra reflection pass. **WARP** uses the D3D11 shader and geometry contract on the CPU, with a smaller scene, a filtered 512² sun map and up to 2× MSAA.
+* **D3D11** uses an immediate context, feature level 11_0, packed position and shading streams of 12 bytes each, an index buffer and an 80-byte instance stream shared across geometry passes. It releases the previous mesh at map change. Adapters below 4 GiB, Lite and WARP use a reduced pipeline that finishes display colors in one pass. The compatibility path avoids a full extra reflection pass. **WARP** uses the D3D11 shader and geometry contract on the CPU, with a smaller scene, a filtered 512² sun map and up to 2× MSAA.
 
 ### Hardware ray queries
 
@@ -147,7 +147,7 @@ Paths are relative to the repository root. Several files were already part of th
 
 ## 7. Shader workflow
 
-The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for the vertex and fragment stages of the scene, reflection, effects and HUD, the shadow vertex shader and the four stages of the screen passes. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Universal ships all fourteen binaries under `shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings, version and push constants and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
+The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for the vertex and fragment stages of the scene, reflection, effects and HUD, the shadow vertex shader and the four stages of the screen passes. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Universal ships all fourteen binaries under `shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings and version and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
 
 The Windows SDK's FXC compiles the entry points listed in [dxshader.cmake](../cmake/dxshader.cmake) with SM5 profiles, optimization, warnings as errors and stripped debug/reflection data. The scene and sprite pixel shaders are compiled twice, the second time with `TC_LITE` for the reduced pipeline. CMake converts the bytecode into C++ arrays in the build tree. DX11 and DX12 consume these same arrays without loading a compiler on the player's PC. If DXC is present, the build also embeds the DXR scene stages compiled for `vs_6_5` and `ps_6_5`. The DX12 backend can still build and run with raster lighting if DXC is absent.
 
@@ -167,7 +167,7 @@ Run from the checkout in PowerShell. One target includes all renderers.
 .\tools\package.ps1 -Output .\build\packages-0.15.0
 ```
 
-`tests.bat` builds Release and runs 39 CPU checks. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh directory for each packaging run. The ZIP contains the EXE, maps, music, radio, effects, engine audio, 14 SPIR-V modules, eight launchers and the English and Russian quick starts. Logs, captures and SDK tools stay out of the archive.
+`tests.bat` builds Release and runs 40 CPU checks. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh directory for each packaging run. The ZIP contains the EXE, maps, music, radio, effects, engine audio, 14 SPIR-V modules, eight launchers and the English and Russian quick starts. Logs, captures and SDK tools stay out of the archive.
 
 Use an x64 Visual Studio developer shell to check the Release imports and run the extended suite.
 

@@ -6,6 +6,8 @@
 #include <gl/GL.h>
 #endif
 #include "backend.hpp"
+#include "batches.hpp"
+#include "finish_map.hpp"
 #include "glsl.hpp"
 #include <format>
 #include <span>
@@ -29,10 +31,12 @@ void checked(const char* stage) {
 #define GL_API(X) \
  X(void,GenVertexArrays,int,GLuint*) X(void,BindVertexArray,GLuint) \
  X(void,EnableVertexAttribArray,GLuint) X(void,VertexAttribPointer,GLuint,int,GLenum,GLboolean,int,const void*) \
+ X(void,VertexAttribIPointer,GLuint,int,GLenum,int,const void*) X(void,VertexAttribDivisor,GLuint,GLuint) \
+ X(void,DrawArraysInstanced,GLenum,int,int,int) \
  X(void,GenBuffers,int,GLuint*) X(void,BindBuffer,GLenum,GLuint) X(void,BufferData,GLenum,ptrdiff_t,const void*,GLenum) X(void,BindBufferBase,GLenum,GLuint,GLuint) \
  X(GLuint,CreateShader,GLenum) X(void,ShaderSource,GLuint,int,const char*const*,const int*) X(void,CompileShader,GLuint) X(void,GetShaderiv,GLuint,GLenum,int*) X(void,GetShaderInfoLog,GLuint,int,int*,char*) X(void,DeleteShader,GLuint) \
  X(GLuint,CreateProgram) X(void,AttachShader,GLuint,GLuint) X(void,LinkProgram,GLuint) X(void,UseProgram,GLuint) X(void,GetProgramiv,GLuint,GLenum,int*) X(void,GetProgramInfoLog,GLuint,int,int*,char*) \
- X(int,GetUniformLocation,GLuint,const char*) X(void,UniformMatrix4fv,int,int,GLboolean,const float*) X(void,Uniform4fv,int,int,const float*) \
+ X(int,GetUniformLocation,GLuint,const char*) X(void,Uniform4fv,int,int,const float*) \
  X(void,ActiveTexture,GLenum) X(void,GenFramebuffers,int,GLuint*) X(void,BindFramebuffer,GLenum,GLuint) \
  X(void,FramebufferTexture2D,GLenum,GLenum,GLenum,GLuint,int) X(GLenum,CheckFramebufferStatus,GLenum) \
  X(void,GenRenderbuffers,int,GLuint*) X(void,DeleteRenderbuffers,int,const GLuint*) X(void,BindRenderbuffer,GLenum,GLuint) \
@@ -44,6 +48,8 @@ struct GL final:Backend {
 #else
     using QueryFormats=void(APIENTRY*)(GLenum,GLenum,GLenum,int,GLint*);
     QueryFormats GetInternalformativ{};
+    using DrawGroup=void(APIENTRY*)(GLenum,GLsizei,GLenum,const void*,GLsizei,GLuint);
+    DrawGroup DrawElementsInstancedBaseInstance{};
 #define DECL(ret,name,...) using name##Type=ret(APIENTRY*)(__VA_ARGS__); name##Type name{};
 #endif
     GL_API(DECL)
@@ -62,6 +68,8 @@ struct GL final:Backend {
     enum {Meshes,Overlay,Effects,Empty,LayoutCount};
     enum {ShadowTarget,MirrorTarget,SceneTarget,TargetCount};
     GLuint vaos[LayoutCount]{},buffers[6]{};
+    GLuint instanceBuffer{},finishMap{};
+    InstanceBatches batches;
     // Depth of the shadow map, mirror and scene, colors of the last two, atlas.
     GLuint targets[TargetCount]{},maps[6]{};
     // Images of the screen-space passes. The scene itself is maps[4].
@@ -69,7 +77,7 @@ struct GL final:Backend {
     GLuint multi[2]{},resolved{},interfaceTarget{},interfaceBuffer{};
     int w{},h{},supported{},samples=1;
     std::string device;
-    struct Program {GLuint id{}; int model{},params{},step{},tune{};};
+    struct Program {GLuint id{}; int step{},tune{};};
     Program shadow,reflection,scene,sprite,ambient,bloom,finish,hud;
     ~GL() override {
 #ifdef __APPLE__
@@ -88,7 +96,9 @@ struct GL final:Backend {
                 glDeleteRenderbuffers(1,&interfaceBuffer);
                 glDeleteVertexArrays(LayoutCount,vaos);
                 glDeleteBuffers(6,buffers);
+                glDeleteBuffers(1,&instanceBuffer);
                 glDeleteTextures(6,maps);
+                glDeleteTextures(1,&finishMap);
                 glDeleteTextures(post::ImageCount,postMaps);
                 glDeleteTextures(1,&grid);
                 if(previous && previous!=context) [previous makeCurrentContext];
@@ -138,11 +148,13 @@ struct GL final:Backend {
 #ifdef __APPLE__
         UseProgram(p);
         constexpr std::pair<const char*,int> units[]{{"shadow",1},{"atlas",2},{"groundGrid",3},{"mirrorImage",4},
-                                                      {"source",0},{"glow",1},{"shade",2}};
+                                                      {"finishMap",7},{"source",0},{"glow",1},{"shade",2}};
         for(const auto& [sampler,unit]:units) glUniform1i(GetUniformLocation(p,sampler),unit);
 #endif
-        return {p,GetUniformLocation(p,"obj.model"),GetUniformLocation(p,"obj.params"),
-                GetUniformLocation(p,"pass_.step_"),GetUniformLocation(p,"pass_.tune")};
+        const Program result{p,GetUniformLocation(p,"pass_.step_"),GetUniformLocation(p,"pass_.tune")};
+        if(vs.data()==glsl::post_vert)
+            check(result.step>=0 && result.tune>=0,"missing post-process parameters");
+        return result;
     }
     static constexpr GLenum rgba16f=0x881a,rg8=0x822b;
     static void texture(GLuint id,int x,int y,GLenum format,const void* source=nullptr) {
@@ -248,6 +260,26 @@ struct GL final:Backend {
         EnableVertexAttribArray(slot);
         VertexAttribPointer(slot,dim,type,type==GL_FLOAT?GL_FALSE:GL_TRUE,stride,reinterpret_cast<void*>(offset));
     }
+    void modelLayout(size_t first) {
+        // Four transform columns followed by the team's material and damage data.
+        for(GLuint i=0;i<5;++i) {
+            const auto offset=first*sizeof(ModelInstance)+i*sizeof(Vec4);
+            VertexAttribPointer(4+i,4,GL_FLOAT,GL_FALSE,sizeof(ModelInstance),reinterpret_cast<void*>(offset));
+        }
+    }
+    void finishTexture() {
+        const auto levels=finishLevels();
+        glGenTextures(1,&finishMap);
+        glBindTexture(tex,finishMap);
+        const auto* pixels=levels.data();
+        for(int size=FinishMap::size,level=0;size;size/=2,++level) {
+            glTexImage2D(tex,level,GL_RGBA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+            pixels+=size*size*4;
+        }
+        glTexParameteri(tex,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(tex,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        for(auto mode:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T}) glTexParameteri(tex,mode,GL_REPEAT);
+    }
     void init(const DeviceRequest& r,const Atlas& atlas) {
         hidden=!r.window;
 #ifdef __APPLE__
@@ -293,6 +325,7 @@ struct GL final:Backend {
         wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context);context=core;
         check(wglMakeCurrent(dc,context)!=0,"cannot activate core context");
         load(GetInternalformativ,"glGetInternalformativ");
+        load(DrawElementsInstancedBaseInstance,"glDrawElementsInstancedBaseInstance");
 #define GET(ret,name,...) load(name,"gl" #name);
         GL_API(GET)
 #undef GET
@@ -320,11 +353,24 @@ struct GL final:Backend {
         BindVertexArray(vaos[Meshes]);BindBuffer(array,buffers[0]);BindBuffer(element,buffers[1]);
         attribute(0,3,GL_FLOAT,32,0);attribute(1,4,GL_SHORT,32,12);
         attribute(2,2,GL_FLOAT,32,20);attribute(3,4,GL_UNSIGNED_BYTE,32,28);
+        GenBuffers(1,&instanceBuffer);BindBuffer(array,instanceBuffer);
+        modelLayout(0);
+        for(GLuint i=4;i<=8;++i) {
+            EnableVertexAttribArray(i);
+            VertexAttribDivisor(i,1);
+        }
         BindVertexArray(vaos[Overlay]);BindBuffer(array,buffers[2]);
         attribute(0,2,GL_FLOAT,20,0);attribute(1,2,GL_FLOAT,20,8);attribute(2,4,GL_UNSIGNED_BYTE,20,16);
         BindVertexArray(vaos[Effects]);BindBuffer(array,buffers[5]);
-        attribute(0,3,GL_FLOAT,32,0);attribute(1,2,GL_FLOAT,32,12);
-        attribute(2,4,GL_UNSIGNED_BYTE,32,20);attribute(3,2,GL_FLOAT,32,24);
+        attribute(0,4,GL_FLOAT,sizeof(Particle),offsetof(Particle,start));
+        attribute(1,4,GL_FLOAT,sizeof(Particle),offsetof(Particle,end));
+        attribute(2,4,GL_FLOAT,sizeof(Particle),offsetof(Particle,extra));
+        attribute(3,4,GL_UNSIGNED_BYTE,sizeof(Particle),offsetof(Particle,color));
+        attribute(4,2,GL_FLOAT,sizeof(Particle),offsetof(Particle,gain));
+        EnableVertexAttribArray(5);
+        VertexAttribIPointer(5,1,GL_UNSIGNED_INT,sizeof(Particle),reinterpret_cast<void*>(offsetof(Particle,shape)));
+        for(GLuint i=0;i<6;++i) VertexAttribDivisor(i,1);
+        finishTexture();
         texture(maps[5],Atlas::width,Atlas::height,GL_RGBA8,atlas.pixels.data());
         target(0,shadowSize,shadowSize);
         glClearDepth(0);glDepthFunc(GL_GEQUAL);
@@ -338,6 +384,7 @@ struct GL final:Backend {
         BindBuffer(array,buffers[0]);BufferData(array,mesh.vertices.size()*sizeof(titan::Vertex),mesh.vertices.data(),0x88e4);
         BindBuffer(element,buffers[1]);BufferData(element,mesh.indices.size()*4,mesh.indices.data(),0x88e4);
         checked("geometry upload");
+        batches.upload(mesh);
         geometryReady=true;
     }
     void objects(const Frame& f,Program prog,int pass,int x,int y) {
@@ -348,11 +395,21 @@ struct GL final:Backend {
         if(!geometryReady || (pass==0 && f.scene.limits.z>=.5f) ||
            (pass==1 && (f.ground.empty() || f.scene.limits.w>=.5f))) return;
         UseProgram(prog.id);BindVertexArray(vaos[Meshes]);
-        for(const auto& d:f.draws) {
-            if(pass!=2 && !d.shadow)continue;
-            UniformMatrix4fv(prog.model,1,GL_FALSE,&d.model.col[0].x);
-            if(prog.params>=0)Uniform4fv(prog.params,1,&d.params.x);
-            glDrawElements(GL_TRIANGLES,d.mesh.indexCount,GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(d.mesh.firstIndex)*4));
+        // Off-screen casters may still contribute shadows and reflections.
+        const bool camera=pass==SceneTarget;
+        const auto count=camera?batches.groups.size():batches.casters.size();
+        for(size_t i=0;i<count;++i) {
+            const auto& group=batches.groups[camera?i:batches.casters[i]];
+            const auto n=GLsizei(camera?group.visible:group.count);
+            if(!n) continue;
+            const auto* offset=reinterpret_cast<const void*>(size_t(group.mesh.firstIndex)*sizeof(uint32_t));
+#ifdef __APPLE__
+            // GL 4.1 has no base-instance draws. Rebase the five streams together.
+            modelLayout(group.first);
+            glDrawElementsInstanced(GL_TRIANGLES,group.mesh.indexCount,GL_UNSIGNED_INT,offset,n);
+#else
+            DrawElementsInstancedBaseInstance(GL_TRIANGLES,group.mesh.indexCount,GL_UNSIGNED_INT,offset,n,GLuint(group.first));
+#endif
         }
     }
     void postprocess(const Frame& f) {
@@ -412,19 +469,24 @@ struct GL final:Backend {
             marks,0x88e0);
         BindBufferBase(storage,3,buffers[4]);
 #endif
+        batches.prepare(f);
+        BindBuffer(array,instanceBuffer);
+        if(!batches.instances.empty())
+            BufferData(array,batches.instances.size()*sizeof(ModelInstance),batches.instances.data(),0x88e0);
         glEnable(GL_DEPTH_TEST);glEnable(GL_POLYGON_OFFSET_FILL);
         objects(f,shadow,0,shadowSize,shadowSize);
         glDisable(GL_POLYGON_OFFSET_FILL);objects(f,reflection,1,(w+1)/2,(h+1)/2);
         ActiveTexture(0x84c1);glBindTexture(tex,maps[0]);
         ActiveTexture(0x84c4);glBindTexture(tex,maps[3]);
+        ActiveTexture(0x84c7);glBindTexture(tex,finishMap);
         objects(f,scene,2,w,h);
-        if(!f.sprites.empty()) {
+        if(!f.particles.empty()) {
             glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
             // Alpha of the scene is the height of the opaque surface.
             glDepthMask(GL_FALSE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_FALSE);
             BindVertexArray(vaos[Effects]);BindBuffer(array,buffers[5]);
-            BufferData(array,f.sprites.size()*sizeof(SpriteVertex),f.sprites.data(),0x88e0);
-            UseProgram(sprite.id);glDrawArrays(GL_TRIANGLES,0,int(f.sprites.size()));
+            BufferData(array,f.particles.size()*sizeof(Particle),f.particles.data(),0x88e0);
+            UseProgram(sprite.id);DrawArraysInstanced(GL_TRIANGLE_STRIP,0,4,int(f.particles.size()));
             glDepthMask(GL_TRUE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
             glDisable(GL_BLEND);
         }

@@ -180,6 +180,14 @@ Each ray backend builds acceleration structures from the submitted meshes and cu
 
 [Metal](../src/mac/rays.hpp) keeps one top-level acceleration structure and scratch buffer per in-flight frame. Each frame waits for its own previous submission before it writes those resources. Static mesh acceleration structures are shared. Fully unexplored pixels skip the lighting calculations, and planar reflections use the fog at each reflected object.
 
+### Model instances and materials
+
+[InstanceBatches](../src/batches.hpp) groups repeated indexed meshes by shadow and fade state. Each 80-byte instance carries the transform, damage, color owner and appearance parameters. The shadow map and planar reflections use the complete caster list. The camera draws the visible prefix of each batch. The original draw list keeps its ordering for Vulkan, DXR and Metal ray queries.
+
+On Windows and OpenGL, the renderer builds local bounding boxes from the ranges recorded by mesh assembly before releasing the CPU mesh. Uploading another arena replaces those boxes. Missing bounds keep the geometry visible. Metal reuses the bounds in its ray tracing cache when available.
+
+The [finish texture](../src/finish_map.hpp) packs tangent normals, grain and scratches into a 128 by 128 RGBA image. It repeats across the part in local space. The eight mip levels keep small details stable as the surface turns away. The full material shader samples the map with explicit derivatives. Rubber seals have no steel undercoat. The reduced Direct3D path keeps the glass, damp dirt and edge lighting while omitting fine etching.
+
 ### Lighting and water
 
 The Vulkan renderer matches the requested adapter and checks dynamic rendering and color and depth format support. Windowed rendering also requires a graphics queue that can present to the surface, the swapchain extension, a BGRA8 UNORM surface with an sRGB nonlinear color space and transfer destination support.
@@ -218,7 +226,7 @@ Every six simulation ticks, `Client::stepWorld` samples land movement. Each trai
 
 Below half health, `damageWear` increases hull weathering, smoke and intermittent sparks on vehicles, boats and aircraft. Repairing a unit to half health or above clears this effect. Infantry are excluded.
 
-[Effects](../src/effects.cpp) builds steam, exhaust, coil arcs, flame jets, sparks, debris and blasts from camera-facing quads in world space. [Sprites](../src/sprites.hpp) projects them and stops at 72,000 vertices per frame. A quad takes its depth from a point in front of its center, so a puff resting on the ground is not cut along a straight line. [sprite.glsl](../shaders/sprite.glsl) shades smoke as a lit volume. Its billows bend the sunlight, and heat makes the thin parts glow before only soot is left. `illuminate` collects the light of the same events and keeps the sixteen strongest in view, sorted by the light that reaches the player. Slower devices use the first six.
+[Effects](../src/effects.cpp) builds steam, exhaust, coil arcs, flame jets, sparks, debris and blasts from camera-facing quads in world space. [Sprites](../src/sprites.hpp) submits up to 12,000 compact records per frame. The [shared vertex shader](../shaders/particle.glsl) projects a four-vertex triangle strip for each record. A quad takes its depth from a point in front of its center, so a puff resting on the ground is not cut along a straight line. [sprite.glsl](../shaders/sprite.glsl) shades smoke as a lit volume. Its billows bend the sunlight, and heat makes the thin parts glow before only soot is left. `illuminate` collects the light of the same events and keeps the sixteen strongest in view, sorted by the light that reaches the player. Slower devices use the first six.
 
 Explosions seed their particles from stable event properties so the final blast continues smoothly while game ticks are frozen. Wrecks burn on after the blast. They preserve the design and pose or the building type and construction progress. Articulated pieces and structural fragments fly, spin and bounce without simulation collisions. A building destroyed at zero progress generates no finished structure.
 
@@ -298,7 +306,7 @@ When behavior changes, review both languages in the [roster notes](../tools/cata
 
 On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 35 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. The Windows demo build places the Vulkan binaries in `assets/shaders` and uses compiled stock maps. Only the full Windows edition ships launcher scripts. Run `build.bat Release` for the game or `tests.bat` to build it and run the 39 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. The Windows demo build places the Vulkan binaries in `assets/shaders` and uses compiled stock maps. Only the full Windows edition ships launcher scripts. Run `build.bat Release` for the game or `tests.bat` to build it and run the 40 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -317,6 +325,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [traffic](../tests/traffic_tests.cpp) | Open factory exits, five trucks sharing a bay, common destinations, narrow lanes, uphill fire, shipyard privacy, mobile HQ damage and service site handovers |
 | [production](../tests/production_tests.cpp) and [rescue](../tests/rescue_tests.cpp) | Parallel production, cancellation, technology gates, recovery flights, pad queues and emergency landings |
 | [special](../tests/special_tests.cpp) | Submarine detection, transports, landing sites and siege deployment |
+| [batches](../tests/batches_tests.cpp) | Model grouping, mesh replacement, camera and shadow visibility, material mip levels, particle attributes and off-screen emitters |
 | [effects](../tests/effects_tests.cpp) | Bounded particle and terrain history, debris lifetime and resets |
 | [rally](../tests/rally_tests.cpp) | Per-building destinations and launch orders, validation, control at three sizes, mixed production, ship clearance, aircraft and expiration of one-time Refinery flags |
 | [frontier](../tests/frontier_tests.cpp) and [new orders](../tests/new_orders_tests.cpp) | Remote headquarters, medic treatment and pursuit, mine arming and veterancy, wall lines and breaches, three screen sizes, command buttons, hotkeys and groups |
@@ -338,11 +347,21 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [catalog](../tools/catalog.cpp) | Current field roster and designs, faction requirements, machine stats, document template and model artwork |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-On Windows, `TC_GPU_TESTS=ON` adds **48 tests** for a total of 87. Enabling `TC_RELAY_TESTS=ON` as well runs 91 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+On Windows, `TC_GPU_TESTS=ON` adds **54 tests** for a total of 94. Enabling `TC_RELAY_TESTS=ON` as well runs 98 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
 
 The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
 
 Run `ctest --test-dir build/gpu -V -R "^migration_process$"` for the [host migration](operations.md#automatic-host-migration) presentation check. It starts three hidden DX11 clients with `--smoke-migration` on loopback. After the host exits via the pause menu, both survivors verify command ownership, the leader, colors and AI control. Logs and captures go to `build/gpu/migration-runs`.
+
+Four explicit raster captures use a rainy Pier 07 at tick 500 with ray tracing off. Two [image checks](../tests/windows_raster.cpp) compare Vulkan with OpenGL and Direct3D 11 with Direct3D 12. They check scene contrast away from the HUD and allow a mean absolute difference of four RGB code values per channel. Run both pairs with `ctest --test-dir build/gpu -R "^raster_(vk_gl|dx)$" -V`. CTest creates the required images first.
+
+For local relay checks on Windows x64, the repository includes a pinned wheel for CPython 3.12. Choose that interpreter with the CMake variable `Python3_EXECUTABLE` and enable `TC_RELAY_TESTS`. To use the bundled dependency without installing it, verify the wheel through the [relay launcher](../relay/launcher.py) and set the search path in the test shell.
+
+```powershell
+python -B relay/launcher.py --check
+$env:PYTHONPATH = (Resolve-Path relay/wheels/websockets-15.0.1-cp312-cp312-win_amd64.whl).Path
+ctest --test-dir build/gpu --output-on-failure -R "^relay_"
+```
 
 Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 35 image tests use automatic selection and write RGB PNGs to the build directory. The Windows encoder discards HUD coverage row by row and leaves the GPU readback buffer untouched. Seventeen cover the full-size sectors. The rest cover title, settings, editor views and terrain tools, Internet rooms, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, the network screen, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
 

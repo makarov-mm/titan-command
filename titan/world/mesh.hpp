@@ -56,6 +56,10 @@ struct MeshData {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
 
+    // Geometry ranges in the assembled world, valid until the GPU upload.
+    struct Part { std::uint32_t firstIndex, indexCount, firstVertex, vertexCount; };
+    std::vector<Part> parts;
+
     std::uint32_t indexCount() const { return std::uint32_t(indices.size()); }
     Aabb bounds() const;
     void append(const MeshData& other);

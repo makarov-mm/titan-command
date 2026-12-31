@@ -10,14 +10,26 @@
 #include "encoding.glsl"
 #include "grade.glsl"
 #include "daylight.glsl"
-cbuffer ObjectData : register(b1) {
-    float4x4 model;
-    float4 properties;
+// ModelInstance arrives as four matrix columns plus the paint and damage
+// parameters. Shadow and camera draws reuse the same instance stream.
+struct ModelInput {
+    float3 p:POSITION;
+    float4 n:NORMAL;
+    float4 x:MODEL0;
+    float4 y:MODEL1;
+    float4 z:MODEL2;
+    float4 origin:MODEL3;
+    float4 properties:PROPERTIES;
 };
+float4 worldPoint(ModelInput i) {
+    return windPose(i.x*i.p.x+i.y*i.p.y+i.z*i.p.z+i.origin,i.n.w);
+}
 Texture2D<float> depthMap : register(t0);
 Texture2D<float4> atlas : register(t1);
+Texture2D<float4> finishMap : register(t3);
 SamplerState bilinear : register(s0);
 SamplerComparisonState compareZ : register(s1);
+SamplerState wrapFinish : register(s2);
 
 struct SurfaceVertex {
     float4 position:SV_Position;
@@ -29,24 +41,23 @@ struct SurfaceVertex {
     float3 face:TEXCOORD5;
     float3 clipXYW:TEXCOORD6;
 };
-float4 shadowVS(float3 p:POSITION,float4 n:NORMAL):SV_Position {
-    float4 q=mul(scene.light,windPose(mul(model,float4(p,1)),n.w));
+float4 shadowVS(ModelInput i):SV_Position {
+    float4 q=mul(scene.light,worldPoint(i));
     q.y=-q.y;
     return q;
 }
-SurfaceVertex sceneVS(float3 p:POSITION,float4 n:NORMAL,float2 uv:TEXCOORD,float4 color:COLOR) {
+SurfaceVertex sceneVS(ModelInput i,float4 color:COLOR) {
     SurfaceVertex v;
-    float4 w=windPose(mul(model,float4(p,1)),n.w);
-    float3x3 columns=transpose((float3x3)model);
+    float4 w=worldPoint(i);
     v.world=w.xyz;
     v.position=mul(scene.view,w);
     v.clipXYW=v.position.xyw;
     v.position.y*=-1;
-    v.n=float4(surfaceNormal(columns[0],columns[1],columns[2],n.xyz),ambientWeight(n.w));
-    v.tint=livery(color,properties);
-    v.params=properties;
-    v.local=p;
-    v.face=n.xyz;
+    v.n=float4(surfaceNormal(i.x.xyz,i.y.xyz,i.z.xyz,i.n.xyz),ambientWeight(i.n.w));
+    v.tint=livery(color,i.properties);
+    v.params=i.properties;
+    v.local=i.p;
+    v.face=i.n.xyz;
     return v;
 }
 
@@ -61,6 +72,7 @@ SurfaceVertex sceneVS(float3 p:POSITION,float4 n:NORMAL,float2 uv:TEXCOORD,float
 #include "marks.glsl"
 #include "water.glsl"
 #include "finish.glsl"
+#define FINISH_SAMPLE(uv,dx,dy) finishMap.SampleGrad(wrapFinish,uv,dx,dy)
 #include "surface.glsl"
 #ifdef TC_DXR
 #define TC_RAYS
@@ -105,18 +117,18 @@ float4 scenePS(SurfaceVertex input):SV_Target {
 
 // World-space smoke, fire, sparks and shockwaves over the opaque scene.
 #include "sprite.glsl"
+#include "particle.glsl"
 struct Puff {
     float4 position:SV_Position;
     float2 uv:TEXCOORD0;
     float4 tint:TEXCOORD1;
     float2 look:TEXCOORD2;
 };
-Puff spriteVS(float3 p:POSITION,float2 uv:TEXCOORD,float4 color:COLOR,float2 look:LOOK) {
+Puff spriteVS(uint vertex:SV_VertexID,float4 origin:ORIGIN,float4 tip:TIP,float4 extra:EXTRA,
+              float4 ink:COLOR,float2 info:LOOK,uint shape:SHAPE) {
     Puff v;
-    v.position=float4(p.x,-p.y,p.z,1);
-    v.uv=uv;
-    v.tint=color;
-    v.look=look;
+    particleVertex(int(vertex),origin,tip,extra,ink,info,shape,v.position,v.uv,v.tint,v.look);
+    v.position.y=-v.position.y;
     return v;
 }
 float4 spritePS(Puff v):SV_Target {

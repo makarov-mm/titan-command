@@ -33,9 +33,9 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 
 The [aftermath simulation](../src/aftermath.cpp) hands the final pose from a short effect to a separate bounded collection without replaying damage or sound. The hit and the resting pose share one age. [Model drawing](../src/models.cpp) reuses the original indexed meshes and fades coverage over the final 1.55 seconds. Faded pieces stop casting shadows halfway through that transition. Active projectiles still follow their full lifetimes, regardless of the budget for resting poses.
 
-The terrain materials of every backend read the same tiled [mark records](../shaders/marks.glsl). All sprites share one vertex buffer. No individual effect owns a texture, mesh or graphics device resource. Shared buffers can retain the high-water allocation after a busy frame.
+The terrain materials of every backend read the same tiled [mark records](../shaders/marks.glsl). All sprites share a per-frame instance stream. No individual effect owns a texture, mesh or graphics device resource. Shared buffers can retain the high-water allocation after a busy frame.
 
-Metal uploads a 64-byte record per quad and draws the particles in order with a four-vertex triangle strip. The vertex shader projects the corners and evaluates spark arcs and drifting exhaust using the simulation clock. Other renderers upload six 32-byte vertices per quad. The limits above apply to both paths.
+All renderers upload one 64-byte record per quad, down from six 32-byte vertices on Windows. The [vertex shader](../shaders/particle.glsl) expands each record into a four-vertex triangle strip in blending order. It evaluates spark arcs and drifting exhaust using simulation time. Near a screen edge the CPU checks the current puff or streak and sends the visible part as a billboard or ribbon. An off-screen emitter cannot reserve the last slot for a future position. The CPU projection path remains available to headless tests.
 
 ## Repeat the checks
 

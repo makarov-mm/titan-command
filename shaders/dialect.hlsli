@@ -8,6 +8,7 @@
 #define mat4 float4x4
 #define mix lerp
 #define fract frac
+#define inversesqrt rsqrt
 #define dFdx ddx
 #define dFdy ddy
 #define V2(x) ((float2)(x))

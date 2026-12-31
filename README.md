@@ -154,7 +154,7 @@ Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing 
 
 Balanced uses up to 900,000 lighting pixels. Under load it scales the 3D scene, lighting and shadow map to fit the frame budget. It filters the scene back to display size before drawing the UI. The camera and field of view stay fixed. Ray-traced reflections fade at the edge of explored terrain. Single-frame `--capture` renders at the requested size with up to 810,000 lighting pixels in Balanced. Use Full resolution for native-resolution rays.
 
-Metal groups repeated meshes into instanced draws. Off-screen objects can still cast shadows and appear in reflections. In the Workshop, a filtered normal map adds fine wear to painted armor and exposed metal. The same materials react to rain, dirt and grazing light in battle.
+Windows and macOS share [instanced model drawing](docs/engineering.md#model-instances-and-materials) and [GPU particles](docs/effects.md#storage-and-lifetime). Off-screen objects can still cast shadows and appear in reflections. In the Workshop, a filtered normal map adds fine wear to painted armor and exposed metal. In battle, rain darkens grime, glass catches the sky and rubber seals stay matte. Reduced Direct3D modes skip fine surface wear.
 
 To measure presentation on a Mac, run `./run.sh --metal --rt on --windowed --demo --arena pier --ticks 460 --width 960 --height 540 --benchmark 600`. Window dimensions are in points. Check the first-frame log for the actual pixel dimensions. Keep the window visible for the test. The Display line reports intervals between frames shown by Metal after warm-up, including the 95th and 99th percentiles. The Benchmark line measures frame submission. A background window may not present every frame.
 
@@ -516,7 +516,7 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 39 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 43 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 91. See the [verification results](docs/verification.md) for the tested configurations.
+`tests.bat` builds Release and runs 40 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 49 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 98. See the [verification results](docs/verification.md) for the tested configurations.
 
 Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
 

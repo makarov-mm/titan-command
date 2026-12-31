@@ -1,5 +1,5 @@
 #include <windows.h>
-#include <d3d11_1.h>
+#include <d3d11.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -22,14 +22,12 @@ using Image=ComPtr<ID3D11ShaderResourceView>;
 using Target=ComPtr<ID3D11RenderTargetView>;
 using Depth=ComPtr<ID3D11DepthStencilView>;
 constexpr auto rgba=DXGI_FORMAT_R8G8B8A8_UNORM, radiance=DXGI_FORMAT_R16G16B16A16_FLOAT, coverage=DXGI_FORMAT_R8G8_UNORM;
-constexpr UINT batchSize=256, alignment=256;
 // The SM5 world shader uses object-space coordinates for every material.
 // Omit the unreferenced world UV pair. Separate positions and material
 // data to keep each allocation below 128 MiB even on Wind Cape.
 constexpr UINT streamStride=12;
 static_assert(sizeof(Vertex::position)==streamStride && sizeof(Vertex::normal)+sizeof(Vertex::color)==streamStride);
-struct ObjectData { Mat4 model; Vec4 params; };
-static_assert(sizeof(Uniforms)==1248 && sizeof(ObjectData)==80 && sizeof(OverlayVertex)==20);
+static_assert(sizeof(Uniforms)==1248 && sizeof(OverlayVertex)==20);
 // A color target. Without multisampling the passes read the same texture.
 struct Layer {
     Texture drawn,read;
@@ -54,14 +52,13 @@ class D3D11 final:public Backend {
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    ComPtr<ID3D11DeviceContext1> offsets;
     ComPtr<IDXGISwapChain> swap;
     Texture output;
     Target canvas;
     // Images of the screen-space passes. The reduced pipeline has only the
     // scene, in display colors. The interface has coverage samples of its own.
     Layer layers[post::ImageCount],interfaceLayer;
-    Image shadowMap,atlas,marks;
+    Image shadowMap,atlas,marks,finishMap;
     Depth depth,shadowDepth;
     ComPtr<ID3D11VertexShader> sceneVS,spriteVS,hudVS,shadowVS,postVS;
     ComPtr<ID3D11PixelShader> scenePS,spritePS,hudPS,resamplePS,ambientPS,bloomPS,finishPS;
@@ -69,9 +66,10 @@ class D3D11 final:public Backend {
     ComPtr<ID3D11RasterizerState> raster,shadowRaster;
     ComPtr<ID3D11DepthStencilState> reversed,tested;
     ComPtr<ID3D11BlendState> alphaBlend,effectBlend,lightBlend;
-    ComPtr<ID3D11SamplerState> filter,compare;
-    Buffer vertices,attributes,indices,globals,models,settings,ground;
-    struct Stream { Buffer data; UINT size{}; } hud,sprites;
+    ComPtr<ID3D11SamplerState> filter,compare,wrap;
+    Buffer vertices,attributes,indices,globals,settings,ground;
+    struct Stream { Buffer data; UINT size{}; } hud,sprites,models;
+    InstanceBatches batches;
     UINT width{},height{},sw{},sh{},shadow{},groundBytes{};
     size_t modelBytes{};
     UINT samples=1;
@@ -93,6 +91,7 @@ public:
         log11("uploading compact mesh, "+to_string(mesh.vertices.size())+" vertices, "+
               to_string(mesh.indices.size()/3)+" triangles");
         context->ClearState();
+        batches.upload(mesh);
         vertices.Reset();
         attributes.Reset();
         indices.Reset();
@@ -129,7 +128,7 @@ private:
     void resources(const Atlas& a);
     void resize(UINT w,UINT h);
     void memory() const;
-    void modelPass(const Frame& f,bool cast);
+    void modelPass(bool cast);
     void effects(const Frame& f);
     void screenPass(ID3D11PixelShader* shader,ID3D11RenderTargetView* target,UINT w,UINT h,
                     const post::Params& params,std::initializer_list<int> sources);
@@ -204,10 +203,7 @@ void D3D11::open() {
         }
     }
     full=linear && samples>1;
-    D3D11_FEATURE_DATA_D3D11_OPTIONS options{};
-    if(SUCCEEDED(device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS,&options,sizeof options)) &&
-       options.ConstantBufferOffsetting) context.As(&offsets);
-    log11(offsets?"formats OK, batched constant uploads":"formats OK, legacy dynamic constants");
+    log11("formats OK, instanced geometry and particles");
 }
 
 Buffer D3D11::buffer(size_t bytes,UINT bind,const void* initial) {
@@ -265,8 +261,25 @@ void D3D11::resources(const Atlas& a) {
     if(a.pixels.size()!=size_t(Atlas::width)*Atlas::height) throw std::runtime_error("Invalid HUD atlas");
     auto tex=texture(Atlas::width,Atlas::height,rgba,D3D11_BIND_SHADER_RESOURCE,a.pixels.data());
     check(device->CreateShaderResourceView(tex.Get(),nullptr,&atlas),"create atlas SRV");
+    const auto pixels=finishLevels();
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width=desc.Height=FinishMap::size;
+    desc.ArraySize=desc.SampleDesc.Count=1;
+    desc.MipLevels=dx::finishMips;
+    desc.Format=rgba;
+    desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+    desc.Usage=D3D11_USAGE_IMMUTABLE;
+    D3D11_SUBRESOURCE_DATA levels[dx::finishMips]{};
+    auto src=pixels.data();
+    for(UINT i=0;i<dx::finishMips;++i) {
+        const UINT side=desc.Width>>i;
+        levels[i]={src,side*4,0};
+        src+=side*side*4;
+    }
+    Texture finish;
+    check(device->CreateTexture2D(&desc,levels,&finish),"create material texture");
+    check(device->CreateShaderResourceView(finish.Get(),nullptr,&finishMap),"create material SRV");
     globals=buffer(sizeof(Uniforms),D3D11_BIND_CONSTANT_BUFFER);
-    models=buffer(offsets?alignment*batchSize:sizeof(ObjectData),D3D11_BIND_CONSTANT_BUFFER);
     settings=buffer(sizeof(post::Params),D3D11_BIND_CONSTANT_BUFFER);
     log11("atlas uploaded, shadow size "+to_string(shadow));
     if(shadow) {
@@ -300,24 +313,15 @@ void D3D11::pipelines() {
         ps(dx::ambientPS,ambientPS); ps(dx::bloomPS,bloomPS); ps(dx::finishPS,finishPS);
     } else {ps(dx::sceneLitePS,scenePS); ps(dx::spriteLitePS,spritePS);}
     log11("embedded shaders ready, creating pipelines");
-    constexpr D3D11_INPUT_ELEMENT_DESC model[]{
-        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
-        {"NORMAL",0,DXGI_FORMAT_R16G16B16A16_SNORM,1,0,D3D11_INPUT_PER_VERTEX_DATA,0},
-        // Shared sceneVS signature retains an unused TEXCOORD. Alias XY.
-        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
-        {"COLOR",0,rgba,1,8,D3D11_INPUT_PER_VERTEX_DATA,0}};
+    constexpr auto model=dx::modelLayout<D3D11_INPUT_ELEMENT_DESC,D3D11_INPUT_PER_VERTEX_DATA,D3D11_INPUT_PER_INSTANCE_DATA>(true);
     constexpr D3D11_INPUT_ELEMENT_DESC overlay[]{
         {"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
         {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,8,D3D11_INPUT_PER_VERTEX_DATA,0},
         {"COLOR",0,rgba,0,16,D3D11_INPUT_PER_VERTEX_DATA,0}};
-    check(device->CreateInputLayout(model,4,dx::sceneVS,sizeof dx::sceneVS,&worldLayout),"world layout");
+    check(device->CreateInputLayout(model.data(),UINT(model.size()),dx::sceneVS,sizeof dx::sceneVS,&worldLayout),"world layout");
     check(device->CreateInputLayout(overlay,3,dx::hudVS,sizeof dx::hudVS,&hudLayout),"HUD layout");
-    constexpr D3D11_INPUT_ELEMENT_DESC effect[]{
-        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(SpriteVertex,position),D3D11_INPUT_PER_VERTEX_DATA,0},
-        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(SpriteVertex,uv),D3D11_INPUT_PER_VERTEX_DATA,0},
-        {"COLOR",0,rgba,0,offsetof(SpriteVertex,color),D3D11_INPUT_PER_VERTEX_DATA,0},
-        {"LOOK",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(SpriteVertex,gain),D3D11_INPUT_PER_VERTEX_DATA,0}};
-    check(device->CreateInputLayout(effect,4,dx::spriteVS,sizeof dx::spriteVS,&spriteLayout),"effects layout");
+    constexpr auto effect=dx::particleLayout<D3D11_INPUT_ELEMENT_DESC,D3D11_INPUT_PER_INSTANCE_DATA>();
+    check(device->CreateInputLayout(effect.data(),UINT(effect.size()),dx::spriteVS,sizeof dx::spriteVS,&spriteLayout),"effects layout");
     D3D11_RASTERIZER_DESC rs{};
     rs.FillMode=D3D11_FILL_SOLID;
     rs.CullMode=D3D11_CULL_NONE;
@@ -353,6 +357,11 @@ void D3D11::pipelines() {
     samp.Filter=D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
     samp.ComparisonFunc=D3D11_COMPARISON_GREATER_EQUAL;
     check(device->CreateSamplerState(&samp,&compare),"shadow comparison");
+    samp.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
+    samp.ComparisonFunc=D3D11_COMPARISON_ALWAYS;
+    samp.MaxLOD=D3D11_FLOAT32_MAX;
+    check(device->CreateSamplerState(&samp,&wrap),"material sampler");
     log11("pipelines ready");
 }
 
@@ -425,7 +434,8 @@ void D3D11::resize(UINT w,UINT h) {
 
 void D3D11::memory() const {
     // Committed payload sizes, excluding resource padding and driver-private allocations.
-    size_t bytes=modelBytes+hud.size+sprites.size+groundBytes+sizeof(Uniforms)+(offsets?alignment*batchSize:sizeof(ObjectData));
+    size_t bytes=modelBytes+hud.size+sprites.size+models.size+groundBytes+sizeof(Uniforms)+sizeof(post::Params);
+    for(unsigned side=FinishMap::size;side;side>>=1) bytes+=side*side*4;
     bytes+=size_t(width)*height*(swap?8:4)+shadow*shadow*4+Atlas::width*Atlas::height*4;
     // Color and depth samples, their resolved copy and the half-size images.
     const size_t pixel=full?8:4;
@@ -443,7 +453,7 @@ void D3D11::memory() const {
     }
 }
 
-void D3D11::modelPass(const Frame& f,bool cast) {
+void D3D11::modelPass(bool cast) {
     if(cast) {
         viewport(shadow,shadow);
         context->OMSetRenderTargets(0,nullptr,shadowDepth.Get());
@@ -457,51 +467,30 @@ void D3D11::modelPass(const Frame& f,bool cast) {
         constexpr float background[]{0,0,0,0};
         context->ClearRenderTargetView(scene.Get(),background);
     }
-    if(f.draws.empty() || !vertices || !attributes || !indices) return;
+    if(batches.groups.empty() || !vertices || !attributes || !indices) return;
     context->VSSetShader(cast?shadowVS.Get():sceneVS.Get(),nullptr,0);
     context->PSSetShader(cast?nullptr:scenePS.Get(),nullptr,0);
-    // 11.1 supports offsets in blocks of sixteen float4 constants. A full
-    // batch fits in 64 KiB. Older 11.0 runtimes use a single dynamic record.
-    if(!offsets) context->VSSetConstantBuffers(1,1,models.GetAddressOf());
-    for(size_t start=0;start<f.draws.size();start+=batchSize) {
-        const UINT n=UINT(std::min<size_t>(batchSize,f.draws.size()-start));
-        if(offsets) {
-            D3D11_MAPPED_SUBRESOURCE map{};
-            check(context->Map(models.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&map),"map object transforms");
-            for(UINT i=0;i<n;++i) {
-                const auto& d=f.draws[start+i];
-                const ObjectData record{d.model,d.params};
-                std::memcpy(static_cast<char*>(map.pData)+alignment*i,&record,sizeof record);
-            }
-            context->Unmap(models.Get(),0);
-        }
-        for(UINT i=0;i<n;++i) {
-            const auto& d=f.draws[start+i];
-            if(cast && !d.shadow) continue;
-            if(offsets) {
-                constexpr UINT count=alignment/16;
-                const UINT firstConstant=i*count;
-                offsets->VSSetConstantBuffers1(1,1,models.GetAddressOf(),&firstConstant,&count);
-            } else {
-                const ObjectData record{d.model,d.params};
-                update(models.Get(),&record,sizeof record);
-            }
-            context->DrawIndexed(d.mesh.indexCount, d.mesh.firstIndex,0);
-        }
+    const auto count=cast?batches.casters.size():batches.groups.size();
+    for(size_t i=0;i<count;++i) {
+        const auto& group=batches.groups[cast?batches.casters[i]:i];
+        const auto n=cast?group.count:group.visible;
+        if(n) context->DrawIndexedInstanced(group.mesh.indexCount,UINT(n),group.mesh.firstIndex,0,UINT(group.first));
     }
 }
 
 // Smoke, fire and light over the opaque scene, tested against its depth.
 void D3D11::effects(const Frame& f) {
-    if(!stream(sprites,f.sprites)) return;
-    constexpr UINT stride=sizeof(SpriteVertex),start=0;
+    if(!stream(sprites,f.particles)) return;
+    constexpr UINT stride=sizeof(Particle),start=0;
     context->OMSetDepthStencilState(tested.Get(),0);
     context->OMSetBlendState(effectBlend.Get(),nullptr,UINT_MAX);
     context->IASetInputLayout(spriteLayout.Get());
     context->IASetVertexBuffers(0,1,sprites.data.GetAddressOf(),&stride,&start);
     context->VSSetShader(spriteVS.Get(),nullptr,0);
     context->PSSetShader(spritePS.Get(),nullptr,0);
-    context->Draw(UINT(f.sprites.size()),0);
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    context->DrawInstanced(4,UINT(f.particles.size()),0,0);
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context->OMSetBlendState(nullptr,nullptr,UINT_MAX);
 }
 // Fullscreen triangle. Its sources go to t0, t1 and t3, as t2 always holds
@@ -573,10 +562,12 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     }
     if(records) update(ground.Get(),f.ground.data(),records);
     if(first) log11("frame buffers ready, submitting passes");
-    ID3D11ShaderResourceView* inputs[]{nullptr,nullptr,records?marks.Get():nullptr,nullptr};
+    batches.prepare(f);
+    stream(models,batches.instances);
+    ID3D11ShaderResourceView* inputs[]{nullptr,nullptr,records?marks.Get():nullptr,finishMap.Get()};
     context->PSSetShaderResources(0,4,inputs);
-    ID3D11SamplerState* samplers[]{filter.Get(),compare.Get()};
-    context->PSSetSamplers(0,2,samplers);
+    ID3D11SamplerState* samplers[]{filter.Get(),compare.Get(),wrap.Get()};
+    context->PSSetSamplers(0,3,samplers);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context->VSSetConstantBuffers(0,1,globals.GetAddressOf());
     context->PSSetConstantBuffers(0,1,globals.GetAddressOf());
@@ -584,15 +575,15 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     context->OMSetBlendState(nullptr,nullptr,UINT_MAX);
     context->IASetInputLayout(worldLayout.Get());
     context->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R32_UINT,0);
-    constexpr UINT strides[]{streamStride,streamStride},starts[]{0,0},hudSize=sizeof(OverlayVertex),zero=0;
-    ID3D11Buffer* streams[]{vertices.Get(),attributes.Get()};
-    context->IASetVertexBuffers(0,2,streams,strides,starts);
+    constexpr UINT strides[]{streamStride,streamStride,sizeof(ModelInstance)},starts[]{0,0,0},hudSize=sizeof(OverlayVertex),zero=0;
+    ID3D11Buffer* streams[]{vertices.Get(),attributes.Get(),models.data.Get()};
+    context->IASetVertexBuffers(0,3,streams,strides,starts);
     if(shadow && f.scene.limits.z<.5f && !f.draws.empty()) {
         context->RSSetState(shadowRaster.Get());
-        modelPass(f,true);
+        modelPass(true);
     }
     context->RSSetState(raster.Get());
-    modelPass(f,false);
+    modelPass(false);
     effects(f);
     const auto& scene=layers[post::Scene];
     context->OMSetRenderTargets(0,nullptr,nullptr);

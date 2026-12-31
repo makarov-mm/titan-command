@@ -1,7 +1,7 @@
 // The body, gun and suspension move independently. Rust and scratches
 // belong to each part, while wet soil reaches up from a common wheel line.
 // The upper bits vary the finish between units of the same model.
-void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
+void vehicleFinish(inout Finish f, float code, int arena, bool enamel, bool rubber) {
     float lot=floor((code-4.)/256.);
     float axle=floor(code)-4.-lot*256.;
     bool sea=axle==254.;
@@ -26,26 +26,14 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
     // Fine pitting, tool marks and flecks only resolve in the workshop.
     // Break the edges up instead of applying a uniform scratch overlay.
     float fine=resolved(.17);
-#ifdef TC_METAL
-    // Material 3 denotes a seal only on a Titan rig. On vehicles it is paint.
-    bool rubber=int(params.x+.5)==1 && int(tint.a+.5)==3;
-#endif
     BRANCH if(fine>0.) {
-#ifdef TC_METAL
         // Explicit gradients remain valid inside divergent material branches.
-        vec4 finish=textureGrad(finishMap,uv*.5+id,faceUV(localX,facing)*.5,faceUV(localY,facing)*.5);
+        vec4 finish=FINISH_SAMPLE(uv*.5+id,faceUV(localX,facing)*.5,faceUV(localY,facing)*.5);
         vec2 xy=2.*finish.rg-1.;
         float etch=fine*(.42*(finish.b-.5)+.46*(finish.a-.12));
-        float strength=rubber?.27:enamel?.48:.73;
+        float strength=rubber?.27f:enamel?.48f:.73f;
         abrasion+=.86*etch;
         slope-=xy*inversesqrt(max(.01,1.-dot(xy,xy)))*(strength*fine);
-#else
-        vec3 pits=relief(uv*10.8+id);
-        float score=noise(vec2(uv.x*2.7,(uv.y+.23*uv.x)*19.)-id);
-        float etch=fine*(.60*pits.x+.40*score-.5);
-        abrasion+=.86*etch;
-        slope+=pits.yz*(.048*fine);
-#endif
         f.base*=1.+.42*etch;
         f.rough+=.21*etch;
         grit+=.32*etch;
@@ -53,7 +41,6 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
     float primer=smoothstep(.67,.79,abrasion)*detail;
     float steel=smoothstep(.79,.90,abrasion)*detail;
     float rust=smoothstep(.64,.88,.51*runoff+.29*age+.2*grain.x+.10*rim)*(1.-facing.y);
-#ifdef TC_METAL
     // Rubber seals collect road dirt but have no steel substrate.
     if(rubber) {
         f.base*=.61+.28*primer;
@@ -65,7 +52,6 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
         f.metal=mix(f.metal,.88,.70*bare)*(1.-rust);
         f.rough+=.09*bare*(runoff-.5);
     }
-#endif
     f.base=mix(f.base,vec3(.17,.064,.021),rust*(sea?.68f:.43f));
     if(enamel) f.base=mix(f.base,vec3(.062,.065,.060),primer*.72);
     f.base=mix(f.base,vec3(.36,.34,.30),steel*.83);
@@ -79,12 +65,10 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel) {
     float mud=(1.-smoothstep(.22,2.95,height+2.35*(grit-.43)))*(.37+.29*wet);
     float salt=.45*band(spot.y-.47+.43*(grit-.5),.17);
     float cover=sea?salt:axle==255.?0.0f:mud;
-#ifdef TC_METAL
     float damp=wet*smoothstep(.32,.68,grit+.18*facing.y);
     cover*=.84+.28*age;
     f.rough-=.075*damp;
     f.base*=1.-.12*damp;
-#endif
     vec3 soil=sea?vec3(.32,.33,.31):localClay(arena)*mix(1.47,.56,wet);
     f.base=mix(f.base,soil*(.52+.96*age),cover);
     f.rough=mix(f.rough,.82-.36*wet,cover);
@@ -139,7 +123,7 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         if(m==21) {f.glow=tint.rgb*.55; f.base*=.25; f.rough=.14;}
         if(m==15) {f.glow=tint.rgb*.10; f.rough=.20;} // ore in an open hopper
         if(m<=4 || m==6 || m==7 || coat)
-            vehicleFinish(f,params.w,arena,coat || m==0 || m==6);
+            vehicleFinish(f,params.w,arena,coat || m==0 || m==6,m==3);
         f.glow+=max(0.,params.y)*vec3(.9,.28,.08);
         return;
     }
@@ -153,14 +137,11 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
     if(m==8) f.glow=vec3(.12,3.9,1.2);
     if(m==9) f.glow=vec3(4.6,1.55,.09);
     if(m>=5 && m<=9) f.base*=.09;
-    if(m==10 || m==12) {f.base=vec3(.018,.026,.032); f.rough=.10;}
-#ifdef TC_METAL
     if(m==10 || m==12) {
         float edge=1.-clamp(dot(f.normal,toEye),0.,1.);
         f.base=mix(vec3(.009,.021,.027),vec3(.047,.094,.118),edge*edge);
         f.rough=.085+.055*broad;
     }
-#endif
     if(m==11) {f.glow=vec3(1.45,.82,.34); f.rough=.2;}
     if(m==15) f.glow=tint.rgb*3.8;
     if(m==16) {
@@ -201,7 +182,7 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         f.normal=embossed(f.normal,faceSlope(wear.yz*(.070*.34)+pores.yz*(.031*1.32),facing)*(m==0?1.5f:.6f));
         f.rough=clamp(f.rough+.25*(wear.x-.5),.2,.95);
     } else if(kind==3 && params.w>=4. && (m<=4 || coat)) {
-        vehicleFinish(f,params.w,arena,coat || m==3);
+        vehicleFinish(f,params.w,arena,coat || m==3,false);
     } else if(m<=3 || coat) f.base*=.86+.28*broad;
     // Buildings and cranes. The fraction of params.w is hull damage.
     if((kind==3 || kind==4) && abs(params.w)>.5 && params.w<4. && (m<=3 || coat))

@@ -65,7 +65,7 @@ struct SpriteVertex {
     float kind;     // Sprite, with a random phase in the fraction
 };
 static_assert(sizeof(SpriteVertex)==32);
-// A single world-space record replaces six projected vertices on Metal.
+// One world-space record replaces six projected vertices on every backend.
 // The vertex shader reconstructs each quad in the original blending order.
 enum class ParticleShape : uint32_t { Billboard, Ribbon, Ring, Spark, Exhaust };
 struct Particle {
@@ -108,9 +108,7 @@ struct Backend;
 class Renderer {
     std::unique_ptr<Backend> backend;
     bool first=true;
-    bool compactSprites=false;
 public:
-    bool gpuParticles() const { return compactSprites; }
     Renderer(NativeWindow window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
     ~Renderer();
     void upload(const MeshData& mesh);

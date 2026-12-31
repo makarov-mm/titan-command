@@ -279,10 +279,8 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
             c.update(.1f);
             c.compose();
             const auto& battle=c.exhibition->battle;
-#ifdef __APPLE__
             check(c.frame.gpuParticles && c.frame.sprites.empty() &&
-                  c.frame.particles.size()<=Sprites::budget/6,"invalid Metal particle stream");
-#endif
+                  c.frame.particles.size()<=Sprites::budget/6,"invalid particle stream");
             check(battle.remains.size()<=remainsBudget && battle.scars.size()<=scarBudget &&
                   c.menuTrails.size()<=4096,"live history exceeded limits");
             check(renderer.draw(c.frame,{})==DrawResult::Presented,"offscreen presentation failed");

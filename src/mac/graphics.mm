@@ -44,7 +44,6 @@ Renderer::Renderer(NativeWindow window,const std::filesystem::path& root,const A
     presented=false;
     const DeviceRequest request{window,root,-1,false,cfg.lite,0,0,cfg.rt,cfg.fullRT,cfg.measureDisplay};
     backend=cfg.api==Api::OpenGL?makeGL(request,atlas):makeMetal(request,atlas);
-    compactSprites=cfg.api!=Api::OpenGL;
 }
 Renderer::~Renderer()=default;
 void Renderer::upload(const MeshData& mesh) {backend->upload(mesh);}

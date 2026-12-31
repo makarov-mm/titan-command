@@ -12,10 +12,10 @@ layout(location=3) flat out vec4 params;
 layout(location=4) out vec3 localPos;
 layout(location=5) out vec3 localNormal;
 void main(){
-    vec4 w = windPose(obj.model * vec4(p,1),normal.w);
+    vec4 w = windPose(instanceModel * vec4(p,1),normal.w);
     world = w.xyz;
-    n = vec4(surfaceNormal(obj.model[0].xyz,obj.model[1].xyz,obj.model[2].xyz,normal.xyz),ambientWeight(normal.w));
-    params = obj.params;
+    n = vec4(surfaceNormal(instanceModel[0].xyz,instanceModel[1].xyz,instanceModel[2].xyz,normal.xyz),ambientWeight(normal.w));
+    params = instanceParams;
     tint = livery(color,params);
     localPos = p;
     localNormal = normal.xyz;

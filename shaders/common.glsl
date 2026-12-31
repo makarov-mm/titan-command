@@ -67,8 +67,13 @@ vec4 livery(vec4 color,vec4 params) {
 #ifdef TC_METAL
 struct Model { mat4 model; vec4 params; };
 layout(set=0,binding=1,std430) readonly buffer Models { Model models[]; };
-#define obj models[gl_InstanceIndex]
+#define instanceModel models[gl_InstanceIndex].model
+#define instanceParams models[gl_InstanceIndex].params
 #else
-layout(push_constant) uniform Model { mat4 model; vec4 params; } obj;
+// Hardware advances this second vertex stream once per model instance.
+layout(location=4) in mat4 instanceModel;
+#ifndef TC_SHADOW
+layout(location=8) in vec4 instanceParams;
+#endif
 #endif
 #endif

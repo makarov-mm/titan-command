@@ -2,9 +2,58 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Windows instances, materials and effects · protocol 26
+
+The Windows x64 Release and Demo builds use the same material library, model batches and particle projection as Metal. The Windows test machine used a GeForce RTX 4060 Laptop GPU with driver 616.64. The reference build was the previous Windows executable with the original shader set. The map layouts, gameplay and camera settings were unchanged.
+
+### Release checks
+
+All **98 Windows checks** passed across the complete run and targeted rerun. The first run passed 93. Four relay tests needed the pinned websockets dependency. The Vulkan and OpenGL raster comparison caught missing post-process uniforms on OpenGL. The build again maps Vulkan pass constants to ordinary OpenGL uniforms and rejects a program with missing parameters. All 15 checks in the rerun passed, including the four private relay tests with CPython 3.12 and the bundled websockets 15.0.1 wheel. The offline demo passed **1/1**. Multiplayer checks used local processes, including eight seats and host migration.
+
+At tick 500 of a rainy Pier 07 match the new 960 × 540 image checks measured a mean absolute difference of 0.175 RGB levels per channel between Vulkan and OpenGL and 0.232 between Direct3D 11 and 12. The comparison disables ray tracing. The same rain scene also rendered with Direct3D 11 Lite on the integrated Radeon 610M at 1280 × 720. This was an image check only. WARP passed its presentation and resize test.
+
+### Command counts
+
+A CPU probe counted the original draw list and the new batches on **the same 180 frames**. It built the Pier 07 exhibition at 1920 × 1080, uploaded part bounds to [InstanceBatches](../src/batches.hpp), advanced the client by 0.1 seconds per sample and prepared each composed frame. The camera column counts nonempty visible groups. The shadow column counts groups with shadow casters, including those outside the camera.
+
+| Indexed geometry per frame | Original | Instanced |
+|---|---:|---:|
+| Camera | 1,477.4 | 232.1 |
+| Shadow | 1,412.9 | 218.7 |
+| Combined | 2,890.3 | 450.8 |
+
+The two passes needed 84.4% fewer indexed commands. This count excludes reflections, post-processing, HUD, particles and acceleration structure builds. It measures command submission work, not GPU time.
+
+### Windows frame timing
+
+Both executables ran Pier 07 with eight computer players, four per team, at 1920 × 1080. Each hidden-window run started at tick 460 with five warm-up frames followed by 240 timed frames. Use the same command with the renderer and ray tracing flags in the table.
+
+~~~powershell
+.\build\Release\bin\TitanCommand.exe --vulkan --rt on --demo --teams 11112222 --arena pier --ticks 460 --width 1920 --height 1080 --benchmark 240
+~~~
+
+Each cell is average FPS. The first pair ran the reference executable first during other checks. The second pair ran the updated executable first after the suite. Neither pass isolates the GPU from other applications. Hidden-window frame submission does not measure monitor refresh or displayed frame intervals. The simulation also advances with elapsed time, so slower runs cover more ticks.
+
+| Renderer | First pair, previous | First pair, updated | Reverse order, previous | Reverse order, updated |
+|---|---:|---:|---:|---:|
+| Vulkan RT | 53.65 | 60.35 | 34.68 | 37.20 |
+| Vulkan raster | 37.98 | 84.13 | 81.98 | 81.75 |
+| Direct3D 12 DXR | 51.34 | 27.43 | 30.62 | 31.91 |
+| Direct3D 12 raster | 24.09 | 64.52 | 75.99 | 39.98 |
+| Direct3D 11 | 102.56 | 90.47 | 105.94 | 110.18 |
+| OpenGL | 41.64 | 67.18 | 44.12 | 36.17 |
+
+The large variation prevents a general performance claim. For example, the first DXR pair began with system GPU utilization at 65% and 84%. The repeat started at 4% for the updated game and 7% for the reference. The command counts above compare identical geometry across frames and do not depend on clock speed or background work.
+
+### Stress and compatibility
+
+The [effects replay](effects.md#repeat-the-checks) ran 1,800 offscreen frames at 1280 × 720 with Vulkan RT and synchronization validation enabled. All twelve DXGI samples reported 365.7 MiB of local usage. The particle allocation settled at 2,398 records and stayed there through the second pass. Private commit ranged from 580.2 to 681.8 MiB. The test also submitted 20,480 impact events, 51,200 wrecks and 150 saturated dust frames.
+
+The Vulkan presentation and lobby tests also passed with Khronos validation and synchronization checks enabled. No validation diagnostics appeared in the logs. All 14 Vulkan modules passed SPIR-V validation for Vulkan 1.3. Seven affected Metal shader variants translated to MSL with SPIRV-Cross on Windows. The native macOS application still needs a hardware run after the shared shader changes.
+
 ## Metal batches and vehicle materials · protocol 26
 
-The macOS Release configuration passed **119/119** checks, including the four loopback relay checks. The offline demo passed **1/1**. The [batch test](../tests/mac_batches.cpp) checks stable instance order, caster and fade groups, camera culling, packed particle attributes and the shared particle limit. Release and Demo archives passed SHA-256 checks. Both extracted applications passed strict signature verification and launched on Metal and OpenGL.
+The macOS Release configuration passed **119/119** checks, including the four loopback relay checks. The offline demo passed **1/1**. The [batch test](../tests/batches_tests.cpp) checks stable instance order, caster and fade groups, camera culling, packed particle attributes and the shared particle limit. Release and Demo archives passed SHA-256 checks. Both extracted applications passed strict signature verification and launched on Metal and OpenGL.
 
 On Apple M5, the [effects replay](effects.md#repeat-the-checks) completed 1,800 offscreen frames with Metal API validation enabled. Metal RT used 1280 × 720 output, 1200 × 675 lighting and 4× MSAA. The second pass sampled 1,010.8–1,012.7 MiB of process memory and retained space for 2,048 particle records. In a separate rainy Pier 07 capture at tick 500, Metal raster and OpenGL differed by 0.028 RGB levels per channel on average at 960 × 540.
 

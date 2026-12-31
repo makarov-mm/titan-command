@@ -10,6 +10,8 @@ Aabb MeshData::bounds() const {
 
 void MeshData::append(const MeshData& other) {
     const auto base = std::uint32_t(vertices.size());
+    if (!other.indices.empty())
+        parts.push_back({indexCount(), other.indexCount(), base, std::uint32_t(other.vertices.size())});
     vertices.insert(vertices.end(), other.vertices.begin(), other.vertices.end());
     // Let the vector grow geometrically. Reserving the exact size per chunk
     // would copy the entire index buffer hundreds of times at each arena load.

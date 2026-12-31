@@ -213,16 +213,19 @@ struct RayScene {
         if(!count) return false;
         // The frame fence has retired the previous uses of both sets.
         if(bindingsDirty) {
-            VkCopyDescriptorSet copies[5]{};
-            for(uint32_t i=0;i<5;++i) {
+            // The acceleration structure and material records at 5 and 6
+            // belong to this set. Copy only bindings shared with raster.
+            constexpr uint32_t shared[]{0,1,2,3,4,7};
+            VkCopyDescriptorSet copies[std::size(shared)]{};
+            for(uint32_t i=0;i<std::size(shared);++i) {
                 auto& copy=copies[i];
                 copy.sType=VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 copy.srcSet=vk.set;
                 copy.dstSet=set;
-                copy.srcBinding=copy.dstBinding=i;
+                copy.srcBinding=copy.dstBinding=shared[i];
                 copy.descriptorCount=1;
             }
-            vkUpdateDescriptorSets(device,0,nullptr,5,copies);
+            vkUpdateDescriptorSets(device,0,nullptr,uint32_t(std::size(copies)),copies);
             bindingsDirty=false;
         }
         const auto bytes=std::max(topScratch,scratchBytes)+limits.minAccelerationStructureScratchOffsetAlignment;

@@ -69,23 +69,24 @@ public:
     void gas(Vec3 p,float radius,Vec3 tint,float opacity,float heat,float seed) const {
         billboard(Sprite::Gas,p,radius,tint,opacity,heat,seed);
     }
-    // Keep visibility and the simulation clock on the CPU. Conservative
-    // bounds let Metal evaluate the trajectory without a GPU readback.
+    // Inside the viewport the GPU alone evaluates the trajectory. At the
+    // edges check the current puff or streak, so a distant emitter cannot
+    // spend the last particle slot on a future, not yet visible position.
     void spark(Vec3 p,Vec3 v,float scale,float life,Vec3 tint,float gain) const {
-        if(particles) {
-            if(visible(p,scale*2.2f+.15f))
-                particles->push_back({{p,scale},{v,life},{},pack(tint,1),gain,code(Sprite::Streak,0),ParticleShape::Spark});
-            return;
-        }
+        if(gain<.01f) return;
         const auto at=[&](float u) {return p+(v*u-Vec3{0,1.02f*u*u,0})*scale;};
-        ribbon(at(std::max(0.f,life-.13f)),at(life),.15f,tint,gain,.15f);
+        if(particles && visible(p,-(scale*3.f+.15f))) {
+            particles->push_back({{p,scale},{v,life},{},pack(tint,1),gain,code(Sprite::Streak,0),ParticleShape::Spark});
+        } else {
+            ribbon(at(std::max(0.f,life-.13f)),at(life),.15f,tint,gain,.15f);
+        }
     }
     void exhaust(Vec3 p,Vec3 wind,float scale,float rise,float u,float wave,Vec3 tint,float opacity,float heat,float seed) const {
         const float radius=(.80f+3.f*u)*scale;
-        if(particles) {
-            if(opacity>=.006f && radius>=.02f && visible(p,(rise+length(wind)*5.6f+5)*scale))
-                particles->push_back({{p,radius},{wind,rise},{scale,u,wave,0},pack(tint,opacity),heat,
-                                      code(Sprite::Gas,seed),ParticleShape::Exhaust});
+        if(opacity<.006f || radius<.02f) return;
+        if(particles && visible(p,-(rise+length(wind)*5.6f+5)*scale)) {
+            particles->push_back({{p,radius},{wind,rise},{scale,u,wave,0},pack(tint,opacity),heat,
+                                  code(Sprite::Gas,seed),ParticleShape::Exhaust});
             return;
         }
         const auto point=p+(Vec3{0,1,0}*(u*rise*(1-.25f*u))+wind*(5.6f*u*u)

@@ -3,17 +3,18 @@
 #include <bit>
 #include <cstddef>
 #include <span>
+#include <unordered_map>
 
 namespace tc {
 // Match the std430 array in common.glsl. A single upload feeds all geometry
 // passes. Keep Frame::draws intact for ray instance and material indices.
-struct alignas(16) MetalModel {
+struct alignas(16) ModelInstance {
     Mat4 transform;
     Vec4 params;
 };
-static_assert(sizeof(MetalModel)==80 && offsetof(MetalModel,params)==64);
+static_assert(sizeof(ModelInstance)==80 && offsetof(ModelInstance,params)==64);
 
-struct MetalBatches {
+struct InstanceBatches {
     struct Batch {
         MeshRange mesh;
         bool shadow, fading;
@@ -22,7 +23,33 @@ struct MetalBatches {
     std::vector<Batch> groups;
     std::vector<size_t> casters;
 
-    void pack(std::span<const Draw> draws,MetalModel* dst) {
+    std::vector<ModelInstance> instances;
+
+    // The client releases its CPU geometry after upload. Retain one local
+    // box per appended part, never a copy of the complete vertex stream.
+    void upload(const MeshData& mesh) {
+        boxes.clear();
+        boxes.reserve(mesh.parts.size());
+        for(const auto& part:mesh.parts) {
+            Aabb box;
+            for(const auto& vertex:std::span(mesh.vertices).subspan(part.firstVertex,part.vertexCount))
+                box.add(vertex.position);
+            boxes.emplace(keyOf({part.firstIndex,part.indexCount}),box);
+        }
+    }
+
+    void prepare(const Frame& frame) {
+        instances.resize(frame.draws.size());
+        pack(frame.draws,instances.data());
+        cull(instances.data(),frame.scene,[&](MeshRange mesh) -> const Aabb* {
+            auto it=boxes.find(keyOf(mesh));
+            // An unregistered range (such as a piece of a broken building)
+            // must still render, even when its parent is outside the camera.
+            return it==boxes.end()?nullptr:&it->second;
+        });
+    }
+
+    void pack(std::span<const Draw> draws,ModelInstance* dst) {
         groups.clear();
         casters.clear();
         membership.resize(draws.size());
@@ -65,7 +92,7 @@ struct MetalBatches {
     // Keep them in the light pass, but skip their vertices in both camera
     // passes. Preserve visible instance order and the original ray indices.
     template<class Bounds>
-    void cull(MetalModel* models,const Uniforms& view,Bounds bounds) {
+    void cull(ModelInstance* models,const Uniforms& view,Bounds bounds) {
         const auto camera=Frustum::fromMatrix(view.view);
         const float pad=.05f+.32f*(std::abs(view.reconnaissance.z)+std::abs(view.reconnaissance.w));
         for(auto key:casters) {
@@ -90,6 +117,8 @@ struct MetalBatches {
         }
     }
 private:
+    static uint64_t keyOf(MeshRange mesh) { return uint64_t(mesh.firstIndex)<<32 | mesh.indexCount; }
+    std::unordered_map<uint64_t,Aabb> boxes;
     std::vector<size_t> slots,membership;
 };
 } // namespace tc
