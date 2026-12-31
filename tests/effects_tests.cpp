@@ -9,6 +9,7 @@
 #include "client.hpp"
 #include "developed.hpp"
 #include "graphics.hpp"
+#include "sprites.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -278,6 +279,10 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
             c.update(.1f);
             c.compose();
             const auto& battle=c.exhibition->battle;
+#ifdef __APPLE__
+            check(c.frame.gpuParticles && c.frame.sprites.empty() &&
+                  c.frame.particles.size()<=Sprites::budget/6,"invalid Metal particle stream");
+#endif
             check(battle.remains.size()<=remainsBudget && battle.scars.size()<=scarBudget &&
                   c.menuTrails.size()<=4096,"live history exceeded limits");
             check(renderer.draw(c.frame,{})==DrawResult::Presented,"offscreen presentation failed");
@@ -297,8 +302,9 @@ void renderStress(Client& c,const std::filesystem::path& bin,const std::filesyst
                   ==KERN_SUCCESS,"process footprint unavailable");
             std::cout<<info.phys_footprint/1048576.;
 #endif
+            const auto capacity=c.frame.gpuParticles?c.frame.particles.capacity():c.frame.sprites.capacity();
             std::cout<<' '<<c.frame.ground.capacity()<<' '
-                     <<c.frame.sprites.capacity()<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
+                     <<capacity<<' '<<c.menuOrigins.size()<<' '<<battle.scars.size()<<' '
                      <<battle.remains.size()<<'\n';
         }
     }

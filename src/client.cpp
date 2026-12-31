@@ -7,7 +7,7 @@
 #include "mech/locomotion.hpp"
 
 namespace tc {
-void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle,const WorldData& world);
+void drawEffects(Frame& frame,const Camera& camera,const Battle& battle,const WorldData& world);
 namespace {
 bool includes(const std::vector<int>& ids, int id) { return std::find(ids.begin(),ids.end(),id)!=ids.end(); }
 // Group vehicles by their job, not by chassis, paint or blueprint name.
@@ -715,6 +715,8 @@ void Client::compose() {
     frame.draws.clear();
     frame.overlay.clear();
     frame.sprites.clear();
+    frame.particles.clear();
+    frame.gpuParticles=renderer && renderer->gpuParticles();
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};
@@ -803,7 +805,7 @@ void Client::compose() {
                        placing==Structure::Shipyard?active.shipyardYaw(p):0.f,active.settings.doctrine[0]);
     }
     if(prefs.fullEffects) drawDust(active,cam,title);
-    drawEffects(frame.sprites,cam,active,world);
+    drawEffects(frame,cam,active,world);
     illuminate(scene,cam,active);
     if(prefs.fullEffects) drawWeather(active,cam);
     else scene.limits.x=std::min(scene.limits.x,reducedLamps);

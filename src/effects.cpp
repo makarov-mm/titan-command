@@ -69,10 +69,9 @@ struct Particles {
             const float life=t/rng.range(.45f,1.08f);
             const Vec3 v=radial(rng.range(0,tau))*rng.range(.30f,1.38f)+up*rng.range(.28f,1.36f);
             if(life>=1) continue;
-            const auto at=[&](float u) {return source+(v*u-up*(1.02f*u*u))*scale;};
             // White hot at first, a dull red before it goes out.
             const float heat=1-life;
-            fx.ribbon(at(std::max(0.f,life-.13f)),at(life),.15f,lerp(Vec3{1,.16f,.02f},tint,heat),1.5f+13.f*heat*heat,.15f);
+            fx.spark(source,v,scale,life,lerp(Vec3{1,.16f,.02f},tint,heat),1.5f+13.f*heat*heat);
         }
     }
     // Fragments of armor or concrete on ballistic arcs.
@@ -95,11 +94,10 @@ struct Particles {
             const float phase=time*(smoke?.30f:.44f)+seed-i/float(count);
             const float u=phase-std::floor(phase);
             const float wave=seed*15.3f+i*9.41f+u*3.2f;
-            const Vec3 point=outlet+(up*(u*(smoke?14.5f:9.5f)*(1-.25f*u))+wind*(5.6f*u*u)
-                                     +radial(wave)*(.10f+u*1.05f))*scale;
             const float fade=smoothstep(0.f,.08f,u)*(1-smoothstep(.30f,1.f,u));
             const Vec3 tint=smoke?lerp(soot,Vec3{.17f,.165f,.16f},u):steam;
-            fx.gas(point,(.80f+3.0f*u)*scale,tint,fade*(smoke?.74f:.40f),heat*fadeOut(u,.02f,.22f),seed+i*.29f);
+            fx.exhaust(outlet,wind,scale,smoke?14.5f:9.5f,u,wave,tint,fade*(smoke?.74f:.40f),
+                       heat*fadeOut(u,.02f,.22f),seed+i*.29f);
         }
     }
     void blaze(Vec3 p,float time,float size,float seed) const {
@@ -656,7 +654,7 @@ void Client::drawDust(const Battle& active,const Camera& cam,bool title) {
     if(active.winner>=0) return;
     const auto& history=title?menuTrails:trails;
     const auto frustum=Frustum::fromMatrix(cam.matrix());
-    const Sprites fx(frame.sprites,cam);
+    const Sprites fx(frame,cam);
     const bool snow=active.weather.snow>.4f;
     const bool desert=active.arena==Arena::Desert || active.arena==Arena::Canyon;
     const Vec3 soil=dustOf(active.arena,active.weather.snow);
@@ -687,9 +685,9 @@ void Client::drawDust(const Battle& active,const Camera& cam,bool title) {
     }
 }
 
-void drawEffects(std::vector<SpriteVertex>& stream,const Camera& camera,const Battle& battle,const WorldData& world) {
+void drawEffects(Frame& frame,const Camera& camera,const Battle& battle,const WorldData& world) {
     const auto frustum=Frustum::fromMatrix(camera.matrix());
-    const Sprites fx(stream,camera);
+    const Sprites fx(frame,camera);
     const Particles air{fx,{.09f,.72f,1},battle.weather.wind,dustOf(battle.arena,battle.weather.snow)};
     const auto& lots=coverFor(battle.ground());
     if(battle.night) for(int i=0;i<int(battle.street.size());++i) if(battle.streetLightOn(i)) {

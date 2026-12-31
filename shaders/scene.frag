@@ -13,6 +13,7 @@ layout(location=4) in vec3 localPos;
 layout(location=5) in vec3 localNormal;
 layout(location=0) out vec4 color;
 #ifdef TC_METAL
+layout(set=0,binding=8) uniform sampler2D finishMap;
 layout(set=0,binding=1) uniform sampler2DShadow shadow;
 #define TC_COMPARE
 #define SHADOW_TEST(uv,z) textureLod(shadow,vec3(uv,z),0.)

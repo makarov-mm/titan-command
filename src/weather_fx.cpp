@@ -135,7 +135,7 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
     const float seconds=active.time;
     const float strength=smoothstep(3.2f,8.6f,length(w.wind));
     const float precip=w.snowfall+w.rain;
-    const Sprites fx(frame.sprites,cam);
+    const Sprites fx(frame,cam);
     if(precip>.01f) {
         const bool snow=w.snowfall>0;
         const float gap=std::max(cam.width<1600?12.f:9.6f,std::sqrt(cam.span()*.22f));

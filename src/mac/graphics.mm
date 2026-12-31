@@ -1,13 +1,25 @@
 #import <Cocoa/Cocoa.h>
 #include "graphics.hpp"
+#include <fstream>
 #include <iostream>
 
 namespace tc {
 namespace {
 bool presented=false;
+std::ofstream logFile;
 }
 bool hasFrame() {return presented;}
-void gpuLog(std::string_view message) {std::cerr<<message<<'\n';}
+void startLog(const std::filesystem::path&,const std::filesystem::path& local,bool interactive) {
+    // Finder launches have no terminal. Keep diagnostics outside the signed bundle.
+    if(!interactive || local.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(local,ec);
+    if(!ec) logFile.open(local/"TitanCommand.log",std::ios::trunc);
+}
+void gpuLog(std::string_view message) {
+    std::cerr<<message<<'\n';
+    if(logFile.is_open()) logFile<<message<<std::endl;
+}
 
 void savePng(const std::filesystem::path& path,unsigned w,unsigned h,unsigned char* bgra) {
     @autoreleasepool {
@@ -32,6 +44,7 @@ Renderer::Renderer(NativeWindow window,const std::filesystem::path& root,const A
     presented=false;
     const DeviceRequest request{window,root,-1,false,cfg.lite,0,0,cfg.rt,cfg.fullRT,cfg.measureDisplay};
     backend=cfg.api==Api::OpenGL?makeGL(request,atlas):makeMetal(request,atlas);
+    compactSprites=cfg.api!=Api::OpenGL;
 }
 Renderer::~Renderer()=default;
 void Renderer::upload(const MeshData& mesh) {backend->upload(mesh);}

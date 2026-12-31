@@ -24,8 +24,8 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 |---|---:|---|
 | Ground contacts | 4,096 per battle or title scene | Oldest first after 9 seconds on bare ground, up to 24 seconds in snow, or on overflow |
 | Contact origins | One per tracked actor | Expire after one second without an update, including skipped menu ticks |
-| Dust | 900 quads, at most 5,400 sprite vertices per frame | Reconstructed from contacts on every frame |
-| All effect sprites | 72,000 vertices per frame | Reconstructed from the simulation state on every frame |
+| Dust | 900 quads per frame | Reconstructed from contacts on every frame |
+| All effect sprites | 12,000 quads per frame | Reconstructed from the simulation state on every frame |
 | Point lights | 16 per frame, six in the reduced pipeline | The strongest sources in view |
 | Resting poses | 128 per battle | Oldest first on overflow. Mechanical and structural debris fades out by 5.4 seconds. Human bodies and blood pools fade out by 6.2 seconds |
 | Craters and building foundations | 1,536 per battle | Merge nearby hits and replace old entries on overflow. Reset on a new match |
@@ -34,6 +34,8 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 The [aftermath simulation](../src/aftermath.cpp) hands the final pose from a short effect to a separate bounded collection without replaying damage or sound. The hit and the resting pose share one age. [Model drawing](../src/models.cpp) reuses the original indexed meshes and fades coverage over the final 1.55 seconds. Faded pieces stop casting shadows halfway through that transition. Active projectiles still follow their full lifetimes, regardless of the budget for resting poses.
 
 The terrain materials of every backend read the same tiled [mark records](../shaders/marks.glsl). All sprites share one vertex buffer. No individual effect owns a texture, mesh or graphics device resource. Shared buffers can retain the high-water allocation after a busy frame.
+
+Metal uploads a 64-byte record per quad and draws the particles in order with a four-vertex triangle strip. The vertex shader projects the corners and evaluates spark arcs and drifting exhaust using the simulation clock. Other renderers upload six 32-byte vertices per quad. The limits above apply to both paths.
 
 ## Repeat the checks
 

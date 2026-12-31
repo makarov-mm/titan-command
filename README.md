@@ -103,7 +103,7 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 
 **Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the `assets` and `shaders` folders beside the EXE.
 
-**Offline demo.** Extract the Demo ZIP and run `TitanCommand.exe`. Keep the single `assets` folder next to it. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
+**Offline demo.** Extract the Demo ZIP. On macOS, open **Titan Command Demo.app**. On Windows, run `TitanCommand.exe` with the `assets` folder beside it. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
 
 The cover of the field manual shows a Brawler at the rolling mill. A live skirmish runs beside it. Two columns approach from opposite corners and bring in reserves as they lose ground. Returning to the menu leaves your own battle paused. The highlighted row follows the mouse or the arrow keys. Press **Enter** or **Space** to open it.
 
@@ -153,6 +153,8 @@ Metal uses hardware ray queries on Apple GPU family 9 or later with ray tracing 
 | Off | `./run.sh --metal --rt off` | Raster lighting with the selected MSAA setting. |
 
 Balanced uses up to 900,000 lighting pixels. Under load it scales the 3D scene, lighting and shadow map to fit the frame budget. It filters the scene back to display size before drawing the UI. The camera and field of view stay fixed. Ray-traced reflections fade at the edge of explored terrain. Single-frame `--capture` renders at the requested size with up to 810,000 lighting pixels in Balanced. Use Full resolution for native-resolution rays.
+
+Metal groups repeated meshes into instanced draws. Off-screen objects can still cast shadows and appear in reflections. In the Workshop, a filtered normal map adds fine wear to painted armor and exposed metal. The same materials react to rain, dirt and grazing light in battle.
 
 To measure presentation on a Mac, run `./run.sh --metal --rt on --windowed --demo --arena pier --ticks 460 --width 960 --height 540 --benchmark 600`. Window dimensions are in points. Check the first-frame log for the actual pixel dimensions. Keep the window visible for the test. The Display line reports intervals between frames shown by Metal after warm-up, including the 95th and 99th percentiles. The Benchmark line measures frame submission. A background window may not present every frame.
 
@@ -480,7 +482,9 @@ brew install cmake ninja glslang spirv-cross
 
 To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The build uses a local ad hoc signature and has no Apple notarization.
 
-Run `./build.sh Release test` for the 39 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 44 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback, the same 28 capture scenarios as Windows and a pixel comparison of the two raster backends. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the 40 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 75 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback and the same 35 capture scenarios as Windows. Nine pixel comparisons cover six battlefields plus the Russian title screen, match setup and vehicle production sidebar. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+
+Interactive Mac launches write graphics diagnostics to `~/Library/Application Support/TitanCommand/TitanCommand.log`. Automated captures and smoke tests report to the terminal and leave this log intact.
 
 On Mac, **Command+S** saves in the map editor, **Command+Z** undoes and **Shift+Command+Z** redoes. **Command+Left/Right** changes map pages. In battle, use **Command+0–9** to store groups and **Command+A** to select the army. Command also works in place of Ctrl for mouse orders. The Ctrl shortcuts remain available.
 
@@ -527,7 +531,7 @@ Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime swit
 
 Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. Extracting the ZIP gives you `TitanCommand.exe` and a single `assets` folder. This folder contains audio and the Vulkan shaders. The executable contains all 19 maps and the [credits and decoder license](assets/demo-credits.txt). The Windows demo keeps logs and F12 captures under `%LOCALAPPDATA%\TitanCommandDemo`. Pass `--safe` or `--windowed` to the same executable for troubleshooting. The packager checks the edition and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
 
-On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The [verification record](docs/verification.md#offline-demo-on-windows-x64) covers Windows.
+On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The app uses its 19 built-in layouts and includes the credits and decoder license in `Contents/Resources/assets/demo-credits.txt`. Interactive logs and F12 captures go under `~/Library/Application Support/TitanCommandDemo`.
 
 The demo keeps its own settings, vehicle designs and battle files in `%LOCALAPPDATA%\TitanCommandDemo` on Windows or `~/Library/Application Support/TitanCommandDemo` on macOS. It uses the built-in layouts even when extra or edited maps are present. Only Training and stock skirmishes can be saved or replayed.
 

@@ -108,6 +108,15 @@ vec3 solidRadiance(Light l,vec4 params,int m,int kind) {
 #endif
     }
     vec3 result=illuminate(skin,l,geometric,image,mirrored);
+#ifdef TC_METAL
+    // Grazing skylight separates machinery from the ground in shadow.
+    // Use the geometric normal so the edge stays stable at battle zoom.
+    if((kind==1 || (kind==3 && params.w>=4.)) && params.y>=0. && (m<=4 || m==7 || m>=40)) {
+        float edge=1.-clamp(dot(geometric,toEye),0.,1.);
+        float rim=edge*edge*edge*(.045+.085*skin.metal)*(1.-.75*skin.rough);
+        result+=skyHorizon*(rim*skin.ao*l.access*smoothstep(-.5,.4,geometric.y));
+    }
+#endif
     // Standing water adds a clear film over the soil.
     if(film) {
         float nv=max(.04,dot(skin.normal,toEye));

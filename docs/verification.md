@@ -2,6 +2,27 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Metal batches and vehicle materials · protocol 26
+
+The macOS Release configuration passed **119/119** checks, including the four loopback relay checks. The offline demo passed **1/1**. The [batch test](../tests/mac_batches.cpp) checks stable instance order, caster and fade groups, camera culling, packed particle attributes and the shared particle limit. Release and Demo archives passed SHA-256 checks. Both extracted applications passed strict signature verification and launched on Metal and OpenGL.
+
+On Apple M5, the [effects replay](effects.md#repeat-the-checks) completed 1,800 offscreen frames with Metal API validation enabled. Metal RT used 1280 × 720 output, 1200 × 675 lighting and 4× MSAA. The second pass sampled 1,010.8–1,012.7 MiB of process memory and retained space for 2,048 particle records. In a separate rainy Pier 07 capture at tick 500, Metal raster and OpenGL differed by 0.028 RGB levels per channel on average at 960 × 540.
+
+For a pass breakdown, a diagnostic build split the GPU work into serial command buffers. At 1491 × 839 scene resolution and 980 × 551 lighting, the next 75 frames after five warm-up frames averaged 0.61 ms for acceleration structures, 0.97 ms for shadows, 1.83 ms for surface data, 1.80 ms for ray lighting, 7.06 ms for the main scene and particles, and 2.78 ms for intermediate post-processing. The sample started at tick 13,400 on Giza Plateau and preceded the final camera culling change. These measurements exclude the final composite and HUD. Serializing the passes prevents their normal overlap.
+
+Two instrumented Release runs played the same Giza Plateau 4v4 match with eight Hard Rush AI commanders, dynamic weather and the camera following visible combat. The 960 × 540-point window used 1920 × 1080 output, 4× MSAA and Balanced Metal RT. The window was partially offscreen and audio was muted. Both games ended at tick 32,663 and peaked at 93 units. For 17,229 samples matching the tick, camera position and number of submitted objects, mean indexed geometry commands fell from 1,203 to 434 per frame, including a drop from 392 to 163 in the shadow pass.
+
+| Full match | Presented FPS | p95 | p99 | Intervals over 20 ms |
+|---|---:|---:|---:|---:|
+| Before | 52.65 | 33.33 ms | 50.00 ms | 2,930 / 28,749 |
+| With batches and material detail | 43.87 | 50.00 ms | 83.33 ms | 5,984 / 23,942 |
+
+Neither run sustained 60 FPS. Background rendering and compilation varied between runs. The first six system-wide GPU utilization samples after the second game exited ranged from 84% to 100%. The match results describe those concurrent workloads and cannot isolate the time cost of the new renderer.
+
+Short replays starting from tick 15,400 also varied with system load. In a reverse-order pair of 1,200-frame tests, the updated build delivered 54.51 FPS and the original delivered 59.85 FPS. A final updated run started when GPU utilization fell to 28%. It delivered 58.72 FPS with a 16.67 ms p95, 33.33 ms p99 and 18 of 1,194 intervals over 20 ms. The utilization reading describes the start of the test only.
+
+All 14 Vulkan modules, including ray queries, passed SPIR-V validation. The 14 Vulkan modules and 14 HLSL variants compiled to byte-identical SPIR-V compared with commit `9de6601` using the same glslang tools. This comparison excludes DXR and the native Windows toolchain. The Windows executable was not built or run on this Mac.
+
 ## Terrain and editor audit · protocol 26
 
 The 0.15.0 audit was checked against the working tree with protocol 25 and TCS7. Protocol 26 keeps the TCMAP 4 and TCS7 formats. All players and the relay need the same protocol because edits can affect fire lines, targets and neutral production sites.
@@ -22,6 +43,18 @@ The editor overview and file writer now derive the map format number from the sa
 The Windows x64 Release build passed **91/91** checks with `TC_GPU_TESTS` and `TC_RELAY_TESTS` enabled, including host migration and four- and eight-client loopback rooms. The offline Demo passed **1/1**. The illustrated catalog was regenerated and passed its consistency check.
 
 On the GeForce RTX 4060 Laptop GPU, Vulkan validation and synchronization checks reported no errors in the presentation and lobby tests, Blossom Pass with RT, Icebreaker with raster lighting and the Autumn Frontier terrain editor. A separate Giza Plateau smoke test confirmed DX12 RT. All 14 SPIR-V modules in each Windows build passed validation against Vulkan 1.3. No macOS build or public Internet server was used.
+
+### macOS arm64 · protocol 26
+
+Release passed **118/118** distinct checks in two runs (109 existing checks and nine new interface checks). Demo passed **1/1**. The multi-process tests covered a Metal and OpenGL cooperative session, host migration, eight clients, mixed seats and a local relay with four and eight peers. All peers ran on one Mac. Cross-platform play and public Internet connectivity remain unverified.
+
+The Apple M5 build uses the same protocol and map formats as the Windows build above. We loaded Mill Pond, built its scene and ran four computer players for 600 ticks. We repeated the run after adding Raise and Lower edits. Both authored houses remained intact and blocked movement in each run.
+
+The Russian title screen, eight-seat setup and vehicle sidebar now have paired Metal and OpenGL capture tests. With ray tracing off at 960 × 540, their mean absolute RGB differences were 0.0132, 0.0017 and 0.0055 on a 0–255 scale. The vehicle card showed 115 credits for the Flanker.
+
+Two separate diagnostic builds ran with Metal API validation. One simulated a ray preparation failure while another submission was still retained. The renderer waited for completion and continued presenting raster frames. The other rendered Icebreaker at tick 1560 with traced reflections enabled and shadows disabled. Neither run produced a validation error. The packaged builds contain no fault injection.
+
+The extracted Release and Demo apps passed strict ad hoc signature checks and launched on Metal and OpenGL. Release contained 19 map files. Demo contained the credits and decoder license, used built-in maps and rejected the editor. Both apps included 16 Metal shader sources.
 
 ## Flanker price
 

@@ -64,5 +64,11 @@ vec4 livery(vec4 color,vec4 params) {
     return tint;
 }
 #ifdef OBJECT
+#ifdef TC_METAL
+struct Model { mat4 model; vec4 params; };
+layout(set=0,binding=1,std430) readonly buffer Models { Model models[]; };
+#define obj models[gl_InstanceIndex]
+#else
 layout(push_constant) uniform Model { mat4 model; vec4 params; } obj;
+#endif
 #endif

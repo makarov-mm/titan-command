@@ -403,7 +403,8 @@ void run(const Options& opts,const fs::path& root) {
             else [(c.panel==Panel::None && (c.targeting || c.harvesting || c.bunkering)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
         }
         const char* file=probing?probe.capture(c):nullptr;
-        auto result=file?renderer.draw(c.frame,fs::current_path()/file):screenshots.draw(c,renderer,root);
+        auto result=file?renderer.draw(c.frame,fs::current_path()/file):
+            screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
         if(file && result!=DrawResult::Presented)
             throw std::runtime_error("Cannot capture connection panel");
         if(result==DrawResult::Skipped) {
@@ -451,7 +452,9 @@ int main(int argc,char** argv) {
             const auto root=fs::canonical(file.data()).parent_path();
             if(opts.capture.empty() && !opts.smoke) {
                 Profile profile;
-                profile.read(Profile::defaultPath());
+                const auto filePath=Profile::defaultPath();
+                startLog(root,filePath.parent_path(),true);
+                profile.read(filePath);
                 if(!opts.explicitAPI && profile.prefs.graphics)
                     opts.graphics.api=profile.prefs.graphics==1?Api::Metal:Api::OpenGL;
                 if(!opts.explicitRT) {

@@ -2,6 +2,9 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "rays.hpp"
+#include "batches.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <format>
@@ -38,7 +41,7 @@ struct Metal final:Backend {
         int quality{};
         Buffer grid,overlay,models,sprites;
     } frames[metalFrames];
-    struct alignas(256) Model { Mat4 transform; Vec4 params; };
+    MetalBatches batches;
     unsigned slot{};
     NSMutableArray<NSNumber*>* presentationTimes;
     Pipeline shadow,reflection,scene,sprite,hud,rayPipeline,surfacePipeline;
@@ -60,7 +63,59 @@ struct Metal final:Backend {
     std::unique_ptr<MetalRays> rays;
     bool traced=false,fullRT=false;
     id<MTLDepthStencilState> depth,tested,noDepth;
-    id<MTLSamplerState> linear,compare,point;
+    id<MTLSamplerState> linear,compare,point,repeat;
+    Texture finishMap;
+
+    // Tileable pressed metal. RG stores tangent normals, B the grain and
+    // A machining marks. Build once, then filter all four together on the GPU.
+    void makeFinishMap() {
+        constexpr int size=128;
+        std::vector<float> height(size*size);
+        std::vector<uint8_t> pixels(size*size*4);
+        uint32_t seed=1789;
+        auto noise=[&] {
+            seed=1664525u*seed+1013904223u;
+            return float(seed>>24)/255.f;
+        };
+        auto index=[](int x,int y) { return ((y+size)%size)*size+(x+size)%size; };
+        for(int i=0;i<size*size;++i) {
+            float grain=noise();
+            height[i]=grain*.19f;
+            pixels[i*4+2]=uint8_t(grain*255);
+        }
+        for(int k=0;k<88;++k) {
+            int x=int(noise()*size), y=int(noise()*size);
+            float slope=noise()*.6f-.3f;
+            int length=6+int(37*noise());
+            for(int j=0;j<length;++j) {
+                int i=index(x+j,y+int(j*slope));
+                float depth=std::min(1.f,.24f*std::min(j,length-j));
+                height[i]-=.32f*depth;
+                pixels[i*4+3]=uint8_t(255*depth);
+            }
+        }
+        for(int y=0;y<size;++y) for(int x=0;x<size;++x) {
+            float dx=height[index(x-1,y)]-height[index(x+1,y)];
+            float dy=height[index(x,y-1)]-height[index(x,y+1)];
+            float scale=127.5f/std::sqrt(1+dx*dx+dy*dy);
+            auto pixel=pixels.data()+4*index(x,y);
+            pixel[0]=uint8_t(128+dx*scale);
+            pixel[1]=uint8_t(128+dy*scale);
+        }
+        auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+            width:size height:size mipmapped:YES];
+        desc.usage=MTLTextureUsageShaderRead;
+        finishMap=[device newTextureWithDescriptor:desc];
+        require(finishMap!=nil,"material normal map");
+        [finishMap replaceRegion:MTLRegionMake2D(0,0,size,size) mipmapLevel:0
+                       withBytes:pixels.data() bytesPerRow:size*4];
+        auto cmd=[queue commandBuffer];
+        auto blit=[cmd blitCommandEncoder];
+        require(blit!=nil,"material mipmaps");
+        [blit generateMipmapsForTexture:finishMap];
+        [blit endEncoding];
+        [cmd commit];
+    }
     Texture atlas,shadowMap,mirror,mirrorDepth,multi,offscreen;
     Buffer vertices,indices;
     int width{},height{},samples=1;
@@ -106,17 +161,12 @@ struct Metal final:Backend {
             layout.attributes[i].offset=offset;
             layout.attributes[i].bufferIndex=2;
         };
-        layout.layouts[2].stride=overlay?sizeof(OverlayVertex):effect?sizeof(SpriteVertex):sizeof(titan::Vertex);
+        layout.layouts[2].stride=overlay?sizeof(OverlayVertex):sizeof(titan::Vertex);
         if(overlay) {
             attr(0,MTLVertexFormatFloat2,0);
             attr(1,MTLVertexFormatFloat2,8);
             attr(2,MTLVertexFormatUChar4Normalized,16);
-        } else if(effect) {
-            attr(0,MTLVertexFormatFloat3,offsetof(SpriteVertex,position));
-            attr(1,MTLVertexFormatFloat2,offsetof(SpriteVertex,uv));
-            attr(2,MTLVertexFormatUChar4Normalized,offsetof(SpriteVertex,color));
-            attr(3,MTLVertexFormatFloat2,offsetof(SpriteVertex,gain));
-        } else {
+        } else if(!effect) {
             attr(0,MTLVertexFormatFloat3,0);
             attr(1,MTLVertexFormatShort4Normalized,12);
             if(name!="shadow") {
@@ -124,7 +174,7 @@ struct Metal final:Backend {
                 attr(3,MTLVertexFormatUChar4Normalized,28);
             }
         }
-        if(!screen) desc.vertexDescriptor=layout;
+        if(!screen && !effect) desc.vertexDescriptor=layout;
         if(name!="shadow") {
             desc.fragmentFunction=shader(rt?"scene.rt.frag":light?"bloom.frag":name+".frag",fade);
             auto color=desc.colorAttachments[0];
@@ -209,7 +259,11 @@ struct Metal final:Backend {
         compare=[device newSamplerStateWithDescriptor:sampler];
         sampler.compareFunction=MTLCompareFunctionNever;
         linear=[device newSamplerStateWithDescriptor:sampler];
-        require(depth && tested && noDepth && linear && point && compare,"sampler or depth state");
+        sampler.sAddressMode=sampler.tAddressMode=MTLSamplerAddressModeRepeat;
+        sampler.mipFilter=MTLSamplerMipFilterLinear;
+        repeat=[device newSamplerStateWithDescriptor:sampler];
+        require(depth && tested && noDepth && linear && point && compare && repeat,"sampler or depth state");
+        makeFinishMap();
         auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
             width:Atlas::width height:Atlas::height mipmapped:NO];
         desc.usage=MTLTextureUsageShaderRead;
@@ -257,17 +311,13 @@ struct Metal final:Backend {
             reserve(current.overlay,bytes);
             std::memcpy(current.overlay.contents,f.overlay.data(),bytes);
         }
-        if(!f.sprites.empty()) {
-            const size_t bytes=f.sprites.size()*sizeof(SpriteVertex);
+        if(!f.particles.empty()) {
+            const size_t bytes=f.particles.size()*sizeof(Particle);
             reserve(current.sprites,bytes);
-            std::memcpy(current.sprites.contents,f.sprites.data(),bytes);
+            std::memcpy(current.sprites.contents,f.particles.data(),bytes);
         }
-        reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(Model));
-        auto models=static_cast<Model*>(current.models.contents);
-        for(size_t i=0;i<f.draws.size();++i) {
-            models[i].transform=f.draws[i].model;
-            models[i].params=f.draws[i].params;
-        }
+        reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(MetalModel));
+        batches.pack(f.draws,static_cast<MetalModel*>(current.models.contents));
     }
     void disableRays(const std::string& reason) {
         gpuLog("Metal: falling back to raster lighting: "+reason);
@@ -379,20 +429,27 @@ struct Metal final:Backend {
         [encoder setVertexBuffer:vertices offset:0 atIndex:2];
         [encoder setVertexBytes:&view length:sizeof(view) atIndex:0];
         [encoder setVertexBuffer:frames[slot].models offset:0 atIndex:1];
+        if(!casters) {
+            [encoder setFragmentTexture:finishMap atIndex:8];
+            [encoder setFragmentSamplerState:repeat atIndex:8];
+        }
         bool fade=false;
-        for(size_t i=0;i<f.draws.size();++i) {
-            const auto& draw=f.draws[i];
-            const bool debrisDraw=draw.params.y<0;
+        const auto count=casters?batches.casters.size():batches.groups.size();
+        for(size_t i=0;i<count;++i) {
+            const auto& draw=batches.groups[casters?batches.casters[i]:i];
+            const auto instances=casters?draw.count:draw.visible;
+            if(!instances) continue;
+            const bool debrisDraw=draw.fading;
             if(traced && !casters && fade!=debrisDraw) {
                 fade=debrisDraw;
                 Pipeline solid=prepass?surfacePipeline:rayPipeline;
                 Pipeline debris=prepass?fadingSurface:fadingScene;
                 [encoder setRenderPipelineState:fade?debris:solid];
             }
-            if(casters && !draw.shadow) continue;
-            [encoder setVertexBufferOffset:i*sizeof(Model) atIndex:1];
+            [encoder setVertexBufferOffset:draw.first*sizeof(MetalModel) atIndex:1];
             [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:draw.mesh.indexCount
-                indexType:MTLIndexTypeUInt32 indexBuffer:indices indexBufferOffset:draw.mesh.firstIndex*4ull];
+                indexType:MTLIndexTypeUInt32 indexBuffer:indices indexBufferOffset:draw.mesh.firstIndex*4ull
+                instanceCount:instances];
         }
     }
     void trace(Command cmd,const Frame& f,Uniforms view,Buffer grid,Texture shadowTexture) {
@@ -522,6 +579,8 @@ struct Metal final:Backend {
                     }
                 }
                 traced=rays->prepare(cmd,f,light,vertices,indices,slot);
+                if(traced) batches.cull(static_cast<MetalModel*>(current.models.contents),view,
+                    [&](MeshRange mesh){return rays->bounds(mesh);});
                 if(traced && reduced) {
                     view.light=light;
                     view.grid.w*=2;
@@ -573,11 +632,12 @@ struct Metal final:Backend {
             [e setFragmentSamplerState:linear atIndex:4];
         }
         objects(e,f,view,false);
-        if(!f.sprites.empty()) {
+        if(!f.particles.empty()) {
             [e setRenderPipelineState:sprite];
             [e setDepthStencilState:tested];
+            [e setVertexBytes:&native length:sizeof(native) atIndex:0];
             [e setVertexBuffer:current.sprites offset:0 atIndex:2];
-            [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:f.sprites.size()];
+            [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:f.particles.size()];
         }
         [e endEncoding];
         const Pipeline stages[]={ambient,bloom,widen,finishing};

@@ -2,6 +2,7 @@
 #include "camera.hpp"
 #include "battle.hpp"
 #include "world/world.hpp"
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <vector>
@@ -64,6 +65,16 @@ struct SpriteVertex {
     float kind;     // Sprite, with a random phase in the fraction
 };
 static_assert(sizeof(SpriteVertex)==32);
+// A single world-space record replaces six projected vertices on Metal.
+// The vertex shader reconstructs each quad in the original blending order.
+enum class ParticleShape : uint32_t { Billboard, Ribbon, Ring, Spark, Exhaust };
+struct Particle {
+    Vec4 start, end, extra;
+    uint32_t color;
+    float gain, kind;
+    ParticleShape shape;
+};
+static_assert(sizeof(Particle)==64 && offsetof(Particle,color)==48);
 struct Atlas {
     static constexpr int width = 4096, height = 2560;
     static constexpr int portraitsY = 1536;
@@ -74,6 +85,8 @@ struct Frame {
     std::vector<Draw> draws;
     std::vector<Vec4> ground; // per-tile spans, then a variable number of ground marks
     std::vector<SpriteVertex> sprites;
+    bool gpuParticles=false;
+    std::vector<Particle> particles;
     std::vector<OverlayVertex> overlay;
 };
 
@@ -95,7 +108,9 @@ struct Backend;
 class Renderer {
     std::unique_ptr<Backend> backend;
     bool first=true;
+    bool compactSprites=false;
 public:
+    bool gpuParticles() const { return compactSprites; }
     Renderer(NativeWindow window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
     ~Renderer();
     void upload(const MeshData& mesh);

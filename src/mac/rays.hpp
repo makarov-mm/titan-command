@@ -76,6 +76,10 @@ class MetalRays {
         }
     }
 public:
+    const Aabb* bounds(MeshRange mesh) const {
+        auto it=parts.find((uint64_t(mesh.firstIndex)<<32)|mesh.indexCount);
+        return it==parts.end()?nullptr:&it->second.bounds;
+    }
     explicit MetalRays(id<MTLDevice> gpu):device(gpu) {}
 
     bool prepare(id<MTLCommandBuffer> cmd,const Frame& f,const Mat4& light,Buffer vertices,Buffer indices,unsigned index) {
