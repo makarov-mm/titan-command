@@ -332,7 +332,7 @@ int main() {
             check((argc==3 || argc==4) && std::wstring_view(argv[1])==L"--render",
                   "usage: effects_tests --render bin-directory [image.png]");
             check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)),"COM initialization failed");
-            renderStress(*client,argv[2],argc==4?argv[3]:L"");
+            renderStress(*client,std::filesystem::path(argv[2])/"assets",argc==4?argv[3]:L"");
             CoUninitialize();
         }
 #elif defined(__APPLE__)

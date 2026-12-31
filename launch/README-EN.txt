@@ -1,8 +1,10 @@
 TITAN COMMAND  |  Windows 10/11 x64
 
-Extract the entire ZIP. Keep assets and shaders beside TitanCommand.exe.
-Launch TitanCommand.exe. If startup fails, try TitanCommand-Safe.cmd or
-TitanCommand-Windowed.cmd. Settings lets you change renderer on restart.
+Extract the entire ZIP. Keep the assets folder beside TitanCommand.exe.
+Vulkan uses assets/shaders. Music, voices and effects use the decoder
+in assets/lib. Start TitanCommand.exe. If startup fails, try running
+TitanCommand.exe --safe or TitanCommand.exe --windowed from Command Prompt.
+You can change the renderer for the next launch in Settings.
 
 FIRST GAME
 Press T for Training. Click the briefing to find your current objective.

@@ -44,8 +44,29 @@ cat >"$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+# Resources are sealed by the outer signature. Sign only the staged copy
+# first, and check its signature explicitly even when verifying the app.
+audio="$resources/assets/lib"
+codec="$audio/libvorbisfile.dylib"
+if [[ ! -s "$codec" || ! -s "$audio/LICENSE.txt" ]]; then
+    echo "Missing Vorbis library or license in $audio" >&2
+    exit 1
+fi
+architectures=$(lipo -archs "$game")
+for arch in $architectures; do
+    lipo "$codec" -verify_arch "$arch"
+done
+chmod u+w "$codec"
+codesign --force --sign - --timestamp=none "$codec"
+codesign --verify --strict "$codec"
 codesign --force --sign - --timestamp=none "$app"
-codesign --verify --strict "$app"
+codesign --verify --strict --deep "$app"
 ditto -c -k --keepParent "$app" "$stage/$archive"
+# Verify the delivered files before replacing the previous archive.
+ditto -x -k "$stage/$archive" "$stage/verify"
+unpacked="$stage/verify/$name.app"
+cmp "$audio/LICENSE.txt" "$unpacked/Contents/Resources/assets/lib/LICENSE.txt"
+codesign --verify --strict "$unpacked/Contents/Resources/assets/lib/libvorbisfile.dylib"
+codesign --verify --strict --deep "$unpacked"
 mv -f "$stage/$archive" "$PWD/$archive"
 echo "Created $PWD/$archive"

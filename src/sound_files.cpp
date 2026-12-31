@@ -1,26 +1,12 @@
 #include "sound_files.hpp"
+#include "vorbis.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <memory>
 #include <span>
-
-// Keep stb in one translation unit. Open files through std::filesystem so
-// Windows installations and custom sound packs can use Unicode paths.
-#define STB_VORBIS_NO_STDIO
-#define STB_VORBIS_NO_PUSHDATA_API
-#define STB_VORBIS_NO_COMMENTS
-#define STB_VORBIS_MAX_CHANNELS 2
-#ifdef _MSC_VER
-#pragma warning(push,0)
-#endif
-#include "../third_party/stb_vorbis.c"
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
 
 namespace tc::sound {
 namespace {
@@ -70,51 +56,6 @@ Samples wave(Bytes data,unsigned channels,unsigned hz,unsigned limit) {
     return pcm;
 }
 
-// stb accepts incomplete streams. Check the Ogg page boundaries, checksums and
-// final sample count first so a damaged override never plays a partial line.
-unsigned oggFrames(Bytes data,unsigned maxFrames) {
-    if(data.size()<27) return 0;
-    crc32_init();
-    const auto serial=field(data,14);
-    unsigned page=0;
-    while(data.size()>=27) {
-        const auto flags=data[5];
-        if(std::memcmp(data.data(),"OggS",4) || data[4] || bool(flags&2)!=(page==0) ||
-           field(data,14)!=serial || field(data,18)!=page++) return 0;
-        const unsigned tableEnd=27+data[26];
-        if(tableEnd>data.size()) return 0;
-        unsigned n=tableEnd;
-        for(unsigned i=27;i<tableEnd;++i) n+=data[i];
-        if(n>data.size()) return 0;
-        unsigned crc=0;
-        for(unsigned i=0;i<n;++i) crc=crc32_update(crc,i>=22 && i<26 ? 0 : data[i]);
-        if(crc!=field(data,22)) return 0;
-        if(flags&4) {
-            const auto frames=field<std::uint64_t>(data,6);
-            return n==data.size() && frames<=maxFrames ? unsigned(frames) : 0;
-        }
-        data=data.subspan(n);
-    }
-    return 0;
-}
-
-Samples vorbis(Bytes data,unsigned channels,unsigned hz,unsigned limit) {
-    const auto frames=oggFrames(data,limit/channels);
-    if(!frames) return {};
-    // Put the decoder's tables and scratch space under a separate hard limit.
-    constexpr int scratchBytes=8*1024*1024;
-    auto scratch=std::make_unique_for_overwrite<char[]>(scratchBytes);
-    const stb_vorbis_alloc alloc{scratch.get(),scratchBytes};
-    std::unique_ptr<stb_vorbis,decltype(&stb_vorbis_close)> stream(
-        stb_vorbis_open_memory(data.data(),int(data.size()),nullptr,&alloc),stb_vorbis_close);
-    if(!stream) return {};
-    const auto info=stb_vorbis_get_info(stream.get());
-    if(info.channels!=int(channels) || info.sample_rate!=hz) return {};
-    Samples pcm(frames*channels);
-    const auto got=stb_vorbis_get_samples_short_interleaved(stream.get(),int(channels),pcm.data(),int(pcm.size()));
-    if(got!=int(frames) || stb_vorbis_get_error(stream.get())!=VORBIS__no_error) return {};
-    return pcm;
-}
 } // namespace
 
 Samples loadSoundFile(const std::filesystem::path& stem,unsigned channels,unsigned hz,
@@ -124,8 +65,9 @@ Samples loadSoundFile(const std::filesystem::path& stem,unsigned channels,unsign
     path+=".wav";
     auto pcm=wave(readFile(path,maxSamples),channels,hz,maxSamples);
     if(pcm.size()>=minSamples) return pcm;
+    if(!vorbisAvailable()) return {};
     path.replace_extension(".ogg");
-    pcm=vorbis(readFile(path,maxSamples),channels,hz,maxSamples);
+    pcm=decodeVorbis(readFile(path,maxSamples),channels,hz,maxSamples);
     if(pcm.size()<minSamples) return {};
     return pcm;
 }

@@ -1,6 +1,6 @@
 # Field recordings and effect replacements
 
-The game loads one-shot sounds from `assets/effects` beside the executable. Restart the game to hear changes. The shipped combat clips contain edited field recordings. All other cues can use the same override mechanism.
+The game loads one-shot sounds from `assets/effects` beside the executable or `Contents/Resources/assets/effects` inside a Mac app. Stage overrides before signing a Mac app. Both editions include the [Ogg Vorbis decoder](engineering.md#ogg-vorbis-decoder). Restart the game to hear changes. The shipped combat clips contain edited field recordings. All other cues can use the same override mechanism.
 
 ## Replace an effect
 

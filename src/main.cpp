@@ -204,7 +204,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     const auto wnd=window.get();
     auto& c=*client;
     gpuLog("Building HUD atlas");
-    Renderer renderer(wnd,demoEdition?root/"assets":root,c.hud.makeAtlas(),opts.graphics);
+    Renderer renderer(wnd,root/"assets",c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
     WindowState state{&c,{},{}};

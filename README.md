@@ -101,7 +101,7 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 
 **macOS.** Follow the [macOS build steps](#macos), then run `./run.sh`. Automatic mode starts with Metal and retries with OpenGL 4.1 if initialization fails. Use `./run.sh --windowed` for a resizable window.
 
-**Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the `assets` and `shaders` folders beside the EXE.
+**Windows portable release.** Extract the complete ZIP folder to a writable location. Launch `TitanCommand.exe` inside it. Campaigns and computer opponents work offline. Keep the entire `assets` folder beside the EXE. It includes the Vulkan shaders and the decoder for music, voices and combat recordings.
 
 **Offline demo.** Extract the Demo ZIP. On macOS, open **Titan Command Demo.app**. On Windows, run `TitanCommand.exe` with the `assets` folder beside it. Press **T** for Training or **F2** for Skirmish. The demo includes all 19 built-in maps, all three factions, up to seven computer opponents, the Workshop, saves and replays. The [main menu](preview/DemoTitle.png) and [match setup](preview/DemoSkirmish.png) show disabled controls for Campaign, Network and Map editor. Custom maps and campaign saves cannot be opened in this edition. [Build and package the demo](#offline-demo-build).
 
@@ -109,7 +109,7 @@ The cover of the field manual shows a Brawler at the rolling mill. A live skirmi
 
 On the [deployment map](preview/Setup.png), the small boxed digits are shortcuts for the eight maps on the current page. The counter above the map gives its position in the full list. The scale bar measures 100 metres horizontally. Each player’s chosen color has a check mark. Move the pointer over the swatches in a row to see all eight colors at full size.
 
-**Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`. The full Windows package also includes `TitanCommand-Windowed.cmd`.
+**Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`.
 
 **Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
@@ -170,7 +170,7 @@ Choose **Settings → Graphics on restart** to switch directly between Automatic
 
 * **F3** shows the active mode, device, internal scene size and FPS. Copy `TitanCommand.log` before restarting. It is beside the EXE or in `%LOCALAPPDATA%\TitanCommand`.
 * Use `--vulkan`, `--dx12`, `--opengl` (4.3 core) or `--dx11` to test one API. Add `--rt off` or `--rt on` to control hardware rays. Use `--adapter N` to choose a DXGI hardware index except on OpenGL.
-* `TitanCommand-Safe.cmd` starts with DX11 and allows WARP fallback. `TitanCommand-Lite.cmd` reduces the scene pixel budget and keeps the HUD at native resolution. `TitanCommand-CPU.cmd` forces WARP for diagnostics. Expect slow frames on the CPU.
+* From Command Prompt, run `TitanCommand.exe --safe` to start with DX11 and allow WARP fallback. Add `--lite` to reduce the scene pixel budget while keeping the HUD at native resolution. Use `TitanCommand.exe --warp` to force WARP for diagnostics. Expect slow frames on the CPU.
 
 ### Compare the renderers
 
@@ -465,6 +465,8 @@ The battlefield always spans **184 m vertically at the focus plane**. The angle 
 
 ## Build from source
 
+Both editions build the [Xiph.Org decoder](docs/engineering.md#ogg-vorbis-decoder) automatically from the [bundled C sources](third_party/xiph). The build uses libogg 1.3.6, libvorbis 1.3.7 and libvorbisfile. It needs no network access, codec installation or re-encoding for audio. Keep the [license notices](third_party/xiph/LICENSE.txt) with the library in `assets/lib`.
+
 ### macOS
 
 Install Xcode or the Command Line Tools with a C++20 compiler and macOS SDK. The build uses CMake 3.25 or newer, Ninja, glslang and SPIRV-Cross. With Homebrew, run these commands from the repository root.
@@ -480,9 +482,9 @@ brew install cmake ninja glslang spirv-cross
 
 `./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
-To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The build uses a local ad hoc signature and has no Apple notarization.
+To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The packager signs `Contents/Resources/assets/lib/libvorbisfile.dylib` first, then the app. It verifies both ad hoc signatures again after extraction. The app has no Apple notarization.
 
-Run `./build.sh Release test` for the 40 CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 75 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback and the same 35 capture scenarios as Windows. Nine pixel comparisons cover six battlefields plus the Russian title screen, match setup and vehicle production sidebar. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the standard CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 75 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback and the same 35 capture scenarios as Windows. Nine pixel comparisons cover six battlefields plus the Russian title screen, match setup and vehicle production sidebar. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Interactive Mac launches write graphics diagnostics to `~/Library/Application Support/TitanCommand/TitanCommand.log`. Automated captures and smoke tests report to the terminal and leave this log intact.
 
@@ -516,9 +518,11 @@ Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Wi
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 40 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 49 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 98. See the [verification results](docs/verification.md) for the tested configurations.
+`tests.bat` builds Release and runs 44 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 49 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 102. See the [verification results](docs/verification.md) for the tested configurations.
 
-Run `.\tools\package.ps1` after building Release to create the universal ZIP in `build\packages`. If a package with the same version already exists, pass `-Output` with a fresh directory. Distribute the complete ZIP so that the executable, assets and all 14 Vulkan shaders stay together.
+Run `.\tools\package.ps1` after building Release to create the universal ZIP and a matching unpacked folder in `build\packages`. Both Windows editions put only `TitanCommand.exe` and `assets/` at the archive root. The 14 Vulkan modules live in `assets/shaders`. The decoder and its license live in `assets/lib` as `vorbisfile.dll` and `LICENSE.txt`.
+
+The [packager](tools/package.ps1) checks the edition and verifies the ZIP contents. Use `-Output` to select a fresh directory or `-Replace` to refresh an existing package whose unpacked files still match its ZIP.
 
 ### Offline demo build
 
@@ -529,9 +533,9 @@ Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime swit
 .\tools\package.ps1 -Demo
 ```
 
-Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. Extracting the ZIP gives you `TitanCommand.exe` and a single `assets` folder. This folder contains audio and the Vulkan shaders. The executable contains all 19 maps and the [credits and decoder license](assets/demo-credits.txt). The Windows demo keeps logs and F12 captures under `%LOCALAPPDATA%\TitanCommandDemo`. Pass `--safe` or `--windowed` to the same executable for troubleshooting. The packager checks the edition and refuses to overwrite an existing archive. Use `-Output` to choose another folder.
+Share the entire `build\packages\TitanCommand-0.15.0-Demo-Win64.zip` archive. The executable embeds all 19 maps and the [audio credits](assets/demo-credits.txt). The Windows demo keeps logs and F12 captures under `%LOCALAPPDATA%\TitanCommandDemo`. Pass `--safe` or `--windowed` to the same executable for troubleshooting.
 
-On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The app uses its 19 built-in layouts and includes the credits and decoder license in `Contents/Resources/assets/demo-credits.txt`. Interactive logs and F12 captures go under `~/Library/Application Support/TitanCommandDemo`.
+On macOS, use `./build.sh Demo test` followed by `cmake --build build/macOS/Demo --target mac_app`. The target produces `build/macOS/Demo/TitanCommand-Demo-macOS.zip`. The app uses its 19 built-in layouts and includes audio credits in `Contents/Resources/assets/demo-credits.txt` and the decoder license in `Contents/Resources/assets/lib/LICENSE.txt`. Interactive logs and F12 captures go under `~/Library/Application Support/TitanCommandDemo`.
 
 The demo keeps its own settings, vehicle designs and battle files in `%LOCALAPPDATA%\TitanCommandDemo` on Windows or `~/Library/Application Support/TitanCommandDemo` on macOS. It uses the built-in layouts even when extra or edited maps are present. Only Training and stock skirmishes can be saved or replayed.
 

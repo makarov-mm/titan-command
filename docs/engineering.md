@@ -47,7 +47,7 @@
 | Language catalog and local persistence | [i18n.cpp](../src/i18n.cpp) and [profile.cpp](../src/profile.cpp) |
 | German unit reactions and status reports | [radio.hpp](../src/radio.hpp), [radio.cpp](../src/radio.cpp) and [line index](../src/radio_lines.hpp) |
 | Procedural audio, WASAPI and AudioQueue output | [mixer.hpp](../src/mixer.hpp) and [audio.cpp](../src/audio.cpp) |
-| WAV and Ogg Vorbis decoding, radio bank loading | [sound_files.cpp](../src/sound_files.cpp) |
+| WAV and radio bank loading, Xiph.Org Ogg Vorbis decoding | [sound_files.cpp](../src/sound_files.cpp) and [vorbis.cpp](../src/vorbis.cpp) |
 
 ## Launch and settings
 
@@ -266,6 +266,24 @@ One channel plays [German speech](radio.md) from the in-memory bank. The mixer i
 
 Each playlist loops with three-second equal-power crossfades. The two playlists fade between each other over one second and retain their positions. Pausing keeps the mission playlist playing. **Settings → Music** controls both, with mission music at 65% of the menu gain. Missing tracks are skipped independently.
 
+### Ogg Vorbis decoder
+
+The [CMake target](../cmake/vorbis.cmake) `XiphVorbisFile` builds one shared library from the [Xiph.Org sources](../third_party/xiph/README.md). It combines libogg 1.3.6 with libvorbis and libvorbisfile from 1.3.7. MSVC links the C runtime statically with `/MT`. The game loads the decoder on demand, so a missing library cannot prevent the operating system from starting the executable.
+
+| Runtime | Library relative to the installation root |
+|---|---|
+| Windows x64, full and demo | `assets/lib/vorbisfile.dll` |
+| macOS build tree, relative to the executable | `assets/lib/libvorbisfile.dylib` |
+| macOS app, relative to the bundle | `Contents/Resources/assets/lib/libvorbisfile.dylib` |
+
+Every copy ships with the [Xiph.Org copyright notices and license terms](../third_party/xiph/LICENSE.txt) in the same directory. The [Mac packager](../tools/package-macos.sh) checks the library architectures, signs the library before sealing the bundle, then verifies both signatures in a fresh extraction of the ZIP.
+
+The [loader](../src/vorbis.cpp) resolves an absolute path from the running executable. Changing the working directory or `PATH` cannot redirect the codec lookup. The loader checks the Ogg page sequence, checksums and final frame count, then passes compressed bytes to libvorbisfile through memory callbacks. It rejects chained streams, unexpected channel counts or rates, and partial reads. The game prepares interleaved signed 16-bit samples at the recording's native rate and channel count before playback. The real-time mixer reads PCM already in memory. Loading the library, reading files, allocating decode buffers and decompressing recordings all happen outside the audio callback.
+
+If the library is missing, damaged or incompatible, check the warning in the log and restore `assets/lib` from the matching package. A valid WAV override can still play. Missing music tracks and radio clips are skipped, vehicle PCM loops remain available and combat effects retain their procedural fallback. One damaged recording does not disable the rest of the bank.
+
+Run `ctest --test-dir build/Release --output-on-failure -R "^(audio|effect_audio|vorbis.*)$"` for the Windows audio checks. Substitute `build/macOS/Release` for macOS or the corresponding Demo build directory for the decoder checks. The `vorbis` tests cover the supplied recordings and unavailable or incompatible libraries. Use `dumpbin /dependents build\Release\bin\assets\lib\vorbisfile.dll` from an x64 Developer Command Prompt to check for unexpected runtime dependencies.
+
 ### Output
 
 On macOS the [AudioQueue callback](../src/audio.cpp) holds the mixer lock through enqueue so a buffer returning from idle cannot overtake the previous block. Playlist mixing computes equal-power gains only during transitions. Accelerate applies the same hyperbolic tangent limiter to a block of stereo samples at once.
@@ -306,7 +324,7 @@ When behavior changes, review both languages in the [roster notes](../tools/cata
 
 On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 35 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. The Windows demo build places the Vulkan binaries in `assets/shaders` and uses compiled stock maps. Only the full Windows edition ships launcher scripts. Run `build.bat Release` for the game or `tests.bat` to build it and run the 40 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Distribute `build/Release/bin` as a unit. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Both Windows editions place the Vulkan binaries in `assets/shaders`. The demo uses compiled stock maps. Run `build.bat Release` for the game or `tests.bat` to build it and run the 44 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Use the [Windows packager](../tools/package.ps1) to distribute `TitanCommand.exe` and its complete `assets` folder. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
@@ -316,7 +334,7 @@ cmake --build build/gpu --parallel 8
 ctest --test-dir build/gpu --output-on-failure --timeout 300
 ```
 
-[CMake](../CMakeLists.txt) copies [TCMAP files](map-editor.md) from `assets/maps`, five music tracks, three vehicle recordings, four combat recordings and 173 individual German calls to `bin/assets` and the relevant launch scripts to `bin`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
+[CMake](../CMakeLists.txt) stages five music tracks, three vehicle recordings, four combat recordings and 173 individual German calls in `bin/assets`. The full edition also copies [TCMAP files](map-editor.md) from `assets/maps`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/assets/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
 
 | CPU suites | Selected checks |
 |---|---|
@@ -347,7 +365,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [catalog](../tools/catalog.cpp) | Current field roster and designs, faction requirements, machine stats, document template and model artwork |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-On Windows, `TC_GPU_TESTS=ON` adds **54 tests** for a total of 94. Enabling `TC_RELAY_TESTS=ON` as well runs 98 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+On Windows, `TC_GPU_TESTS=ON` adds **54 tests** for a total of 98. Enabling `TC_RELAY_TESTS=ON` as well runs 102 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
 
 The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
 
@@ -368,7 +386,7 @@ Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simula
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
 ```powershell
-Get-ChildItem build/gpu/bin/shaders/*.spv | ForEach-Object {
+Get-ChildItem build/gpu/bin/assets/shaders/*.spv | ForEach-Object {
     spirv-val --target-env vulkan1.3 $_.FullName
     if ($LASTEXITCODE) { throw "Validation failed for $_" }
 }

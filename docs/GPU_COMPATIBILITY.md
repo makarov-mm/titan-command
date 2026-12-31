@@ -114,7 +114,7 @@ The limits below refer to the 3D scene. Modes with up to 4× MSAA run the full p
 | DX11 Lite or DX12 Lite | Respective hardware API | Off | 1669 × 699 | 1× | 1024 | Raster water |
 | DX11 WARP | Windows software driver | Off | 1335 × 559 | 2× | 512 | Simplified filtering |
 
-The reduced pipeline ends with a reconstruction pass and edge filtering. The [DX11 guide](dx11.md) explains the hardware and CPU filters. Integrated DX11 budgets 1920 × 1080 pixels, Direct3D Lite budgets 1440 × 810 and WARP budgets 1152 × 648. The command-line OpenGL Lite preset disables MSAA and keeps native scene dimensions. Direct3D shader bytecode and OpenGL sources ship in the EXE. The universal package also includes the Vulkan shaders, map thumbnail sheet and menu soundtrack.
+The reduced pipeline ends with a reconstruction pass and edge filtering. The [DX11 guide](dx11.md) explains the hardware and CPU filters. Integrated DX11 budgets 1920 × 1080 pixels, Direct3D Lite budgets 1440 × 810 and WARP budgets 1152 × 648. The command-line OpenGL Lite preset disables MSAA and keeps native scene dimensions. Direct3D shader bytecode and OpenGL sources ship in the EXE. The universal package stores Vulkan shaders in `assets/shaders` and the Ogg Vorbis decoder in `assets/lib`.
 
 ## 6. Source map
 
@@ -142,12 +142,12 @@ Paths are relative to the repository root. Several files were already part of th
 | [src/battle.hpp](../src/battle.hpp), [battle.cpp](../src/battle.cpp), [vision.cpp](../src/vision.cpp) | Damage threshold, eligibility per anti-air weapon, allied drill sectors and jammer priority. |
 | [src/models.cpp](../src/models.cpp), [outpost.cpp](../src/outpost.cpp) | Antenna, moving dish, drill geometry and unit wear. |
 | [assets/MakeIcon.ps1](../assets/MakeIcon.ps1), [titan.ico](../assets/titan.ico), [titan.rc](../assets/titan.rc) | Original robot face at multiple Windows icon sizes and version resources. |
-| [CMakeLists.txt](../CMakeLists.txt), [build.bat](../build.bat), [launch](../launch), [tools/package.ps1](../tools/package.ps1) | Universal target, launchers, Russian quick start and release allowlist. |
+| [CMakeLists.txt](../CMakeLists.txt), [build.bat](../build.bat), [launch](../launch), [tools/package.ps1](../tools/package.ps1) | Universal target, source-tree shortcuts, quick starts and release allowlist. |
 | [tests/compatibility_tests.cpp](../tests/compatibility_tests.cpp), [menu_tests.cpp](../tests/menu_tests.cpp), [battle_tests.cpp](../tests/battle_tests.cpp), [vision_tests.cpp](../tests/vision_tests.cpp) | Adapter policy, cursor and edge rules, exhibition balance, settings, anti-air and sector regressions. |
 
 ## 7. Shader workflow
 
-The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for the vertex and fragment stages of the scene, reflection, effects and HUD, the shadow vertex shader and the four stages of the screen passes. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Universal ships all fourteen binaries under `shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings and version and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
+The Vulkan build runs `glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O` for the vertex and fragment stages of the scene, reflection, effects and HUD, the shadow vertex shader and the four stages of the screen passes. A second compilation of `scene.frag` with `-DTC_RAYS=1` produces `scene.rt.frag.spv`. Both Windows editions ship all fourteen binaries under `assets/shaders`. CMake also expands GLSL includes for OpenGL, converts the bindings and version and adds the clip-depth conversion. The GL driver compiles those embedded 4.3 sources at context creation.
 
 The Windows SDK's FXC compiles the entry points listed in [dxshader.cmake](../cmake/dxshader.cmake) with SM5 profiles, optimization, warnings as errors and stripped debug/reflection data. The scene and sprite pixel shaders are compiled twice, the second time with `TC_LITE` for the reduced pipeline. CMake converts the bytecode into C++ arrays in the build tree. DX11 and DX12 consume these same arrays without loading a compiler on the player's PC. If DXC is present, the build also embeds the DXR scene stages compiled for `vs_6_5` and `ps_6_5`. The DX12 backend can still build and run with raster lighting if DXC is absent.
 
@@ -167,15 +167,16 @@ Run from the checkout in PowerShell. One target includes all renderers.
 .\tools\package.ps1 -Output .\build\packages-0.15.0
 ```
 
-`tests.bat` builds Release and runs 40 CPU checks. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh directory for each packaging run. The ZIP contains the EXE, maps, music, radio, effects, engine audio, 14 SPIR-V modules, eight launchers and the English and Russian quick starts. Logs, captures and SDK tools stay out of the archive.
+`tests.bat` builds Release and runs the standard CPU checks. Use `build.bat Release` for a compile only. Release and Debug each have a `bin` folder under `build`. Choose a fresh directory for each packaging run. The full ZIP contains `TitanCommand.exe` and `assets/`. The latter contains maps, music, radio, effects, vehicle recordings, 14 SPIR-V modules and the Xiph.Org decoder with its license. Logs, captures and SDK tools stay out of the archive.
 
 Use an x64 Visual Studio developer shell to check the Release imports and run the extended suite.
 
 ```bat
 dumpbin /dependents build\Release\bin\TitanCommand.exe
+dumpbin /dependents build\Release\bin\assets\lib\vorbisfile.dll
 cmake -S . -B build\universal -G Ninja -DCMAKE_BUILD_TYPE=Release -DTC_GPU_TESTS=ON
 cmake --build build\universal --parallel 8
-for %s in (build\universal\bin\shaders\*.spv) do "%VULKAN_SDK%\Bin\spirv-val.exe" --target-env vulkan1.3 "%s"
+for %s in (build\universal\bin\assets\shaders\*.spv) do "%VULKAN_SDK%\Bin\spirv-val.exe" --target-env vulkan1.3 "%s"
 set VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 set VK_LAYER_VALIDATE_SYNC=1
 ctest --test-dir build\universal --output-on-failure --timeout 180
@@ -186,18 +187,18 @@ Use double percent signs for the loop variable in a batch file. Run the extended
 ## 9. Player instructions
 
 1. Download **TitanCommand-0.15.0-Universal-Win64.zip** for Windows x64. Integrated and dedicated GPUs use the same package.
-2. Extract the complete folder into a writable location. Keep both `assets` and `shaders` beside `TitanCommand.exe`. Double-click the EXE. The game opens fullscreen by default.
+2. Extract the complete folder into a writable location. Keep the entire `assets` folder beside `TitanCommand.exe`. Double-click the EXE. The game opens fullscreen by default.
 3. Choose **Skirmish** or press **F2**, select a map and click **Deploy**. Press **Space** or issue a command to start. **F1** opens controls. **F3** displays the renderer and frame rate.
-4. Choose **Settings → Graphics on restart** for Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL or WARP. Choose **Ray tracing** independently. Both settings take effect after restart. To recover without opening Settings, use one of the launchers below.
+4. Choose **Settings → Graphics on restart** for Automatic, DX11, DX11 Lite, Vulkan, DX12, OpenGL or WARP. Choose **Ray tracing** independently. Both settings take effect after restart. To recover without opening Settings, open Command Prompt in the game folder and run `TitanCommand.exe --safe` or choose another option below.
 
-| CMD suffix | Equivalent arguments | Purpose |
-|---|---|---|
-| `TitanCommand-Safe.cmd` | `--safe` | Bypass advanced APIs, keep the software fallback. |
-| `TitanCommand-Lite.cmd` | `--safe --lite` | Reduce scene and shadow resolution. |
-| `TitanCommand-DX11.cmd` | `--dx11` | Require hardware DX11. |
-| `TitanCommand-CPU.cmd` | `--warp` | Force Windows software rendering. |
-| `TitanCommand-Windowed.cmd` | `--windowed` | Start in a window. |
-| Universal Vulkan, DX12, OpenGL launchers | `--vulkan`, `--dx12`, `--opengl` | Isolate one API. |
+| Arguments for TitanCommand.exe | Purpose |
+|---|---|
+| `--safe` | Bypass advanced APIs, keep the software fallback. |
+| `--safe --lite` | Reduce scene and shadow resolution. |
+| `--dx11` | Require hardware DX11. |
+| `--warp` | Force Windows software rendering. |
+| `--windowed` | Start in a window. |
+| `--vulkan`, `--dx12`, `--opengl` | Isolate one API. |
 
 `--adapter 1` selects DXGI index 1. Check the log for the actual indices on this PC. `--auto` overrides the saved API with Automatic. `--rt off` disables hardware rays. `--rt on` requests them on supported Vulkan and DX12 devices. Lite always disables them. F3 and the first-frame log report the active mode.
 

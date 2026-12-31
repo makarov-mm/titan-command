@@ -1,6 +1,7 @@
 #pragma once
 #include "backend.hpp"
 #include "layout_ui.hpp"
+#include "vorbis.hpp"
 #include <chrono>
 #include <optional>
 
@@ -294,6 +295,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         const int humans=opts.humanPlayers?(1<<opts.humanPlayers)-1:3;
         if(!c.duel->begin(c,opts.peer,opts.port,nullptr,humans)) throw std::runtime_error("Cannot open a network game.");
     }
+    gpuLog(sound::vorbisStatus());
     if(!offscreen && !opts.smoke) {
         // Select a soundtrack only after reset, which otherwise starts a match.
         c.audio.theme(root/"assets");

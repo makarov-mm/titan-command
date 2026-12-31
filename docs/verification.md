@@ -2,6 +2,26 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Xiph.Org decoder · Windows x64
+
+The Release and Demo builds completed with MSVC 19.52 without compiler or linker warnings. The standard [Release tests](../tests.bat) passed **44/44** and the offline demo passed **5/5**, including campaign, networking and map editor restrictions. CMake also generated the Visual Studio 2026 x64 project and MSBuild built its `XiphVorbisFile` target. Both editions use `/MT`. For each packaged DLL, `dumpbin /dependents` listed only `KERNEL32.dll`. Neither EXE imports the decoder at startup.
+
+| Windows 0.15.0 | Files | ZIP bytes | Extracted bytes | DLL bytes |
+|---|---:|---:|---:|---:|
+| Universal | 221 | 14,148,891 | 18,256,495 | 347,648 |
+| Demo | 202 | 14,117,417 | 18,191,497 | 347,648 |
+
+Both ZIPs passed CRC checks. Every entry matched the extracted copy and build output byte for byte. Both packaged games launched from a different working directory, loaded the local decoder and displayed a Vulkan skirmish. Separate presentation runs covered Vulkan and DX12 with ray tracing on and off, DX11, DX11 Lite, OpenGL, WARP and the Safe mode fallback. Each reached a frame and exited cleanly.
+
+### Audio checks
+
+- The 51 vendor files matched the Octane Rivals source tree. SHA-256 checks confirmed all 182 Ogg files and eight source PCM files were unchanged. The packages use three PCM machinery loops and the 182 Ogg recordings.
+- Compared with the previous decoder, all 41,220,991 interleaved PCM16 samples retained their positions and lengths. The largest absolute difference was one PCM step. The largest change in per-channel RMS level was below 0.00028 dB. One sequential file-read and decode pass took 1.47 seconds with Xiph and 1.27 seconds previously. This work runs during asset loading.
+- The [decoder tests](../tests/vorbis_tests.cpp) checked five real song transitions including both playlist wraps. The extra step at a join, relative to the incoming track itself, stayed below 0.000008 of full scale. The mixer tests exercised voice playback, stereo pan, sampled shots, reflections and procedural fallback. These were digital output checks without a speaker listening test.
+- Truncated data, a bad page checksum, incorrect sample rates or channel counts and excess PCM lengths were rejected. With a missing DLL, an invalid file or a library without Vorbis exports, the real EXE logged a warning, presented a DX11 frame and exited normally even with a valid library available through the working directory and `PATH`.
+
+The macOS packaging script passed a Bash syntax check on Windows. The dylib build, signing, Metal and OpenGL runtime checks still require a Mac.
+
 ## Windows instances, materials and effects · protocol 26
 
 The Windows x64 Release and Demo builds use the same material library, model batches and particle projection as Metal. The Windows test machine used a GeForce RTX 4060 Laptop GPU with driver 616.64. The reference build was the previous Windows executable with the original shader set. The map layouts, gameplay and camera settings were unchanged.
@@ -213,7 +233,7 @@ The separate 0.15.0 Release demo passed [its automated suite](../tests/demo_test
 
 All 14 demo SPIR-V files passed `spirv-val`. Eight Vulkan captures covered the main menu, setup with two and eight seats, gameplay, Training and the Workshop. The validation layer with synchronization checks reported no errors or warnings. The full game's `vk_present` and `lobby_view` also passed. See the [title screen](../preview/DemoTitle.png) and [locked controls in match setup](../preview/DemoSkirmish.png).
 
-The current Windows demo ZIP has two top-level entries, `TitanCommand.exe` and `assets/`. Its 200 files are the executable, 182 Ogg files, three PCM recordings and 14 SPIR-V shaders. Stock maps are compiled into the game. The Windows executable embeds the audio credits and the decoder license as an RCDATA resource. The demo suite passed. All extracted files matched the build. The extracted copy started the menu and eight-seat setup on Vulkan RT, Russian Training on DX11 and an eight-player AI exhibition on Archipelago on DX12 RT. The log went to the demo profile.
+The Windows demo ZIP tested before the [Xiph.Org migration](engineering.md#ogg-vorbis-decoder) had two top-level entries, `TitanCommand.exe` and `assets/`. Its 200 files were the executable, 182 Ogg files, three PCM recordings and 14 SPIR-V shaders. The executable contained the stock maps, audio credits and the former decoder license. The demo suite passed. All extracted files matched the build. The extracted copy started the menu and eight-seat setup on Vulkan RT, Russian Training on DX11 and an eight-player AI exhibition on Archipelago on DX12 RT. The log went to the demo profile.
 
 The previous Windows packager rejected a full-game executable supplied with `-Demo`. Hidden-window smoke runs from that extraction presented frames for the main menu, Archipelago with eight seats, Russian Training, the Workshop, French map setup and a Direct3D 11 match on Knife Pass. The executable refused campaign, host, internet, lobby and both tested editor launches. macOS packaging scripts passed a shell syntax check only.
 

@@ -41,7 +41,7 @@ Recruit ten people who have never played the game. Give each a fresh profile and
 
 ## Before a public demo
 
-Use a fresh Windows account without a compiler or graphics SDK. Extract the package under a path that contains spaces and non-ASCII characters. Start from the EXE and the windowed and safe launchers. Try two displays at different DPI settings. Check Alt+Tab, minimizing, audio device replacement, mouse release, pointer confinement after returning and exiting from a shared pause. Repeat on low-memory Intel and AMD integrated graphics. Record the actual adapters, driver versions and frame times.
+Use a fresh Windows account without a compiler or graphics SDK. Extract the package under a path that contains spaces and non-ASCII characters. Start the EXE normally, then with `--windowed` and `--safe` separately. Confirm music, German unit speech and weapon effects still play when launching from another working directory. Try two displays at different DPI settings. Check Alt+Tab, minimizing, audio device replacement, mouse release, pointer confinement after returning and exiting from a shared pause. Repeat on low-memory Intel and AMD integrated graphics. Record the actual adapters, driver versions and frame times.
 
 Keep a backup of an older profile and test the update on a disposable copy. Verify blueprints, settings, maps, local saves and one replay after replacing only the game directory. Check that removing an unreadable save does not remove a neighboring save. Verify that quitting a test map leaves the player's ordinary saves untouched.
 
