@@ -1,4 +1,5 @@
 #include "keys.hpp"
+#include "backend.hpp"
 #include "convoy.hpp"
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,38 @@ constexpr const char* bindingLabels[]={"Attack-move","Stop","Select all","Center
 static_assert(std::size(bindingLabels)==battleKeys.size());
 static_assert(std::size(labels)==optionCount);
 constexpr Ink panelColor=chrome::panel;
+constexpr const char* qualityNames[]={"Full detail","Balanced","Performance"};
+static_assert(std::size(qualityNames)==QualityTest::count);
+}
+void Client::startQualityPass() {
+    // Repeat the same firefight with wet surfaces. Never step or reset the
+    // suspended game, and keep the original menu scene for the return trip.
+    qualityScene=std::make_unique<Exhibition>(battle.arena);
+    qualityScene->battle.settings.weatherMode=WeatherMode::Rain;
+    quality.frames=0;
+    quality.elapsed=0;
+    quality.restart=false;
+    quality.width=int(camera.width);
+    quality.height=int(camera.height);
+}
+void Client::qualityPresented() {
+    if(!quality.running()) return;
+    if(quality.restart || quality.width!=int(camera.width) || quality.height!=int(camera.height)) {
+        // A resize or device recovery changes the workload for all presets.
+        quality.begin(profile.prefs);
+        startQualityPass();
+        return;
+    }
+    if(!quality.presented(QualityTest::Clock::now())) return;
+    const auto& r=quality.results[quality.pass-1];
+    gpuLog("Quality test: "+std::string(qualityNames[quality.pass-1])+" "+
+           std::to_string(quality.width)+"x"+std::to_string(quality.height)+
+           " present rate "+std::to_string(r.fps)+" fps, p90 "+std::to_string(r.p90)+" ms");
+    if(quality.running()) startQualityPass();
+    else {
+        qualityScene.reset();
+        gpuLog("Quality recommendation: "+std::string(qualityNames[quality.recommended]));
+    }
 }
 void Client::startMission(int number) {
     if(demoEdition) return;
@@ -62,10 +95,16 @@ void Client::showSettings() {
 }
 int Client::frontAction(Vec2 pos) const {
     LayoutUI l(*this);
+    if(quality.open()) {
+        if(l.box(QualityCancel).contains(pos)) return QualityCancel;
+        if(!quality.running() && l.box(QualityAccept).contains(pos)) return QualityAccept;
+        return Block;
+    }
     if(panel==Panel::Main) {
         for(int i=0;i<frontRows+int(canContinue || archive.savedMatch);++i)
             if(l.box(FrontBattle+i).contains(pos)) return editionLocked(FrontBattle+i)?Block:FrontBattle+i;
     } else {
+        if(l.showQuality && l.box(QualityStart).contains(pos)) return QualityStart;
         if(bindingPage) {
             for(int i=0;i<bindingCount;++i)
                 if(l.box(BindingFirst+i).contains(pos)) return BindingFirst+i;
@@ -94,6 +133,33 @@ bool Client::frontActivate(int a) {
         return true;
     }
     if(panel==Panel::Settings) {
+        if(quality.open()) {
+            const bool applied=quality.state==QualityTest::State::Applied;
+            if(a!=QualityCancel && (a!=QualityAccept || quality.running())) return true;
+            if((applied && a==QualityCancel) || (!applied && a==QualityAccept)) {
+                const auto before=QualitySettings::read(profile.prefs);
+                (applied?quality.previous:QualityTest::presets[quality.recommended]).apply(profile.prefs);
+                if(!profile.file.empty() && !profile.write()) {
+                    before.apply(profile.prefs);
+                    commandMessage("Cannot save settings",true);
+                    return true;
+                }
+            }
+            if(!applied && a==QualityAccept) quality.state=QualityTest::State::Applied;
+            else {
+                qualityScene.reset();
+                quality={};
+            }
+            noticeTime=0;
+            audio.play(Cue::Select);
+            return true;
+        }
+        if(a==QualityStart && mainBackground && !networked && !bindingPage && exhibition) {
+            quality.begin(profile.prefs);
+            startQualityPass();
+            noticeTime=0;
+            return true;
+        }
         if(a==OptionKeys) {
             bindingPage=!bindingPage;
             noticeTime=0;
@@ -243,7 +309,12 @@ bool Client::frontKey(int k) {
     if(panel==Panel::Settings && bindingPage) return bindingKey(k);
     if(k=='M') { audio.mute(muted=!muted);return true; }
     if(panel==Panel::Settings) {
-        if(k==VK_TAB) frontActivate(OptionKeys);
+        if(quality.open()) {
+            if(k==VK_ESCAPE) frontActivate(QualityCancel);
+            else if(k==VK_RETURN && !quality.running()) frontActivate(QualityAccept);
+        }
+        else if(k=='P' && mainBackground) frontActivate(QualityStart);
+        else if(k==VK_TAB) frontActivate(OptionKeys);
         else if(k==VK_ESCAPE || k==VK_RETURN) frontActivate(OptionsBack);
         else if(k==VK_UP || k==VK_DOWN) focusMenu=(focusMenu+(k==VK_UP?optionCount-1:1))%optionCount;
         else if(k==VK_LEFT || k==VK_RIGHT) frontActivate((k==VK_LEFT?OptionLeft:OptionRight)+focusMenu);
@@ -281,6 +352,64 @@ void Client::drawFront() {
     };
     const int hover=action(cursor);
     const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
+    if(panel==Panel::Settings && quality.open()) {
+        const auto button=[&](int a,const char* key) {
+            const auto r=ui.box(a);
+            const bool primary=a==QualityAccept;
+            box(r,primary?chrome::primary(hover==a):chrome::button(hover==a));
+            fit({r.x+10,r.y,r.w-20,r.h},18,t(key),primary?panelColor:white,.5f);
+        };
+        if(quality.running()) {
+            box({x-352,14,704,75},panelColor);
+            fit({x-330,23,245,34},20,t("Graphics test"),white);
+            fit({x-85,23,225,34},18,std::string(t(qualityNames[quality.pass]))+"   "+
+                std::to_string(quality.progress())+"%",ice,1);
+            box({x-330,65,470,5},chrome::well);
+            box({x-330,65,4.7f*quality.progress(),5},ice);
+            button(QualityCancel,"Cancel");
+            return;
+        }
+        box({0,0,w,h},rgb(0x080b0d,135));
+        box({x-355,y-231,710,462},panelColor);
+        box({x-355,y-231,710,65},chrome::well);
+        const bool applied=quality.state==QualityTest::State::Applied;
+        const int chosen=quality.recommended;
+        const auto& best=quality.results[chosen];
+        const auto& preset=QualityTest::presets[chosen];
+        fit({x-325,y-222,395,46},26,t(applied?"Settings applied":"Graphics test"),white);
+        fit({x+74,y-222,251,46},17,std::to_string(quality.width)+" x "+std::to_string(quality.height)+
+            "    /    "+std::to_string(quality.target)+" FPS",chrome::hint,1);
+        fit({x+74,y-160,90,35},16,"FPS",dim,1);
+        fit({x+179,y-160,132,35},16,"P90  /  ms",dim,1);
+        for(int i=0;i<QualityTest::count;i++) {
+            const float top=y-122+43.f*i;
+            const auto& r=quality.results[i];
+            const auto decimals=[](double n) {
+                const auto v=int(std::lround(n*10));
+                return std::to_string(v/10)+"."+std::to_string(v%10);
+            };
+            const auto ink=i==chosen?ice:white;
+            box({x-325,top,650,40},i==chosen?chrome::selected:chrome::disabled);
+            fit({x-312,top,190,40},18,t(qualityNames[i]),ink);
+            if(i==chosen) fit({x-117,top,183,40},16,t("Recommended"),ice);
+            fit({x+74,top,90,40},18,decimals(r.fps),ink,1);
+            fit({x+179,top,132,40},18,decimals(r.p90),ink,1);
+        }
+        const auto status=[&](const char* key,bool on) {
+            return std::string(t(key))+"  "+std::string(t(on?"On":"Off"));
+        };
+        fit({x-325,y+20,650,34},17,status("Shadows",preset.shadows)+"     /     "+
+            status("Scene reflections",preset.reflections),white);
+        fit({x-325,y+52,650,34},17,std::string(t("Particle detail"))+"  "+
+            std::string(t(preset.effects?"Full detail":"Reduced")),white);
+        if(noticeTime>0) fit({x-325,y+98,650,39},17,t(notice),red);
+        else if(!QualityTest::meets(best,quality.target))
+            fit({x-325,y+98,650,39},17,t("Below target even at the best tested speed"),ice);
+        else if(renderer) fit({x-325,y+98,650,39},16,renderer->gpuName(),chrome::hint);
+        button(QualityCancel,applied?"Undo":"Cancel");
+        button(QualityAccept,applied?"Back":"Apply");
+        return;
+    }
     if(panel==Panel::Main) {
         const float top=ui.coverTop(),width=ui.coverWidth;
         box({0,0,width,h},panelColor);
@@ -378,11 +507,12 @@ void Client::drawFront() {
 #endif
         }
         box({x-514,y+288,1028,1},rgb(0x41474b));
-        for(int a:{OptionsReset,OptionKeys,OptionsBack}) {
+        for(int a:{OptionsReset,OptionKeys,QualityStart,OptionsBack}) {
+            if(a==QualityStart && !ui.showQuality) continue;
             Rect r=ui.box(a);
             const bool done=a==OptionsBack;
             box(r,done?chrome::primary(hover==a):chrome::button(hover==a));
-            const auto label=done?"Back":a==OptionsReset?"Restore defaults":bindingPage?"Settings":"Battle keys";
+            const auto label=done?"Back":a==QualityStart?"Graphics test":a==OptionsReset?"Restore defaults":bindingPage?"Settings":"Battle keys";
             fit({r.x+8,r.y,r.w-16,r.h},18,t(label),done?panelColor:white,.5f);
         }
     }

@@ -11,7 +11,7 @@
 #include <format>
 #include <initializer_list>
 #include <stdexcept>
-#include "backend.hpp"
+#include "graphics.hpp"
 #include "dxshaders.hpp"
 #include <unordered_map>
 #ifdef TC_DXR_SHADERS
@@ -32,8 +32,11 @@ constexpr DXGI_FORMAT radiance=DXGI_FORMAT_R16G16B16A16_FLOAT, coverage=DXGI_FOR
 constexpr auto sampled=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 constexpr auto renderTarget=D3D12_RESOURCE_STATE_RENDER_TARGET;
 
-void check(HRESULT hr,const char* op) {
-    if(FAILED(hr)) throw std::runtime_error(std::format("DX12: {} failed (HRESULT 0x{:08X})",op,unsigned(hr)));
+void check(HRESULT hr,const char* op,bool removed=false) {
+    if(SUCCEEDED(hr)) return;
+    const auto error=std::format("DX12: {} failed (HRESULT 0x{:08X})",op,unsigned(hr));
+    if(removed || dxgiDeviceLost(hr)) throw DeviceLost(error);
+    throw std::runtime_error(error);
 }
 template<class... Args>
 void log12(std::format_string<Args...> fmt,Args&&... args) {
@@ -136,11 +139,15 @@ void Dx12::wait(UINT64 ticket) {
         check(fence->SetEventOnCompletion(ticket,ready.value),"fence event");
         DWORD status=WaitForSingleObject(ready.value,15000);
         if(status!=WAIT_OBJECT_0) {
-            check(device->GetDeviceRemovedReason(),"device during fence wait");
-            check(status==WAIT_FAILED ? HRESULT_FROM_WIN32(GetLastError()) : DXGI_ERROR_WAIT_TIMEOUT,"fence wait");
+            const auto error=status==WAIT_FAILED ? HRESULT_FROM_WIN32(GetLastError()) : DXGI_ERROR_WAIT_TIMEOUT;
+            check(device->GetDeviceRemovedReason(),"device during fence wait",true);
+            check(error,"fence wait");
         }
     }
-    if(fence->GetCompletedValue()==UINT64_MAX) check(device->GetDeviceRemovedReason(),"removed device");
+    if(fence->GetCompletedValue()==UINT64_MAX) {
+        check(device->GetDeviceRemovedReason(),"removed device",true);
+        throw DeviceLost("DX12 fence signaled device removal");
+    }
 }
 void Dx12::drain() {
     // Present enqueues work on the direct queue after the render fence.
@@ -152,6 +159,7 @@ void Dx12::drain() {
     wait(submitted);
 }
 Dx12::~Dx12() {
+    if(!device || FAILED(device->GetDeviceRemovedReason())) return;
     try { drain(); } catch(...) { /* Device loss also retires submitted work. */ }
 }
 void Dx12::begin(Flight& f) {
@@ -404,6 +412,8 @@ void Dx12::buildPipelines() {
 #ifdef TC_DXR_SHADERS
     if(tracing) try {
         make(RayPass,"DXR",code(dx::dxrVS),code(dx::dxrPS),modelInputs);
+    } catch(const DeviceLost&) {
+        throw;
     } catch(const std::runtime_error& error) {
         log12("DXR shader rejected: {}. Using raster lighting",error.what());
         tracing=false;
@@ -596,8 +606,11 @@ void Dx12::resize(UINT w,UINT h) {
     };
     try {
         allocateScene();
+    } catch(const DeviceLost&) {
+        throw;
     } catch(const std::runtime_error& error) {
-        if(!full || FAILED(device->GetDeviceRemovedReason())) throw;
+        check(device->GetDeviceRemovedReason(),"device during resize",true);
+        if(!full) throw;
         // resize() drained the queue. Rebuild the format-dependent pipelines
         // before retrying with single-sample display colors.
         log12("scene allocation failed: {}. Retrying the reduced pipeline",error.what());
@@ -763,6 +776,8 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
 #ifdef TC_DXR_SHADERS
     if(tracing) try {
         if(buildScene(frame,flight)) scenePass=RayPass;
+    } catch(const DeviceLost&) {
+        throw;
     } catch(const std::exception& error) {
         log12("RT OFF: {}. Continuing with raster lighting",error.what());
         tracing=false;
@@ -856,7 +871,7 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
     if(swap) {
         if(!presented) log12("calling first Present");
         auto hr=swap->Present(1,0);
-        if(FAILED(hr)) check(device->GetDeviceRemovedReason(),"device during Present");
+        if(FAILED(hr)) check(device->GetDeviceRemovedReason(),"device during Present",true);
         check(hr,"Present");
     }
     if(!presented) {

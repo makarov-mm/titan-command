@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Vulkan and OpenGL"><UniqueIdentifier>{3E10270C-1760-5648-B4E9-FF6ACCC51421}</UniqueIdentifier></Filter>
+    <Filter Include="Direct3D"><UniqueIdentifier>{8DF64857-2B5A-5FDB-9E0F-EEC46DF393F7}</UniqueIdentifier></Filter>
+    <Filter Include="Shared GLSL"><UniqueIdentifier>{A86294FD-444F-5510-98A9-8D0D57C73E2A}</UniqueIdentifier></Filter>
+    <Filter Include="Build rules"><UniqueIdentifier>{AD1976AA-DE26-5987-A8F2-4F2CC7D5F243}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\shaders\ambient.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\bloom.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\finish.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\hud.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\hud.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\lighting.comp"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\post.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\reflection.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\reflection.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\scene.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\scene.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\shadow.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\sprite.frag"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\sprite.vert"><Filter>Vulkan and OpenGL</Filter></None>
+    <None Include="..\shaders\command.hlsl"><Filter>Direct3D</Filter></None>
+    <None Include="..\shaders\dialect.hlsli"><Filter>Direct3D</Filter></None>
+    <None Include="..\shaders\dxr.hlsli"><Filter>Direct3D</Filter></None>
+    <None Include="..\shaders\screen.hlsl"><Filter>Direct3D</Filter></None>
+    <None Include="..\shaders\common.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\daylight.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\dialect.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\encoding.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\finish.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\fog.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\grade.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\ground.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\light.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\marks.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\metal_lighting.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\noise.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\overlay.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\particle.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\post.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\rays.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\shade.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\sprite.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\surface.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\shaders\water.glsl"><Filter>Shared GLSL</Filter></None>
+    <None Include="..\cmake\dxshader.cmake"><Filter>Build rules</Filter></None>
+    <None Include="..\cmake\glshader.cmake"><Filter>Build rules</Filter></None>
+    <None Include="..\cmake\windows.cmake"><Filter>Build rules</Filter></None>
+    <None Include="..\projects\shaders.bat"><Filter>Build rules</Filter></None>
+  </ItemGroup>
+</Project>

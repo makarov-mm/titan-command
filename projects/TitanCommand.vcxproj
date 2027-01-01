@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Demo|x64">
+      <Configuration>Demo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{FE98B7C9-8C83-51F2-9E63-ABC3F71ABA5D}</ProjectGuid>
+    <RootNamespace>TitanCommand</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' != 'Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="Common.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>TitanCommand</TargetName>
+    <OutDir>$(RootDir)bin\$(Platform)\$(Configuration)\</OutDir>
+    <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(RootDir)third_party\xiph\include;$(VULKAN_SDK)\Include;$(ShaderTree)generated;$(ShaderTree)generated\directx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <ForcedIncludeFiles>$(ShaderTree)generated\shader_features.hpp;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(RootDir)assets;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalLibraryDirectories>$(VULKAN_SDK)\Lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>vulkan-1.lib;dxgi.lib;d3d11.lib;d3d12.lib;opengl32.lib;delayimp.lib;ws2_32.lib;iphlpapi.lib;winhttp.lib;advapi32.lib;gdi32.lib;user32.lib;shell32.lib;windowscodecs.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <DelayLoadDLLs>vulkan-1.dll;d3d12.dll;opengl32.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="Core.vcxproj">
+      <Project>{D244536B-A6A9-5D2F-A8B4-5862C450DCF3}</Project>
+    </ProjectReference>
+    <ProjectReference Include="Vorbis.vcxproj">
+      <Project>{16767B52-40B4-4957-943C-E5794048C427}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="Shaders.vcxproj">
+      <Project>{10A21D17-7B64-5242-8539-1D744BCC8F73}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\archive.cpp" />
+    <ClCompile Include="..\src\client.cpp" />
+    <ClCompile Include="..\src\exhibition.cpp" />
+    <ClCompile Include="..\src\main.cpp" />
+    <ClCompile Include="..\src\profile.cpp" />
+    <ClCompile Include="..\src\depot.cpp" />
+    <ClCompile Include="..\src\editor.cpp" />
+    <ClCompile Include="..\src\front.cpp" />
+    <ClCompile Include="..\src\hud.cpp" />
+    <ClCompile Include="..\src\i18n.cpp" />
+    <ClCompile Include="..\src\interface.cpp" />
+    <ClCompile Include="..\src\outpost.cpp" />
+    <ClCompile Include="..\src\portraits.cpp" />
+    <ClCompile Include="..\src\d3d11.cpp" />
+    <ClCompile Include="..\src\d3d12.cpp" />
+    <ClCompile Include="..\src\effects.cpp" />
+    <ClCompile Include="..\src\graphics.cpp" />
+    <ClCompile Include="..\src\models.cpp" />
+    <ClCompile Include="..\src\opengl.cpp" />
+    <ClCompile Include="..\src\renderer.cpp" />
+    <ClCompile Include="..\src\weather_fx.cpp" />
+    <ClCompile Include="..\src\audio.cpp" />
+    <ClCompile Include="..\src\radio.cpp" />
+    <ClCompile Include="..\src\sound_files.cpp" />
+    <ClCompile Include="..\src\vorbis.cpp" />
+    <ClCompile Include="..\src\duel.cpp" />
+    <ClCompile Include="..\src\lan.cpp" />
+    <ClCompile Include="..\src\lobby.cpp" />
+    <ClCompile Include="..\src\migration.cpp" />
+    <ClCompile Include="..\src\net_orders.cpp" />
+    <ClCompile Include="..\src\relay.cpp" />
+    <ClCompile Include="..\src\relay_socket.cpp" />
+    <ClCompile Include="..\src\seat_view.cpp" />
+    <ClCompile Include="..\src\transport.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\src\archive.hpp" />
+    <ClInclude Include="..\src\client.hpp" />
+    <ClInclude Include="..\src\edition.hpp" />
+    <ClInclude Include="..\src\exhibition.hpp" />
+    <ClInclude Include="..\src\expedition.inc" />
+    <ClInclude Include="..\src\keys.hpp" />
+    <ClInclude Include="..\src\launch.hpp" />
+    <ClInclude Include="..\src\pointer.hpp" />
+    <ClInclude Include="..\src\profile.hpp" />
+    <ClInclude Include="..\src\quality.hpp" />
+    <ClInclude Include="..\src\recovery.hpp" />
+    <ClInclude Include="..\src\archive_browser.inc" />
+    <ClInclude Include="..\src\field_editor.inc" />
+    <ClInclude Include="..\src\hud.hpp" />
+    <ClInclude Include="..\src\i18n.hpp" />
+    <ClInclude Include="..\src\layout_ui.hpp" />
+    <ClInclude Include="..\src\outpost.hpp" />
+    <ClInclude Include="..\src\portrait_raster.hpp" />
+    <ClInclude Include="..\src\production_icons.hpp" />
+    <ClInclude Include="..\src\training.inc" />
+    <ClInclude Include="..\src\arsenal_models.inc" />
+    <ClInclude Include="..\src\backend.hpp" />
+    <ClInclude Include="..\src\batches.hpp" />
+    <ClInclude Include="..\src\camera.hpp" />
+    <ClInclude Include="..\src\defense_sites.inc" />
+    <ClInclude Include="..\src\dxr12.inl" />
+    <ClInclude Include="..\src\dxshaders.hpp" />
+    <ClInclude Include="..\src\faction_sites.inc" />
+    <ClInclude Include="..\src\finish_map.hpp" />
+    <ClInclude Include="..\src\graphics.hpp" />
+    <ClInclude Include="..\src\gunboat.hpp" />
+    <ClInclude Include="..\src\models.hpp" />
+    <ClInclude Include="..\src\production_models.inc" />
+    <ClInclude Include="..\src\renderer.hpp" />
+    <ClInclude Include="..\src\specialist_models.inc" />
+    <ClInclude Include="..\src\sprites.hpp" />
+    <ClInclude Include="..\src\vulkan_rays.inc" />
+    <ClInclude Include="..\src\wildlife.inc" />
+    <ClInclude Include="..\src\wildlife_models.inc" />
+    <ClInclude Include="..\src\audio.hpp" />
+    <ClInclude Include="..\src\mixer.hpp" />
+    <ClInclude Include="..\src\radio.hpp" />
+    <ClInclude Include="..\src\radio_lines.hpp" />
+    <ClInclude Include="..\src\sound_files.hpp" />
+    <ClInclude Include="..\src\vorbis.hpp" />
+    <ClInclude Include="..\src\duel.hpp" />
+    <ClInclude Include="..\src\duel_probe.hpp" />
+    <ClInclude Include="..\src\duel_protocol.hpp" />
+    <ClInclude Include="..\src\lan.hpp" />
+    <ClInclude Include="..\src\net_orders.hpp" />
+    <ClInclude Include="..\src\relay.hpp" />
+    <ClInclude Include="..\src\relay_socket.hpp" />
+    <ClInclude Include="..\src\seat_view.hpp" />
+    <ClInclude Include="..\src\transport.hpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\assets\demo-credits.txt" />
+    <None Include="..\assets\titan.ico" />
+    <None Include="..\assets\wrench.cur" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\assets\titan.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="Runtime.targets" />
+</Project>

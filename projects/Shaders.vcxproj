@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Demo|x64">
+      <Configuration>Demo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{10A21D17-7B64-5242-8539-1D744BCC8F73}</ProjectGuid>
+    <RootNamespace>Shaders</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' != 'Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="Common.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\shaders\ambient.frag" />
+    <None Include="..\shaders\bloom.frag" />
+    <None Include="..\shaders\finish.frag" />
+    <None Include="..\shaders\hud.frag" />
+    <None Include="..\shaders\hud.vert" />
+    <None Include="..\shaders\lighting.comp" />
+    <None Include="..\shaders\post.vert" />
+    <None Include="..\shaders\reflection.frag" />
+    <None Include="..\shaders\reflection.vert" />
+    <None Include="..\shaders\scene.frag" />
+    <None Include="..\shaders\scene.vert" />
+    <None Include="..\shaders\shadow.vert" />
+    <None Include="..\shaders\sprite.frag" />
+    <None Include="..\shaders\sprite.vert" />
+    <None Include="..\shaders\command.hlsl" />
+    <None Include="..\shaders\dialect.hlsli" />
+    <None Include="..\shaders\dxr.hlsli" />
+    <None Include="..\shaders\screen.hlsl" />
+    <None Include="..\shaders\common.glsl" />
+    <None Include="..\shaders\daylight.glsl" />
+    <None Include="..\shaders\dialect.glsl" />
+    <None Include="..\shaders\encoding.glsl" />
+    <None Include="..\shaders\finish.glsl" />
+    <None Include="..\shaders\fog.glsl" />
+    <None Include="..\shaders\grade.glsl" />
+    <None Include="..\shaders\ground.glsl" />
+    <None Include="..\shaders\light.glsl" />
+    <None Include="..\shaders\marks.glsl" />
+    <None Include="..\shaders\metal_lighting.glsl" />
+    <None Include="..\shaders\noise.glsl" />
+    <None Include="..\shaders\overlay.glsl" />
+    <None Include="..\shaders\particle.glsl" />
+    <None Include="..\shaders\post.glsl" />
+    <None Include="..\shaders\rays.glsl" />
+    <None Include="..\shaders\shade.glsl" />
+    <None Include="..\shaders\sprite.glsl" />
+    <None Include="..\shaders\surface.glsl" />
+    <None Include="..\shaders\water.glsl" />
+    <None Include="..\cmake\dxshader.cmake" />
+    <None Include="..\cmake\glshader.cmake" />
+    <None Include="..\cmake\windows.cmake" />
+    <None Include="..\projects\shaders.bat" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="BuildGameShaders" BeforeTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="call &quot;$(MSBuildThisFileDirectory)shaders.bat&quot; &quot;$(VSInstallDir).&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Application"><UniqueIdentifier>{C2194750-8EC6-511A-B4E0-3BEABC725868}</UniqueIdentifier></Filter>
+    <Filter Include="Interface"><UniqueIdentifier>{184BBAE1-0826-592C-8314-D8DCABF80E1E}</UniqueIdentifier></Filter>
+    <Filter Include="Rendering"><UniqueIdentifier>{F3584A30-F3FB-5C6A-9134-0C3F17D1BB7D}</UniqueIdentifier></Filter>
+    <Filter Include="Audio"><UniqueIdentifier>{853177FD-3D25-5F71-A225-4E65595A752C}</UniqueIdentifier></Filter>
+    <Filter Include="Networking"><UniqueIdentifier>{4C3DDC96-7904-5133-B59B-46EE7EE25341}</UniqueIdentifier></Filter>
+    <Filter Include="Resources"><UniqueIdentifier>{7CDF99A9-0AAC-5444-9774-71FA7FF08DE6}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\archive.cpp"><Filter>Application</Filter></ClCompile>
+    <ClCompile Include="..\src\client.cpp"><Filter>Application</Filter></ClCompile>
+    <ClCompile Include="..\src\exhibition.cpp"><Filter>Application</Filter></ClCompile>
+    <ClCompile Include="..\src\main.cpp"><Filter>Application</Filter></ClCompile>
+    <ClCompile Include="..\src\profile.cpp"><Filter>Application</Filter></ClCompile>
+    <ClCompile Include="..\src\depot.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\editor.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\front.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\hud.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\i18n.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\interface.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\outpost.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\portraits.cpp"><Filter>Interface</Filter></ClCompile>
+    <ClCompile Include="..\src\d3d11.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\d3d12.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\effects.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\graphics.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\models.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\opengl.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\renderer.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\weather_fx.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="..\src\audio.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\src\radio.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\src\sound_files.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\src\vorbis.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\src\duel.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\lan.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\lobby.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\migration.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\net_orders.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\relay.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\relay_socket.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\seat_view.cpp"><Filter>Networking</Filter></ClCompile>
+    <ClCompile Include="..\src\transport.cpp"><Filter>Networking</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\src\archive.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\client.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\edition.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\exhibition.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\expedition.inc"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\keys.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\launch.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\pointer.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\profile.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\quality.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\recovery.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\archive_browser.inc"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\field_editor.inc"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\hud.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\i18n.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\layout_ui.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\outpost.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\portrait_raster.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\production_icons.hpp"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\training.inc"><Filter>Interface</Filter></ClInclude>
+    <ClInclude Include="..\src\arsenal_models.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\backend.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\batches.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\camera.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\defense_sites.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\dxr12.inl"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\dxshaders.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\faction_sites.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\finish_map.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\graphics.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\gunboat.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\models.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\production_models.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\renderer.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\specialist_models.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\sprites.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\vulkan_rays.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\wildlife.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\wildlife_models.inc"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\audio.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\mixer.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\radio.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\radio_lines.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\sound_files.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\vorbis.hpp"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="..\src\duel.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\duel_probe.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\duel_protocol.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\lan.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\net_orders.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\relay.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\relay_socket.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\seat_view.hpp"><Filter>Networking</Filter></ClInclude>
+    <ClInclude Include="..\src\transport.hpp"><Filter>Networking</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\assets\demo-credits.txt"><Filter>Resources</Filter></None>
+    <None Include="..\assets\titan.ico"><Filter>Resources</Filter></None>
+    <None Include="..\assets\wrench.cur"><Filter>Resources</Filter></None>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\assets\titan.rc"><Filter>Resources</Filter></ResourceCompile>
+  </ItemGroup>
+</Project>

@@ -50,7 +50,7 @@ Titan Command applies this lesson in one executable. DXGI selects hardware DX11 
 
 ## 3. Architecture
 
-The Windows host creates a single client and rendering device per attempt. `Client` owns the match, camera, fixed-step simulation, audio, control state and HUD. Its separate `Exhibition` instance runs the main-menu battle without mutating a paused game. The battlefield camera covers 184 m vertically at the focus plane.
+The Windows host creates a client and rendering device at startup. `Client` owns the match, camera, fixed-step simulation, audio, control state and HUD. Its separate `Exhibition` instance runs the main-menu battle without mutating a paused game. The battlefield camera covers 184 m vertically at the focus plane.
 
 `Renderer` forwards a `DeviceRequest`, shared atlas, indexed `MeshData` and per-frame `Frame` to a backend. All paths use the same baked arena, articulated parts, visibility grid, object transforms, culling, ground marks, effects, movement, collision and controls. They also share the [shader code](engineering.md#shared-shader-code) for materials, light and screen passes. The 3D scene is drawn first. The overlay, text and hit areas retain the full output dimensions even when the scene is smaller. F12 reads back the composed frame into a WIC PNG. Automated captures use offscreen targets. Presentation tests use real swapchains or WGL drawables.
 
@@ -63,11 +63,19 @@ The Windows host creates a single client and rendering device per attempt. `Clie
 
 Vulkan checks the device extensions for ray queries, acceleration structures and deferred host operations, their feature bits, buffer addresses and a suitable queue. DX12 checks DXR Tier 1.1 and Shader Model 6.5. The shader records ray hits directly in the fragment or pixel stage. Ordinary geometry, the shadow map and UI still use rasterization. Missing features skip ray setup on the selected API. A failure during optional Vulkan initialization triggers a fresh attempt without RT. DX12 can discard its optional pipeline and keep its standard shader.
 
-A BLAS describes one indexed mesh range. The scene caches these structures and builds a top-level structure (TLAS) with the current transforms of visible shadow casters, including articulated legs and turrets. Instance data preserves team colors. Vulkan uses a fence for the frame's mapped uploads and scratch space. DX12 manages two frame slots and orders construction and reads with GPU barriers. Losing optional acceleration resources can switch the renderer to raster lighting. A device removal still terminates the session.
+A BLAS describes one indexed mesh range. The scene caches these structures and builds a top-level structure (TLAS) with the current transforms of visible shadow casters, including articulated legs and turrets. Instance data preserves team colors. Vulkan uses a fence for the frame's mapped uploads and scratch space. DX12 manages two frame slots and orders construction and reads with GPU barriers. Losing optional acceleration resources can switch the renderer to raster lighting.
 
 Vulkan and DX12 sample four short rays for local sky occlusion and use a sun ray for contact shadows. Both trace a single reflection bounce on selected water, wet ground and metal surfaces. Only submitted geometry can appear in the ray hits. Both retain an environment fallback. See [DXR details](dx12.md#inline-ray-tracing).
 
-On resize each renderer replaces size-dependent targets after synchronizing its outstanding work. Minimized windows wait for messages. On failed startup, stack unwinding releases the device and client before destroying the window. A retry builds a fresh window and backend. Errors after the first frame terminate the session and are logged. There is no live migration of a running match between devices.
+### Device loss during play
+
+On resize each renderer replaces size-dependent targets after synchronizing its outstanding work. Vulkan skips a frame when the swapchain is out of date. A resize alone does not trigger a device change.
+
+After the first successful frame, a DXGI device removal or reset, Vulkan device or surface loss, or a reported OpenGL context loss can trigger recovery. The window and `Client` stay alive. The game rebuilds the HUD atlas and the current scene, including edited terrain, then redraws without advancing the simulation again. This preserves the match, camera, orders and network session. Rebuilding can cause a pause. The saved graphics settings stay unchanged.
+
+The first retry uses the current renderer. If that fails, the game tries the same API with Lite and ray tracing off, skipping duplicate configurations. Automatic and saved preferences can continue to DX11 Lite and finally WARP. Safe stays on the DX11 and WARP path. A command-line switch for one API keeps recovery on that API. WARP gets one retry. A further loss within 120 successful frames uses the next available configuration. After 120 successful frames the retry budget resets around the working configuration. Exhausting it ends the session and logs the error.
+
+Use `TitanCommand.exe --safe --smoke 8 --simulate-device-loss 3` to inject one loss after three successful frames. Check `TitanCommand.log` for `Graphics device lost`, a new scene upload and `Graphics recovered` after the replacement presents. The test exercises the recovery path without resetting the physical GPU. Use `--simulate-gpu-failure` for startup fallback instead.
 
 ## 4. Startup selection
 
@@ -124,6 +132,7 @@ Paths are relative to the repository root. Several files were already part of th
 |---|---|
 | [src/main.cpp](../src/main.cpp) | `arguments`, `wWinMain`, `run`, Win32 messages, fallback loop, fullscreen, frame timing and command-line tests. |
 | [src/graphics.hpp](../src/graphics.hpp), [src/graphics.cpp](../src/graphics.cpp) | `compatibilityGpu`, `sequence`, `candidates`, device dispatch, first-frame tracking, flushed logs, shared PNG writer. |
+| [src/recovery.hpp](../src/recovery.hpp) | Live renderer recreation, scene reloading, retry budget and simulated device loss. |
 | [src/backend.hpp](../src/backend.hpp), [src/renderer.hpp](../src/renderer.hpp) | Device requests, backend factories, API and frame interfaces. |
 | [src/renderer.cpp](../src/renderer.cpp) | `makeVulkan`, adapter matching, render passes, optional ray query feature checks and startup diagnostics. |
 | [src/vulkan_rays.inc](../src/vulkan_rays.inc), [shaders/rays.glsl](../shaders/rays.glsl) | Vulkan acceleration structure builds, synchronization, scene queries and hit shading. |

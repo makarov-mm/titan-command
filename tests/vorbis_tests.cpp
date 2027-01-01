@@ -48,8 +48,8 @@ void damaged(const fs::path& assets) {
     check(decodeVorbis(data,1,24000,192000).empty(),"accepted empty clip");
 }
 
-// Check the actual two title and three mission transitions, including each
-// wrap. Compare the join with the incoming song's own adjacent samples so
+// Check the two title transitions and each mission song's self-crossfade.
+// Compare the join with the incoming song's own adjacent samples so
 // an existing percussion transient isn't mistaken for a playback click.
 void transitions(Playlist& list) {
     const unsigned stride=list.format==Playlist::FullRate?2:1;
@@ -79,17 +79,18 @@ void transitions(Playlist& list) {
 }
 
 void recordings(const fs::path& root) {
-    Playlist title(Playlist::FullRate),mission(Playlist::HalfRate);
-    for(const std::string_view name:{"title","command","mission-1","mission-2","mission-3"}) {
-        const bool menu=!name.starts_with("mission");
-        auto& list=menu?title:mission;
-        const unsigned hz=menu?rate:rate/2;
-        auto pcm=loadSoundFile(root/"music"/name,2,hz,360*hz,hz*2);
+    Playlist title(Playlist::FullRate);
+    for(const std::string_view name:{"title","command"}) {
+        auto pcm=loadSoundFile(root/"music"/name,2,rate,360*rate,rate*2);
         check(!pcm.empty() && pcm.size()%2==0,"missing stereo recording");
-        list.tracks.push_back(std::move(pcm));
+        title.tracks.push_back(std::move(pcm));
     }
     transitions(title);
-    transitions(mission);
+    auto score=MissionScore::read(root);
+    for(auto& part:score.tracks) {
+        check(part.tracks.size()==1 && part.tracks.front().size()%2==0,"missing mission recording");
+        transitions(part);
+    }
     for(auto line:lineNames)
         check(!loadSoundFile(root/"radio"/"de"/line,1,24000,240000).empty(),"missing radio recording");
     for(auto effect:{"Gun","Shell","Heavy","Explosion"})

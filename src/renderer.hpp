@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #ifdef _WIN32
@@ -91,6 +92,7 @@ struct Frame {
 };
 
 enum class DrawResult { Presented, Skipped, CaptureFailed };
+struct DeviceLost : std::runtime_error { using std::runtime_error::runtime_error; };
 
 enum class Api { Auto, Vulkan, DX11, DX12, OpenGL, Safe, Warp, Metal };
 struct Graphics {
@@ -108,8 +110,10 @@ struct Backend;
 class Renderer {
     std::unique_ptr<Backend> backend;
     bool first=true;
+    bool lost=false;
 public:
     Renderer(NativeWindow window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice={});
+    void recreate(NativeWindow window, const std::filesystem::path& folder, const Atlas& atlas, Graphics choice);
     ~Renderer();
     void upload(const MeshData& mesh);
     // Without a window the same pipelines render to an offscreen color attachment.

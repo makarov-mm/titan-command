@@ -11,6 +11,7 @@
 #include "models.hpp"
 #include "exhibition.hpp"
 #include "profile.hpp"
+#include "quality.hpp"
 #include <deque>
 #include <unordered_map>
 
@@ -75,6 +76,7 @@ struct Client {
     Arena renderedArena=Arena::Count;
     std::vector<titan::TerrainStamp> renderedTerrain;
     void loadWorld(titan::Ground terrain);
+    void reloadScene();
     void openEditor();
     void openField(bool terrainPalette=false);
     void closeField();
@@ -104,6 +106,11 @@ struct Client {
     void speak(const Unit& unit,Call call);
     Renderer* renderer{};
     Profile profile;
+    QualityTest quality;
+    std::unique_ptr<Exhibition> qualityScene;
+    void startQualityPass();
+    void qualityPresented();
+    void qualityInterrupted() { quality.interrupt(); }
     Plan draft;
     Doctrine workshopDoctrine=Doctrine::Standard;
     int editing=-1, page=0, selectedBuilding=-1;

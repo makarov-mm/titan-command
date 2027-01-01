@@ -158,7 +158,11 @@ The [Gunboat](../src/gunboat.hpp) has separate transforms for the hull, stabiliz
 
 On macOS, [graphics dispatch](../src/mac/graphics.mm) selects Metal or OpenGL 4.1. On Windows, [graphics dispatch](../src/graphics.cpp) records DXGI adapters and ranks hardware before creating a rendering device. One Windows x64 executable contains every renderer. `TitanCommand.exe` delays loading Vulkan, Direct3D 12 and OpenGL until requested. Automatic startup normally tries Vulkan, Direct3D 11 and then software WARP. When the compatibility checks identify integrated, low-memory or unknown hardware, startup begins with Direct3D 11 and can fall back to WARP. `--safe` selects the same sequence on any machine. A forced API selects just that backend. See [GPU compatibility](GPU_COMPATIBILITY.md) for hardware guidance and test results.
 
-Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%\TitanCommand\graphics.pending`. An interrupted startup can leave that marker behind. On the next Automatic launch, a Vulkan, DX12 or OpenGL marker skips those paths, while a DX11 marker selects WARP. A successful first frame clears the marker. Automatic backend selection stops at the first successful frame. Ray tracing can still fall back to raster lighting on the active backend.
+Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%\TitanCommand\graphics.pending`. An interrupted startup can leave that marker behind. On the next Automatic launch, a Vulkan, DX12 or OpenGL marker skips those paths, while a DX11 marker selects WARP. A successful first frame clears the marker and ends startup selection.
+
+[LiveRecovery](../src/recovery.hpp) handles reported device loss after that first frame. It keeps the client and window alive, recreates the backend, reloads the HUD and active scene and retries presentation without another simulation step. A forced API stays on that API. Automatic recovery can fall back to DX11 Lite and WARP on Windows or switch between Metal and OpenGL on macOS. A second loss within 120 presented frames consumes the remaining attempts. A driver hang that never returns an error cannot trigger this path.
+
+The [graphics test](settings.md#graphics-test) runs each preset on a fresh exhibition with rain at the current resolution. [QualityTest](../src/quality.hpp) ignores 12 warm-up frames and records up to 72 intervals between successful presentations on a monotonic clock. A slow pass ends after three seconds of measurements once it has at least 12 samples. Losing focus, resizing, skipping a presentation or rebuilding the device restarts the comparison. The target is 60 FPS or the lower user cap. The first preset with at least 97% of target FPS and P90 at most 105% of the target frame interval wins. If none qualify, the score weights mean frame time at 60% and P90 at 40%. A lower-detail preset must improve this score by more than 3%.
 
 | Backend | World resolution | Sun map | Water and antialiasing |
 |---|---|---|---|
@@ -260,11 +264,13 @@ The following Freesound excerpts are available under CC0. Offsets refer to the o
 
 One channel plays [German speech](radio.md) from the in-memory bank. The mixer interpolates 24 kHz mono samples, centers speech and adds a brief squelch at the edges of a transmission. Music and effects drop by up to 35% under speech and recover smoothly. A 100 ms gap separates responses. Routine unit reports never queue. The latest explicit command can wait up to 1.25 seconds. The command post can replace that pending reply with one alert and one construction report. Grid updates take precedence and keep the latest state. Simultaneous construction of different types gets a single general report. `Building::completedAt` and `Battle::baseHitAt` distinguish completion and incoming damage from sales, captures and changes to the building count. Returning to the main menu, resetting the battle, muting speech or losing the audio endpoint clears the channel. The client separately announces allied Garage capture and loss, bridge completion and refits.
 
-[Music](../assets/music) ships in stereo Ogg Vorbis. The two 48 kHz menu tracks are Steel Run (`title`, 106 seconds) and the original theme (`command`). Missions rotate through Switchyard (`mission-1`), Long Winter (`mission-2`) and Voltage (`mission-3`) at 24 kHz. OpenAI Sound generated the instrumental pieces. The original signed 16-bit little-endian PCM files remain in the source tree. Engine, track and hydraulic loops still ship in raw PCM.
+[Music](../assets/music) ships in stereo Ogg Vorbis. The two 48 kHz menu tracks are Steel Run (`title`, 106 seconds) and the original theme (`command`). Missions use Long Winter (`mission-2`) during quiet periods, Switchyard (`mission-1`) for skirmishes and Voltage (`mission-3`) for sustained combat at 24 kHz. OpenAI Sound generated the instrumental pieces. The original signed 16-bit little-endian PCM files remain in the source tree. Engine, track and hydraulic loops still ship in raw PCM.
 
 [Sound loading](../src/sound_files.cpp) checks the WAV override first, then the matching Ogg file. Music replacements need the matching stereo sample rate and a duration between one and 180 seconds. Each [German call](radio.md#recordings) decodes to 24 kHz mono. The loader bounds sample and file sizes and decodes outside the mixer lock. [Combat recordings and credits](sound-effects.md) document the edited weapon and blast effects.
 
-Each playlist loops with three-second equal-power crossfades. The two playlists fade between each other over one second and retain their positions. Pausing keeps the mission playlist playing. **Settings → Music** controls both, with mission music at 65% of the menu gain. Missing tracks are skipped independently.
+`MissionScore` samples nearby weapon and explosion events before the battle volume slider. Every 250 ms the mixer smooths the capped event weight. A single burst cannot raise the level. Each step down requires three seconds below its release threshold. The equal-power crossfade takes two seconds going up and four going down. Each track keeps its own playhead and loops with a three-second overlap. Missing tracks fall back to an available recording. No file reads or decoding occur in the mix callback.
+
+Menu and mission music fade between each other over one second. Pausing keeps mission music playing. **Settings → Music** controls both, with mission music at 65% of the menu gain.
 
 ### Ogg Vorbis decoder
 
@@ -326,6 +332,31 @@ On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh R
 
 Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Both Windows editions place the Vulkan binaries in `assets/shaders`. The demo uses compiled stock maps. Run `build.bat Release` for the game or `tests.bat` to build it and run the 44 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Use the [Windows packager](../tools/package.ps1) to distribute `TitanCommand.exe` and its complete `assets` folder. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
+### Visual Studio solution
+
+Open the checked-in [TitanCommand.sln](../TitanCommand.sln) in Visual Studio 2026. The solution uses the installed default MSVC toolset. Choose **x64** and **Debug**, **Release** or **Demo**. Press **F5** to launch the **Titan Command** startup project. **Core** builds the shared game code. **Vorbis** builds the decoder from the [bundled Xiph.Org sources](../third_party/xiph/README.md). **Shaders** uses the Visual Studio CMake and Ninja tools, the Windows SDK and the Vulkan SDK at `VULKAN_SDK`.
+
+From an x64 Developer PowerShell at the repository root, build and run the game with MSBuild. The optimized builds can each be packaged directly from their output directory.
+
+```powershell
+msbuild .\TitanCommand.sln /m /p:Platform=x64 /p:Configuration=Debug
+.\bin\x64\Debug\TitanCommand.exe --windowed
+
+msbuild .\TitanCommand.sln /m /p:Platform=x64 /p:Configuration=Release
+.\tools\package.ps1 -Bin .\bin\x64\Release
+
+msbuild .\TitanCommand.sln /m /p:Platform=x64 /p:Configuration=Demo
+.\tools\package.ps1 -Demo -Bin .\bin\x64\Demo
+```
+
+MSBuild keeps intermediate files under `build\vs\x64`. The [packager](../tools/package.ps1) writes a ZIP and an unpacked copy to `build\packages`. Add `-Replace` to refresh a package whose existing folder and ZIP still match. Without `-Bin`, the packager reads the batch build under `build\Release\bin` or `build\Demo\bin`.
+
+The [Shaders project](../projects/Shaders.vcxproj) builds the `windows_shaders` target once per shader change. All three configurations reuse its cache under `build\vs\x64\shaders`. The [runtime copy step](../projects/Runtime.targets) stages each edition's assets separately. Only Debug and Release copy the external map files.
+
+When adding or removing a C++ source, update [CMakeLists.txt](../CMakeLists.txt) and the corresponding Visual Studio project and filters. [Core](../projects/Core.vcxproj) contains the Titan models and simulation. [Titan Command](../projects/TitanCommand.vcxproj) contains the Windows client. Keep platform-specific build settings in [Common.props](../projects/Common.props) consistent with CMake.
+
+### CMake checks on Windows
+
 To include the graphics tests, run these commands from an x64 Developer PowerShell.
 
 ```powershell
@@ -365,7 +396,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [catalog](../tools/catalog.cpp) | Current field roster and designs, faction requirements, machine stats, document template and model artwork |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-On Windows, `TC_GPU_TESTS=ON` adds **54 tests** for a total of 98. Enabling `TC_RELAY_TESTS=ON` as well runs 102 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+On Windows, `TC_GPU_TESTS=ON` adds **60 tests** for a total of 104. Enabling `TC_RELAY_TESTS=ON` as well runs 108 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
 
 The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
 
@@ -382,6 +413,8 @@ ctest --test-dir build/gpu --output-on-failure -R "^relay_"
 ```
 
 Eight hidden-window tests cover automatic startup, DX11, DX11 Lite, WARP, simulated DX11 failure in Safe mode, OpenGL, DX12 and Vulkan. Each requests a resize halfway through the run. The 35 image tests use automatic selection and write RGB PNGs to the build directory. The Windows encoder discards HUD coverage row by row and leaves the GPU readback buffer untouched. Seventeen cover the full-size sectors. The rest cover title, settings, editor views and terrain tools, Internet rooms, Workshop, production, Shipyard placement, a fleet, jungle terrain, setup, the network screen, ultrawide allies, 1v3 and an eight-player free-for-all. CTest checks process completion. Inspect the images for visual regressions, especially at fog boundaries, on locked production cards, along shorelines, on slopes and near the edges of the ultrawide frame.
+
+With `TC_GPU_TESTS` enabled, run `ctest --test-dir build/gpu --output-on-failure -R "(_recovery|graphics_quality)$"` for the runtime graphics checks. Each recovery test injects one loss in a running battle and requires a newly presented frame. Windows covers Vulkan, DX11, DX12, OpenGL and WARP. macOS covers Metal and OpenGL. The quality test must complete all three presets in a single run without writing preferences.
 
 To validate shader binaries and check synchronization, install the Vulkan SDK validation layer and run these commands from the same shell.
 
@@ -430,6 +463,8 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 | `--editor` | Open the [tactical map editor](map-editor.md) on the chosen sector. Capture and smoke sessions skip the user library. |
 | `--field-editor` | Open the field view directly. Offscreen editor captures accept `--focus X Z`, `--turn 0..3` and `--clean` to frame a landscape without the palette at the fixed battle scale. Use `--arena pier --players 4 --field-editor --capture field.png` for an offscreen check. |
 | `--menu` / `--options` | Select the title screen or settings for a capture. No arguments opens the main menu. Match arguments go directly to staging. |
+| `--quality-test --width 1920 --height 1080 --smoke 270` | Compare the three detail presets, log the results and exit without saving changes. Omit `--smoke 270` for interactive review. |
+| `--simulate-device-loss 3 --smoke 10` | Inject a loss after three successful frames and require a successful presentation after recovery. |
 | `--arena pier` | Select a [sector code](../README.md#battlefields). Use `cut` for a 1v1 or `basin` for a 2v2 by default. |
 | `--players N` | Select a local free-for-all with two through eight commanders. |
 | `--mission N` | Start [campaign](operations.md) operation 1 through 17. |

@@ -258,7 +258,11 @@ static int priority(Cue cue) {
 bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection) {
     const unsigned i=unsigned(cue);
     if (i>=std::size(profiles) || !std::isfinite(pan) || !(volume>0) ||
-        muted || now<retryAfter || now<nextTime[i]) return false;
+        muted || now<retryAfter) return false;
+    // The client has already applied fog and distance. Observe the volley
+    // before effects volume, voice limits and duplicate suppression.
+    if(!onTitle && music && master) score.hear(cue,volume);
+    if(now<nextTime[i]) return false;
     Voice* slot=nullptr;
     for (auto& v:voices) {
         if (v.frame>=v.length) { slot=&v; break; }
@@ -510,10 +514,21 @@ bool Mixer::mixEffects(float* stereo,unsigned frames) {
     return active;
 }
 
-bool Playlist::mix(float* stereo,unsigned frames,bool playing,float gain) {
+unsigned Playlist::mix(float* stereo,unsigned frames,bool playing,float gain,Blend blend) {
     if(!gain) fade=0;
-    if(!gain || tracks.empty() || (!playing && !fade)) return false;
+    if(!gain || tracks.empty() || (!playing && !fade)) return 0;
     const float step=(playing?1.f:-1.f)/rate;
+    const auto level=[&] {
+        float scale=fade*gain/32768.f;
+        if(blend.length) {
+            const float t=float(blend.elapsed++)/blend.length;
+            // Square root of smoothstep gives complementary power with
+            // gentle edges. Use the same envelope in reverse on the way out.
+            const float x=blend.incoming?t:1-t;
+            scale*=x*std::sqrt(3-2*x);
+        }
+        return scale;
+    };
     // At 24 kHz stereo each 48 kHz output frame advances by one source
     // sample. Interpolate each channel separately, holding the last frame.
     const unsigned stride=format==FullRate?2:1;
@@ -534,21 +549,22 @@ bool Playlist::mix(float* stereo,unsigned frames,bool playing,float gain) {
         // A normal block never enters the equal-power crossfade.
         while(frame<std::min(start,end)) {
             fade=std::clamp(fade+step,0.f,1.f);
-            if(!fade) return true;
-            const float scale=fade*gain/32768.f;
+            if(!fade) return i;
+            const float scale=level();
             for(unsigned ch=0;ch<2;++ch) stereo[2*i+ch]+=read(a,frame,ch)*scale;
             ++frame;
             ++i;
         }
         while(frame<end) {
             fade=std::clamp(fade+step,0.f,1.f);
-            if(!fade) return true;
-            const unsigned blend=frame-start;
-            const float t=float(blend)/overlap;
+            if(!fade) return i;
+            const unsigned offset=frame-start;
+            const float t=float(offset)/overlap;
             const float in=std::sqrt(t),out=std::sqrt(1-t);
+            const float scale=level();
             for(unsigned ch=0;ch<2;++ch) {
-                const float s=out*read(a,frame,ch)+in*read(b,blend,ch);
-                stereo[2*i+ch]+=s*(fade*gain/32768.f);
+                const float s=out*read(a,frame,ch)+in*read(b,offset,ch);
+                stereo[2*i+ch]+=s*scale;
             }
             ++frame;
             ++i;
@@ -558,11 +574,100 @@ bool Playlist::mix(float* stereo,unsigned frames,bool playing,float gain) {
             frame=overlap;
         }
     }
+    return frames;
+}
+
+bool MissionScore::empty() const {
+    return std::all_of(tracks.begin(),tracks.end(),[](const Playlist& p){return p.tracks.empty();});
+}
+
+MissionScore::Level MissionScore::available(Level wanted) const {
+    if(!tracks[wanted].tracks.empty()) return wanted;
+    if(!tracks[Skirmish].tracks.empty()) return Skirmish;
+    return tracks[Calm].tracks.empty()?Battle:Calm;
+}
+
+void MissionScore::reset() {
+    level=Calm;
+    energy=pressure=0;
+    elapsed=quiet=0;
+    // A restart in the field can still have music playing. Let that
+    // transition finish before fading back to the quiet track.
+    if(!tracks[current].fade) {
+        current=next=available(Calm);
+        blend={};
+    }
+}
+
+void MissionScore::silence() {
+    for(auto& song:tracks) song.fade=0;
+}
+
+void MissionScore::hear(Cue cue,float volume) {
+    float weight;
+    switch(cue) {
+        case Cue::Gun: case Cue::Laser: case Cue::Flame: weight=.4f; break;
+        case Cue::Shell: case Cue::Rocket: weight=.65f; break;
+        case Cue::Heavy: case Cue::Explosion: case Cue::Collapse: weight=1; break;
+        default: return;
+    }
+    // Cap one short window so a single massive volley cannot switch tracks.
+    const float nearGain=std::clamp((volume-.18f)/.7f,0.f,1.f);
+    energy=std::min(1.f,energy+weight*nearGain);
+}
+
+void MissionScore::update() {
+    // Four observations per second on the audio clock, independent of
+    // rendering cadence and simulation speed. Release needs three quiet
+    // seconds below the lower threshold for each step down.
+    pressure+=.2f*(energy-pressure);
+    energy=0;
+    if(level==Calm && pressure>=.25f) level=Skirmish;
+    else if(level==Skirmish && pressure>=.65f) level=Battle;
+    else if(level!=Calm && pressure<(level==Battle?.38f:.1f)) {
+        if(++quiet<12) return;
+        level=level==Battle?Skirmish:Calm;
+    }
+    quiet=0;
+}
+
+bool MissionScore::mix(float* stereo,unsigned frames,bool playing,float gain) {
+    if(!gain) silence();
+    if(!gain || empty() || (!playing && !tracks[current].fade)) return false;
+    constexpr unsigned window=rate/4;
+    while(frames) {
+        if(!blend.length && playing) {
+            next=available(level);
+            if(!tracks[current].fade) current=next;
+            if(next!=current) {
+                tracks[next].fade=tracks[current].fade;
+                blend={0,next>current?2*rate:4*rate};
+            }
+        }
+        unsigned n=playing?std::min(frames,window-elapsed):frames;
+        if(blend.length) n=std::min(n,blend.length-blend.elapsed);
+        const auto advanced=tracks[current].mix(stereo,n,playing,gain,blend);
+        if(blend.length) {
+            tracks[next].mix(stereo,n,playing,gain,{blend.elapsed,blend.length,true});
+            blend.elapsed+=advanced;
+            if(blend.elapsed==blend.length) {
+                current=next;
+                blend={};
+            }
+        }
+        if(!playing && !tracks[current].fade) break;
+        if(playing && (elapsed+=n)==window) {
+            elapsed=0;
+            update();
+        }
+        stereo+=2*n;
+        frames-=n;
+    }
     return true;
 }
 
 bool Mixer::musicActive() const {
-    return !muted && master && music && !(onTitle?title:playlist).tracks.empty();
+    return !muted && master && music && (onTitle?!title.tracks.empty():!score.empty());
 }
 
 bool Mixer::mix(float* stereo,unsigned frames) {
@@ -576,7 +681,7 @@ bool Mixer::mix(float* stereo,unsigned frames) {
     // Both music buses keep their playheads across menu visits.
     const float musicGain=muted?0.f:master*music;
     if(title.mix(stereo,frames,onTitle,musicGain)) active=true;
-    if(playlist.mix(stereo,frames,!onTitle,.65f*musicGain)) active=true;
+    if(score.mix(stereo,frames,!onTitle,.65f*musicGain)) active=true;
     if(mixRadio(stereo,frames)) active=true;
     if(active && frames) {
         constexpr float ceiling=30000.f/32768.f;
@@ -601,7 +706,7 @@ void Mixer::disconnect(std::uint64_t now) {
 
 void Mixer::mute(bool value) {
     muted=value;
-    if (value) { voices={}; silenceRadio(nowMs()); clearEchoes(); title.fade=playlist.fade=0; }
+    if (value) { voices={}; silenceRadio(nowMs()); clearEchoes(); title.fade=0; score.silence(); }
 }
 } // namespace sound
 
@@ -849,19 +954,33 @@ static sound::Samples readPcm(const std::filesystem::path& path,unsigned channel
     return samples;
 }
 
+static void addSong(sound::Playlist& list,const std::filesystem::path& assets,const char* name) {
+    // Old developer builds may still have the original PCM tracks.
+    const unsigned hz=list.format==sound::Playlist::FullRate?sound::rate:sound::rate/2;
+    const auto limit=hz*2*180;
+    auto song=sound::loadSoundFile(assets/"music"/name,2,hz,limit,hz*2);
+    if(song.empty()) song=readPcm(assets/(std::string(name)+".pcm"),2,limit);
+    if(song.size()>=hz*2) list.tracks.push_back(std::move(song));
+}
+
+sound::MissionScore sound::MissionScore::read(const std::filesystem::path& assets) {
+    MissionScore score;
+    addSong(score.tracks[Calm],assets,"mission-2");     // Long Winter
+    addSong(score.tracks[Skirmish],assets,"mission-1"); // Switchyard
+    auto& battle=score.tracks[Battle];
+    addSong(battle,assets,"mission-3"); // Voltage
+    // Bring the first downbeat of the original Voltage into the two-second
+    // rise. Shorter replacement clips and missing songs need no cue point.
+    if(!battle.tracks.empty() && battle.tracks.front().size()==115*rate)
+        battle.frame=14*rate;
+    return score;
+}
+
 void Audio::theme(const std::filesystem::path& assets) {
-    // Read and decode outside the audio lock. Old developer builds may
-    // still have their original PCM tracks beside the new music directory.
-    const auto add=[&](sound::Playlist& list,const char* name,unsigned hz) {
-        const auto limit=hz*2*180;
-        auto song=sound::loadSoundFile(assets/"music"/name,2,hz,limit,hz*2);
-        if(song.empty()) song=readPcm(assets/(std::string(name)+".pcm"),2,limit);
-        if(song.size()>=hz*2) list.tracks.push_back(std::move(song));
-    };
+    // Read and decode outside the audio lock.
     sound::Playlist title(sound::Playlist::FullRate);
-    for(auto name:{"title","command"}) add(title,name,sound::rate);
-    sound::Playlist playlist(sound::Playlist::HalfRate);
-    for(auto name:{"mission-1","mission-2","mission-3"}) add(playlist,name,sound::rate/2);
+    for(auto name:{"title","command"}) addSong(title,assets,name);
+    auto score=sound::MissionScore::read(assets);
     constexpr unsigned maxClip=sound::rate/2*4;
     sound::Recordings recordings{readPcm(assets/"engine.pcm",1,maxClip),
                                   readPcm(assets/"tracks.pcm",1,maxClip),
@@ -869,8 +988,16 @@ void Audio::theme(const std::filesystem::path& assets) {
     sound::loadEffects(assets,recordings);
     std::lock_guard lock(impl_->mutex);
     std::swap(impl_->mixer.title,title);
-    std::swap(impl_->mixer.playlist,playlist);
+    std::swap(impl_->mixer.score,score);
     std::swap(impl_->mixer.recordings,recordings);
+}
+
+void Audio::startMission() {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->mixer.score.reset();
+    }
+    menu(false);
 }
 
 void Audio::menu(bool show) {
@@ -890,7 +1017,7 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music,int voic
     m.master=level(master); m.effects=level(effects); m.ui=level(ui); m.ambience=level(ambience); m.music=level(music);
     m.speech=level(voices);
     if(!m.master || !m.speech) m.silenceRadio(sound::nowMs());
-    if(!m.master || !m.music) m.title.fade=m.playlist.fade=0;
+    if(!m.master || !m.music) { m.title.fade=0; m.score.silence(); }
     const bool start=m.musicActive();
     lock.unlock();
     if(start) impl_->startOutput();

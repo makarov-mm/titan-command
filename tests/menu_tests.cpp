@@ -169,9 +169,67 @@ void voiceProfiles() {
     load("keys MBGHFPKLURJNQEWASDZXCV\r\nview 0 broken\r\n");
     require(saved.prefs.keys==battleKeys && saved.prefs.edgePan,"reserved shortcuts and partial records ignored");
 }
+void qualityChecks(Client& c) {
+    using Test=QualityTest;
+    const auto original=c.profile.prefs;
+    const auto tick=c.battle.ticks;
+    const auto menuTick=c.exhibition->battle.ticks;
+    click(c,QualityStart);
+    require(c.quality.running() && c.qualityScene && c.profile.prefs==original,"start isolated graphics test");
+    c.advanceFrame(.1f);
+    c.compose();
+    require(c.battle.ticks==tick && c.exhibition->battle.ticks==menuTick,"test preserves both live worlds");
+    c.qualityInterrupted();
+    c.qualityPresented();
+    require(c.quality.frames==0 && !c.quality.restart,"interruption does not count towards score");
+    click(c,QualityCancel);
+    require(!c.quality.open() && !c.qualityScene && c.profile.prefs==original,"cancel without edits");
+    c.key('P',false,false);
+    require(c.quality.running(),"keyboard graphics test");
+    auto& test=c.quality;
+    auto time=Test::Clock::time_point{};
+    for(int p=0;p<Test::count;++p) {
+        require(p==test.pass,"quality pass order");
+        if(p) c.startQualityPass();
+        c.compose();
+        require((c.frame.scene.limits.z<.5f)==Test::presets[p].shadows &&
+                (c.frame.scene.limits.w<.5f)==Test::presets[p].reflections,"test live graphics flags");
+        for(int i=1;i<=Test::warmup+Test::samples;++i) {
+            // A high average with a slow tail should lose to steady 60 Hz.
+            const int us=i<=Test::warmup?100000:p==0?(i%5==0?25000:10000):p==1?16667:12000;
+            time+=std::chrono::microseconds(us);
+            require(test.presented(time)==(i==Test::warmup+Test::samples),"warmup and sample count");
+        }
+    }
+    c.qualityScene.reset();
+    require(test.state==Test::State::Review && test.recommended==1 && test.results[0].fps>60 &&
+            test.results[0].p90==25 && c.profile.prefs==original,"recommend stable preset without saving");
+    c.compose();
+    click(c,QualityAccept);
+    Profile saved;
+    saved.read(c.profile.file);
+    require(test.state==Test::State::Applied && QualitySettings::read(saved.prefs)==Test::presets[1] &&
+            saved.plans==c.profile.plans,"apply settings without changing designs");
+    click(c,QualityCancel);
+    saved.read(c.profile.file);
+    require(!test.open() && saved.prefs==original && c.profile.prefs==original,"undo saved preset");
+    Preferences capped;
+    capped.fpsLimit=30;
+    test.begin(capped);
+    test.results={Test::Result{30.,33.4},Test::Result{42.,25.},Test::Result{60.,17.}};
+    require(test.target==30 && test.choose()==0,"prefer full detail at user target");
+    test.results={Test::Result{15.,72.},Test::Result{20.,52.},Test::Result{19.,55.}};
+    require(test.choose()==1,"choose measured fastest below target");
+    test.results={Test::Result{25.55,62.09},Test::Result{27.11,68.46},Test::Result{22.03,52.25}};
+    require(test.choose()==0,"avoid losing sustained frame rate for a small combined gain");
+    test.results={Test::Result{25.,70.},Test::Result{25.,60.},Test::Result{25.,59.}};
+    require(test.choose()==1,"prefer smoother pacing, retain detail on a near tie");
+    test={};
+}
 void settings(Client& c) {
     click(c,FrontSettings);
     require(c.panel==Panel::Settings && c.focusMenu==0,"open settings");
+    qualityChecks(c);
     const Preferences defaults{};
     auto adjusted=defaults;
     adjusted.fullscreen=false;

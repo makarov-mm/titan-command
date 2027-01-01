@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Arena"><UniqueIdentifier>{F48F1047-A14C-521E-A2C7-77B8E4F17F41}</UniqueIdentifier></Filter>
+    <Filter Include="Mechs"><UniqueIdentifier>{20A93931-C1DD-5CEE-8569-BEC5DA3B6108}</UniqueIdentifier></Filter>
+    <Filter Include="World"><UniqueIdentifier>{4182A329-B818-51FB-8664-C284359AB6A4}</UniqueIdentifier></Filter>
+    <Filter Include="Simulation"><UniqueIdentifier>{4437B1C1-4DBF-5059-9516-5ECC4E24B17A}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\titan\arena\arena.cpp"><Filter>Arena</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\armor.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\foundry.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\legs.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\locomotion.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\ordnance.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\mech\rig.cpp"><Filter>Mechs</Filter></ClCompile>
+    <ClCompile Include="..\titan\world\mesh.cpp"><Filter>World</Filter></ClCompile>
+    <ClCompile Include="..\src\aftermath.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\battle.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\city.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\deployment.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\frontier.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\garrison.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\logistics.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\map.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\navigation.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\rescue.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\skirmish.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\special.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\tactics.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\vision.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\weather.cpp"><Filter>Simulation</Filter></ClCompile>
+    <ClCompile Include="..\src\works.cpp"><Filter>Simulation</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\titan\arena\arena.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\biomes.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\city.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\cliffs.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\compact.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\district.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\industrial.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\nature.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\regional.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\sector.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\street.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\terrain.hpp"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\arena\water.inc"><Filter>Arena</Filter></ClInclude>
+    <ClInclude Include="..\titan\mech\foundry.hpp"><Filter>Mechs</Filter></ClInclude>
+    <ClInclude Include="..\titan\mech\locomotion.hpp"><Filter>Mechs</Filter></ClInclude>
+    <ClInclude Include="..\titan\mech\rig.hpp"><Filter>Mechs</Filter></ClInclude>
+    <ClInclude Include="..\titan\mech\skeleton.hpp"><Filter>Mechs</Filter></ClInclude>
+    <ClInclude Include="..\titan\core\math.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\core\random.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\core\sync_math.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\layout.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\modules.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\water.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\world\materials.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\world\mesh.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\titan\world\world.hpp"><Filter>World</Filter></ClInclude>
+    <ClInclude Include="..\src\battery.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\battle.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\convoy.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\cover.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\cover_slot.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\doctrine.inc"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\frontier.inc"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\landform.inc"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\map.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\map_roster.hpp"><Filter>Simulation</Filter></ClInclude>
+    <ClInclude Include="..\src\obstacle_grid.hpp"><Filter>Simulation</Filter></ClInclude>
+  </ItemGroup>
+</Project>

@@ -111,9 +111,13 @@ On the [deployment map](preview/Setup.png), the small boxed digits are shortcuts
 
 **Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`.
 
-**Windows source checkout.** After installing the [build prerequisites](#build-from-source), run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
+**Windows source checkout.** Install the [Windows build prerequisites](#windows), open [TitanCommand.sln](TitanCommand.sln) and press **F5**. If you prefer the batch scripts, run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**. Master, battle, unit voices, interface, ambience and music levels are independent. The menu opens with *Steel Run* and alternates with the original command theme. Battles rotate through three mission tracks, *Switchyard*, *Long Winter* and *Voltage*. Both playlists crossfade and resume where they left off. Camera-relative machinery blends field recordings with synthesized suspension and drive sounds. Nearby facades return delayed gunfire and impacts. [Audio and recording credits](docs/engineering.md#audio) **M** mutes the game.
+**Graphics test.** Open **Settings** from the main menu and choose **Graphics test** or press **P**. The game runs the same battle at three levels of detail and [recommends settings](docs/settings.md#graphics-test) based on frame rate and frame times. Review the results before applying them. If a graphics device is lost during play, the game [tries to restore the scene](docs/GPU_COMPATIBILITY.md) in the same window and keeps your match in memory.
+
+**Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**.
+
+**Sound.** Master, battle, unit voices, interface, ambience and music levels are independent. The menu opens with *Steel Run* and alternates with the original command theme. During a mission, *Long Winter* gives way to *Switchyard* in a skirmish and *Voltage* under sustained fire. The music eases back as the fighting dies down. Camera-relative machinery blends field recordings with synthesized suspension and drive sounds. Nearby facades return delayed gunfire and impacts. [Audio and recording credits](docs/engineering.md#audio) **M** mutes the game.
 
 **Unit voices.** Six characters speak [173 original German radio lines](docs/radio.md). The command post identifies completed buildings and reports power cuts, restoration, base attacks, full storage, lost drills, Garage changes and the match result. A single unit answers each group order. Listen for a Carrier securing a damaged tank, an Engineer restoring a crossing or a Medic calming a wounded soldier. Repeatedly selecting the same unit can test its patience. Use **Settings → Unit voices (DE)** to set speech volume independently (85% by default, 0% for silence). Crews call for cover during a retreat, warn when surrounded and confirm kills. The voices play offline in German with any interface language. [Replace an individual line](docs/radio.md#recordings) or [combat sound](docs/sound-effects.md) with a WAV or Ogg file and restart the game.
 
@@ -498,6 +502,22 @@ Use **Command+Q** to quit. Depending on the keyboard settings, hold **Fn** to se
 
 Install Visual Studio 2022 or 2026 with **Desktop development with C++**, the Windows SDK with FXC and C++ CMake tools for Windows including Ninja. Install a Vulkan SDK containing `glslc` and set `VULKAN_SDK` to its root. Include DXC with Shader Model 6.5 support for DirectX Raytracing. The DX12 raster path also builds without DXC. The build scripts use `vswhere` to locate MSVC. All model code and game assets are in this repository.
 
+#### Visual Studio solution
+
+Open [TitanCommand.sln](TitanCommand.sln) directly in Visual Studio 2026. Select **x64** and a configuration, then press **Ctrl+Shift+B** to build or **F5** to launch **Titan Command**. The first build prepares the shaders, decoder and game assets automatically.
+
+| Configuration | Edition | Executable |
+|---|---|---|
+| Debug | Full game with debugging enabled | `bin\x64\Debug\TitanCommand.exe` |
+| Release | Optimized full game | `bin\x64\Release\TitanCommand.exe` |
+| Demo | Optimized offline demo with built-in maps | `bin\x64\Demo\TitanCommand.exe` |
+
+Use the [MSBuild and packaging commands](docs/engineering.md#visual-studio-solution) to build from a terminal or create a ZIP from one of these folders.
+
+#### Batch scripts
+
+The batch scripts use a separate CMake build tree under `build\Release`. Run these examples from the repository root.
+
 ```powershell
 .\tests.bat
 .\build\Release\bin\TitanCommand.exe --safe
@@ -520,13 +540,13 @@ Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at
 
 `tests.bat` builds Release and runs 44 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 49 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 102. See the [verification results](docs/verification.md) for the tested configurations.
 
-Run `.\tools\package.ps1` after building Release to create the universal ZIP and a matching unpacked folder in `build\packages`. Both Windows editions put only `TitanCommand.exe` and `assets/` at the archive root. The 14 Vulkan modules live in `assets/shaders`. The decoder and its license live in `assets/lib` as `vorbisfile.dll` and `LICENSE.txt`.
+Run `.\tools\package.ps1` after `.\build.bat Release` to create the universal ZIP and a matching unpacked folder in `build\packages`. Both Windows editions put only `TitanCommand.exe` and `assets/` at the archive root. The 14 Vulkan modules live in `assets/shaders`. The decoder and its license live in `assets/lib` as `vorbisfile.dll` and `LICENSE.txt`.
 
 The [packager](tools/package.ps1) checks the edition and verifies the ZIP contents. Use `-Output` to select a fresh directory or `-Replace` to refresh an existing package whose unpacked files still match its ZIP.
 
 ### Offline demo build
 
-Use a separate Release tree with `TC_DEMO_EDITION=ON`. The `--demo` runtime switch still starts an AI exhibition in either edition. Launch without arguments for the main menu.
+Select **Demo** in the solution or use the following batch commands. The batch build sets `TC_DEMO_EDITION=ON` in a separate Release tree under `build\Demo`. The `--demo` runtime switch starts an AI exhibition in either edition. Launch without arguments for the main menu.
 
 ```powershell
 .\build.bat Demo test

@@ -79,6 +79,10 @@ void daylight(Uniforms& scene,const Camera& cam,bool studio) {
     scene.grid={kLimit,groundTileSize,float(groundTiles),studio?1.f:radius/185.f};
 }
 }
+void Client::reloadScene() {
+    renderedArena=Arena::Count;
+    loadWorld(inField()?charts.field->ground():mainBackground?titan::Ground{battle.arena}:battle.ground());
+}
 void Client::loadWorld(titan::Ground arena) {
     if(!renderer) return;
     if(renderedArena==arena.arena && !world.chunks.empty() &&
@@ -110,7 +114,7 @@ void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chose
     closeChat();
     radio={};
     audio.clearRadio();
-    audio.menu(false);
+    audio.startMission();
     exhibition.reset();
     menuTrails.clear();
     menuOrigins.clear();
@@ -535,7 +539,9 @@ void Client::update(float seconds) {
             lanPage=std::min(lanPage,std::max(0,int(lan.games().size())-1)/lanRows);
         }
     }
-    if(mainBackground && !inField() && panel!=Panel::Workshop && exhibition) {
+    if(qualityScene) {
+        if(!quality.restart) qualityScene->advance(1.f/tickRate);
+    } else if(mainBackground && !inField() && panel!=Panel::Workshop && exhibition) {
         auto& menu=exhibition->battle;
         const int stamp=menu.ticks/6;
         exhibition->advance(seconds);
@@ -565,7 +571,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
             for(int i=tile(v.x-x);i<=tile(v.x+x);++i) tiles[j*groundTiles+i].push_back(v);
     };
     const auto visible=Frustum::fromMatrix(cam.matrix());
-    if(!inField()) for(const auto& trail:(title?menuTrails:trails)) {
+    if(!inField() && !qualityScene) for(const auto& trail:(title?menuTrails:trails)) {
         if(!visible.intersects(trail.mid,8.f) || !active.canSee(0,trail.mid)) continue;
         // Segments are shorter than 7 m. Pack each horizontal component
         // inside a 16 m bin carrying either drive type or remaining opacity.
@@ -721,11 +727,12 @@ void Client::compose() {
     auto& scene=frame.scene;
     scene={};
     const auto& prefs=profile.prefs;
-    scene.limits.z=prefs.shadows?0.f:1.f;
-    scene.limits.w=prefs.reflections?0.f:1.f;
+    const auto detail=quality.running()?QualityTest::presets[quality.pass]:QualitySettings::read(prefs);
+    scene.limits.z=detail.shadows?0.f:1.f;
+    scene.limits.w=detail.reflections?0.f:1.f;
     const bool fieldView=inField();
     const bool title=!fieldView && mainBackground && panel!=Panel::Workshop && exhibition;
-    const auto& active=fieldView?*charts.field:title?exhibition->battle:battle;
+    const auto& active=fieldView?*charts.field:qualityScene?qualityScene->battle:title?exhibition->battle:battle;
     const bool shop=panel==Panel::Workshop;
     Camera cam=camera;
     cam.sidebar=hideUI?0.f:330*scale();
@@ -734,7 +741,7 @@ void Client::compose() {
         charts.view.sidebar=hideUI?0.f:360*scale();
         cam=charts.view;
     }
-    if(title) {cam.turn=0;cam.sidebar=0;cam.focus=exhibition->focus;}
+    if(title) {cam.turn=0;cam.sidebar=0;cam.focus=qualityScene?qualityScene->focus:exhibition->focus;}
     if(shop) {
         const auto& d=draft.design;
         cam=camera.workshop(d.harvester,baseDrive(d.drive)==2,493*scale(),workshopPresetCount(*this)>0);
@@ -804,10 +811,10 @@ void Client::compose() {
         models.preview(frame,placing,p,active.canBuild(placing,p)==nullptr,
                        placing==Structure::Shipyard?active.shipyardYaw(p):0.f,active.settings.doctrine[0]);
     }
-    if(prefs.fullEffects) drawDust(active,cam,title);
+    if(detail.effects) drawDust(active,cam,title);
     drawEffects(frame,cam,active,world);
     illuminate(scene,cam,active);
-    if(prefs.fullEffects) drawWeather(active,cam);
+    if(detail.effects) drawWeather(active,cam);
     else scene.limits.x=std::min(scene.limits.x,reducedLamps);
     if(title || panel==Panel::Settings) {
         if(panel!=Panel::Connection) drawFront();
@@ -2129,6 +2136,7 @@ void Client::release(int button,bool shift) {
     cancelDrag();
 }
 void Client::loseFocus() {
+    qualityInterrupted();
     cancelDrag();
     closeChat();
     if(networked) return;
@@ -2166,6 +2174,7 @@ void Client::key(int k,bool ctrl,bool shift) {
     lastUnit=-1;
     if(panel==Panel::Settings && bindingPage && bindingEdit>=0) {bindingKey(k);return;}
     if(k==VK_F12) {screenshot=true;return;}
+    if(panel==Panel::Settings && quality.open()) {frontKey(k);return;}
     if(chatAvailable() && (chatting || k==VK_RETURN)) {chatKey(k);return;}
     if(panel==Panel::Network) {lobbyKey(k);return;}
     if(panel==Panel::Connection) {

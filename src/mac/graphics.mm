@@ -42,12 +42,30 @@ void savePng(const std::filesystem::path& path,unsigned w,unsigned h,unsigned ch
 
 Renderer::Renderer(NativeWindow window,const std::filesystem::path& root,const Atlas& atlas,Graphics cfg) {
     presented=false;
+    recreate(window,root,atlas,cfg);
+}
+void Renderer::recreate(NativeWindow window,const std::filesystem::path& root,const Atlas& atlas,Graphics cfg) {
+    // Detach the old CAMetalLayer or NSOpenGLView before reusing its parent.
+    // Keep presented set so a failed recovery can't restart the game at boot.
+    backend.reset();
+    first=true;
+    lost=false;
     const DeviceRequest request{window,root,-1,false,cfg.lite,0,0,cfg.rt,cfg.fullRT,cfg.measureDisplay};
     backend=cfg.api==Api::OpenGL?makeGL(request,atlas):makeMetal(request,atlas);
 }
 Renderer::~Renderer()=default;
-void Renderer::upload(const MeshData& mesh) {backend->upload(mesh);}
+void Renderer::upload(const MeshData& mesh) {
+    if(lost) return;
+    try {backend->upload(mesh);}
+    catch(const DeviceLost& e) {
+        // Let the client finish changing maps before rebuilding the scene.
+        if(!presented) throw;
+        gpuLog(e.what());
+        lost=true;
+    }
+}
 DrawResult Renderer::draw(const Frame& f,const std::filesystem::path& path) {
+    if(lost) throw DeviceLost("Device lost during scene upload");
     auto result=backend->draw(f,path);
     if(first && result==DrawResult::Presented) {
         first=false;
@@ -56,6 +74,6 @@ DrawResult Renderer::draw(const Frame& f,const std::filesystem::path& path) {
     }
     return result;
 }
-bool Renderer::rayTracing() const {return backend->rayTracing();}
-std::string Renderer::gpuName() const {return backend->gpuName();}
+bool Renderer::rayTracing() const {return !lost && backend->rayTracing();}
+std::string Renderer::gpuName() const {return lost?std::string{}:backend->gpuName();}
 }

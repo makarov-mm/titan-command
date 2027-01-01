@@ -4,6 +4,7 @@
 #include "launch.hpp"
 #endif
 #include "graphics.hpp"
+#include "recovery.hpp"
 #include "pointer.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -48,6 +49,79 @@ void selection() {
     require(sequence(Api::Auto,compatibilityGpu("AMD Radeon(TM) Vega 3 Graphics",0x1002,4096))==safe,
             "Vega 3 starts with hardware DX11 and retains WARP");
 #endif
+}
+void recovery() {
+    Graphics cfg;
+#ifdef __APPLE__
+    cfg.api=Api::Metal;
+    cfg.fullRT=true;
+#else
+    cfg.api=Api::Vulkan;
+    cfg.adapter=2;
+    cfg.luidLow=42;
+    for(auto hr:{DXGI_ERROR_DEVICE_REMOVED,DXGI_ERROR_DEVICE_RESET,DXGI_ERROR_DEVICE_HUNG,
+                 DXGI_ERROR_DRIVER_INTERNAL_ERROR})
+        require(dxgiDeviceLost(hr),"recognized DXGI removal status");
+    for(auto hr:{S_OK,E_INVALIDARG,E_OUTOFMEMORY,DXGI_ERROR_INVALID_CALL,DXGI_ERROR_WAIT_TIMEOUT})
+        require(!dxgiDeviceLost(hr),"ordinary failures and timeouts are not device removal");
+#endif
+    const auto path=recoveryPath(cfg,true);
+    require(path[0].api==cfg.api && path[0].rt && path[1].api==cfg.api && path[1].lite && !path[1].rt,
+            "retry current graphics then drop optional features");
+    require(recoveryPath(cfg,false).size()==2 && recoveryPath(path[1],false).size()==1,
+            "forced API never switches renderer or retries an identical reduced configuration");
+#ifdef __APPLE__
+    require(path.size()==3 && path[2].api==Api::OpenGL && !path[1].fullRT && !path[2].fullRT,
+            "Metal loss falls back to OpenGL");
+#else
+    require(path.size()==4 && path[2].api==Api::DX11 && path[2].adapter<0 && !path[2].luidLow &&
+            path[3].api==Api::Warp && recoveryPath(path[3],true).size()==1,
+            "forget missing hardware on fallback and stop at WARP");
+#endif
+    struct Game {
+        struct Sheet { Atlas makeAtlas() {return {};} } hud;
+        bool software{};
+        int uploads{},interrupts{};
+        void reloadScene() {++uploads;}
+        void qualityInterrupted() {++interrupts;}
+    } game;
+    struct Display {
+        std::vector<Graphics> attempts;
+        std::string gpuName() const {return "test device";}
+        void recreate(NativeWindow,const std::filesystem::path&,const Atlas&,Graphics request) {
+            attempts.push_back(request);
+        }
+    } display;
+    LiveRecovery live(cfg,1,true);
+    int composed=0;
+    const auto draw=[&](auto present) {
+        return live.draw(game,display,nullptr,{},[&]{++composed;},present);
+    };
+    const auto good=[] {return DrawResult::Presented;};
+    draw([] {return DrawResult::Skipped;});
+    draw(good);
+    require(display.attempts.empty(),"injection counts only presented frames");
+    draw(good);
+    require(game.interrupts==1 && game.uploads==1 && composed==1 && display.attempts.size()==1,
+            "recreate, reupload and compose once on injected loss");
+    bool unrelated=false;
+    try {draw([]()->DrawResult {throw std::runtime_error("unrelated failure");});}
+    catch(const std::runtime_error&) {unrelated=true;}
+    require(unrelated && display.attempts.size()==1,"unrelated draw failure propagates");
+    const auto loseOnce=[first=true]() mutable {
+        if(first) {first=false;throw DeviceLost("repeat loss");}
+        return DrawResult::Presented;
+    };
+    draw(loseOnce);
+    require(display.attempts.back().lite && !display.attempts.back().rt,"early loss advances retry budget");
+    for(int i=1;i<120;++i) draw(good);
+    draw(loseOnce);
+    require(display.attempts.back().api==cfg.api && display.attempts.back().lite,
+            "a stable period restores the budget on the working configuration");
+    bool stopped=false;
+    try {draw([]()->DrawResult {throw DeviceLost("persistent loss");});}
+    catch(const std::runtime_error&) {stopped=true;}
+    require(stopped && display.attempts.size()==path.size()+1,"persistent loss has bounded retries");
 }
 void mouse() {
     auto ptr=std::make_unique<Client>();
@@ -108,5 +182,5 @@ void exhibition() {
     }
 }
 }
-int main() try {selection();mouse();exhibition();}
+int main() try {selection();recovery();mouse();exhibition();}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

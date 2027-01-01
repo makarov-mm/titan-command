@@ -62,7 +62,7 @@ struct Metal final:Backend {
     id<MTLComputePipelineState> lighting;
     Texture surface,normals,surfaceDepth,visibility,radiance;
     std::unique_ptr<MetalRays> rays;
-    bool traced=false,fullRT=false;
+    bool traced=false,fullRT=false,submitted=false;
     id<MTLDepthStencilState> depth,tested,noDepth;
     id<MTLSamplerState> linear,compare,point,repeat;
     Texture finishMap;
@@ -85,6 +85,8 @@ struct Metal final:Backend {
         [blit generateMipmapsForTexture:finishMap];
         [blit endEncoding];
         [cmd commit];
+        [cmd waitUntilCompleted];
+        require(cmd.status==MTLCommandBufferStatusCompleted,"material mipmaps",cmd.error);
     }
     Texture atlas,shadowMap,mirror,mirrorDepth,multi,offscreen;
     Buffer vertices,indices;
@@ -486,8 +488,15 @@ struct Metal final:Backend {
             if(frame.rt && adaptive && frame.quality==level) adapt(completed);
             return true;
         }
-        if(!frame.rt) require(false,"GPU execution",completed.error);
-        disableRays(completed.error?completed.error.localizedDescription.UTF8String:"GPU execution failed");
+        NSError* error=completed.error;
+        // A removed device cannot run even the raster fallback. For timeouts
+        // and driver failures, try disabling ray queries before rebuilding.
+        if([error.domain isEqualToString:MTLCommandBufferErrorDomain] &&
+           (error.code==MTLCommandBufferErrorDeviceRemoved || error.code==MTLCommandBufferErrorAccessRevoked ||
+            (!frame.rt && (error.code==MTLCommandBufferErrorTimeout || error.code==MTLCommandBufferErrorInternal))))
+            throw DeviceLost(std::format("Metal GPU execution ({}): {}",error.code,error.localizedDescription.UTF8String));
+        if(!frame.rt) require(false,"GPU execution",error);
+        disableRays(error?error.localizedDescription.UTF8String:"GPU execution failed");
         return false;
     }
     void drain() { for(auto& frame:frames) finish(frame); }
@@ -523,7 +532,6 @@ struct Metal final:Backend {
         auto view=f.scene;
         const int w=int(view.viewport.x),h=int(view.viewport.y);
         if(w<=0 || h<=0) return DrawResult::Skipped;
-        const bool first=!width;
         auto& current=frames[slot];
         finish(current);
         if(width!=w || height!=h) {
@@ -532,7 +540,12 @@ struct Metal final:Backend {
         }
         stream(current,f);
         auto drawable=[layer nextDrawable];
-        if(layer && !drawable) return DrawResult::Skipped;
+        if(layer && !drawable) {
+            // A skipped frame doesn't rotate slots. Check pending submissions
+            // for a real device error even when no drawable becomes available.
+            drain();
+            return DrawResult::Skipped;
+        }
         Texture output=layer?drawable.texture:offscreen;
         auto cmd=[queue commandBuffer];
         traced=false;
@@ -665,7 +678,8 @@ struct Metal final:Backend {
         current.quality=level;
         slot=(slot+1)%metalFrames;
         // Retry a failed first frame or screenshot once with raster lighting.
-        if((first || readback) && !finish(current)) return draw(f,path);
+        if((!submitted || readback) && !finish(current)) return draw(f,path);
+        submitted=true;
         if(readback) {
             auto bytes=static_cast<unsigned char*>(readback.contents);
             if(stride!=size_t(w)*4) for(int y=1;y<h;++y) std::memmove(bytes+y*w*4,bytes+y*stride,w*4);

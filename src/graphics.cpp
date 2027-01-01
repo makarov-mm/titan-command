@@ -95,6 +95,10 @@ void applyPreset(Graphics& cfg,int preset) {
     cfg.api=modes[std::clamp(preset,0,graphicsCount-1)];
     cfg.lite=preset==2;
 }
+bool dxgiDeviceLost(long hr) {
+    return hr==DXGI_ERROR_DEVICE_REMOVED || hr==DXGI_ERROR_DEVICE_RESET ||
+           hr==DXGI_ERROR_DEVICE_HUNG || hr==DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+}
 bool compatibilityGpu(std::string name,unsigned vendor,size_t localMiB) {
     for(char& c:name) c=char(std::tolower(static_cast<unsigned char>(c)));
     const auto has=[&](const char* text){return name.find(text)!=std::string::npos;};
@@ -185,6 +189,14 @@ void savePng(const fs::path& path, UINT w, UINT h, BYTE* data) {
     ok(encoder->Commit());
 }
 Renderer::Renderer(HWND window,const fs::path& root,const Atlas& atlas,Graphics cfg) {
+    recreate(window,root,atlas,cfg);
+}
+void Renderer::recreate(HWND window,const fs::path& root,const Atlas& atlas,Graphics cfg) {
+    // Flip-model swapchains must release their window before a replacement
+    // can claim it. Keep the Renderer address and the boot success marker.
+    backend.reset();
+    first=true;
+    lost=false;
     const DeviceRequest request{window,root,cfg.adapter,cfg.api==Api::Warp,cfg.lite,cfg.luidLow,cfg.luidHigh,cfg.rt};
     switch(cfg.api) {
     case Api::Auto:
@@ -197,12 +209,22 @@ Renderer::Renderer(HWND window,const fs::path& root,const Atlas& atlas,Graphics 
 }
 Renderer::~Renderer()=default;
 void Renderer::upload(const MeshData& mesh) {
+    if(lost) return;
     gpuLog(std::format("Uploading {} vertices, {} triangles, {:.1f} MiB",
         mesh.vertices.size(),mesh.indices.size()/3,(mesh.vertices.size()*sizeof(titan::Vertex)+mesh.indices.size()*4)/1048576.));
-    backend->upload(mesh);
+    try {backend->upload(mesh);}
+    catch(const DeviceLost& e) {
+        // Map changes can happen inside the window procedure. Finish the
+        // change, then rebuild the latest scene at the next draw boundary.
+        if(!hasFrame()) throw;
+        gpuLog(e.what());
+        lost=true;
+        return;
+    }
     gpuLog("Scene upload complete");
 }
 DrawResult Renderer::draw(const Frame& f,const fs::path& path) {
+    if(lost) throw DeviceLost("Device lost during scene upload");
     if(first) gpuLog(std::format("First draw: {} objects, output {}x{}, overlay {} vertices",
         f.draws.size(),int(f.scene.viewport.x),int(f.scene.viewport.y),f.overlay.size()));
     const auto result=backend->draw(f,path);

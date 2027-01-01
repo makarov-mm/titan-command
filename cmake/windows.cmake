@@ -19,6 +19,12 @@ add_custom_target(shaders DEPENDS ${SPIRV} "${ray_shader}")
 target_sources(desktop PRIVATE src/graphics.cpp src/d3d11.cpp)
 target_link_libraries(desktop PUBLIC dxgi d3d11 advapi32 gdi32 user32 shell32 windowscodecs ole32)
 include(cmake/dxshader.cmake)
+# The native Visual Studio projects compile C++ themselves. Share the shader
+# recipes and DXR detection with the command-line build.
+add_custom_target(windows_shaders DEPENDS ${dx_headers})
+add_dependencies(windows_shaders shaders)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/shader_features.hpp"
+    CONTENT "#pragma once\n$<$<BOOL:${TC_DXC}>:#define TC_DXR_SHADERS 1\n>")
 target_sources(desktop PRIVATE src/renderer.cpp src/d3d12.cpp)
 target_link_libraries(desktop PUBLIC Vulkan::Vulkan d3d12 opengl32 delayimp)
 target_link_options(desktop INTERFACE /DELAYLOAD:vulkan-1.dll /DELAYLOAD:d3d12.dll /DELAYLOAD:opengl32.dll)

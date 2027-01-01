@@ -279,9 +279,10 @@ struct QuatT {
         if constexpr(std::same_as<T,float>) {
             const float s=syncmath::sin(angle*.5f);
             return {axis.x*s,axis.y*s,axis.z*s,syncmath::cos(angle*.5f)};
+        } else {
+            const T s = std::sin(angle / T(2));
+            return {axis.x * s, axis.y * s, axis.z * s, std::cos(angle / T(2))};
         }
-        const T s = std::sin(angle / T(2));
-        return {axis.x * s, axis.y * s, axis.z * s, std::cos(angle / T(2))};
     }
     constexpr Vec3T<T> vec() const { return {x, y, z}; }
 };

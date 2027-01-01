@@ -52,6 +52,8 @@ struct Options {
     std::filesystem::path capture;
     Graphics graphics;
     int benchmark=0;
+    int simulateLoss=0;
+    bool qualityTest=false;
     bool simulate=false,explicitRT=false,explicitAPI=false,windowed=false;
     Arena arena=Arena::Pier;
     Skirmish match{};
@@ -122,6 +124,12 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             continue;
         }
         if(arg==L"--simulate-gpu-failure") {options.simulate=true;continue;}
+        if(arg==L"--quality-test") {options.qualityTest=true;continue;}
+        if(arg==L"--simulate-device-loss") {
+            options.simulateLoss=std::stoi(next());
+            if(options.simulateLoss<1) throw std::runtime_error("Choose a positive frame number for device loss.");
+            continue;
+        }
         if(arg==L"--benchmark") {
             options.benchmark=std::clamp(std::stoi(next()),5,3600);
             options.smoke=options.benchmark+5;
@@ -239,6 +247,15 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             options.arena=Arena(a);
         } else throw std::runtime_error("Unknown command-line argument.");
     }
+    if(options.qualityTest) {
+        if(options.port || options.mission || options.duelProbe>=0 || options.lobby || options.editor ||
+           options.maps || options.demo || options.workshop || options.help || options.shipyard || options.archiveView ||
+           options.benchmark || !options.capture.empty())
+            throw std::runtime_error("Run the graphics test from the main menu.");
+        options.menu=options.options=true;
+    }
+    if(options.simulateLoss && (!options.capture.empty() || (options.smoke && options.smoke<=options.simulateLoss)))
+        throw std::runtime_error("Device loss requires a window and at least one subsequent frame.");
     if(demoEdition && (options.duelProbe>=0 || options.port || options.humanPlayers || options.lobby || options.editor))
         throw std::runtime_error("Multiplayer and the map editor are available in the full game.");
     if(options.duelProbe>=0) {
@@ -350,6 +367,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         }
     }
     if(opts.options) c.showSettings();
+    if(opts.qualityTest) c.frontActivate(QualityStart);
     if(opts.archiveView) tc::archive::open(c);
     if(offscreen) {
         c.compose();

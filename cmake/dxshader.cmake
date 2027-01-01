@@ -48,7 +48,7 @@ foreach(item IN ITEMS command:shadowVS command:sceneVS command:scenePS command:s
         COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=${name}" -P "${CMAKE_CURRENT_LIST_FILE}"
         DEPENDS "${shaders}/${file}.hlsl" ${dx_parts} "${CMAKE_CURRENT_LIST_FILE}"
         VERBATIM)
-    target_sources(desktop PRIVATE "${header}")
+    list(APPEND dx_headers "${header}")
 endforeach()
 
 # Build the optional inline ray query path separately. All raster shaders
@@ -68,9 +68,10 @@ if(TC_DXC)
             COMMAND "${CMAKE_COMMAND}" "-Dcso=${cso}" "-Dheader=${header}" "-Dentry=dxr${stage}" "-Dlisting=${cso}.asm" -P "${CMAKE_CURRENT_LIST_FILE}"
             DEPENDS "${shaders}/command.hlsl" ${dx_parts} "${CMAKE_CURRENT_LIST_FILE}"
             VERBATIM)
-        target_sources(desktop PRIVATE "${header}")
+        list(APPEND dx_headers "${header}")
     endforeach()
     target_compile_definitions(desktop PRIVATE TC_DXR_SHADERS=1)
 else()
     message(STATUS "DXC unavailable. Direct3D 12 will use raster lighting.")
 endif()
+target_sources(desktop PRIVATE ${dx_headers})

@@ -27,6 +27,11 @@ struct Voice {
     float sample(const Recordings& recordings);
 };
 
+struct Blend {
+    unsigned elapsed{},length{};
+    bool incoming{};
+};
+
 struct Playlist {
     // Interleaved s16le stereo at 48 kHz (title) or 24 kHz (mission).
     enum Format { FullRate, HalfRate };
@@ -36,7 +41,29 @@ struct Playlist {
     std::size_t index{};
     unsigned frame{};
     float fade{};
+    // Number of frames advanced, which may be shorter than a buffer when
+    // this bus fades to silence.
+    unsigned mix(float* stereo,unsigned frames,bool playing,float gain,Blend blend={});
+};
+
+struct MissionScore {
+    // Keep a separate playhead for each intensity, even if a recording is missing.
+    enum Level { Calm, Skirmish, Battle, Count };
+    std::array<Playlist,Count> tracks{Playlist(Playlist::HalfRate),Playlist(Playlist::HalfRate),
+                                      Playlist(Playlist::HalfRate)};
+    Level level=Calm, current=Calm, next=Calm;
+    Blend blend;
+    float energy{},pressure{};
+    unsigned elapsed{},quiet{};
+    static MissionScore read(const std::filesystem::path& assets);
+    bool empty() const;
+    void reset();
+    void silence();
+    void hear(Cue cue,float volume);
     bool mix(float* stereo,unsigned frames,bool playing,float gain);
+private:
+    Level available(Level wanted) const;
+    void update();
 };
 
 struct RadioBank {
@@ -64,7 +91,8 @@ struct Mixer {
     bool muted{};
     float master=1, effects=1, ui=1, ambience=1, music=1;
     bool onTitle{};
-    Playlist title{Playlist::FullRate},playlist{Playlist::HalfRate};
+    Playlist title{Playlist::FullRate};
+    MissionScore score;
     Recordings recordings;
     bool musicActive() const;
 

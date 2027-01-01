@@ -145,7 +145,8 @@ enum OptionRow {
 };
 inline constexpr int optionCount=int(OptMusic)+1;
 enum FrontAction { FrontBattle=500, FrontWorkshop, FrontSettings, FrontHelp, FrontQuit, FrontCampaign, FrontTraining, FrontArchive, FrontResume,
-                  ReturnHome, OpenSettings, OptionsBack, OptionsReset, OptionLeft=600, OptionRight=632,
+                  ReturnHome, OpenSettings, OptionsBack, OptionsReset, QualityStart, QualityAccept, QualityCancel,
+                  OptionLeft=600, OptionRight=632,
                   OptionKeys=664, BindingFirst=665,
                   SkillChoice=550, StyleChoice=560, DoctrineChoice=570 };
 static_assert(OptionLeft+optionCount<=OptionRight && OptionRight+optionCount<=OptionKeys && BindingFirst+bindingCount<700);
@@ -228,7 +229,7 @@ inline constexpr float driveY=259.f, partPitch=78.f;
 struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
-    bool showSetup,platform,combat,paused,showSpeed;
+    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
@@ -238,6 +239,8 @@ struct LayoutUI {
         combat(!platform && !c.draft.design.harvester) {
         paused=c.panel==Panel::Pause || c.panel==Panel::Result;
         showSpeed=c.speedAvailable();
+        showQuality=c.mainBackground && !c.bindingPage && !c.networked;
+        testing=c.quality.running();
         int row=0;
         for(int a:{SiegeMode,Disembark,MineDrop,DeployHQ})
             if(context(c,a)) orderRow[a-Disembark]=row++;
@@ -290,8 +293,16 @@ struct LayoutUI {
         if(a>=DoctrineChoice && a<DoctrineChoice+maxPlayers)
             return {w/2+11,h/2-151+(a-DoctrineChoice)*49.f,92,38};
         if(a==ReturnHome || a==OpenSettings) return {w/2+(a==ReturnHome?-214.f:9.f),h/2+201,205,44};
-        if(a==OptionsBack || a==OptionsReset || a==OptionKeys)
+        if(a==QualityCancel && testing) return {w/2+170,30,166,43};
+        if(a==QualityAccept || a==QualityCancel)
+            return {w/2+(a==QualityAccept?20.f:-325.f),h/2+163,305,46};
+        if(a==OptionsBack || a==OptionsReset || a==OptionKeys || a==QualityStart) {
+            if(showQuality) {
+                const int idx=a==OptionsReset?0:a==OptionKeys?1:a==QualityStart?2:3;
+                return {w/2-514+260*float(idx),h/2+299,248,46};
+            }
             return {w/2+(a==OptionsBack?288.f:a==OptionsReset?-514.f:-145.f),h/2+299,a==OptionKeys?290.f:226.f,46};
+        }
         if(a>=BindingFirst && a<BindingFirst+bindingCount) {
             const int i=a-BindingFirst;
             return {w/2+(i<11?-514.f:22.f),h/2-233+47.f*(i%11),492,42};

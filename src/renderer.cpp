@@ -23,7 +23,10 @@ void require(bool ok, const std::string& reason) {
     if (!ok) throw std::runtime_error(reason);
 }
 void check(VkResult r, const char* op) {
-    if (r != VK_SUCCESS) throw std::runtime_error(std::string(op)+" failed (VkResult "+std::to_string(int(r))+")");
+    if(r==VK_SUCCESS) return;
+    const auto error=std::string(op)+" failed (VkResult "+std::to_string(int(r))+")";
+    if(r==VK_ERROR_DEVICE_LOST || r==VK_ERROR_SURFACE_LOST_KHR) throw DeviceLost(error);
+    throw std::runtime_error(error);
 }
 #define VKCHECK(expr) check((expr), #expr)
 
@@ -55,13 +58,18 @@ constexpr VkFormat colorFormat=VK_FORMAT_B8G8R8A8_UNORM, depthFormat=VK_FORMAT_D
 constexpr VkFormat sceneFormat=VK_FORMAT_R16G16B16A16_SFLOAT, shadeFormat=VK_FORMAT_R8G8_UNORM;
 
 bool presentationSupport(VkPhysicalDevice gpu,VkSurfaceKHR surface,VkSurfaceCapabilitiesKHR& caps) {
-    if(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps)!=VK_SUCCESS ||
+    const auto available=[](VkResult result) {
+        if(result==VK_ERROR_SURFACE_LOST_KHR || result==VK_ERROR_DEVICE_LOST)
+            check(result,"Query presentation surface");
+        return result==VK_SUCCESS;
+    };
+    if(!available(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps)) ||
        !(caps.supportedUsageFlags&VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
        !(caps.supportedCompositeAlpha&VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
     uint32_t count=0;
-    if(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,nullptr)!=VK_SUCCESS || !count) return false;
+    if(!available(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,nullptr)) || !count) return false;
     std::vector<VkSurfaceFormatKHR> formats(count);
-    if(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,formats.data())!=VK_SUCCESS) return false;
+    if(!available(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&count,formats.data()))) return false;
     return std::any_of(formats.begin(),formats.begin()+count,[](auto f){
         return f.format==colorFormat && f.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     });
@@ -718,7 +726,11 @@ void Vulkan::resize(uint32_t w, uint32_t h) {
         ci.presentMode=VK_PRESENT_MODE_FIFO_KHR;
         ci.clipped=VK_TRUE;
         gpuLog("Vulkan: creating swapchain");
-        VKCHECK(vkCreateSwapchainKHR(device,&ci,nullptr,&swap));
+        VkSwapchainKHR replacement{};
+        const auto created=vkCreateSwapchainKHR(device,&ci,nullptr,&replacement);
+        if(created==VK_ERROR_OUT_OF_DATE_KHR) {extent={};return;}
+        check(created,"Create swapchain");
+        swap=replacement;
         VKCHECK(vkGetSwapchainImagesKHR(device,swap,&n,nullptr));
         backbuffers.resize(n);
         complete.resize(n);
@@ -975,6 +987,8 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
     if(rays) {
         try {
             useRays=rays->prepare(frame);
+        } catch(const DeviceLost&) {
+            throw;
         } catch(const std::exception& e) {
             // No AS commands have been recorded yet. Keep the same device,
             // swapchain, game and raster pipeline if allocation fails.
@@ -1041,7 +1055,8 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
         present.pSwapchains=&swap;
         present.pImageIndices=&idx;
         auto r=vkQueuePresentKHR(queue,&present);
-        if(r==VK_ERROR_OUT_OF_DATE_KHR || r==VK_SUBOPTIMAL_KHR) extent={};
+        if(r==VK_ERROR_OUT_OF_DATE_KHR) {extent={};return DrawResult::Skipped;}
+        if(r==VK_SUBOPTIMAL_KHR) extent={};
         else check(r,"Present");
     }
     if(!path.empty()) {
@@ -1083,6 +1098,7 @@ Vulkan::~Vulkan() {
 std::unique_ptr<Backend> makeVulkan(const DeviceRequest& r,const Atlas& atlas) {
     auto vk=std::make_unique<Vulkan>();
     try { vk->init(r,atlas); }
+    catch(const DeviceLost&) {throw;}
     catch(const std::exception& e) {
         if(!r.rt) throw;
         gpuLog(std::string("Vulkan initialization with RT requested failed: ")+e.what()+". Retrying without RT");

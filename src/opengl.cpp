@@ -25,8 +25,13 @@ constexpr GLenum array=0x8892,element=0x8893,uniformBuffer=0x8a11,
 void check(bool valid,const std::string& stage) {
     if(!valid) throw std::runtime_error("OpenGL: "+stage);
 }
+GLenum glError() {
+    const auto error=glGetError();
+    if(error==0x0507) throw DeviceLost("OpenGL: GL_CONTEXT_LOST");
+    return error;
+}
 void checked(const char* stage) {
-    if(const auto e=glGetError()) throw std::runtime_error(std::format("GL error 0x{:04x} {}",e,stage));
+    if(const auto e=glError()) throw std::runtime_error(std::format("GL error 0x{:04x} {}",e,stage));
 }
 #define GL_API(X) \
  X(void,GenVertexArrays,int,GLuint*) X(void,BindVertexArray,GLuint) \
@@ -63,6 +68,8 @@ struct GL final:Backend {
     HDC dc{};
     HWND window{};
     HGLRC context{};
+    using ResetStatus=GLenum(APIENTRY*)();
+    ResetStatus resetStatus{};
 #endif
     bool hidden{},geometryReady{};
     enum {Meshes,Overlay,Effects,Empty,LayoutCount};
@@ -116,13 +123,38 @@ struct GL final:Backend {
         if(dc) ReleaseDC(window,dc);
         if(hidden && window) DestroyWindow(window);
     }
-    template<class T> void load(T& fn,const char* name) {
+    template<class T> bool findFunction(T& fn,const char* name) {
         const auto p=wglGetProcAddress(name);
-        check(uintptr_t(p)>3 && uintptr_t(p)!=UINTPTR_MAX,name);
+        if(uintptr_t(p)<=3 || uintptr_t(p)==UINTPTR_MAX) return false;
         static_assert(sizeof(p)==sizeof(fn));
         std::memcpy(&fn,&p,sizeof(p));
+        return true;
+    }
+    template<class T> void load(T& fn,const char* name) {
+        check(findFunction(fn,name),name);
     }
 #endif
+    void activate() const {
+#ifdef __APPLE__
+        if(NSOpenGLContext.currentContext!=context) [context makeCurrentContext];
+        if(NSOpenGLContext.currentContext!=context) throw DeviceLost("OpenGL: lost current context");
+#else
+        if(wglGetCurrentContext()!=context && !wglMakeCurrent(dc,context))
+            throw DeviceLost("OpenGL: cannot restore current context");
+        if(resetStatus) {
+            if(const auto reason=resetStatus())
+                throw DeviceLost(std::format("OpenGL: context reset 0x{:04x}",reason));
+        }
+#endif
+    }
+    void checkTarget(const char* reason) {
+        const auto status=CheckFramebufferStatus(fb);
+        if(status!=0x8cd5) {
+            activate();
+            checked("setting up framebuffer");
+            check(false,reason);
+        }
+    }
     using Source=std::span<const char* const>;
     Program program(const char* name,Source vs,Source ps={}) {
         gpuLog(std::string("OpenGL: compiling ")+name);
@@ -173,7 +205,7 @@ struct GL final:Backend {
             texture(maps[i+2],x,y,rgba16f);
             FramebufferTexture2D(fb,colour,tex,maps[i+2],0);
         } else {glDrawBuffer(GL_NONE);glReadBuffer(GL_NONE);}
-        check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete framebuffer");
+        checkTarget("incomplete framebuffer");
     }
     // GL_SAMPLES gives the exact renderbuffer counts for each format.
     // The global limit alone does not guarantee a matching color/depth pair.
@@ -214,7 +246,7 @@ struct GL final:Backend {
             BindFramebuffer(fb,resolved);
             texture(maps[4],w,h,rgba16f);
             FramebufferTexture2D(fb,colour,tex,maps[4],0);
-            check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete resolve target");
+            checkTarget("incomplete resolve target");
             checked("preparing resolve target");
             BindFramebuffer(fb,targets[2]);
             for(const int n:{4,2}) {
@@ -226,8 +258,13 @@ struct GL final:Backend {
                     FramebufferRenderbuffer(fb,i?zbuffer:colour,renderbuffer,multi[i]);
                 }
                 const auto status=CheckFramebufferStatus(fb);
-                const auto error=glGetError();
-                if(error) while(glGetError()!=GL_NO_ERROR) {}
+                const auto error=glError();
+                if(error) {
+                    // Bound draining even on a driver with a sticky error.
+                    activate();
+                    for(int i=0;i<16 && glError()!=GL_NO_ERROR;++i) {}
+                    checked("multisample allocation");
+                }
                 if(!error && status==0x8cd5) {
                     samples=n;
                     break;
@@ -243,7 +280,7 @@ struct GL final:Backend {
             BindFramebuffer(fb,postTargets[i]);
             texture(postMaps[i],size.width,size.height,i==post::Display?GL_RGBA8:i==post::Shade?rg8:rgba16f);
             FramebufferTexture2D(fb,colour,tex,postMaps[i],0);
-            check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete post-processing target");
+            checkTarget("incomplete post-processing target");
         }
         // Slanted edges of the interface need coverage samples of their own.
         if(samples>1) {
@@ -252,7 +289,7 @@ struct GL final:Backend {
             BindRenderbuffer(renderbuffer,interfaceBuffer);
             RenderbufferStorageMultisample(renderbuffer,samples,GL_RGBA8,w,h);
             FramebufferRenderbuffer(fb,colour,renderbuffer,interfaceBuffer);
-            check(CheckFramebufferStatus(fb)==0x8cd5,"incomplete interface target");
+            checkTarget("incomplete interface target");
         }
         gpuLog(std::format("OpenGL: scene and HUD {}x samples at {}x{}",samples,w,h));
     }
@@ -313,17 +350,35 @@ struct GL final:Backend {
         pf.nSize=sizeof(pf);pf.nVersion=1;
         pf.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;
         pf.iPixelType=PFD_TYPE_RGBA;pf.cColorBits=32;
-        const int pixel=ChoosePixelFormat(dc,&pf);
-        check(pixel && SetPixelFormat(dc,pixel,&pf),"no double buffered format");
+        check(dc!=nullptr,"no window DC");
+        // Windows only permits SetPixelFormat once per window.
+        if(!GetPixelFormat(dc)) {
+            const int pixel=ChoosePixelFormat(dc,&pf);
+            check(pixel && SetPixelFormat(dc,pixel,&pf),"no double buffered format");
+        }
         context=wglCreateContext(dc);
         check(context && wglMakeCurrent(dc,context),"context initialization failed");
         using Modern=HGLRC(WINAPI*)(HDC,HGLRC,const int*);
         Modern modern{};load(modern,"wglCreateContextAttribsARB");
         const int attrs[]={0x2091,4,0x2092,3,0x9126,1,0};
-        auto core=modern(dc,nullptr,attrs);
+        // Request reset notifications on WGL_ARB_create_context_robustness
+        // drivers. Plain 4.3 contexts still work on older implementations.
+        using Extensions=const char*(WINAPI*)(HDC);
+        Extensions extensions{};
+        const auto names=findFunction(extensions,"wglGetExtensionsStringARB")?extensions(dc):nullptr;
+        HGLRC core{};
+        if(names && std::strstr(names,"WGL_ARB_create_context_robustness")) {
+            constexpr int strategy=0x8256,loseContextOnReset=0x8252;
+            const int robust[]={0x2091,4,0x2092,3,0x9126,1,strategy,loseContextOnReset,0};
+            core=modern(dc,nullptr,robust);
+        }
+        const bool notifications=core!=nullptr;
+        if(!core) core=modern(dc,nullptr,attrs);
         check(core!=nullptr,"4.3 core required");
         wglMakeCurrent(nullptr,nullptr);wglDeleteContext(context);context=core;
         check(wglMakeCurrent(dc,context)!=0,"cannot activate core context");
+        if(notifications && !findFunction(resetStatus,"glGetGraphicsResetStatusARB"))
+            findFunction(resetStatus,"glGetGraphicsResetStatus");
         load(GetInternalformativ,"glGetInternalformativ");
         load(DrawElementsInstancedBaseInstance,"glDrawElementsInstancedBaseInstance");
 #define GET(ret,name,...) load(name,"gl" #name);
@@ -379,6 +434,7 @@ struct GL final:Backend {
         gpuLog("OpenGL: shaders, HUD and 3072 shadow ready");
     }
     void upload(const MeshData& mesh) override {
+        activate();
         check(!mesh.vertices.empty() && !mesh.indices.empty(),"empty geometry");
         BindVertexArray(vaos[Meshes]);
         BindBuffer(array,buffers[0]);BufferData(array,mesh.vertices.size()*sizeof(titan::Vertex),mesh.vertices.data(),0x88e4);
@@ -437,9 +493,7 @@ struct GL final:Backend {
         }
     }
     DrawResult draw(const Frame& f,const std::filesystem::path& path) override {
-#ifdef __APPLE__
-        if(NSOpenGLContext.currentContext!=context) [context makeCurrentContext];
-#endif
+        activate();
         auto view=f.scene;
         const int width=int(view.viewport.x),height=int(view.viewport.y);
         if(width<=0 || height<=0)return DrawResult::Skipped;
@@ -518,7 +572,14 @@ struct GL final:Backend {
 #ifdef __APPLE__
             [context flushBuffer];
 #else
-            check(SwapBuffers(dc)!=0,"SwapBuffers failed");
+            if(!SwapBuffers(dc)) {
+                const auto error=GetLastError();
+                activate();
+                checked("presentation");
+                if(error==ERROR_INVALID_HANDLE || error==ERROR_DC_NOT_FOUND)
+                    throw DeviceLost("OpenGL: presentation DC lost");
+                throw std::runtime_error(std::format("OpenGL: SwapBuffers failed (Win32 {})",error));
+            }
 #endif
         }
         checked("drawing");

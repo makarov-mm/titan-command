@@ -9,7 +9,7 @@
 #include <initializer_list>
 #include <sstream>
 #include <stdexcept>
-#include "backend.hpp"
+#include "graphics.hpp"
 #include "dxshaders.hpp"
 
 namespace tc {
@@ -36,11 +36,12 @@ struct Layer {
 };
 
 void log11(const std::string& msg) { gpuLog("DX11: "+msg); }
-void check(HRESULT hr,const char* operation) {
+void check(HRESULT hr,const char* operation,bool removed=false) {
     if(SUCCEEDED(hr)) return;
     std::ostringstream error;
     error<<"DX11 "<<operation<<" HRESULT 0x"<<std::hex<<static_cast<unsigned long>(hr);
     gpuLog(error.str());
+    if(removed || dxgiDeviceLost(hr)) throw DeviceLost(error.str());
     throw std::runtime_error(error.str());
 }
 std::string dimensions(UINT width,UINT height) {return to_string(width)+"x"+to_string(height);}
@@ -82,7 +83,13 @@ public:
         log11("renderer initialized");
     }
     ~D3D11() override {
-        if(context) {context->ClearState();context->Flush();}
+        if(context && SUCCEEDED(device->GetDeviceRemovedReason())) {
+            context->ClearState();
+            canvas.Reset();
+            output.Reset();
+            swap.Reset();
+            context->Flush(); // Retire deferred releases before reusing this HWND.
+        }
     }
     std::string gpuName() const override {
         return std::string(request.warp?"DX11 WARP":"DX11 "+name)+(sw?" "+dimensions(sw,sh):"");
@@ -416,8 +423,11 @@ void D3D11::resize(UINT w,UINT h) {
                 check(device->CreateRenderTargetView(interfaceLayer.drawn.Get(),nullptr,&interfaceLayer.target),"create interface target");
             }
             break;
+        } catch(const DeviceLost&) {
+            throw;
         } catch(const std::runtime_error&) {
-            if(samples==1 || FAILED(device->GetDeviceRemovedReason())) throw;
+            check(device->GetDeviceRemovedReason(),"device during resize",true);
+            if(samples==1) throw;
             log11("render targets unavailable, retrying the reduced single-sample pipeline");
             depth.Reset();
             for(auto& image:layers) image={};
@@ -623,6 +633,7 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
     auto result=DrawResult::Presented;
     if(!capture.empty()) {
         try {readback(capture);}
+        catch(const DeviceLost&) {throw;}
         catch(const std::exception& e) {
             if(!swap) throw;
             log11(std::string("capture failed: ")+e.what());
@@ -633,7 +644,7 @@ DrawResult D3D11::draw(const Frame& f,const std::filesystem::path& capture) {
         if(first) log11("presenting first frame");
         const auto hr=swap->Present(1,0);
         if(FAILED(hr)) {
-            check(device->GetDeviceRemovedReason(),"device removal");
+            check(device->GetDeviceRemovedReason(),"device during present",true);
             check(hr,"present");
         }
     }

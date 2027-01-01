@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Demo|x64">
+      <Configuration>Demo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{D244536B-A6A9-5D2F-A8B4-5862C450DCF3}</ProjectGuid>
+    <RootNamespace>Core</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' != 'Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="Common.props" />
+  </ImportGroup>
+  <ItemGroup>
+    <ClCompile Include="..\titan\arena\arena.cpp" />
+    <ClCompile Include="..\titan\mech\armor.cpp" />
+    <ClCompile Include="..\titan\mech\foundry.cpp" />
+    <ClCompile Include="..\titan\mech\legs.cpp" />
+    <ClCompile Include="..\titan\mech\locomotion.cpp" />
+    <ClCompile Include="..\titan\mech\ordnance.cpp" />
+    <ClCompile Include="..\titan\mech\rig.cpp" />
+    <ClCompile Include="..\titan\world\mesh.cpp" />
+    <ClCompile Include="..\src\aftermath.cpp" />
+    <ClCompile Include="..\src\battle.cpp" />
+    <ClCompile Include="..\src\city.cpp" />
+    <ClCompile Include="..\src\deployment.cpp" />
+    <ClCompile Include="..\src\frontier.cpp" />
+    <ClCompile Include="..\src\garrison.cpp" />
+    <ClCompile Include="..\src\logistics.cpp" />
+    <ClCompile Include="..\src\map.cpp" />
+    <ClCompile Include="..\src\navigation.cpp" />
+    <ClCompile Include="..\src\rescue.cpp" />
+    <ClCompile Include="..\src\skirmish.cpp" />
+    <ClCompile Include="..\src\special.cpp" />
+    <ClCompile Include="..\src\tactics.cpp" />
+    <ClCompile Include="..\src\vision.cpp" />
+    <ClCompile Include="..\src\weather.cpp" />
+    <ClCompile Include="..\src\works.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\titan\arena\arena.hpp" />
+    <ClInclude Include="..\titan\arena\biomes.inc" />
+    <ClInclude Include="..\titan\arena\city.inc" />
+    <ClInclude Include="..\titan\arena\cliffs.inc" />
+    <ClInclude Include="..\titan\arena\compact.hpp" />
+    <ClInclude Include="..\titan\arena\district.hpp" />
+    <ClInclude Include="..\titan\arena\industrial.inc" />
+    <ClInclude Include="..\titan\arena\nature.inc" />
+    <ClInclude Include="..\titan\arena\regional.inc" />
+    <ClInclude Include="..\titan\arena\sector.hpp" />
+    <ClInclude Include="..\titan\arena\street.hpp" />
+    <ClInclude Include="..\titan\arena\terrain.hpp" />
+    <ClInclude Include="..\titan\arena\water.inc" />
+    <ClInclude Include="..\titan\mech\foundry.hpp" />
+    <ClInclude Include="..\titan\mech\locomotion.hpp" />
+    <ClInclude Include="..\titan\mech\rig.hpp" />
+    <ClInclude Include="..\titan\mech\skeleton.hpp" />
+    <ClInclude Include="..\titan\core\math.hpp" />
+    <ClInclude Include="..\titan\core\random.hpp" />
+    <ClInclude Include="..\titan\core\sync_math.hpp" />
+    <ClInclude Include="..\titan\layout.hpp" />
+    <ClInclude Include="..\titan\modules.hpp" />
+    <ClInclude Include="..\titan\water.hpp" />
+    <ClInclude Include="..\titan\world\materials.hpp" />
+    <ClInclude Include="..\titan\world\mesh.hpp" />
+    <ClInclude Include="..\titan\world\world.hpp" />
+    <ClInclude Include="..\src\battery.hpp" />
+    <ClInclude Include="..\src\battle.hpp" />
+    <ClInclude Include="..\src\convoy.hpp" />
+    <ClInclude Include="..\src\cover.hpp" />
+    <ClInclude Include="..\src\cover_slot.hpp" />
+    <ClInclude Include="..\src\doctrine.inc" />
+    <ClInclude Include="..\src\frontier.inc" />
+    <ClInclude Include="..\src\landform.inc" />
+    <ClInclude Include="..\src\map.hpp" />
+    <ClInclude Include="..\src\map_roster.hpp" />
+    <ClInclude Include="..\src\obstacle_grid.hpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

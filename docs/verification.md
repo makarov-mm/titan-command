@@ -2,6 +2,12 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Graphics test, device recovery and adaptive music · Windows x64
+
+The Release build passed **44/44** standard checks. After adjusting the below-target recommendation, the menu, translations, audio, Vorbis and combat effects suites passed again. The menu checks exercise cancellation, applying settings, restoring the saved values and keeping the active match unchanged. The audio checks cover changes in combat intensity, crossfades, missing recordings and loops using the shipped music.
+
+An injected device loss during a battle led to successful presentation again on Vulkan RT, DX11, DX12 RT, OpenGL and WARP. All 14 SPIR-V modules passed validation. A separate Vulkan run with synchronization validation reported no errors. At 1920 × 1080 a loss during the graphics test restarted the measurements and all three presets completed. These checks used simulated faults on Windows. Physical device removal, macOS recovery and a listening review remain unverified.
+
 ## Xiph.Org decoder · Windows x64
 
 The Release and Demo builds completed with MSVC 19.52 without compiler or linker warnings. The standard [Release tests](../tests.bat) passed **44/44** and the offline demo passed **5/5**, including campaign, networking and map editor restrictions. CMake also generated the Visual Studio 2026 x64 project and MSBuild built its `XiphVorbisFile` target. Both editions use `/MT`. For each packaged DLL, `dumpbin /dependents` listed only `KERNEL32.dll`. Neither EXE imports the decoder at startup.

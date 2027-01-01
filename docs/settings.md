@@ -20,6 +20,20 @@ Try **Reduced** particle detail first if busy battles slow down. On a laptop, tr
 
 **Display mode** applies to the current session. A normal launch starts in fullscreen. Use `--windowed` to launch in a window.
 
+### Graphics test
+
+Open **Settings** from the main menu and select **Graphics test** or press **P**. Keep the game in focus at the resolution you plan to use. The test replays a rainy exhibition battle for each preset. It temporarily removes the game's frame cap. Display synchronization can still limit the result.
+
+| Preset | Shadows | Scene reflections | Particle detail |
+| --- | --- | --- | --- |
+| Full detail | On | On | Full detail |
+| Balanced | On | Off | Reduced |
+| Performance | Off | Off | Reduced |
+
+The results show average FPS and **P90** in milliseconds. Nine out of ten measured frame intervals were at or below that time. A lower P90 means fewer long waits between frames. The test favors the most detailed preset that stays close to 60 FPS or your lower frame limit. When all three miss the target, it prioritizes shorter frame times.
+
+Choose **Apply** to save the recommendation or **Cancel** to keep your settings. After applying, choose **Undo** to restore the previous values or **Back** to keep the new ones. **Esc** cancels the test or undoes a change on the confirmation screen. The test leaves the renderer, ray tracing, resolution and frame limit unchanged.
+
 ## Input and battle keys
 
 **Edge scrolling** starts enabled. Turn it off to keep the camera still when the pointer touches an edge. Keyboard panning still works. **Camera speed** ranges from 50% to 180%. **Mouse speed** ranges from 50% to 300% and defaults to 150% for the captured pointer.
@@ -44,6 +58,8 @@ The in-game **Controls** panel shows the current bindings. **Restore defaults** 
 ## Sound and language
 
 Choose the interface language under **Language**. German unit speech uses its own **Unit voices (DE)** slider. **Radio subtitles** starts enabled and shows translated captions for important radio messages during play. Use **Master volume** to adjust the entire mix, or change **Battle sounds**, **Interface sounds**, **Ambience** and **Music** independently.
+
+Mission music responds to nearby gunfire and explosions. Sustained fighting raises the intensity and a lull gradually brings back quieter music. Lowering **Battle sounds** leaves that response intact.
 
 ## Profile location
 

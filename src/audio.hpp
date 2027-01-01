@@ -29,6 +29,7 @@ public:
     std::string_view subtitle() const;
     void clearRadio();
     void theme(const std::filesystem::path& path);
+    void startMission();
     void menu(bool show);
 
 private:

@@ -7,6 +7,7 @@
 #include "keys.hpp"
 #include "launch.hpp"
 #include "graphics.hpp"
+#include "recovery.hpp"
 #include "pointer.hpp"
 #include "duel_probe.hpp"
 
@@ -313,7 +314,7 @@ struct Window {
     }
 };
 
-void run(const Options& opts,const fs::path& root) {
+void run(const Options& opts,const fs::path& root,bool fallback) {
     auto client=std::make_unique<Client>();
     auto& c=*client;
     std::unique_ptr<Window> window;
@@ -327,6 +328,7 @@ void run(const Options& opts,const fs::path& root) {
     Renderer renderer((__bridge void*)view,data,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,data);
     if(!window) return;
+    LiveRecovery recovery(opts.graphics,opts.simulateLoss,fallback);
     auto win=window->win;
     // A background drawable has no presentation timestamp. Keep the
     // requested benchmark visible without taking keyboard focus.
@@ -351,7 +353,7 @@ void run(const Options& opts,const fs::path& root) {
     id<NSObject> duelActivity=nil;
     while(!c.quit) @autoreleasepool {
         const int cap=c.profile.prefs.fpsLimit;
-        if(cap>0 && !opts.benchmark && !opts.smoke && !probing)
+        if(cap>0 && !opts.benchmark && !opts.smoke && !probing && !c.quality.running())
             std::this_thread::sleep_until(prev+std::chrono::microseconds(1000000/cap));
         while(auto event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                                   inMode:NSDefaultRunLoopMode dequeue:YES]) {
@@ -370,6 +372,7 @@ void run(const Options& opts,const fs::path& root) {
             duelActivity=nil;
         }
         if(hidden) {
+            c.qualityInterrupted();
             if(!opts.smoke) window->focus(c);
             if(c.networked) {
                 // App Nap must not freeze the other player's simulation.
@@ -396,15 +399,23 @@ void run(const Options& opts,const fs::path& root) {
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
         window->pan(c,elapsed);
         c.advanceFrame(elapsed);
-        c.compose();
-        if(window->locked) drawPointer(c);
-        else if(window->focused && c.cursor.x>=0) {
+        const auto compose=[&] {
+            c.compose();
+            if(window->locked) drawPointer(c);
+        };
+        compose();
+        if(!window->locked && window->focused && c.cursor.x>=0) {
             if(c.panel==Panel::None && c.tool==RepairTool) [repairCursor() set];
             else [(c.panel==Panel::None && (c.targeting || c.harvesting || c.bunkering)?NSCursor.crosshairCursor:NSCursor.arrowCursor) set];
         }
         const char* file=probing?probe.capture(c):nullptr;
-        auto result=file?renderer.draw(c.frame,fs::current_path()/file):
-            screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
+        const auto draw=[&] {
+            return file?renderer.draw(c.frame,fs::current_path()/file):
+                screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
+        };
+        const auto result=recovery.draw(c,renderer,(__bridge void*)view,data,compose,draw);
+        if(result==DrawResult::Presented && (window->focused || opts.smoke)) c.qualityPresented();
+        else c.qualityInterrupted();
         if(file && result!=DrawResult::Presented)
             throw std::runtime_error("Cannot capture connection panel");
         if(result==DrawResult::Skipped) {
@@ -429,13 +440,15 @@ void run(const Options& opts,const fs::path& root) {
                 }
                 break;
             }
-            if(!opts.benchmark && frames==opts.smoke/2) [win setContentSize:NSMakeSize(1024,640)];
+            if(!opts.benchmark && !opts.qualityTest && frames==opts.smoke/2) [win setContentSize:NSMakeSize(1024,640)];
         }
     }
     c.finishSession();
     if(duelActivity) [NSProcessInfo.processInfo endActivity:duelActivity];
     if(probing && !hasFrame()) throw std::runtime_error("No frame was presented");
+    if(opts.smoke && opts.simulateLoss) recovery.verifySmokeRun();
     if(opts.smoke && !probing && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
+    if(opts.qualityTest && opts.smoke && c.quality.running()) throw std::runtime_error("Incomplete quality test");
 }
 }
 
@@ -476,12 +489,12 @@ int main(int argc,char** argv) {
             if(opts.graphics.api==Api::Auto) opts.graphics.api=Api::Metal;
             try {
                 if(opts.simulate) throw std::runtime_error("Simulated initialization failure");
-                run(opts,root);
+                run(opts,root,fallback);
             } catch(const std::exception& e) {
                 if(!fallback || hasFrame()) throw;
                 opts.graphics.api=opts.graphics.api==Api::Metal?Api::OpenGL:Api::Metal;
                 gpuLog(std::string(e.what())+"; retrying with "+(opts.graphics.api==Api::Metal?"Metal":"OpenGL"));
-                run(opts,root);
+                run(opts,root,fallback);
             }
             return 0;
         } catch(const std::exception& e) {

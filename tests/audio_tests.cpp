@@ -13,6 +13,7 @@
 namespace {
 using namespace tc;
 using sound::Mixer;
+using sound::MissionScore;
 
 void check(bool valid,const char* why) {
     if (!valid) {
@@ -124,38 +125,117 @@ void missionMusic() {
     constexpr unsigned size=sound::rate;
     m.title.tracks={{1300,1300}};
     m.onTitle=true;
-    // Three deliberately distinct one-second tracks. The first is silent in
-    // the right speaker and the second in the left, so both gains can be read.
-    auto& p=m.playlist;
-    p.tracks.resize(3);
-    for(unsigned i=0;i<size/2;++i) {
-        p.tracks[0].insert(p.tracks[0].end(),{13000,0});
-        p.tracks[1].insert(p.tracks[1].end(),{0,13000});
-        p.tracks[2].insert(p.tracks[2].end(),{-13000,-13000});
+    // Disjoint stereo channels let us recover the power of both songs
+    // through the limiter. Use a negative signal for the third song.
+    auto& s=m.score;
+    auto& calm=s.tracks[MissionScore::Calm];
+    auto& skirmish=s.tracks[MissionScore::Skirmish];
+    auto& battle=s.tracks[MissionScore::Battle];
+    for(auto& song:s.tracks) song.tracks.emplace_back(24*size,std::int16_t{-13000});
+    for(unsigned i=0;i<24*size;i+=2) {
+        calm.tracks[0][i]=skirmish.tracks[0][i+1]=13000;
+        calm.tracks[0][i+1]=skirmish.tracks[0][i]=0;
     }
     std::vector<float> out(2*size);
-    check(m.musicActive() && m.mix(out.data(),size) && p.frame==0,"no mission music behind title");
+    check(m.musicActive() && m.mix(out.data(),size) && !calm.frame,"no mission music behind title");
     m.onTitle=false;
     m.title.fade=0;
-    check(m.musicActive() && m.mix(out.data(),size),"mission starts");
-    check(out[size]>0 && out[size+1]==0 && out[7*size/4]>0 && out[7*size/4+1]>0 &&
-          p.index==1 && p.frame==size/4,"mission equal-power overlap and carry");
-    check(m.mix(out.data(),size*3/4) && out[0]==0 && out[1]>0 && p.index==2,"second song");
-    check(m.mix(out.data(),size*3/4) && out[0]<0 && out[1]<0 && p.index==0,"playlist loops");
+    check(m.musicActive() && m.mix(out.data(),size) && out[size]>0 && !out[size+1],"mission starts calm");
+    m.effects=m.ui=m.ambience=0;
+    std::uint64_t time=0;
+    auto play=[&](unsigned quarters,Cue cue=Cue::Count,float volume=.88f) {
+        for(unsigned i=0;i<quarters;++i) {
+            if(cue!=Cue::Count) m.play(cue,0,volume,time);
+            check(m.mix(out.data(),size/4),"continuous music");
+            time+=250;
+        }
+    };
+    play(4,Cue::Wind);
+    play(4,Cue::Order);
+    play(8,Cue::Heavy,.1f);
+    check(s.pressure==0 && !skirmish.frame,"ignore ambience, interface and distant fire");
+    for(int i=0;i<50;++i) m.play(Cue::Explosion,0,1,time);
+    play(1);
+    check(s.pressure>0 && s.level==MissionScore::Calm,"one volley stays calm");
+    play(12);
+    play(9,Cue::Gun);
+    const auto power=[&](float v) {
+        const float gain=std::atanh(v*32768/30000)*32768/(.65f*13000);
+        return gain*gain;
+    };
+    const auto left=power(out[size/2-2]),right=power(out[size/2-1]);
+    check(std::abs(left-.5f)<.001f && std::abs(right-.5f)<.001f,"equal-power combat crossfade");
+    play(4,Cue::Gun);
+    check(s.current==MissionScore::Skirmish && !battle.frame,"sustained fire with effects at zero");
+    const auto parked=calm.frame;
+    play(12,Cue::Heavy);
+    check(s.current==MissionScore::Battle && out[0]<0 && out[1]<0 && calm.frame==parked,
+          "intense combat advances only the chosen song");
+    play(6);
+    check(s.level==MissionScore::Battle && !s.blend.length,"brief lull holds battle music");
     m.mute(true);
-    const auto at=p.frame;
-    check(!m.musicActive() && !m.mix(out.data(),size) && at==p.frame,"mute freezes mission music");
+    const auto at=battle.frame;
+    check(!m.musicActive() && !m.mix(out.data(),size) && at==battle.frame,"mute freezes mission music");
     m.mute(false);
     m.music=0;
-    check(!m.mix(out.data(),512) && p.frame==at,"music preference silences missions");
+    check(!m.mix(out.data(),512) && battle.frame==at,"music preference silences missions");
     m.music=1;
-    check(m.mix(out.data(),512) && p.frame==at+512,"mission resumes");
+    check(m.mix(out.data(),512) && battle.frame==at+512,"mission resumes");
     m.onTitle=true;
-    check(m.mix(out.data(),size) && !p.fade && m.title.fade==1,"return from match to menu");
-    p.tracks.resize(1);
-    p.index=p.frame=0;
+    check(m.mix(out.data(),size) && !battle.fade && m.title.fade==1,"return from match to menu");
+    const auto position=battle.frame;
+    const auto pressure=s.pressure;
+    play(8,Cue::Heavy);
+    check(battle.frame==position && s.pressure==pressure && !s.energy,"title freezes mission state");
     m.onTitle=false;
-    check(m.mix(out.data(),size) && p.index==0 && p.frame==size/4,"single surviving track loops");
+    play(12);
+    check(s.next==MissionScore::Skirmish && s.blend.length==4*size,"slower release through skirmish");
+    play(32);
+    check(s.current==MissionScore::Calm && calm.frame>parked && out[0]>0 && out[1]==0,
+          "quiet field returns to the parked song");
+    play(18,Cue::Heavy);
+    s.reset();
+    check(s.level==MissionScore::Calm && !s.pressure && !s.energy,"new battle clears old pressure");
+    play(16);
+    check(s.current==MissionScore::Calm,"restart fades back to calm");
+}
+
+void scoreFallback() {
+    std::vector<float> out(2*sound::rate);
+    for(unsigned mask=0;mask<8;++mask) {
+        Mixer m;
+        auto& s=m.score;
+        for(unsigned i=0;i<3;++i)
+            if(mask&(1u<<i)) s.tracks[i].tracks.emplace_back(sound::rate,std::int16_t{5000});
+        check(m.musicActive()==bool(mask),"missing music and device startup");
+        for(unsigned i=0;i<3;++i) {
+            s.silence();
+            s.level=MissionScore::Level(i);
+            check(m.mix(out.data(),sound::rate)==bool(mask),"missing mission tracks");
+            if(!mask) continue;
+            check(out[0]>0 && out.back()>0 && !s.tracks[s.current].tracks.empty(),"fallback never goes silent");
+            if(mask&(1u<<i)) check(s.current==s.level,"missing track preserves other intensity assignments");
+        }
+    }
+    MissionScore a;
+    for(auto& song:a.tracks) song.tracks={{500,300,-200,20,800,-100,1,-1}};
+    a.tracks[0].fade=1;
+    a.level=MissionScore::Skirmish;
+    auto b=a;
+    std::fill(out.begin(),out.end(),0.f);
+    std::vector<float> split(out.size());
+    a.mix(out.data(),sound::rate,true,1);
+    for(unsigned i=0;i<sound::rate;i+=127)
+        b.mix(split.data()+2*i,std::min(127u,sound::rate-i),true,1);
+    check(out==split && a.blend.elapsed==b.blend.elapsed && a.pressure==b.pressure,
+          "combat fades and loop overlaps are independent of device buffer size");
+    for(auto& song:a.tracks) song.fade=.125f;
+    b=a;
+    a.mix(out.data(),sound::rate,false,1);
+    for(unsigned i=0;i<sound::rate;i+=127)
+        b.mix(split.data()+2*i,std::min(127u,sound::rate-i),false,1);
+    check(out==split && a.blend.elapsed==b.blend.elapsed && a.current==b.current,
+          "menu fade parks an unfinished transition at its last audible frame");
 }
 
 void machineryAndEchoes() {
@@ -471,6 +551,7 @@ int main(int argc,char** argv) {
     channels();
     audioBlocks();
     missionMusic();
+    scoreFallback();
     machineryAndEchoes();
     subtitles();
     radio();

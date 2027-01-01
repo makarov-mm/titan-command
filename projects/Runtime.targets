@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Collect generated files after all project dependencies have completed. -->
+  <Target Name="StageGameAssets" AfterTargets="Link">
+    <ItemGroup>
+      <RuntimeAsset Include="$(RootDir)assets\engine.pcm;$(RootDir)assets\tracks.pcm;$(RootDir)assets\hydraulics.pcm" />
+      <RuntimeAsset Include="$(RootDir)assets\music\*.ogg" Folder="music\" />
+      <RuntimeAsset Include="$(RootDir)assets\radio\de\*.ogg" Folder="radio\de\" />
+      <RuntimeAsset Include="$(RootDir)assets\effects\*.ogg" Folder="effects\" />
+      <RuntimeAsset Include="$(RootDir)assets\maps\*.tcmap" Folder="maps\" Condition="'$(Configuration)' != 'Demo'" />
+      <RuntimeAsset Include="$(BuildDir)lib\vorbisfile.dll;$(BuildDir)lib\LICENSE.txt" Folder="lib\" />
+      <RuntimeAsset Include="$(ShaderTree)bin\assets\shaders\*.spv" Folder="shaders\" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeAsset)"
+          DestinationFiles="@(RuntimeAsset->'$(OutDir)assets\%(Folder)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

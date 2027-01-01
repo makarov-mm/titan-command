@@ -12,6 +12,7 @@
 #include <format>
 #include <psapi.h>
 #include "graphics.hpp"
+#include "recovery.hpp"
 #include "pointer.hpp"
 #include "duel_probe.hpp"
 
@@ -190,7 +191,7 @@ HWND createWindow(HINSTANCE inst,const Options& options) {
     return hwnd;
 }
 
-int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
+int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
     using Clock=std::chrono::steady_clock;
     const bool offscreen=!opts.capture.empty();
     auto client=std::make_unique<Client>();
@@ -204,7 +205,8 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     const auto wnd=window.get();
     auto& c=*client;
     gpuLog("Building HUD atlas");
-    Renderer renderer(wnd,root/"assets",c.hud.makeAtlas(),opts.graphics);
+    const auto assets=root/"assets";
+    Renderer renderer(wnd,assets,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
     WindowState state{&c,{},{}};
@@ -221,14 +223,15 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
     DuelProbe probe;
     if(opts.duelProbe>=0) probe.begin(c,opts.duelProbe,opts.coopProbe,opts.migrationProbe);
     ScreenshotCapture screenshots;
+    LiveRecovery recovery(opts.graphics,opts.simulateLoss,fallback);
     HCURSOR lastCursor{};
     auto prev=Clock::now();
-    int frames=0;
+    int frames=0,skipped=0;
     auto benchStart=prev;
     FramePacer pacer;
     while(!c.quit) {
         const int cap=c.profile.prefs.fpsLimit;
-        if(cap>0 && !opts.benchmark && !opts.smoke && opts.duelProbe<0 && !IsIconic(wnd))
+        if(cap>0 && !c.quality.running() && !opts.benchmark && !opts.smoke && opts.duelProbe<0 && !IsIconic(wnd))
             pacer.wait(prev+std::chrono::microseconds(1000000/cap));
         MSG msg;
         while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
@@ -242,6 +245,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
         RECT rect;
         GetClientRect(wnd,&rect);
         if(IsIconic(wnd) || rect.right==0 || rect.bottom==0) {
+            c.qualityInterrupted();
             // A minimized duel still owes its opponent the next simulation turn.
             if(c.networked) {
                 MsgWaitForMultipleObjectsEx(0,nullptr,1000/tickRate,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -272,8 +276,11 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             c.panView().scroll({x,y},elapsed*(c.profile.prefs.panSpeed*.01f),down(VK_SHIFT));
         }
         c.advanceFrame(elapsed);
-        c.compose();
-        if(state.pointer.locked()) drawPointer(c);
+        const auto compose=[&] {
+            c.compose();
+            if(state.pointer.locked()) drawPointer(c);
+        };
+        compose();
         const auto activeCursor=state.pointer.locked()?nullptr:gameCursor(c);
         // A unit can move under a stationary pointer without WM_SETCURSOR.
         if(!opts.smoke && lastCursor!=activeCursor) {
@@ -282,10 +289,20 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
             if(GetCursorPos(&pt) && WindowFromPoint(pt)==wnd &&
                ScreenToClient(wnd,&pt) && PtInRect(&rect,pt)) SetCursor(activeCursor);
         }
-        if(const auto file=opts.duelProbe>=0?probe.capture(c):nullptr) {
-            if(renderer.draw(c.frame,fs::current_path()/file)!=DrawResult::Presented)
-                throw std::runtime_error("Cannot capture connection panel");
-        } else screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
+        const auto file=opts.duelProbe>=0?probe.capture(c):nullptr;
+        const auto result=recovery.draw(c,renderer,wnd,assets,compose,[&] {
+            return file?renderer.draw(c.frame,fs::current_path()/file):
+                screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
+        });
+        if(result==DrawResult::Presented && (opts.smoke || GetForegroundWindow()==wnd)) c.qualityPresented();
+        else c.qualityInterrupted();
+        if(file && result!=DrawResult::Presented) throw std::runtime_error("Cannot capture connection panel");
+        if(result==DrawResult::Skipped) {
+            if(opts.smoke && ++skipped>=120) throw std::runtime_error("Cannot acquire a presentation surface");
+            MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            continue;
+        }
+        skipped=0;
         if(opts.smoke && opts.duelProbe<0) {
             if(++frames==5) benchStart=Clock::now();
             if(frames==opts.smoke) {
@@ -298,12 +315,15 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root) {
                 }
                 break;
             }
-            if(!opts.benchmark && frames==opts.smoke/2)
+            if(!opts.benchmark && !opts.qualityTest && frames==opts.smoke/2)
                 SetWindowPos(wnd,nullptr,0,0,1024,640,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         }
     }
     c.finishSession();
     if(opts.smoke && !hasFrame()) throw std::runtime_error("No frame was presented");
+    if(opts.smoke && opts.simulateLoss) recovery.verifySmokeRun();
+    if(opts.qualityTest && opts.smoke && c.quality.running()) throw std::runtime_error("Incomplete quality test");
+    if(opts.smoke && opts.duelProbe<0 && frames!=opts.smoke) throw std::runtime_error("Smoke run interrupted");
     return 0;
 }
 } // namespace
@@ -333,6 +353,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
             if(!opts.explicitAPI && !opts.graphics.lite)
                 applyPreset(opts.graphics,profile.prefs.graphics);
         }
+        const bool fallback=!opts.explicitAPI || opts.graphics.api==Api::Auto || opts.graphics.api==Api::Safe;
         auto order=candidates(opts.graphics);
         // A saved API might disappear after a driver change. A command-line
         // override still isolates that API for driver diagnostics.
@@ -349,7 +370,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
             startAttempt(opts.graphics);
             try {
                 if(opts.simulate && attempt==0) throw std::runtime_error("Simulated graphics initialization failure");
-                result=run(inst,opts,root);
+                result=run(inst,opts,root,fallback);
                 clearPending();
                 gpuLog("Clean exit");
                 break;
