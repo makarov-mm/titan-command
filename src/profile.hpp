@@ -28,7 +28,7 @@ inline constexpr std::string_view battleKeys="TBGFPKLURJNHQEWASDZXCV";
 inline constexpr int bindingCount=int(battleKeys.size());
 inline constexpr int frameLimits[]={0,30,45,60,90,120,144,165,240};
 struct Preferences {
-    int fpsLimit=0,uiScale=100;
+    int fpsLimit=0,uiScale=100,minimumScale=60;
     bool edgePan=true,colorAssist=false,subtitles=true;
     bool shadows=true,reflections=true,fullEffects=true;
     std::string keys{battleKeys};
@@ -70,6 +70,7 @@ struct Profile {
     Language language=Language::English;
     std::vector<Plan> plans;
     std::filesystem::path file;
+    bool readOnly=false, recovered=false;
     void read(const std::filesystem::path& path);
     bool write() const;
     std::string uniqueName(const std::string& base) const;

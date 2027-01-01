@@ -187,7 +187,7 @@ Assembly airTransport(WorldData& w,int team,bool recovery) {
 }
 
 void drawExpedition(Frame& frame,const Unit& u,const Assembly& a,MeshRange stabilizer,
-                    Vec4 tint,Arena arena,float clock,float gait,float seconds) {
+                    Vec4 tint,titan::Ground arena,float clock,float gait,float seconds) {
     const bool boat=u.role==Role::LandingCraft || u.role==Role::Submarine;
     const bool airUnit=u.role==Role::Carrier || u.role==Role::Dropship;
     Mat4 base=boat || airUnit ? T(u.pos)*ry(-u.baseYaw) : groundFrame(u.pos,u.baseYaw,arena);

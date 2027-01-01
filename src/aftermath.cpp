@@ -56,10 +56,14 @@ void Battle::recordImpacts() {
                   e.design.hull?6.7f:5.2f,false);
         } else if(e.kind==Fx::Explosion && e.age==0 && e.phase==0) {
             stamp(e.to,5.9f,false);
-        } else if(e.kind==Fx::Cannon || e.kind==Fx::Rocket) {
+        } else if(e.kind==Fx::Impact && e.age==0 && e.phase==0) {
+            // A guided missile becomes its own impact in updateEffects.
+            // It can still change course after a direct rocket would hit.
+            if(e.to.y-titan::groundHeight(ground(),e.to)<12.f) stamp(e.to,2.55f,false);
+        } else if(e.kind==Fx::Cannon || (e.kind==Fx::Rocket && !e.guidedMissile())) {
             // These are direct-fire events. Stamp once as the projectile
             // reaches its target, and skip hits on high flying aircraft.
-            const float impact=e.duration*(e.kind==Fx::Cannon?.56f:.66f);
+            const float impact=e.flightTime();
             if(e.age<impact || e.age-1.f/tickRate>=impact) continue;
             if(e.to.y-titan::groundHeight(ground(),e.to)<12.f)
                 stamp(e.to,e.kind==Fx::Cannon?3.7f:2.55f,false);

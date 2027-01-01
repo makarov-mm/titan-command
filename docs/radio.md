@@ -41,9 +41,11 @@ During playback, a little filtered hiss and a brief squelch mark the start and e
 
 Each [German line](../assets/radio/de) is a separate Ogg Vorbis file. Both editions include the [Xiph.Org decoder](engineering.md#ogg-vorbis-decoder). To replace a call, export a 24 kHz mono PCM16 WAV of up to ten seconds beside its Ogg file, with matching capitalization. In a Windows or unbundled development build, copy `CrewRing.wav` into `assets/radio/de` beside the executable and restart. For a signed Mac app, stage changes in the build tree before packaging. Remove the WAV to return to the shipped call. A missing line leaves its own slot silent. [Weapon effects](sound-effects.md) have a separate override folder.
 
-[Source WAVs](../audio-source/radio/de) and the [script index](../audio-source/radio/de/script.json) are for editing. From the repository root, run `python tools/build_audio.py --only CrewRing` to encode one master. Run `python tools/build_audio.py` to rebuild the voices, index and both music playlists. Only this optional editing step requires FFmpeg with libvorbis. Supply it on PATH or pass `--ffmpeg` and its path. Run CMake again to stage the changed Ogg files in a developer build.
+The [source directory](../audio-source/radio/de) contains 173 WAV masters and a [script index](../audio-source/radio/de/script.json) covering all 186 calls. The 13 [vehicle crew](#vehicle-crew) recordings are available only as finished Ogg files. The tool preserves them byte for byte unless you supply a matching WAV master.
 
-The [individual WAV masters](../audio-source/radio/de) include all 162 recordings imported from the original TCR1 bank. The legacy bank header holds the sample rate, clip count and one sample count per clip in 32-bit little-endian words. The audio following it is mono signed 16-bit PCM. The portable game ships individual files. The [line identifiers](../src/radio_lines.hpp) match filenames and script keys.
+From the repository root, run `python tools/build_audio.py --only CrewRing` to encode one master. Run `python tools/build_audio.py` to rebuild the available voices, index and music. The tool checks the inputs and stages every encode before replacing any shipped clip. Only this optional editing step requires FFmpeg with libvorbis. Supply it on PATH or pass `--ffmpeg` and its path. Run CMake again to stage the changed Ogg files in a developer build.
+
+The WAV masters include all 162 recordings imported from the original TCR1 bank. Use `--extract path/to/radio-de.pcm` to restore missing masters before encoding. The legacy bank header holds the sample rate, clip count and one sample count per clip in 32-bit little-endian words. The audio following it is mono signed 16-bit PCM. The tool uses the [game's line identifiers](../src/radio_lines.hpp) for bank order and looks up German text by key. The portable game ships individual files.
 
 The tables below list the shipped dialogue in cue order. The keys are internal and never appear on screen.
 
@@ -260,6 +262,16 @@ The tables below list the shipped dialogue in cue order. The keys are internal a
 | `CrewKill` | Volltreffer! Der ist erledigt. |
 | `CrewClear` | Weiter geht’s! |
 
+### Faction dispatch
+
+| Cue | Spoken German |
+|---|---|
+| `UnionRoll` | Hier ist die Gießerei. Schichtbeginn! |
+| `UnionPower` | Generator läuft. Strom ist da. |
+| `UnionForge` | Maschinen an! Wir bauen wieder. |
+| `CaravanRoll` | Hier ist die Karawane. Wir sind unterwegs. |
+| `CaravanBay` | Feldwerkstatt bereit. |
+
 ### Vehicle crew
 
 At or below 25% health, a new hit can trigger an emergency exchange. A vehicle needs repairs above 45% before another exchange. Only tanks report a turret fire. Both speakers share one clip so routine orders cannot split their exchange. The original 173 entries keep their indices for legacy banks.
@@ -279,13 +291,3 @@ At or below 25% health, a new hit can trigger an emergency exchange. A vehicle n
 | `CrewPenetration` | Durchschlag! Alle da? — Ja! Wir fahren noch! |
 | `CrewTurretFire` | Feuer im Turm! — Ich lösche! |
 | `CrewEvade` | Fahrer, raus hier! — Wir kommen durch! |
-
-### Faction dispatch
-
-| Cue | Spoken German |
-|---|---|
-| `UnionRoll` | Hier ist die Gießerei. Schichtbeginn! |
-| `UnionPower` | Generator läuft. Strom ist da. |
-| `UnionForge` | Maschinen an! Wir bauen wieder. |
-| `CaravanRoll` | Hier ist die Karawane. Wir sind unterwegs. |
-| `CaravanBay` | Feldwerkstatt bereit. |

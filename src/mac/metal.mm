@@ -58,7 +58,7 @@ struct Metal final:Backend {
     static constexpr Budget budgets[]={{518400,207360},{640000,280000},{900000,400000},
                                       {1250000,540000},{1650000,675000},{2100000,810000},{2800000,900000}};
     static constexpr int initialLevel=3, captureLevel=5;
-    int level=captureLevel,measured=0,slow=0,fast=0;
+    int level=captureLevel,measured=0,slow=0,fast=0,minimumScale=60;
     double lastEnd=0;
     id<MTLComputePipelineState> lighting;
     Texture surface,normals,surfaceDepth,visibility,radiance;
@@ -334,11 +334,11 @@ struct Metal final:Backend {
     void qualityTargets() {
         const auto budget=budgets[level];
         const double pixels=double(width)*height;
-        auto dims=[&](int limit) {
-            double scale=std::min(1.,std::sqrt(limit/pixels));
+        auto dims=[&](int limit,double floorScale=0.) {
+            double scale=std::clamp(std::sqrt(limit/pixels),floorScale,1.);
             return std::pair{std::max(1,int(std::round(scale*width))),std::max(1,int(std::round(scale*height)))};
         };
-        auto [w,h]=dims(adaptive?budget.world:width*height);
+        auto [w,h]=dims(adaptive?budget.world:width*height,adaptive?minimumScale*.01:0.);
         auto [x,y]=dims(fullRT?width*height:budget.light);
         if(adaptive && level<initialLevel && !smallShadow)
             smallShadow=target(shadowSize/2,shadowSize/2,depthFormat,1,true);
@@ -478,7 +478,8 @@ struct Metal final:Backend {
         fast+=ms<10.8;
         ++measured;
         int next=level;
-        if(slow>=3) next=std::max(0,level-(ms>25.?2:1));
+        const bool overloaded=slow>=3 && slow*6>=measured;
+        if(overloaded) next=std::max(0,level-(ms>25.?2:1));
         else if(measured>=90 && fast>=83 && level+1<int(std::size(budgets)) &&
                 (world.width<unsigned(width) || surface.width<NSUInteger(width))) ++next;
         if(next!=level) {
@@ -489,7 +490,7 @@ struct Metal final:Backend {
             try { qualityTargets(); }
             catch(const std::exception& e) { disableRays(e.what()); }
         }
-        if(measured>=90 || slow>=3) measured=slow=fast=0;
+        if(measured>=90 || overloaded) measured=slow=fast=0;
     }
     bool finish(Submission& frame) {
         auto completed=frame.command;
@@ -558,9 +559,18 @@ struct Metal final:Backend {
         }
         auto& current=frames[slot];
         finish(current);
+        const int floorScale=std::clamp(f.minimumScale,40,100);
         if(width!=w || height!=h) {
             drain();
+            minimumScale=floorScale;
             resize(w,h);
+        } else if(adaptive && minimumScale!=floorScale) {
+            drain();
+            minimumScale=floorScale;
+            measured=slow=fast=0;
+            lastEnd=0;
+            try { qualityTargets(); }
+            catch(const std::exception& e) { disableRays(e.what()); }
         }
         if(beginTest && adaptive)
             gpuLog(std::format("Graphics test: fixed {}x{} world, {}x{} lighting",

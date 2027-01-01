@@ -128,10 +128,77 @@ void Client::Cartography::scan() {
 
 void Client::Cartography::select(int index) {
     if(index<0 || index>=int(library.size())) return;
+    newLandscape=true;
+    inspection.reset();
     current=index;
     swapPlayer=-1;
     choice=library[index].data;
     chosenFile=library[index].path;
+}
+
+namespace {
+Vec3 landmark(const SectorMap& map,const Skirmish& rules,bool custom) {
+    // Prefer a visible edit on a variant, even if it shares a stock biome.
+    if(!map.terrain.empty()) return map.terrain.back().pos();
+    for(auto it=map.pieces.rbegin();it!=map.pieces.rend();++it)
+        for(int p=0;p<rules.players;++p)
+            if(rules.startIndex(p)==it->pad) return it->pos;
+    for(int i=0;i<citySiteCount;++i)
+        if(map.altered[i]) return coverFor(map.arena)[i].center;
+    if(custom) {
+        const auto stock=stockMap(map.arena,map.compact);
+        for(int i=0;i<drillCount;++i)
+            if(map.drills[i]!=stock.drills[i]) return map.drills[i];
+        const auto layer=rules.oreLayer();
+        for(int i=0;i<map.deposits();++i)
+            if(map.ore[layer][i]!=stock.ore[layer][i] || map.rich[layer][i]!=stock.rich[layer][i])
+                return map.ore[layer][i];
+        for(int p=0;p<rules.players;++p) {
+            const auto pad=rules.startIndex(p);
+            if(map.starts[pad]!=stock.starts[pad]) return map.starts[pad];
+        }
+    }
+    if(map.compact==2) return {-147,0,66};
+    if(map.compact==4) return {137,0,-40};
+    // Ground coordinates, in Arena order. Leave headroom for tall landmarks.
+    constexpr Vec3 sites[]={
+        {217,0,69},{-100,0,198},{189,0,4},{182,0,13},{-191,0,47},{-207,0,-8},
+        {-239,0,383},{262,0,332},{191,0,347},{-192,0,262},{414,0,92},{113,0,272},
+        {238,0,338},{20,0,91},{-198,0,351},{445,0,-410},{-323,0,122}
+    };
+    static_assert(std::size(sites)==titan::arenaCount);
+    return sites[int(map.arena)];
+}
+}
+
+void Client::Cartography::prepareLandscape(const Skirmish& setup,Rect window,float clock) {
+    if(!landscape) {
+        landscape=std::make_unique<Battle>();
+        newLandscape=true;
+    }
+    auto& scene=*landscape;
+    auto& rules=scene.settings;
+    if(newLandscape || rules.players!=setup.players || rules.positions!=setup.positions ||
+       rules.doctrine!=setup.doctrine) {
+        // The lobby may temporarily have only one team. That must not cause
+        // Battle::reset to fall back to a two-player, full-size stock layout.
+        auto preview=setup;
+        preview.alliance=Skirmish{}.alliance;
+        scene.reset(choice.arena,preview,&choice);
+        scene.autoplay.fill(false);
+        scene.sight.clear();
+        scene.knownOre.clear();
+        for(auto& u:scene.units) if(u.role==Role::Submarine) u.revealedUntil=1;
+        overview=landmark(choice,setup,!chosenFile.empty());
+        newLandscape=false;
+    }
+    rules.colors=setup.colors;
+    rules.night=scene.night=setup.night;
+    rules.weatherMode=setup.weatherMode;
+    scene.weather=weatherAt(choice.arena,0,setup.weatherMode);
+    scene.time=clock;
+    survey=Camera::landscape(onGround(scene.ground(),inspection.value_or(overview)),window.w,window.h,
+                             sectorLimit(choice.compact));
 }
 
 void Client::Cartography::cycle(int direction) {

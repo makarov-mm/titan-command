@@ -2,9 +2,13 @@
 
 ## Make a skirmish
 
-Open **Skirmish** with **F2**. Select a map and the match size. The large preview shows the terrain, ridges, city blocks, crossings, ore and drills of the selected file. A numbered circle represents a commander and a plus marks an empty pad. Click two circles to place a commander on a free pad or exchange two occupied starts. Click the same circle again or press **Esc** to cancel. A color change leaves the deployment alone.
+Open **Skirmish** with **F2**. Select a map and the match size. The tactical map shows the terrain, ridges, city blocks, crossings, ore and drills of the selected file. A numbered circle represents a commander and a plus marks an empty pad. Click two circles to place a commander on a free pad or exchange two occupied starts. Click the same circle again or press **Esc** to cancel. A color change leaves the deployment alone.
 
-Use the double arrows below the preview or **Ctrl+Left / Right** to turn the page. The last five full-size landscapes are Blossom Pass, Giza Plateau, Timberland, Icebreaker and Pripyat. The forecast button controls [weather](weather.md) independently of the daylight switch. These choices set up a match without changing the map file. Click **Map editor** or press **E**. The map uses a top-down view with north at the top and the coordinate origin at the center. The gameplay camera keeps its regular perspective.
+Click the terrain outside the circles to frame a location in the 3D view beside the list. A white outline on the map tracks the view. Click the 3D view to return to the initial location. Stock maps open on a local landmark. Edited maps favor terrain strokes, objects on occupied pads, altered city blocks, relocated drills, changed deposits and moved starts, in that order. Moving the view leaves player assignments and the running match alone.
+
+The game draws this view from the selected map, including the terrain layer and the starting roster. Changing daylight or the forecast updates the lighting and ground surface. You do not need to supply a separate picture with a custom map.
+
+Use the double arrows below the tactical map or **Ctrl+Left / Right** to turn the page. The last five full-size landscapes are Blossom Pass, Giza Plateau, Timberland, Icebreaker and Pripyat. The forecast button controls [weather](weather.md) independently of the daylight switch. These choices set up a match without changing the map file. Click **Map editor** or press **E**. The map uses a top-down view with north at the top and the coordinate origin at the center. The gameplay camera keeps its regular perspective.
 
 ![Tools and sector preview](../preview/Editor.png)
 

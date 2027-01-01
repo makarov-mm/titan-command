@@ -6,6 +6,7 @@ Open **Settings** from the main menu or the pause screen. Use the arrows beside 
 
 | Setting | Default | What changes |
 | --- | --- | --- |
+| Min. RT scale | 60% | Set the minimum width and height of the adaptive 3D scene, from 40% to 100% in steps of ten. Applies immediately in Vulkan RT, DX12 RT and adaptive Metal. The HUD stays at display resolution. Higher values preserve small details and can cost frames. |
 | Interface scale | 100% | Choose 80%, 90%, 100% or 110%. The camera height stays fixed. Dense menus and small windows limit enlargement to keep controls on screen. |
 | Color assist | Off | Your units are blue, allies are light cyan and enemies are amber. The same colors appear on the radar and in the battle HUD. Original player colors remain in match setup. |
 | Show FPS | Off | Display the graphics device and current frame rate. **F3** toggles the readout during a match. |
@@ -30,7 +31,7 @@ Open **Settings** from the main menu and select **Graphics test** or press **P**
 | Balanced | On | On | Reduced |
 | Performance | Off | Off | Reduced |
 
-On Metal, Adaptive ray tracing holds its internal resolution constant throughout the three passes. It resumes scaling after the test. The results show average FPS and **P90** in milliseconds. Nine out of ten measured frame intervals were at or below that time. A lower P90 means fewer long waits between frames. The test favors the most detailed preset that stays close to 60 FPS or your lower frame limit. When all three miss the target, it prioritizes shorter frame times.
+On Vulkan, DX12 and Metal, adaptive rendering holds the scene resolution constant throughout the three passes. Scaling resumes after the test. The test starts over if ray tracing drops out during a pass. The results show average FPS and **P90** in milliseconds. Nine out of ten measured frame intervals were at or below that time. A lower P90 means fewer long waits between frames. The test favors the most detailed preset that stays close to 60 FPS or your lower frame limit. When all three miss the target, it prioritizes shorter frame times.
 
 Choose **Apply** to save the recommendation or **Cancel** to keep your settings. After applying, choose **Undo** to restore the previous values or **Back** to keep the new ones. **Esc** cancels the test or undoes a change on the confirmation screen. The test leaves the renderer, ray tracing, resolution and frame limit unchanged.
 
@@ -68,4 +69,4 @@ Preferences and saved designs share a local file. Back it up before moving to an
 - Windows — `%LOCALAPPDATA%\TitanCommand\blueprints.txt`
 - macOS — `~/Library/Application Support/TitanCommand/blueprints.txt`
 
-Older profiles load with defaults for any missing settings.
+Older profiles load with defaults for any missing settings. The game keeps [a recovery copy](archive.md#profile-recovery) beside the profile. Copy the full profile folder when moving between computers.

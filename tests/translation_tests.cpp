@@ -85,6 +85,7 @@ void checkDictionary() {
             "Archipelago","Blossom Pass","Giza Plateau","Timberland","Icebreaker","Pripyat",
             "Dynamic weather","Clear skies","Rain","Snow",
             "Knife Pass","Fern Basin","2 humans","4 humans","Click two circles to move or swap players.",
+            "Click terrain to inspect","Reset view","Loading terrain...",
             "Choose a second start or click again to cancel.","Game speed","Chat","Send to all","Message not sent","Pause requested","Paused by player",
             "Only you can resume","Only that player can resume",
             "Host","Human","AI","Closed","8 humans","Fill with AI","Start now","Players connected",

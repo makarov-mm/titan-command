@@ -81,6 +81,7 @@ struct Atlas {
     static constexpr int portraitsY = 1536;
     std::vector<uint32_t> pixels;
 };
+struct BenchmarkSample;
 struct Frame {
     Uniforms scene{};
     std::vector<Draw> draws;
@@ -88,8 +89,13 @@ struct Frame {
     std::vector<SpriteVertex> sprites;
     bool gpuParticles=false;
     bool testingQuality=false;
+    int minimumScale=60;
     std::vector<Particle> particles;
     std::vector<OverlayVertex> overlay;
+#ifdef _WIN32
+    // Borrowed only for one benchmark draw. Nothing is sampled in normal play.
+    BenchmarkSample* benchmarkSample{};
+#endif
 };
 
 enum class DrawResult { Presented, Skipped, CaptureFailed };

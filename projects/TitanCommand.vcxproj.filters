@@ -54,6 +54,8 @@
     <ClInclude Include="..\src\launch.hpp"><Filter>Application</Filter></ClInclude>
     <ClInclude Include="..\src\pointer.hpp"><Filter>Application</Filter></ClInclude>
     <ClInclude Include="..\src\profile.hpp"><Filter>Application</Filter></ClInclude>
+    <ClInclude Include="..\src\adaptive.hpp"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="..\src\benchmark.hpp"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="..\src\quality.hpp"><Filter>Application</Filter></ClInclude>
     <ClInclude Include="..\src\recovery.hpp"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="..\src\archive_browser.inc"><Filter>Interface</Filter></ClInclude>

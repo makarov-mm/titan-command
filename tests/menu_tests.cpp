@@ -33,8 +33,41 @@ void resources() {
 #endif
 struct Scratch {
     std::filesystem::path file=std::filesystem::current_path()/("menu-"+std::to_string(tc::processId())+".txt");
-    ~Scratch() { std::error_code ec; std::filesystem::remove(file,ec); }
+    ~Scratch() {
+        std::error_code ec;
+        std::filesystem::remove(file,ec);
+        std::filesystem::remove(std::filesystem::path(file)+=".bak",ec);
+    }
 };
+void profileRecovery() {
+    Scratch scratch;
+    Profile original;
+    original.file=scratch.file;
+    original.plans={{"Blue crane",{}}};
+    original.campaign=7;
+    original.prefs.minimumScale=80;
+    require(original.write(),"write profile mirror");
+    Profile p;
+    p.read(scratch.file);
+    require(!p.readOnly && !p.recovered && p.plans==original.plans,"normal primary load");
+    std::filesystem::resize_file(scratch.file,std::filesystem::file_size(scratch.file)-5);
+    p.read(scratch.file);
+    require(p.recovered && !p.readOnly && p.campaign==7 && p.plans==original.plans &&
+            p.prefs.minimumScale==80 && p.write(),"recover truncated profile from mirror");
+    p.read(scratch.file);
+    require(!p.recovered && p.plans==original.plans,"next save repairs primary");
+    std::ofstream(scratch.file)<<"TITAN-COMMAND 1\n";
+    p.read(scratch.file);
+    require(p.recovered && p.plans==original.plans,"header alone is an incomplete profile");
+    std::ofstream(scratch.file)<<"TITAN-COMMAND 99\nen\n";
+    p.read(scratch.file);
+    require(p.readOnly && !p.write(),"protect future versions even with a readable mirror");
+    std::ofstream(scratch.file)<<"bad";
+    std::ofstream(std::filesystem::path(scratch.file)+=".bak")<<"bad";
+    p.read(scratch.file);
+    require(p.readOnly && !p.write() && std::filesystem::file_size(scratch.file)==3,
+            "preserve unreadable data for manual recovery");
+}
 #ifdef _WIN32
 void profileSharing() {
     Scratch scratch;
@@ -180,6 +213,16 @@ void qualityChecks(Client& c) {
     c.advanceFrame(.1f);
     c.compose();
     require(c.battle.ticks==tick && c.exhibition->battle.ticks==menuTick,"test preserves both live worlds");
+    const auto oldMenuTracks=c.menuTrails.size();
+    for(int i=0;i<36;++i) c.update(1.f/tickRate);
+    require(!c.qualityScene->tracks.empty() && c.menuTrails.size()==oldMenuTracks,"test owns its moving vehicle history");
+    c.quality.observeLighting(true);
+    c.quality.observeLighting(true);
+    require(!c.quality.restart,"unchanged lighting keeps the run");
+    c.quality.observeLighting(false);
+    require(c.quality.restart,"RT fallback invalidates earlier passes");
+    c.qualityPresented();
+    require(c.qualityScene->tracks.empty() && c.qualityScene->origins.empty(),"restart discards old contact samples");
     c.qualityInterrupted();
     c.qualityPresented();
     require(c.quality.frames==0 && !c.quality.restart,"interruption does not count towards score");
@@ -253,6 +296,7 @@ void settings(Client& c) {
     adjusted.colorAssist=true;
     adjusted.uiScale=110;
     adjusted.fpsLimit=30;
+    adjusted.minimumScale=70;
     adjusted.master+=10;
     adjusted.effects+=10;
     adjusted.voices+=10;
@@ -475,6 +519,7 @@ int main() try {
     resources();
     profileSharing();
 #endif
+    profileRecovery();
     screenshotFallback();
     voiceProfiles();
     play(960,540);

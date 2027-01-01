@@ -2,6 +2,14 @@
 
 Earlier saves retain deployed units and their original Workshop designs. When loading a bunker with more than five occupants, the last arrivals return to nearby open ground without taking damage. Queued equipment that has become exclusive to another faction is refunded. A temporary loss of a required building still pauses the order until that building returns.
 
+## Profile recovery
+
+The game stores controls, settings, language, campaign progress and Workshop plans in `blueprints.txt`. A successful save replaces the primary file atomically, then attempts to refresh `blueprints.txt.bak` using a separate temporary file. The primary save can succeed even if the backup volume is full. New records include a checksum independent of Windows line endings and the UTF-8 byte order mark. Legacy profiles remain readable.
+
+A missing or damaged primary can be recovered from the backup. The next successful save repairs the primary. If both copies are unreadable, or the primary declares a different format version, the game blocks writes to protect the original data. Close the game and copy the whole profile folder to a separate location before attempting manual recovery. Restore a known good profile, or use a game version that understands the newer file. Removing just the primary can make the backup reappear.
+
+Maps, saves and recordings live in separate folders. Back up these folders along with the profile. Replacing the game installation should leave all of them intact. Existing recordings still use snapshots. Movement between older snapshots can differ slightly when the game engine changes.
+
 ## Browse your games
 
 The title screen offers **Continue** when it finds a saved game. A game suspended in the main menu takes priority over files. If loading fails, use the browser to choose an earlier checkpoint.

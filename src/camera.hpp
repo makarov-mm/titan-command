@@ -42,6 +42,24 @@ struct Camera {
         width=w;
         height=h;
     }
+    // The map browser frames a fixed area in a small window. Its orthographic
+    // view also supplies the matching footprint on the deployment chart.
+    static Camera landscape(Vec3 target,float w,float h,float limit) {
+        Camera view;
+        view.turn=1;
+        view.mapLimit=limit;
+        view.resize(w,h);
+        view.studioWidth=146.f;
+        view.center(target);
+        return view;
+    }
+    Camera backdrop(float w,float h,Vec2 windowCenter) const {
+        Camera view=*this;
+        view.studioWidth=w/ppm();
+        view.resize(w,h);
+        view.focus+=focus-view.atHeight(windowCenter,0);
+        return view;
+    }
     Camera workshop(bool truck,bool walker,float panelWidth,bool presets=false) const {
         // A separate orthographic projection fits the model in the design studio.
         Camera studio=*this;

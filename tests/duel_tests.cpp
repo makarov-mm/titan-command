@@ -1,4 +1,7 @@
 #include "launch.hpp"
+#ifdef _WIN32
+#include "benchmark.hpp"
+#endif
 #include <bit>
 #include "keys.hpp"
 #include "duel_protocol.hpp"
@@ -19,6 +22,49 @@ void invalid(std::initializer_list<const wchar_t*> args) {
     try {parse(args);} catch(const std::exception&) {return;}
     require(false,"invalid launch accepted");
 }
+#ifdef _WIN32
+void checkBenchmark() {
+    const auto hidden=parse({L"game",L"--benchmark",L"5000"});
+    require(hidden.benchmark==3600 && hidden.smoke==3605 && !hidden.benchmarkDisplay &&
+            !hidden.benchmarkBattle && !hidden.benchmarkAudio,"default benchmark changed");
+    const auto b=parse({L"game",L"--display-stats",L"--benchmark",L"9000",L"--battle-benchmark",
+                        L"--weather",L"rain",L"--benchmark-audio"});
+    require(b.benchmark==9000 && b.smoke==9005 && b.benchmarkDisplay && b.benchmarkAudio && b.demo &&
+            !b.menu && b.match.players==8 && b.match.alliance[3]!=b.match.alliance[4] &&
+            b.match.weatherMode==WeatherMode::Rain && b.match.tactic[7]==Tactic::Rush,"battle benchmark roster");
+    invalid({L"game",L"--display-stats"});
+    invalid({L"game",L"--benchmark",L"60",L"--battle-benchmark",L"--arena",L"cut"});
+    invalid({L"game",L"--battle-benchmark",L"--benchmark",L"60",L"--menu"});
+    invalid({L"game",L"--benchmark",L"60",L"--benchmark-audio",L"--host",L"1234"});
+
+    DisplayCadence d;
+    BenchmarkSample s;
+    s.dxgi=s.valid=true;
+    const auto poll=[&](unsigned image,unsigned refresh,unsigned sync) {
+        s.image=image;
+        s.refresh=refresh;
+        s.sync=sync;
+        s.qpc=sync*10;
+        d.poll(s,1000);
+    };
+    poll(1,10,10);
+    poll(1,10,11);
+    poll(2,11,12); // Sync clock belongs to the next refresh.
+    poll(3,13,13);
+    require(d.observed==3 && d.intervals.count==2 && d.intervals.sum==30 &&
+            d.intervals.percentile(95)==20 && d.missedRefresh==1,"DXGI duplicate poll and QPC alignment");
+    poll(5,15,15); // Image 4 may have been displayed between polls.
+    require(d.unobserved==1 && d.intervals.count==2 && d.missedRefresh==1,"missing ID counted as a dropped frame");
+    s.valid=false;
+    poll(6,16,16);
+    s.valid=true;
+    poll(7,17,17);
+    poll(8,19,18);
+    require(d.intervals.count==2,"premature interval across disjoint timing or missing timestamp");
+    poll(8,19,19);
+    require(d.intervals.count==3 && d.intervals.sum==50 && d.disjoint==1,"delayed display timestamp");
+}
+#endif
 void rejectCustomMaps() {
     auto c=std::make_unique<Client>();
     c->audio.mute(true);
@@ -325,6 +371,9 @@ void play(bool deliberateLeave) {
 }
 }
 int main() {
+#ifdef _WIN32
+    checkBenchmark();
+#endif
     auto opts=parse({L"game",L"--host",L"4040",L"--night",L"--arena",L"pier"});
     require(opts.port==4040 && opts.peer.empty() && opts.match.night && !opts.menu,"host CLI");
     require(parse({L"game",L"--join",L"127.0.0.1",L"3000"}).peer=="127.0.0.1","guest CLI");

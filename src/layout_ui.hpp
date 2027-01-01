@@ -140,7 +140,7 @@ enum OptionRow {
 #ifdef __APPLE__
     OptMSAA,
 #endif
-    OptShadows, OptReflections, OptLimit, OptFPS, OptScale, OptAssist,
+    OptMinimum, OptShadows, OptReflections, OptLimit, OptFPS, OptScale, OptAssist,
     OptPan, OptMouse, OptEdge, OptDetail, OptMaster, OptBattle, OptVoices, OptSubtitles, OptInterface, OptAmbience, OptMusic
 };
 inline constexpr int optionCount=int(OptMusic)+1;
@@ -162,7 +162,7 @@ enum Action { None, Block, Mini, ChooseMap, Help, Pause, Begin, AttackMove, Stop
               Refit=129, Preset=130, VictoryBases=135, VictoryHQ, EditorOpen, MapLeft, MapRight, TeamChoice=140, Swatch=160,
               NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, WorkshopPreset=410, MissionPrev=456, MissionNext, LessonPanel=459, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
               NetworkSetup, LobbyBack, HostLan, BrowseLan, HostDirect, ConnectDirect, LobbyAddress, LobbyPort,
-              LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, InvitePrev, InviteNext, OpenChat=497, WeatherChoice, LessonSkip, PageBack=448, PageForward, SwapStart=440, InternetTab=700, LocalTab };
+              LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, InvitePrev, InviteNext, OpenChat=497, WeatherChoice, LessonSkip, PageBack=448, PageForward, InspectSector, SwapStart=440, InternetTab=700, LocalTab };
 inline constexpr bool editionLocked(int action) {
     return demoEdition && (action==FrontCampaign || action==MissionPrev || action==MissionNext ||
         action==EditorOpen || action==NetworkSetup || action==HostGame || action==PeerAddress || action==JoinGame);
@@ -247,12 +247,16 @@ struct LayoutUI {
         // 1 through 9, then 0, with no gaps for unassigned groups.
         for(int i=1;i<=10;i++) if(!c.groups[i%10].empty()) groupOrder[i%10]=groupCount++;
     }
-    Rect sectorBox() const {return {w/2-617,h/2-256,592,300};}
-    Vec2 startMarker(const Client& c,int player) const {
+    Rect sectorBox() const {return {w/2-617,h/2-256,592,234};}
+    Rect landscapeBox() const {return {w/2-333,h/2+15,308,222};}
+    RadarProjection sectorProjection(const Client& c) const {
         Camera view;
         view.turn=1;
         view.mapLimit=sectorLimit(c.charts.choice.compact);
-        return RadarProjection(view,sectorBox()).project(c.charts.choice.starts[c.setup.startIndex(player)]);
+        return RadarProjection(view,sectorBox());
+    }
+    Vec2 startMarker(const Client& c,int player) const {
+        return sectorProjection(c).project(c.charts.choice.starts[c.setup.startIndex(player)]);
     }
     Rect px(Rect r) const { return {r.x*s,r.y*s,r.w*s,r.h*s}; }
     void drawPadlock(Hud& hud,Vec2 p,Ink ink,Ink cutout=chrome::well) const {
@@ -312,7 +316,7 @@ struct LayoutUI {
             const int row=a-(next?OptionRight:OptionLeft);
             const float top=h/2-233;
             if(row>=OptPan) return {w/2+(next?473.f:238.f),top+47*(row-OptPan),41,42};
-            return {w/2+(next?-63.f:-298.f),top+47*row,41,42};
+            return {w/2+(next?-63.f:-298.f),top+43*row,41,42};
         }
         if(a>=SkillChoice && a<SkillChoice+maxPlayers)
             return {w/2+198,h/2-151+(a-SkillChoice)*49.f,98,38};
@@ -355,8 +359,8 @@ struct LayoutUI {
             case EditorOpen:return {w/2-193,h/2-322,168,50};
             case WeatherChoice:return {w/2+5,h/2-325,188,41};
             case NightMode:return {w/2+203,h/2-325,140,41};
-            case PageBack: return {w/2-617,h/2+49,48,30};
-            case PageForward: return {w/2-73,h/2+49,48,30};
+            case PageBack: return {w/2-617,h/2-19,48,30};
+            case PageForward: return {w/2-73,h/2-19,48,30};
             case HostGame:return {w/2+21,h/2+64,145,48};
             case PeerAddress:return {w/2+184,h/2+64,252,48};
             case JoinGame:return {w/2+454,h/2+64,147,48};
@@ -410,7 +414,7 @@ struct LayoutUI {
         }
         if(a>=Group && a<Group+10) return {16+groupOrder[a-Group]*49.f,h-60,44,44};
         if(a>=Change && a<Change+Client::Cartography::pageSize)
-            return {w/2-617+299.f*((a-Change)%2),h/2+82+42.f*((a-Change)/2),293,37};
+            return {w/2-617,h/2+15+28.f*(a-Change),272,26};
         if(a>=Preset && a<Preset+formationCount) {
             // Reserve room for the translated four-player free-for-all label.
             const int i=a-Preset;

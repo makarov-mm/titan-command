@@ -2,6 +2,7 @@
 
 #include "radio_lines.hpp"
 #include <memory>
+#include <cstdint>
 #include <optional>
 #include <filesystem>
 
@@ -24,6 +25,11 @@ public:
     void play(Cue cue, float pan = 0, float volume = 1, Reflection reflection = {},
               std::optional<float> endPan = {});
     void mute(bool value);
+#ifdef _WIN32
+    // Keep the normal mixer and WASAPI cadence without playing a long test aloud.
+    void startSilentBenchmark();
+    std::uint64_t benchmarkAudioFrames() const;
+#endif
     void levels(int master,int effects,int ui,int ambience,int music,int voices=85);
     void radioBank(const std::filesystem::path& path);
     void say(Line line,bool order=true);

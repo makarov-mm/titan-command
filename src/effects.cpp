@@ -423,9 +423,8 @@ struct Particles {
 
     void missile(const Effect& e,float t,Rng& rng) const {
         const bool shell=e.kind==Fx::Shell;
-        const bool guided=e.structure==Structure::Missile;
         const bool atlas=shell && e.role==Role::AtlasLauncher;
-        const float flight=shell || guided?1.f:.66f;
+        const float flight=e.flightFraction();
         const float u=std::min(t/flight,1.f);
         const auto at=[&](float progress) {return e.trajectory(std::max(0.f,progress));};
         const Vec3 head=at(u), dir=normalize(head-at(u-.025f),up);
@@ -434,7 +433,7 @@ struct Particles {
             fx.glow(head,.55f,spark,1.3f);
             return;
         }
-        const float fade=shell || guided?1.f:fadeOut(t,flight,1.f);
+        const float fade=flight==1.f?1.f:fadeOut(t,flight,1.f);
         const float launch=1-saturate(e.age/.13f);
         if(launch>0) {
             flash(e.from,normalize(at(.05f)-e.from,up),launch,shell?2.1f:.8f);
@@ -447,7 +446,7 @@ struct Particles {
         for(int i=puffs;i>0;--i) {
             const float back=i/float(puffs), s=u-back*trail;
             if(s<=0) continue;
-            const float age=std::max(0.f,e.age-s*flight*e.duration);
+            const float age=std::max(0.f,e.age-s*e.flightTime());
             const auto drift=shell?up*(.5f*back):
                 (breeze*.56f+up*2.7f)*age+radial(29.f*s+e.from.x)*(.68f*back);
             fx.gas(at(s)+drift,(atlas?.72f:shell?.30f:.42f)+(atlas?2.45f:shell?.7f:1.48f)*back,
@@ -461,7 +460,7 @@ struct Particles {
                 fx.ribbon(head-dir*5.f,head,1.35f,{.73f,.78f,.81f},1.6f,.06f);
                 fx.glow(head-dir*5.f,3.8f,fire,7.f);
             }
-        } else if(!shell && !guided) {
+        } else if(flight<1.f) {
             const float hit=(t-flight)/(1-flight);
             flash(e.to,-dir,1-hit,1.3f);
             sparks(e.to,hit,3.2f,rng,9);
@@ -478,9 +477,9 @@ struct Particles {
             const auto plume=e.from+(dir*(.6f+.5f*i)+side*sign)*(.5f+(2.4f-.3f*i)*std::sqrt(t));
             fx.gas(plume,.7f+1.5f*t,{.36f,.34f,.32f},.55f*smoothstep(0.f,.1f,t)*(1-t),.8f*fadeOut(t,0.f,.2f),rng.unit());
         }
-        constexpr float flight=.56f;
+        const float flight=e.flightFraction();
         if(t<flight) {
-            const auto head=lerp(e.from,e.to,t/flight);
+            const auto head=e.trajectory(t/flight);
             fx.ribbon(head-dir*std::min(length(head-e.from),13.f),head,.34f,spark,17.f,.1f);
             fx.glow(head,1.1f,spark,6.f);
         } else {
@@ -491,7 +490,7 @@ struct Particles {
     }
     // Smoke and dirt that hang over the point of impact.
     void impact(const Effect& e,Rng& rng) const {
-        const float s=e.age, scale=e.phase;
+        const float s=e.age, scale=e.phase>0?e.phase:.95f;
         fx.glow(e.to,2.6f*scale,fire,6.f*sq(std::max(0.f,1-s/.16f)));
         for(int i=0;i<7;++i) {
             const float life=rng.range(.55f,1.f)*e.duration, u=s/life, a=i*2.4f, seed=rng.unit();
@@ -629,7 +628,7 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
         case Fx::Impact: add(e.to+up,15.f,{1,.58f,.26f},13.f*std::exp(-s/.06f)); break;
         case Fx::Rocket: case Fx::Shell:
             if(e.kind==Fx::Shell && e.role==Role::Grenadier) break;
-            add(e.trajectory(std::min(1.f,t/(e.kind==Fx::Shell || e.structure==Structure::Missile?1.f:.66f))),15.f,{1,.55f,.22f},
+            add(e.trajectory(std::min(1.f,t/e.flightFraction())),15.f,{1,.55f,.22f},
                 e.kind==Fx::Shell?3.f+10.f*std::exp(-s/.07f):7.f*fadeOut(t,.6f,1.f));
             break;
         case Fx::Laser:
@@ -678,7 +677,7 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
 // Wind keeps them moving after the unit stops or changes direction.
 void Client::drawDust(const Battle& active,const Camera& cam,bool title,bool reduced) {
     if(active.winner>=0) return;
-    const auto& history=title?menuTrails:trails;
+    const auto& history=qualityScene?qualityScene->tracks:title?menuTrails:trails;
     const auto frustum=Frustum::fromMatrix(cam.matrix());
     const Sprites fx(frame,cam);
     const bool snow=active.weather.snow>.4f;
@@ -688,6 +687,7 @@ void Client::drawDust(const Battle& active,const Camera& cam,bool title,bool red
     for(auto it=history.rbegin();it!=history.rend() && budget>0;++it) {
         const auto& trail=*it;
         const float age=(active.ticks-trail.tick)/float(tickRate);
+        if(age<0) continue;
         if(age>(reduced?.75f:1.7f)) break;
         if(trail.drive==3 || !frustum.intersects(trail.mid,16.f) || !active.canSee(0,trail.mid)) continue;
         const bool foot=trail.drive==2, road=trail.strength<.5f;

@@ -5,6 +5,7 @@
 #endif
 #include "graphics.hpp"
 #include "recovery.hpp"
+#include "adaptive.hpp"
 #include "pointer.hpp"
 #include <iostream>
 #include <stdexcept>
@@ -51,6 +52,28 @@ void selection() {
 #endif
 }
 void recovery() {
+    AdaptiveResolution scale;
+    scale.reset(1920,1080);
+    scale.setMinimum(40);
+    require(scale.world().width==1491 && scale.world().height==839 && scale.shadow()==3072,"initial RT budget");
+    require(!scale.sample(50.) && !scale.sample(35.) && scale.sample(28.),"three GPU misses reduce scale");
+    require(scale.world().width==1067 && scale.shadow()==1536,"severe overload drops two levels");
+    for(int i=0;i<6;++i) scale.sample(20.);
+    require(scale.world().width==960 && scale.world().height==540,"minimum pixel budget");
+    for(int i=0;i<89;++i) require(!scale.sample(8.),"raise quality only after sustained headroom");
+    require(scale.sample(8.) && scale.world().width==1067,"recover one level at a time");
+    scale.reset(800,600);
+    for(int i=0;i<100;++i) require(!scale.sample(8.),"no supersampling or redundant resize");
+    require(scale.world().width==800 && scale.world().height==600 && scale.shadow()==3072,"native after resize");
+    scale.setMinimum(60);
+    scale.reset(3440,1440);
+    for(int i=0;i<100;++i) scale.sample(28.);
+    require(scale.world().width==2064 && scale.world().height==864,"ultrawide protects fine detail");
+    require(scale.setMinimum(100) && scale.world().width==3440,"native RT scale applies in place");
+    scale.setMinimum(60);
+    scale.reset(1920,1080);
+    for(int i=0;i<90;++i) scale.sample(i%24==23?29.:12.);
+    require(scale.world().width==1491,"isolated stalls do not force a downshift");
     Graphics cfg;
 #ifdef __APPLE__
     cfg.api=Api::Metal;

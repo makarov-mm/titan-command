@@ -16,8 +16,8 @@ class NetOrders;
 // Seat numbers always refer to the original roster, even after a host change.
 class Duel {
 public:
-    // Version 26 uses edited ground for weapon poses, cover, street objects and works.
-    static constexpr std::uint8_t protocolVersion=26;
+    // Version 27 changes deterministic column movement and AI field orders.
+    static constexpr std::uint8_t protocolVersion=27;
     static constexpr unsigned short defaultPort=34127;
     Transport wire; // Guest uplink, or the host's connection to seat 1.
     bool guest{},ready{},peerLeft{};

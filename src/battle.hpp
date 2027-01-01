@@ -466,6 +466,21 @@ struct Effect {
     int shooter{-1};
     float shotPower{1.f};
     float laserBeamTime() const { return structure==Structure::LaserTower?.21f:.16f; }
+    // The tail of a direct-fire effect is the flash after arrival. Ballistic
+    // shells and guided missiles keep flying until the simulation resolves them.
+    bool guidedMissile() const { return kind==Fx::Rocket && structure==Structure::Missile; }
+    float flightFraction() const {
+        if(kind==Fx::Cannon) return .56f;
+        if(kind==Fx::Rocket && !guidedMissile()) return .66f;
+        return 1.f;
+    }
+    float flightTime() const { return duration*flightFraction(); }
+    bool flybyDue() const {
+        if(kind!=Fx::Shell && kind!=Fx::Rocket && kind!=Fx::Cannon) return false;
+        const float flight=flightTime(), trigger=flight*.24f;
+        // Even a direct-fire Bastion round spends 123 ms in flight.
+        return flight>=.12f && age>=trigger && age-1.f/tickRate<trigger;
+    }
     bool fallenSoldier() const {
         return kind==Fx::Wreck && structure==Structure::Count && humanInfantry(role);
     }

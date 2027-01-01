@@ -81,22 +81,60 @@ void daylight(Uniforms& scene,const Camera& cam,bool studio) {
 }
 void Client::reloadScene() {
     renderedArena=Arena::Count;
-    loadWorld(inField()?charts.field->ground():mainBackground?titan::Ground{battle.arena}:battle.ground());
+    if(panel==Panel::Maps && charts.landscape && !charts.newLandscape) loadWorld(charts.landscape->ground());
+    else loadWorld(inField()?charts.field->ground():mainBackground?titan::Ground{battle.arena}:battle.ground());
+}
+Client::WorldMesh::WorldMesh(titan::Ground ground) {
+    buildArena(data,ground);
+    MeshBuilder quad;
+    quad.quad({-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1});
+    plane={data.mesh.indexCount(),quad.mesh.indexCount()};
+    data.mesh.append(quad.mesh);
+    models.build(data);
+}
+bool Client::worldReady(titan::Ground ground) const {
+    return renderedArena==ground.arena && !world.chunks.empty() &&
+           (ground.layer?renderedTerrain==ground.layer->stamps:renderedTerrain.empty());
+}
+bool Client::prepareMapMesh() {
+    if(!renderer) return true;
+    const auto ground=charts.landscape->ground();
+    const bool ready=worldReady(ground);
+    if(pendingMesh.valid()) {
+        if(pendingMesh.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return ready;
+        if(!ready && pendingArena==ground.arena && pendingLayer.get()==ground.layer) {
+            loadWorld(ground);
+            return true;
+        }
+        pendingMesh.get(); // A newer selection superseded this build.
+        pendingLayer.reset();
+    }
+    if(ready) return true;
+    pendingArena=ground.arena;
+    pendingLayer=charts.landscape->landform;
+    // The worker owns the immutable terrain. The renderer and all client
+    // state, including the live battle, remain on the presentation thread.
+    pendingMesh=std::async(std::launch::async,[arena=pendingArena,layer=pendingLayer] {
+        return std::make_unique<WorldMesh>(titan::Ground{arena,layer.get()});
+    });
+    return false;
 }
 void Client::loadWorld(titan::Ground arena) {
     if(!renderer) return;
-    if(renderedArena==arena.arena && !world.chunks.empty() &&
-       (arena.layer?renderedTerrain==arena.layer->stamps:renderedTerrain.empty())) return;
-    world={};
-    buildArena(world,arena);
-    MeshBuilder plane;
-    plane.quad({-1,0,1},{1,0,1},{1,0,-1},{-1,0,-1});
-    studio={world.mesh.indexCount(),plane.mesh.indexCount()};
-    world.mesh.append(plane.mesh);
-    water=studio;
-    models.build(world);
-    renderer->upload(world.mesh);
-    world.mesh={};
+    std::unique_ptr<WorldMesh> next;
+    if(pendingMesh.valid()) {
+        auto built=pendingMesh.get();
+        if(pendingArena==arena.arena && pendingLayer.get()==arena.layer) next=std::move(built);
+        pendingLayer.reset();
+    }
+    if(worldReady(arena)) return;
+    if(!next) next=std::make_unique<WorldMesh>(arena);
+    renderer->upload(next->data.mesh);
+    next->data.mesh={};
+    frame.draws.clear(); // Old ranges no longer address the uploaded mesh.
+    world=std::move(next->data);
+    models=std::move(next->models);
+    water=studio=next->plane;
     renderedArena=arena.arena;
     renderedTerrain.clear();
     if(arena.layer) renderedTerrain=arena.layer->stamps;
@@ -356,9 +394,7 @@ void Client::tick() {
     // Trigger once on the flight clock, including accelerated games. Sample
     // the same arc as the renderer and never pan toward an unseen endpoint.
     if(!muted) for(const auto& e:battle.effects) {
-        if(e.kind!=Fx::Shell && e.kind!=Fx::Rocket && e.kind!=Fx::Cannon) continue;
-        const float flight=e.duration*(e.kind==Fx::Rocket && e.structure!=Structure::Missile?.66f:1.f);
-        if(flight<.16f || e.age<flight*.24f || e.age-1.f/tickRate>=flight*.24f) continue;
+        if(!e.flybyDue()) continue;
         const auto start=e.trajectory(.24f), end=e.trajectory(.88f);
         if(!battle.canSee(0,start) || !battle.canSee(0,end) || lengthSq(end-start)<18.f*18.f) continue;
         const auto mid=e.trajectory(.56f);
@@ -556,7 +592,11 @@ void Client::update(float seconds) {
         }
     }
     if(qualityScene) {
-        if(!quality.restart) qualityScene->advance(1.f/tickRate);
+        if(!quality.restart) {
+            qualityScene->advance(1.f/tickRate);
+            const auto& test=qualityScene->battle;
+            if(test.ticks%6==0) sampleTracks(test,qualityScene->tracks,qualityScene->origins);
+        }
     } else if(mainBackground && !inField() && panel!=Panel::Workshop && exhibition) {
         auto& menu=exhibition->battle;
         const int stamp=menu.ticks/6;
@@ -587,7 +627,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
             for(int i=tile(v.x-x);i<=tile(v.x+x);++i) tiles[j*groundTiles+i].push_back(v);
     };
     const auto visible=Frustum::fromMatrix(cam.matrix());
-    if(!inField() && !qualityScene) for(const auto& trail:(title?menuTrails:trails)) {
+    if(!inField() && panel!=Panel::Maps) for(const auto& trail:(qualityScene?qualityScene->tracks:title?menuTrails:trails)) {
         if(!visible.intersects(trail.mid,8.f) || !active.canSee(0,trail.mid)) continue;
         // Segments are shorter than 7 m. Pack each horizontal component
         // inside a 16 m bin carrying either drive type or remaining opacity.
@@ -605,10 +645,11 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         if(stain>0) insert({trail.mid.x,trail.mid.z,100.f+16*(trail.blood<0?4:5)+trail.delta.x,
                             stain*16.f+trail.delta.z},extent,extent);
     }
-    // Transient water disturbances share the tiled mark list, never the saved terrain.
+    // Shore distance is horizontal. Only surface hits disturb the water
+    // plane (Y=0), including hits on the superstructure of a vessel.
     for(const auto& hit:active.effects) {
         if((hit.kind!=Fx::Explosion && hit.kind!=Fx::Impact && hit.kind!=Fx::Wreck) ||
-           hit.duration<=0 || hit.age>=std::min(1.f,hit.duration) || !visible.intersects(hit.to,19.f) ||
+           hit.duration<=0 || hit.age>=std::min(1.f,hit.duration) || hit.to.y>=12.f || !visible.intersects(hit.to,19.f) ||
            !active.canSee(0,hit.to) || waterDepth(active.ground(),hit.to)<.45f) continue;
         insert({hit.to.x,hit.to.z,-86.f,hit.age/std::min(1.f,hit.duration)},19.f,19.f);
     }
@@ -741,13 +782,32 @@ void Client::compose() {
     hoverId=!tool && action(cursor)==None?hit(cursor,-1):-1;
     targeting=attackCursor();
     harvesting=bunkering=false;
-    frame.draws.clear();
     frame.overlay.clear();
+    hud.vertices=&frame.overlay;
+    const bool browsing=panel==Panel::Maps;
+    if(browsing) {
+        const LayoutUI layout(*this);
+        charts.prepareLandscape(setup,layout.px(layout.landscapeBox()),clock);
+        // A first frame (including --capture) has no previous scene to
+        // reuse. Subsequent choices keep the menu interactive while loading.
+        if(frame.draws.empty()) loadWorld(charts.landscape->ground());
+        else if(!prepareMapMesh()) {
+            frame.scene.viewport.x=camera.width;
+            frame.scene.viewport.y=camera.height;
+            drawPanel();
+            return;
+        }
+    } else if(charts.landscape) {
+        charts.landscape.reset();
+        charts.inspection.reset();
+        loadWorld(inField()?charts.field->ground():mainBackground?titan::Ground{battle.arena}:battle.ground());
+    }
+    frame.draws.clear();
     frame.sprites.clear();
     frame.particles.clear();
     frame.gpuParticles=renderer!=nullptr;
     frame.testingQuality=quality.running();
-    hud.vertices=&frame.overlay;
+    frame.minimumScale=profile.prefs.minimumScale;
     auto& scene=frame.scene;
     scene={};
     const auto& prefs=profile.prefs;
@@ -755,11 +815,16 @@ void Client::compose() {
     scene.limits.z=detail.shadows?0.f:1.f;
     scene.limits.w=detail.reflections?0.f:1.f;
     const bool fieldView=inField();
-    const bool title=!fieldView && mainBackground && panel!=Panel::Workshop && exhibition;
-    const auto& active=fieldView?*charts.field:qualityScene?qualityScene->battle:title?exhibition->battle:battle;
+    const bool title=!browsing && !fieldView && mainBackground && panel!=Panel::Workshop && exhibition;
     const bool shop=panel==Panel::Workshop;
     Camera cam=camera;
     cam.sidebar=hideUI?0.f:330*scale();
+    if(browsing) {
+        const LayoutUI layout(*this);
+        const Rect window=layout.px(layout.landscapeBox());
+        cam=charts.survey.backdrop(camera.width,camera.height,{window.x+window.w*.5f,window.y+window.h*.5f});
+    }
+    const auto& active=browsing?*charts.landscape:fieldView?*charts.field:qualityScene?qualityScene->battle:title?exhibition->battle:battle;
     if(fieldView) {
         charts.view.resize(camera.width,camera.height);
         charts.view.sidebar=hideUI?0.f:360*scale();
@@ -781,7 +846,7 @@ void Client::compose() {
         scene.weather={weather.clouds,active.night?-1.f:weather.sun,weather.snow,weather.water};
         scene.front={weather.drift.x,weather.drift.z,weather.rain,weather.snowfall};
     }
-    scene.viewport={cam.width,cam.height,1/cam.ppm(),!hideUI && (fieldView || (!shop && buildingMode()))?buildCell:0.f};
+    scene.viewport={cam.width,cam.height,1/cam.ppm(),!hideUI && (fieldView || (!shop && !browsing && buildingMode()))?buildCell:0.f};
     if(shop) {
         frame.ground.clear();
         frame.draws.push_back({studio,Mat4::scale({560,1,560}), {6,0,0,0},false});
@@ -800,7 +865,7 @@ void Client::compose() {
         drawWorkshop();
         return;
     }
-    groundMarks(active,cam,title || fieldView);
+    groundMarks(active,cam,title || fieldView || browsing);
     const Frustum frustum=Frustum::fromMatrix(scene.view);
     for(auto& chunk:world.chunks) {
         const Vec3 pad=chunk.castsShadow?Vec3{48,48,48}:Vec3{};
@@ -817,9 +882,14 @@ void Client::compose() {
     for(int i=0;i<drillCount;++i) {
         auto& r=active.relays[i];
         const bool seen=active.canSee(0,r.pos);
-        scene.relays[i]={r.pos.x,r.pos.z,float(seen?r.owner:-1),title || hideUI || !seen?0:relayRadius};
+        scene.relays[i]={r.pos.x,r.pos.z,float(seen?r.owner:-1),title || browsing || hideUI || !seen?0:relayRadius};
     }
     models.draw(frame,world,active,cam);
+    if(browsing) {
+        illuminate(scene,cam,active);
+        drawPanel();
+        return;
+    }
     if(fieldView) {if(!hideUI) drawField();return;}
     if(prefs.colorAssist && !title) {
         // Relation colors are local to the camera. Network seats, scores and
@@ -984,6 +1054,8 @@ int Client::action(Vec2 p) const {
             if(distance<nearest) {nearest=distance;startHit=SwapStart+i;}
         }
         if(startHit!=Block) return startHit;
+        if(l.sectorProjection(*this).contains(p) || (charts.inspection && l.landscapeBox().contains(p)))
+            return InspectSector;
         for(int i=0;i<Cartography::pageSize && charts.firstCard()+i<int(charts.library.size());i++)
             if(l.box(Change+i).contains(p)) return Change+i;
         if(charts.library.size()>Cartography::pageSize)
@@ -1240,7 +1312,12 @@ bool Client::activate(int a) {
         addressFocused=false;
         if(a==NetworkSetup || (directSetup() && (a==HostGame || a==JoinGame || a==PeerAddress)))
             return lobbyAction(a);
-        if(a>=SwapStart && a<SwapStart+charts.choice.capacity()) {
+        if(a==InspectSector) {
+            const LayoutUI layout(*this);
+            const Vec2 p=cursor/layout.s;
+            if(layout.landscapeBox().contains(p)) charts.inspection.reset();
+            else charts.inspection=layout.sectorProjection(*this).unproject(p);
+        } else if(a>=SwapStart && a<SwapStart+charts.choice.capacity()) {
             const int player=a-SwapStart;
             if(charts.swapPlayer==player) charts.swapPlayer=-1;
             else if(charts.swapPlayer<0 || (charts.swapPlayer>=setup.players && player>=setup.players))

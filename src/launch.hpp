@@ -52,6 +52,7 @@ struct Options {
     std::filesystem::path capture;
     Graphics graphics;
     int benchmark=0;
+    bool benchmarkBattle=false,benchmarkDisplay=false,benchmarkAudio=false;
     int simulateLoss=0;
     bool qualityTest=false;
     bool simulate=false,explicitRT=false,explicitAPI=false,windowed=false;
@@ -79,6 +80,7 @@ struct Options {
 inline Options parseOptions(int count,const wchar_t* const* argv) {
     Options options;
     bool launchMatch=false,customSeats=false;
+    int requestedFrames=0;
     int compact=0;
     WeatherMode weather=WeatherMode::Dynamic;
     for(int i=1;i<count;++i) {
@@ -105,6 +107,9 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
         if(arg==L"--lite") {options.graphics.lite=true;continue;}
         if(arg==L"--windowed") {options.windowed=true;continue;}
 #ifdef _WIN32
+        if(arg==L"--battle-benchmark") {options.benchmarkBattle=true;continue;}
+        if(arg==L"--display-stats") {options.benchmarkDisplay=true;continue;}
+        if(arg==L"--benchmark-audio") {options.benchmarkAudio=true;continue;}
         if(arg==L"--adapter") {
             if((options.graphics.adapter=std::stoi(next()))<0) throw std::runtime_error("Adapter indices start at zero.");
             continue;
@@ -131,7 +136,8 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             continue;
         }
         if(arg==L"--benchmark") {
-            options.benchmark=std::clamp(std::stoi(next()),5,3600);
+            requestedFrames=std::clamp(std::stoi(next()),5,3600000);
+            options.benchmark=std::min(requestedFrames,3600);
             options.smoke=options.benchmark+5;
             continue;
         }
@@ -247,6 +253,23 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
             options.arena=Arena(a);
         } else throw std::runtime_error("Unknown command-line argument.");
     }
+    if(options.benchmarkBattle || options.benchmarkDisplay || options.benchmarkAudio) {
+        if(!requestedFrames || options.port || options.mission || options.duelProbe>=0 || options.lobby ||
+           options.editor || options.maps || options.workshop || options.help || options.shipyard ||
+           options.archiveView || !options.capture.empty())
+            throw std::runtime_error("Benchmark options require --benchmark N in a local window.");
+        if(options.benchmarkBattle) {
+            if(customSeats || compact || options.menu || options.focus)
+                throw std::runtime_error("Use a full-size map with the automatic eight-army roster and camera.");
+            options.match=preset(8,4);
+            options.match.difficulty.fill(Difficulty::Hard);
+            options.match.tactic.fill(Tactic::Rush);
+            for(int i=0;i<8;i++) options.match.doctrine[i]=Doctrine((i%4)%3);
+            options.demo=launchMatch=true;
+            options.benchmark=requestedFrames;
+        }
+        options.smoke=options.benchmark+5;
+    }
     if(options.qualityTest) {
         if(options.port || options.mission || options.duelProbe>=0 || options.lobby || options.editor ||
            options.maps || options.demo || options.workshop || options.help || options.shipyard || options.archiveView ||
@@ -297,7 +320,10 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     if(!opts.smoke && !offscreen) c.profile.read(Profile::defaultPath());
     opts.applyOverrides(c.profile);
     if(!demoEdition) c.internetLobby.url=RoomRelay::server(root,c.profile.file);
-    c.audio.mute(offscreen || opts.smoke);
+#ifdef _WIN32
+    if(opts.benchmarkAudio) c.audio.startSilentBenchmark();
+#endif
+    c.audio.mute(offscreen || (opts.smoke && !opts.benchmarkAudio));
     c.applyPreferences();
     c.camera.width=float(opts.width);
     c.camera.height=float(opts.height);
@@ -313,7 +339,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
         if(!c.duel->begin(c,opts.peer,opts.port,nullptr,humans)) throw std::runtime_error("Cannot open a network game.");
     }
     gpuLog(sound::vorbisStatus());
-    if(!offscreen && !opts.smoke) {
+    if(!offscreen && (!opts.smoke || opts.benchmarkAudio)) {
         // Select a soundtrack only after reset, which otherwise starts a match.
         c.audio.theme(root/"assets");
         c.audio.radioBank(root/"assets");

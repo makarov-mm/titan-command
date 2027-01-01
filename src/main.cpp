@@ -15,6 +15,7 @@
 #include "recovery.hpp"
 #include "pointer.hpp"
 #include "duel_probe.hpp"
+#include "benchmark.hpp"
 
 namespace {
 using namespace tc;
@@ -79,6 +80,7 @@ struct WindowState {
     Client* client{};
     PointerLock pointer;
     DisplayMode mode;
+    bool observer{};
 
     void sync(HWND wnd) {
         const bool request=client->profile.prefs.fullscreen;
@@ -97,6 +99,11 @@ LRESULT CALLBACK procedure(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     if(!c) return DefWindowProcW(wnd,msg,wp,lp);
+    if(state->observer) {
+        if(msg==WM_MOUSEACTIVATE) return MA_NOACTIVATEANDEAT;
+        if(msg==WM_NCHITTEST) return HTTRANSPARENT;
+        return DefWindowProcW(wnd,msg,wp,lp);
+    }
     auto& mouse=state->pointer;
     auto point=[&](){
         if(state->mode.fullscreen) return mouse.locked();
@@ -181,7 +188,8 @@ HWND createWindow(HINSTANCE inst,const Options& options) {
     RECT r{0,0,w,h};
     const DWORD style=options.benchmark?WS_POPUP:WS_OVERLAPPEDWINDOW;
     AdjustWindowRect(&r,style,FALSE);
-    auto hwnd=CreateWindowW(cls.lpszClassName,demoEdition?L"Titan Command Demo":L"Titan Command",style,
+    const DWORD extended=options.benchmarkDisplay?WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW:0;
+    auto hwnd=CreateWindowExW(extended,cls.lpszClassName,demoEdition?L"Titan Command Demo":L"Titan Command",style,
         (desk.left+desk.right-w)/2,(desk.top+desk.bottom-h-40)/2,r.right-r.left,r.bottom-r.top,
         nullptr,nullptr,inst,nullptr);
     if(!hwnd) throw std::runtime_error("Window creation failed.");
@@ -190,6 +198,100 @@ HWND createWindow(HINSTANCE inst,const Options& options) {
     SendMessageW(hwnd,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(smallIcon));
     return hwnd;
 }
+
+struct WindowsBenchmark {
+    using Clock=std::chrono::steady_clock;
+    LARGE_INTEGER hz{};
+    FrameTimes submissions;
+    DisplayCadence display;
+    BenchmarkSample sample{};
+    Clock::time_point previous{};
+    unsigned skipped{},round{1};
+    std::size_t peakUnits{},peakEffects{};
+    int nextFocus=-1;
+    Vec3 focus{};
+
+    WindowsBenchmark() { QueryPerformanceFrequency(&hz); }
+    // Move toward active clusters at the normal field scale. Re-evaluate the
+    // target once a second so an individual tracer cannot jerk the camera.
+    void follow(Client& c,const Options& opts,float elapsed) {
+        if(c.battle.winner>=0) {
+            gpuLog(std::format("Battle benchmark: round {} ended at tick {}, winner {}",
+                               round++,c.battle.ticks,c.battle.winner));
+            c.reset(opts.arena,true,opts.match);
+            c.hideUI=opts.clean;
+            if(opts.turn>=0) c.camera.turn=opts.turn;
+            nextFocus=-1;
+        }
+        const auto& b=c.battle;
+        peakUnits=std::max(peakUnits,b.units.size());
+        peakEffects=std::max(peakEffects,b.effects.size());
+        if(b.ticks>=nextFocus) {
+            const bool initial=nextFocus<0;
+            nextFocus=b.ticks+tickRate;
+            int best=-1;
+            Vec3 target=c.camera.focus;
+            for(const auto& u:b.units) {
+                if(!b.canSeeUnit(0,u)) continue;
+                int score=lengthSq(u.pos-c.camera.focus)<95*95?3:0;
+                for(const auto& v:b.units)
+                    if(lengthSq(v.pos-u.pos)<82*82 && b.canSeeUnit(0,v)) score+=v.target>=0?3:1;
+                for(const auto& e:b.effects)
+                    if(lengthSq(e.to-u.pos)<82*82 && b.canSee(0,e.to)) score+=4;
+                if(score>best) {best=score;target=u.pos;}
+            }
+            Camera view=c.camera;
+            view.center(target);
+            focus=view.focus;
+            if(initial) c.camera.center(focus);
+        }
+        const auto delta=focus-c.camera.focus;
+        const float distance=length(delta);
+        if(distance>.001f)
+            c.camera.center(c.camera.focus+delta*std::min(damp(2.f,elapsed),205.f*elapsed/distance));
+    }
+    void begin(Frame& frame,const Options& opts,int submitted) {
+        sample={};
+        sample.display=opts.benchmarkDisplay && submitted>=5;
+        const int frameNumber=submitted+1-5;
+        sample.memory=frameNumber==1 || (frameNumber>0 && frameNumber%900==0) || frameNumber==opts.benchmark;
+        frame.benchmarkSample=sample.display || sample.memory?&sample:nullptr;
+    }
+    void record(const Client& c,int frames) {
+        const auto now=Clock::now();
+        if(frames>5) {
+            submissions.add(std::chrono::duration<double,std::milli>(now-previous).count());
+            display.poll(sample,hz.QuadPart);
+        }
+        previous=now;
+        if(!sample.memory) return;
+        PROCESS_MEMORY_COUNTERS_EX pm{};
+        DWORD handles{};
+        if(!GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pm),sizeof(pm))
+           || !GetProcessHandleCount(GetCurrentProcess(),&handles)) return;
+        gpuLog(std::format("Benchmark sample: frame {}, tick {}, units {}, effects {}, private {:.1f} MiB, "
+                           "working {:.1f} MiB, handles {}, local GPU {}",
+                           frames-5,c.battle.ticks,c.battle.units.size(),c.battle.effects.size(),
+                           pm.PrivateUsage/1048576.,pm.WorkingSetSize/1048576.,handles,
+                           sample.localBytes==UINT64_MAX?"unavailable":std::format("{:.1f} MiB",sample.localBytes/1048576.)));
+    }
+    void finish(const Options& opts) const {
+        gpuLog(std::format("Submission intervals: {} samples, P95 {:.1f} ms, P99 {:.1f} ms, maximum {:.2f} ms, "
+                           "{} skipped draws",submissions.count,submissions.percentile(95),submissions.percentile(99),
+                           submissions.maximum,skipped));
+        if(opts.benchmarkBattle)
+            gpuLog(std::format("Battle benchmark: {} rounds, peak {} units and {} effects",round,peakUnits,peakEffects));
+        if(!opts.benchmarkDisplay) return;
+        gpuLog(std::format("Display observations: {} unique images, {} image IDs not observed, {} missed refreshes, "
+                           "{} occluded, {} invalid or disjoint polls, {} unmatched timestamps",
+                           display.observed,display.unobserved,display.missedRefresh,display.occluded,display.disjoint,
+                           display.unmatched+(display.tail-display.head)));
+        const auto& t=display.intervals;
+        if(!t.count) gpuLog("Display timing unavailable. No consecutive DXGI presents with matching QPC timestamps.");
+        else gpuLog(std::format("DXGI display intervals: {} matched pairs, {:.2f} FPS, P95 {:.1f} ms, P99 {:.1f} ms, maximum {:.2f} ms",
+                                t.count,t.fps(),t.percentile(95),t.percentile(99),t.maximum));
+    }
+};
 
 int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
     using Clock=std::chrono::steady_clock;
@@ -209,7 +311,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
     Renderer renderer(wnd,assets,c.hud.makeAtlas(),opts.graphics);
     prepareGame(c,renderer,opts,root);
     if(offscreen) return 0;
-    WindowState state{&c,{},{}};
+    WindowState state{&c,{},{},opts.benchmarkDisplay};
     SetWindowLongPtrW(wnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&state));
     struct Disconnect {
         HWND handle;
@@ -219,6 +321,9 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
         state.mode.apply(wnd,c.profile.prefs.fullscreen);
         ShowWindow(wnd,SW_SHOWNORMAL);
         state.sync(wnd);
+    } else if(opts.benchmarkDisplay) {
+        if(!SetWindowPos(wnd,HWND_TOP,0,0,0,0,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE))
+            throw std::runtime_error("Cannot show the display benchmark window.");
     }
     DuelProbe probe;
     if(opts.duelProbe>=0) probe.begin(c,opts.duelProbe,opts.coopProbe,opts.migrationProbe);
@@ -227,6 +332,11 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
     HCURSOR lastCursor{};
     auto prev=Clock::now();
     int frames=0,skipped=0;
+    auto benchmark=opts.benchmark?std::make_unique<WindowsBenchmark>():nullptr;
+    if(opts.benchmarkBattle)
+        gpuLog(std::format("Battle benchmark: {} 4v4 Hard Rush, start tick {}, weather {}, audio {}, visible {}",
+                           arenaCodes[int(opts.arena)],c.battle.ticks,int(opts.match.weatherMode),
+                           opts.benchmarkAudio,opts.benchmarkDisplay));
     auto benchStart=prev;
     FramePacer pacer;
     while(!c.quit) {
@@ -276,6 +386,7 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
             c.panView().scroll({x,y},elapsed*(c.profile.prefs.panSpeed*.01f),down(VK_SHIFT));
         }
         c.advanceFrame(elapsed);
+        if(opts.benchmarkBattle) benchmark->follow(c,opts,elapsed);
         const auto compose=[&] {
             c.compose();
             if(state.pointer.locked()) drawPointer(c);
@@ -290,14 +401,17 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
                ScreenToClient(wnd,&pt) && PtInRect(&rect,pt)) SetCursor(activeCursor);
         }
         const auto file=opts.duelProbe>=0?probe.capture(c):nullptr;
+        if(benchmark) benchmark->begin(c.frame,opts,frames);
         const auto result=recovery.draw(c,renderer,wnd,assets,compose,[&] {
             return file?renderer.draw(c.frame,fs::current_path()/file):
                 screenshots.draw(c,renderer,demoEdition?c.profile.file.parent_path():root);
         });
+        c.frame.benchmarkSample=nullptr;
         if(result==DrawResult::Presented && (opts.smoke || GetForegroundWindow()==wnd)) c.qualityPresented();
         else c.qualityInterrupted();
         if(file && result!=DrawResult::Presented) throw std::runtime_error("Cannot capture connection panel");
         if(result==DrawResult::Skipped) {
+            if(benchmark) ++benchmark->skipped;
             if(opts.smoke && ++skipped>=120) throw std::runtime_error("Cannot acquire a presentation surface");
             MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             continue;
@@ -305,13 +419,17 @@ int run(HINSTANCE inst,const Options& opts,const fs::path& root,bool fallback) {
         skipped=0;
         if(opts.smoke && opts.duelProbe<0) {
             if(++frames==5) benchStart=Clock::now();
+            if(benchmark) benchmark->record(c,frames);
             if(frames==opts.smoke) {
                 if(opts.benchmark) {
                     const double seconds=std::chrono::duration<double>(Clock::now()-benchStart).count();
                     PROCESS_MEMORY_COUNTERS pm{};
                     GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm));
-                    gpuLog(std::format("Benchmark: {} frames, {:.2f} FPS, {:.2f} ms/frame, {:.1f} MiB working set, {:.1f} MiB peak",
+                    gpuLog(std::format("Benchmark: {} frames, {:.2f} FPS, {:.2f} ms/frame, {:.1f} MiB working set, {:.1f} MiB peak (submission loop)",
                         frames-5,(frames-5)/seconds,1000*seconds/(frames-5),pm.WorkingSetSize/1048576.,pm.PeakWorkingSetSize/1048576.));
+                    benchmark->finish(opts);
+                    if(opts.benchmarkAudio)
+                        gpuLog(std::format("WASAPI benchmark: {} active stereo frames mixed, output silenced",c.audio.benchmarkAudioFrames()));
                 }
                 break;
             }
@@ -383,7 +501,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int) {
         gpuLog(std::string("Fatal: ")+e.what());
         clearPending();
         if(!logRoot.empty()) std::ofstream(logRoot/"TitanCommand-error.log")<<e.what()<<'\n';
-        if(!wcsstr(GetCommandLineW(),L"--capture") && !wcsstr(GetCommandLineW(),L"--smoke"))
+        if(!wcsstr(GetCommandLineW(),L"--capture") && !wcsstr(GetCommandLineW(),L"--smoke") &&
+           !wcsstr(GetCommandLineW(),L"--benchmark"))
             MessageBoxA(nullptr,e.what(),"Titan Command",MB_OK|MB_ICONERROR);
     }
     if(SUCCEEDED(com)) CoUninitialize();

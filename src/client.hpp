@@ -13,6 +13,7 @@
 #include "profile.hpp"
 #include "quality.hpp"
 #include <deque>
+#include <future>
 #include <unordered_map>
 
 namespace tc {
@@ -49,6 +50,13 @@ struct Client {
         std::filesystem::path activeFile, chosenFile;
         std::deque<SectorMap> history,redo;
         std::unique_ptr<Battle> field;
+        // A view of the selected file. Never advance it or borrow the running match.
+        std::unique_ptr<Battle> landscape;
+        std::optional<Vec3> inspection;
+        Vec3 overview{};
+        Camera survey;
+        bool newLandscape=true;
+        void prepareLandscape(const Skirmish& setup,Rect window,float clock);
         Camera view;
         Vec2 stroke{};
         Vec3 terrainLast{};
@@ -75,6 +83,18 @@ struct Client {
     void applyMapChoice();
     Arena renderedArena=Arena::Count;
     std::vector<titan::TerrainStamp> renderedTerrain;
+    struct WorldMesh {
+        WorldData data;
+        Models models;
+        MeshRange plane;
+        explicit WorldMesh(titan::Ground ground);
+    };
+    // At most one CPU build, even while the player holds down an arrow key.
+    std::future<std::unique_ptr<WorldMesh>> pendingMesh;
+    Arena pendingArena=Arena::Count;
+    std::shared_ptr<const titan::TerrainLayer> pendingLayer;
+    bool worldReady(titan::Ground ground) const;
+    bool prepareMapMesh();
     void loadWorld(titan::Ground terrain);
     void reloadScene();
     void openEditor();
@@ -107,7 +127,6 @@ struct Client {
     Renderer* renderer{};
     Profile profile;
     QualityTest quality;
-    std::unique_ptr<Exhibition> qualityScene;
     void startQualityPass();
     void qualityPresented();
     void qualityInterrupted() { quality.interrupt(); }
@@ -123,6 +142,12 @@ struct Client {
     std::array<std::vector<Vec4>,groundTiles*groundTiles> tiles;
     struct Trail { Vec3 mid,delta; int drive,tick; float strength; float blood{},snow{}; };
     struct TrailOrigin { Vec3 pos; int step; float blood{}; int lastSeen{}; };
+    struct TestScene final : Exhibition {
+        using Exhibition::Exhibition;
+        std::deque<Trail> tracks;
+        std::unordered_map<int,TrailOrigin> origins;
+    };
+    std::unique_ptr<TestScene> qualityScene;
     std::deque<Trail> trails;
     std::unordered_map<int,TrailOrigin> trailOrigins;
     std::vector<int> selected;

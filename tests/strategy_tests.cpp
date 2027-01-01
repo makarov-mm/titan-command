@@ -898,6 +898,67 @@ void jointAttack() {
     check(stops.size()==2 && length(stops[0]-stops[1])>5,"wing uses distinct flank slots");
 }
 
+void batterySuppression() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.credits[1]=0;
+    b.ticks=90*tickRate-1;
+    std::erase_if(b.units,[](const Unit& u){return u.role!=Role::Artillery || u.team!=1;});
+    const int gun=b.units.front().id;
+    const auto at=BattleFixture::slot(b,{0,0,0});
+    b.units.front().pos=at;
+    auto cannon=b.buildings.front();
+    cannon.id=1000;
+    cannon.type=Structure::Cannon;
+    cannon.team=0;
+    cannon.pos=BattleFixture::slot(b,at+Vec3{45,0,0});
+    b.buildings.push_back(cannon);
+    auto missiles=cannon;
+    missiles.id=1001;
+    missiles.type=Structure::Missile;
+    missiles.pos=BattleFixture::slot(b,at-Vec3{65,0,0});
+    b.buildings.push_back(missiles);
+    BattleFixture::rebuildObstacles(b);
+    BattleFixture::refreshPower(b);
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{3});
+    auto heavy=b,hidden=b,dark=b;
+    heavy.settings.doctrine[1]=Doctrine::Union;
+    std::fill(hidden.sight.begin(),hidden.sight.end(),std::uint8_t{0});
+    dark.buildings.back().disabled=true;
+    b.step();
+    heavy.step();
+    hidden.step();
+    dark.step();
+    check(b.find(gun)->focus==missiles.id && b.find(gun)->path.empty(),
+          "Standard suppresses a visible AA battery before advancing on headquarters");
+    check(heavy.find(gun)->focus==cannon.id,"Union guns suppress the closest emplacement");
+    check(dark.find(gun)->focus==cannon.id,"ignore a disabled air defense");
+    check(hidden.find(gun)->focus<0,"do not target batteries through fog");
+}
+
+void regroup() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.credits[1]=0;
+    b.ticks=10*tickRate-1;
+    auto foe=b.units.front(),tank=b.units[b.units.size()-6],screen=b.units[b.units.size()-5];
+    tank.pos=BattleFixture::slot(b,{0,0,0});
+    tank.hp=tank.maxHp*.32f;
+    foe.pos=BattleFixture::slot(b,tank.pos+Vec3{30,0,0});
+    screen.pos=BattleFixture::slot(b,tank.pos-Vec3{42,0,0});
+    tank.target=tank.focus=foe.id;
+    b.units={foe,tank,screen};
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{3});
+    b.step();
+    const auto* rear=b.find(tank.id);
+    check(rear && rear->lane==-3 && !rear->path.empty() && !rear->attackMove && rear->focus<0 &&
+          rear->path.back().x<tank.pos.x-20,"withdraw behind a healthy escort when no repair is available");
+}
+
 void troopLanding(Role role) {
     Battle b;
     developed(b);
@@ -916,18 +977,20 @@ void troopLanding(Role role) {
     b.buildings.push_back(training);
     BattleFixture::rebuildObstacles(b);
     const auto start=BattleFixture::slot(b,b.bases[1]+Vec3{0,0,-46});
-    const int ship=b.units.front().id, soldier=b.units[1].id;
-    for(int i=0;i<5;++i) {
+    const int ship=b.units.front().id, patrol=b.units[1].id, soldier=b.units[2].id;
+    for(int i=0;i<6;++i) {
         auto& u=b.units[i];
-        u.role=i==0?role:i==4?Role::Harvester:Role::Rifleman;
+        u.role=i==0?role:i==5?Role::Harvester:Role::Rifleman;
         u.range=spec(u.role).range;
         u.speed=spec(u.role).speed;
-        u.pos=BattleFixture::slot(b,start+Vec3{float(i)*4,0,0});
+        u.pos=BattleFixture::slot(b,start+Vec3{i==1?65.f:float(i)*4,0,0});
     }
     b.updateSight();
     b.step();
     check(!b.find(soldier) || b.find(soldier)->boarding==ship,
           "reserve real seats on the waiting transport");
+    check(b.find(patrol) && b.find(patrol)->boarding!=ship,
+          "fill the transport from the three nearest soldiers before recalling a distant patrol");
     for(int i=0;i<23*tickRate && b.find(ship)->lane!=-8;++i) b.step();
     check(b.find(ship)->lane==-8 && !b.find(ship)->path.empty() && !b.find(soldier) &&
           b.find(ship)->passengers.size()>=2,"a squad departs together on a legal route");
@@ -942,6 +1005,54 @@ void troopLanding(Role role) {
     check(b.find(ship)->passengers.empty() && b.find(soldier) &&
           length(b.find(soldier)->pos-beach)<40 && b.find(soldier)->attackMove,
           "deploy the original squad and attack from the new direction");
+}
+
+void landingUnderFire() {
+    Battle b;
+    developed(b);
+    b.autoplay={false,true};
+    b.settings.difficulty[1]=Difficulty::Hard;
+    b.credits[1]=0;
+    b.ticks=120*tickRate-1;
+    auto shuttle=b.units.back();
+    shuttle.role=Role::Dropship;
+    shuttle.range=0;
+    shuttle.speed=spec(shuttle.role).speed;
+    shuttle.gathering=false;
+    shuttle.lane=-7; // Loading deadline expired. Launch with the soldiers aboard.
+    shuttle.nextPath=b.ticks;
+    for(int i=1;i<=2;++i) {
+        auto soldier=b.units[b.units.size()-1-i];
+        soldier.role=Role::Rifleman;
+        soldier.range=spec(soldier.role).range;
+        shuttle.passengers.push_back(soldier);
+    }
+    b.units={shuttle};
+    std::fill(b.sight.begin(),b.sight.end(),std::uint8_t{3});
+    const auto landing=[&](Battle& match) {
+        match.step();
+        const auto* craft=match.find(shuttle.id);
+        check(craft && craft->lane==-8 && !craft->path.empty(),"transport commits to a landing zone");
+        return craft->path.back();
+    };
+    auto reference=b;
+    const auto beach=landing(reference);
+    auto missile=b.buildings.front();
+    missile.id=1000;
+    missile.type=Structure::Missile;
+    missile.team=0;
+    missile.pos=BattleFixture::slot(b,beach+normalize(shuttle.pos-beach,{0,0,1})*32.f);
+    b.buildings.push_back(missile);
+    BattleFixture::rebuildObstacles(b);
+    BattleFixture::refreshPower(b);
+    check(!b.lowPower(0) && b.canSee(1,missile.pos),"spotted and powered air defense");
+    auto disabled=b;
+    disabled.buildings.back().disabled=true;
+    const auto exposed=landing(disabled);
+    const auto alternate=landing(b);
+    check(length(exposed-missile.pos)<spec(missile.type).range &&
+          length(alternate-missile.pos)>spec(missile.type).range,
+          "avoid a visible live missile battery and ignore the same emplacement without power");
 }
 
 void beginnerOpening() {
@@ -1040,6 +1151,12 @@ void chooseShelter() {
     auto open=b;
     open.step();
     check(open.occupants(close)==1 && !open.find(guard.id),"prefer the nearest available shelter");
+    auto fresh=b;
+    fresh.settings.tactic[1]=Tactic::Balanced;
+    fresh.settings.difficulty[1]=Difficulty::Hard;
+    fresh.units.back().hp=guard.maxHp;
+    fresh.step();
+    check(fresh.occupants(close)==1,"Hard infantry enters cover before suffering its first hit");
     for(bool reserved:{false,true}) {
         auto match=b;
         if(!reserved) match.city[first].owner=1;
@@ -1118,8 +1235,11 @@ int main() {
     withdrawForRepair();
     tacticalAdaptation();
     jointAttack();
+    batterySuppression();
+    regroup();
     troopLanding(Role::APC);
     troopLanding(Role::Dropship);
+    landingUnderFire();
     beginnerOpening();
     expandProduction();
     recoverIncome(Difficulty::Normal,spec(Structure::Factory).cost);

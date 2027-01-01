@@ -13,7 +13,7 @@ constexpr const char* labels[]={"Language","Display mode","Graphics on restart",
 #ifdef __APPLE__
                                 "MSAA",
 #endif
-                                "Shadows","Scene reflections","Frame limit","Show FPS","Interface scale","Color assist",
+                                "Min. RT scale","Shadows","Scene reflections","Frame limit","Show FPS","Interface scale","Color assist",
                                 "Camera speed","Mouse speed","Edge scrolling","Particle detail",
                                 "Master volume","Battle sounds","Unit voices (DE)","Radio subtitles",
                                 "Interface sounds","Ambience","Music"};
@@ -29,7 +29,7 @@ static_assert(std::size(qualityNames)==QualityTest::count);
 void Client::startQualityPass() {
     // Repeat the same firefight with wet surfaces. Never step or reset the
     // suspended game, and keep the original menu scene for the return trip.
-    qualityScene=std::make_unique<Exhibition>(battle.arena);
+    qualityScene=std::make_unique<TestScene>(battle.arena);
     qualityScene->battle.settings.weatherMode=WeatherMode::Rain;
     quality.frames=0;
     quality.elapsed=0;
@@ -39,8 +39,9 @@ void Client::startQualityPass() {
 }
 void Client::qualityPresented() {
     if(!quality.running()) return;
+    if(renderer) quality.observeLighting(renderer->rayTracing());
     if(quality.restart || quality.width!=int(camera.width) || quality.height!=int(camera.height)) {
-        // A resize or device recovery changes the workload for all presets.
+        // Changes to the lighting path or the display invalidate every pass.
         quality.begin(profile.prefs);
         startQualityPass();
         return;
@@ -203,6 +204,7 @@ bool Client::frontActivate(int a) {
 #else
             case OptRays: p.rt=!p.rt;break;
 #endif
+            case OptMinimum: adjust(p.minimumScale,40,100);break;
             case OptShadows: p.shadows=!p.shadows;break;
             case OptReflections: p.reflections=!p.reflections;break;
             case OptLimit: {
@@ -481,7 +483,7 @@ void Client::drawFront() {
 #else
                 yes(p.rt),
 #endif
-                yes(p.shadows),yes(p.reflections),p.fpsLimit?std::to_string(p.fpsLimit)+" FPS":std::string(t("Unlimited")),
+                pc(p.minimumScale),yes(p.shadows),yes(p.reflections),p.fpsLimit?std::to_string(p.fpsLimit)+" FPS":std::string(t("Unlimited")),
                 yes(p.fps),pc(p.uiScale),yes(p.colorAssist),pc(p.panSpeed),pc(p.mouseSpeed),yes(p.edgePan),
                 std::string(t(p.fullEffects?"Full detail":"Reduced")),pc(p.master),pc(p.effects),pc(p.voices),
                 yes(p.subtitles),pc(p.interfaceLevel),pc(p.ambience),pc(p.music)};
@@ -503,7 +505,7 @@ void Client::drawFront() {
                 }
             }
 #ifndef __APPLE__
-            fit({x-512,y+238,490,40},16,t("Restart to apply graphics changes"),chrome::hint);
+            fit({x-512,y+242,490,40},16,t("Restart to apply graphics changes"),chrome::hint);
 #endif
         }
         box({x-514,y+288,1028,1},rgb(0x41474b));

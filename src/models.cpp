@@ -1051,6 +1051,10 @@ void Models::build(WorldData& world) {
                 measure(trooper.body);measure(trooper.barrel);
             } else trooper=infantry(world,team,role);
         }
+        Kit runningGear(team);
+        tracks(runningGear);
+        f.fieldTracks=runningGear.appendTo(world);
+        measure(f.fieldTracks);
         f.fieldTanks={fieldTank(world,team,Role::Tank),fieldTank(world,team,Role::Minelayer),
                       fieldTank(world,team,Role::Crawler)};
         for(const auto& craft:f.fieldTanks) {
@@ -1151,9 +1155,10 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
         arsenalArt::platforms(frame,u,arena,arsenal,clock,tint);
     } else if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
         const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
-        drawFieldTank(frame,u,craft,arena,clock,tint);
-        if(u.role!=Role::Crawler)
-            emit(frame,fittings.tracks,groundFrame(u.pos,u.baseYaw,arena),tint);
+        const auto chassis=groundFrame(u.pos,u.baseYaw,arena);
+        emit(frame,f.fieldTracks,chassis,tint);
+        drawFieldTank(frame,u,craft,arena,chassis,clock,tint);
+        if(u.role!=Role::Crawler) emit(frame,fittings.tracks,chassis,tint);
     } else if(u.role>=Role::Carrier && u.role<=Role::Bastion) {
         const auto& craft=f.expedition[int(u.role)-int(Role::Carrier)];
         drawExpedition(frame,u,craft,f.stabilizer,tint,arena,clock,gait,time);

@@ -1036,6 +1036,7 @@ void blueprintTest(Client& c) {
     require(c.profile.write(),"save faction blueprints");
     restored.read(path);
     require(restored.plans==c.profile.plans,"all three faction plans survive a profile round trip");
+    fs::remove(fs::path(path)+=".bak");
     fs::remove(path);
 }
 

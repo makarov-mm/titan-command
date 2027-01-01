@@ -65,6 +65,51 @@ void harvestCursor(Client& c) {
 
 bool bloodMark(Vec4 v) { return v.z< -300.f && v.z> -400.f && v.w>0; }
 
+void projectileTiming(Client& c) {
+    const auto timing=[](Fx kind,Structure site,float duration,float fraction) {
+        Effect shot{kind,{},{},0,0,duration,Role::Rocketeer,site};
+        check(std::abs(shot.flightTime()-duration*fraction)<.00001f,"wrong projectile flight clock");
+        int flybys=0;
+        for(int tick=1;tick<=tickRate;++tick) {
+            shot.age=float(tick)/tickRate;
+            if(!shot.flybyDue()) continue;
+            ++flybys;
+            check(shot.age>=duration*fraction*.24f && shot.age-1.f/tickRate<duration*fraction*.24f,
+                  "flyby out of sync with projectile");
+        }
+        check(flybys==1,"flyby missing or triggered twice");
+    };
+    timing(Fx::Cannon,Structure::Count,.24f,.56f);
+    timing(Fx::Rocket,Structure::Count,.25f,.66f);
+    timing(Fx::Rocket,Structure::Missile,.6f,1.f);
+    timing(Fx::Shell,Structure::Count,.9f,1.f);
+
+    c.reset(Arena::Pier);
+    auto& b=c.battle;
+    b.autoplay={};
+    const Vec3 target{360,2,0};
+    c.camera.focus=target;
+    check(waterDepth(b.ground(),target)>10,"missile target is offshore");
+    const auto ripple=[&] {
+        std::fill(b.sight.begin(),b.sight.end(),1);
+        c.groundMarks(b,c.camera,false);
+        return std::any_of(c.frame.ground.begin()+groundTiles*groundTiles,
+                           c.frame.ground.begin()+int(c.frame.ground.front().z),
+                           [&](Vec4 v){return v.z== -86.f && v.x==target.x && v.y==target.z;});
+    };
+    b.effects={{Fx::Rocket,{260,6,0},target,0,.38f,.6f,Role::Rocketeer,Structure::Missile}};
+    // At 66% a direct rocket has arrived, while the guided round is in flight.
+    b.step();
+    check(!ripple(),"guided missile created an early splash");
+    for(int tick=0;tick<14;++tick) b.step();
+    check(ripple() && std::count_if(b.effects.begin(),b.effects.end(),[&](const Effect& e){
+        return e.kind==Fx::Impact && e.to==target;
+    })==1,"guided missile should make a single surface impact");
+    const Vec3 high=target+Vec3{0,24,0};
+    b.effects={{Fx::Impact,high,high,0,0,.35f},{Fx::Wreck,high,high,0,0,1.85f,Role::Helicopter}};
+    check(!ripple(),"airburst over water created a surface impact");
+}
+
 void flameVisibility(Client& c) {
     c.reset(Arena::Pier);
     auto& b=c.battle;
@@ -336,6 +381,7 @@ int main() {
     try {
         auto client=std::make_unique<tc::Client>();
         harvestCursor(*client);
+        projectileTiming(*client);
         flameVisibility(*client);
         casualties(*client);
         botDebris(*client);

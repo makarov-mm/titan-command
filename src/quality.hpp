@@ -39,6 +39,13 @@ struct QualityTest {
     std::array<double,samples> intervals{};
     double elapsed{};
     bool restart{};
+    int lighting=-1;
+    // A renderer may fall back to raster without rebuilding the device.
+    // The entire comparison needs to use a single lighting path.
+    void observeLighting(bool rt) {
+        if(lighting>=0 && lighting!=int(rt)) interrupt();
+        lighting=int(rt);
+    }
     int progress() const { return 100*(pass*(warmup+samples)+frames)/total; }
     void begin(const Preferences& p) {
         *this={};

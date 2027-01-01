@@ -171,5 +171,18 @@
   "UnionPower": "Generator läuft. Strom ist da.",
   "UnionForge": "Maschinen an! Wir bauen wieder.",
   "CaravanRoll": "Hier ist die Karawane. Wir sind unterwegs.",
-  "CaravanBay": "Feldwerkstatt bereit."
+  "CaravanBay": "Feldwerkstatt bereit.",
+  "CrewStandBy": "Besatzung bereit!",
+  "CrewLocked": "Ziel erfasst!",
+  "CrewOpenFire": "Feuer frei!",
+  "CrewAdvanceNow": "Wir rücken vor.",
+  "CrewHold": "Stellung halten!",
+  "CrewEngine": "Motor läuft!",
+  "CrewEnRoute": "Bin unterwegs.",
+  "CrewCopy": "Schon dabei!",
+  "CrewStopping": "Halte an.",
+  "CrewPush": "Wir kommen durch!",
+  "CrewPenetration": "Durchschlag! Alle da? — Ja! Wir fahren noch!",
+  "CrewTurretFire": "Feuer im Turm! — Ich lösche!",
+  "CrewEvade": "Fahrer, raus hier! — Wir kommen durch!"
 }

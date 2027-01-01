@@ -96,7 +96,7 @@ Open **Settings** from the main menu or the pause menu. Click the arrows beside 
 
 Choose a mode and restart Titan Command. **Automatic** is the default.
 
-On macOS, choose Metal or OpenGL 4.1. Metal offers **Off**, **Balanced** and **Full resolution** ray tracing on supported hardware. Balanced adjusts scene and lighting resolution to target 60 FPS. The interface stays at the display resolution. MSAA can be changed independently. OpenGL uses raster lighting.
+On macOS, choose Metal or OpenGL 4.1. Metal offers **Off**, **Adaptive** and **Full resolution** ray tracing on supported hardware. Adaptive adjusts scene and lighting resolution to target 60 FPS. The interface stays at the display resolution. MSAA can be changed independently. OpenGL uses raster lighting.
 
 Windows modes are listed below.
 

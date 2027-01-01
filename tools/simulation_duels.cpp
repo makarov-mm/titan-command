@@ -14,11 +14,14 @@ constexpr std::string_view names[]={"Standard","Foundry Union","Caravan"};
 constexpr std::string_view tactics[]={"balanced","fortress","economy","rush"};
 static_assert(std::size(tactics)==int(Tactic::Count));
 
-void run(Arena arena,int compact,int a,int b,int seconds,Tactic tactic) {
+void run(Arena arena,int compact,int a,int b,int seconds,Tactic tactic,bool reverse=false) {
     // Same-faction runs test every geographic start at the map's full capacity.
     const bool starts=a==b;
     auto rules=preset(starts?(compact?compact:maxPlayers):2);
     rules.compact=compact;
+    // Keep seat order, faction, RNG and the duel ore layer fixed. Only
+    // exchange the two deployment markers, independently of swapping sides.
+    if(reverse) std::swap(rules.positions[0],rules.positions[1]);
     rules.victory=VictoryRule::AllBases;
     rules.weatherMode=WeatherMode::Dynamic;
     rules.difficulty.fill(Difficulty::Hard);
@@ -49,6 +52,7 @@ void run(Arena arena,int compact,int a,int b,int seconds,Tactic tactic) {
         const auto& score=world->stats[seat];
         std::cout<<','<<world->count(seat)<<','<<bases<<','<<score.income<<','<<score.kills;
     }
+    if(reverse) std::cout<<','<<rules.startIndex(0)+1<<','<<rules.startIndex(1)+1;
     std::cout<<std::endl;
 }
 } // namespace
@@ -57,25 +61,30 @@ int main(int argc,char** argv) {
     const std::string_view map=argc>1?argv[1]:"compact";
     const auto usage=[] {
         std::cerr<<"Usage: simulation_duels [compact|knife|fern|all|ARENA] [1..7200 seconds per game]"
-                    " [balanced|fortress|economy|rush|starts]\n";
+                    " [balanced|fortress|economy|rush|starts] [reverse]\n";
     };
     if(map=="--help") {usage();return 0;}
     int seconds=1200;
-    if(argc>4) {usage();return 2;}
+    if(argc>5) {usage();return 2;}
     if(argc>=3) {
         const std::string_view arg=argv[2];
         const auto* end=arg.data()+arg.size();
         const auto result=std::from_chars(arg.data(),end,seconds);
         if(result.ec!=std::errc{} || result.ptr!=end || seconds<1 || seconds>7200) {usage();return 2;}
     }
-    const std::string_view mode=argc==4?argv[3]:"balanced";
+    const std::string_view mode=argc>=4?argv[3]:"balanced";
+    const bool reverse=argc==5;
+    if(reverse && (std::string_view(argv[4])!="reverse" || mode=="starts")) {usage();return 2;}
     const auto tactic=std::find(std::begin(tactics),std::end(tactics),mode);
     if(mode!="starts" && tactic==std::end(tactics)) {usage();return 2;}
     bool ran=false;
     const auto series=[&](Arena arena,int compact) {
-        if(!ran) std::cout<<(mode=="starts"
-            ?"map,faction,seat,pad,ticks,income,units,kills,defeated,winning_seat\n"
-            :"map,seat1,seat2,ticks,winner,winning_seat,units1,bases1,income1,kills1,units2,bases2,income2,kills2\n");
+        if(!ran) {
+            std::cout<<(mode=="starts"?"map,faction,seat,pad,ticks,income,units,kills,defeated,winning_seat":
+                "map,seat1,seat2,ticks,winner,winning_seat,units1,bases1,income1,kills1,units2,bases2,income2,kills2");
+            if(reverse) std::cout<<",pad1,pad2";
+            std::cout<<'\n';
+        }
         ran=true;
         if(mode=="starts") {
             for(int a=0;a<3;++a) run(arena,compact,a,a,seconds,Tactic::Balanced);
@@ -83,8 +92,8 @@ int main(int argc,char** argv) {
         }
         const auto choice=Tactic(tactic-std::begin(tactics));
         for(int a=0;a<3;++a) for(int b=a+1;b<3;++b) {
-            run(arena,compact,a,b,seconds,choice);
-            run(arena,compact,b,a,seconds,choice);
+            run(arena,compact,a,b,seconds,choice,reverse);
+            run(arena,compact,b,a,seconds,choice,reverse);
         }
     };
     if(map=="compact" || map=="knife" || map=="all") series(compactArena(2),2);

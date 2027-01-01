@@ -1,5 +1,18 @@
 # Rendering and development
 
+## Measuring an eight-army battle on Windows
+
+Run one benchmark at a time from the Release binary directory. The hidden battle follows concentrations of units and effects at the normal camera scale. Four Hard Rush commanders face four more on a full-size map. A winner starts another round until the frame count is reached.
+
+```powershell
+.\TitanCommand.exe --dx12 --rt on --battle-benchmark --arena giza --ticks 7200 --weather rain --benchmark 900 --width 1920 --height 1080 --display-stats
+.\TitanCommand.exe --dx12 --rt on --battle-benchmark --arena giza --ticks 7200 --weather dynamic --benchmark 54000 --width 1920 --height 1080 --benchmark-audio
+```
+
+The first five frames warm up the renderer. The log separates successful submissions, skipped draws and the P95, P99 and maximum submission intervals. The optional **--display-stats** window appears without capturing input. Only DX12 currently matches adjacent present IDs to sampled DXGI refresh timestamps. Gaps in observed IDs can result from polling. A missing timestamp, an occluded frame or a counter reset cannot supply a valid display interval. Read the matched pair count alongside the reported FPS. Other Windows backends measure submissions only.
+
+The **--benchmark-audio** switch runs the mixer and passes silent buffers to WASAPI. Check the active stereo frame count at shutdown. The process samples committed memory, working set and handles at frame one, every 900 frames and at the end. DX12 also reports local video memory use where the driver supports it. Compare like scenes after warm-up and keep the raw log before the next launch.
+
 ## Project map
 
 | Area | Entry points |
@@ -162,15 +175,15 @@ Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%
 
 [LiveRecovery](../src/recovery.hpp) handles reported device loss after that first frame. It keeps the client and window alive, recreates the backend, reloads the HUD and active scene and retries presentation without another simulation step. A forced API stays on that API. Automatic recovery can fall back to DX11 Lite and WARP on Windows or switch between Metal and OpenGL on macOS. A second loss within 120 presented frames consumes the remaining attempts. A driver hang that never returns an error cannot trigger this path.
 
-The [graphics test](settings.md#graphics-test) runs each preset on a fresh exhibition with rain at the current resolution. [QualityTest](../src/quality.hpp) ignores 12 warm-up frames and records up to 72 intervals between successful presentations on a monotonic clock. A slow pass ends after three seconds of measurements once it has at least 12 samples. Adaptive Metal keeps the same scene and lighting dimensions for all passes and excludes pending test frames from the next adaptation window. These are frame submission intervals. Use a visible window and Metal presentation timestamps to measure display cadence. Losing focus, resizing, skipping a presentation or rebuilding the device restarts the comparison. The target is 60 FPS or the lower user cap. The first preset with at least 97% of target FPS and P90 at most 105% of the target frame interval wins. If none qualify, the score weights mean frame time at 60% and P90 at 40%. A lower-detail preset must improve this score by more than 3%.
+The [graphics test](settings.md#graphics-test) runs each preset on a fresh exhibition with rain at the current resolution. [QualityTest](../src/quality.hpp) ignores 12 warm-up frames and records up to 72 intervals between successful presentations on a monotonic clock. A slow pass ends after three seconds of measurements once it has at least 12 samples. Each pass records fresh track and dust samples in its own world. Metal, Vulkan and DX12 keep the same internal resolution across all passes and exclude test frames from adaptation. A switch between ray tracing and raster restarts the comparison. These are frame submission intervals. Use a visible window and Metal presentation timestamps to measure display cadence. Losing focus, resizing, skipping a presentation or rebuilding the device restarts the comparison. The target is 60 FPS or the lower user cap. The first preset with at least 97% of target FPS and P90 at most 105% of the target frame interval wins. If none qualify, the score weights mean frame time at 60% and P90 at 40%. A lower-detail preset must improve this score by more than 3%.
 
 | Backend | World resolution | Sun map | Water and antialiasing |
 |---|---|---|---|
 | Metal (macOS) | Native or adaptive | 3072² or 1536² | Planar reflections or hardware ray queries with sight masking and up to 4× MSAA |
 | OpenGL 4.1 (macOS) | Native | 3072² | Planar reflections and up to 4× MSAA |
-| Vulkan 1.3 | Native | 3072² | Planar reflections, optional ray queries and up to 4× MSAA |
+| Vulkan 1.3 | Native or adaptive | 3072² or 1536² | Planar reflections or inline ray queries. Up to 4× MSAA |
 | OpenGL 4.3 (Windows) | Native | 3072² | Planar reflections and up to 4× MSAA |
-| [Direct3D 12](dx12.md) | Native or Lite budget of 1440 × 810 | 3072² or 1024² | Sky reflections, optional DXR and up to 4× MSAA at native size. FXAA in Lite |
+| [Direct3D 12](dx12.md) | Native, adaptive or Lite budget of 1440 × 810 | 3072², 1536² or 1024² | Sky reflections, optional DXR and up to 4× MSAA. FXAA in Lite |
 | [Direct3D 11](dx11.md) | Native from 4 GiB dedicated VRAM, otherwise a 1920 × 1080 budget. Lite uses 1440 × 810 | 3072² native or 1024² | Sky reflections and up to 4× MSAA at native size, FXAA below |
 | WARP | 1152 × 648 budget | 512² | Software rasterization with up to 2× MSAA |
 
@@ -330,7 +343,7 @@ When behavior changes, review both languages in the [roster notes](../tools/cata
 
 On macOS, follow the [build instructions](../README.md#macos). Run `./build.sh Release gpu-test` to include the 35 shared captures, presentation and resize tests, renderer selection, RT modes and a [raster comparison](../tests/mac_raster.mm). The comparison checks the range of brightness and the mean absolute RGB difference on Pier 07 at tick 120. It allows up to four code values per channel on average to accommodate driver differences. To repeat only the comparison, run `ctest --test-dir build/macOS/Release -R raster_parity -V`. CTest regenerates both PNGs first.
 
-Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Both Windows editions place the Vulkan binaries in `assets/shaders`. The demo uses compiled stock maps. Run `build.bat Release` for the game or `tests.bat` to build it and run the 44 standard CPU tests. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Use the [Windows packager](../tools/package.ps1) to distribute `TitanCommand.exe` and its complete `assets` folder. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
+Build on Windows x64 with Visual Studio (Desktop development with C++), the Windows SDK with FXC, the Vulkan SDK with `glslc`, CMake 3.25 or newer and Ninja. Both Windows editions place the Vulkan binaries in `assets/shaders`. The demo uses compiled stock maps. Run `build.bat Release` for the game or `tests.bat` to build it and run the 44 standard CPU tests. With Python 3.11 or newer, CMake also registers [audio_sources](../tests/build_audio_tests.py) to check the input bank, line order and preservation of finished clips. Enable [TC_RELAY_TESTS](../relay/README.md#automated-checks) in a separate build directory to add four loopback relay checks. Use the [Windows packager](../tools/package.ps1) to distribute `TitanCommand.exe` and its complete `assets` folder. The same `TitanCommand.exe` serves all graphics modes. Players can select a renderer at launch without installing either SDK.
 
 ### Visual Studio solution
 
@@ -354,6 +367,17 @@ MSBuild keeps intermediate files under `build\vs\x64`. The [packager](../tools/p
 The [Shaders project](../projects/Shaders.vcxproj) builds the `windows_shaders` target once per shader change. All three configurations reuse its cache under `build\vs\x64\shaders`. The [runtime copy step](../projects/Runtime.targets) stages each edition's assets separately. Only Debug and Release copy the external map files.
 
 When adding or removing a C++ source, update [CMakeLists.txt](../CMakeLists.txt) and the corresponding Visual Studio project and filters. [Core](../projects/Core.vcxproj) contains the Titan models and simulation. [Titan Command](../projects/TitanCommand.vcxproj) contains the Windows client. Keep platform-specific build settings in [Common.props](../projects/Common.props) consistent with CMake.
+
+### Skirmish terrain preview
+
+The Skirmish browser builds a separate opening position from the selected TCMAP and current deployment. It never advances combat or clears sight on the suspended match. The diagram and the 3D window share one orientation and the diagram clips the view outline at sector boundaries. Panning the preview changes only its camera. The interface masks the rest of the same render pass. A single worker prepares CPU geometry for changed landscapes, with the terrain layer kept alive until completion. Only the presentation thread uploads a matching mesh. Leaving setup restores the appropriate menu, editor or game world.
+
+After a Windows Release test build, run the following Vulkan check from the repository root. It exercises rapid selection, all nineteen layouts, a custom terrain edit and a return to the suspended match. Captures go to `build/Release/map-tour`.
+
+```powershell
+Push-Location build/Release
+try { .\editor_tests.exe bin/assets/maps --preview } finally { Pop-Location }
+```
 
 ### CMake checks on Windows
 
@@ -396,7 +420,7 @@ ctest --test-dir build/gpu --output-on-failure --timeout 300
 | [catalog](../tools/catalog.cpp) | Current field roster and designs, faction requirements, machine stats, document template and model artwork |
 | [compatibility](../tests/compatibility_tests.cpp) | Adapter heuristics and fallback sequences, default fullscreen, pointer shapes, edge scrolling and six 90-second exhibition battles |
 
-On Windows, `TC_GPU_TESTS=ON` adds **60 tests** for a total of 104. Enabling `TC_RELAY_TESTS=ON` as well runs 108 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
+On Windows, `TC_GPU_TESTS=ON` adds **60 tests** for a total of 105 with Python. Enabling `TC_RELAY_TESTS=ON` as well runs 109 tests, including private loopback rooms with four and eight clients. The [headless room tests](../tests/room_process.ps1) run eight independent clients or four clients and four computer players on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(eight|mixed)_process$"`. Inspect the seat and result receipts under `build/gpu/room-runs` and `build/gpu/mixed-runs`. Each client checks all human commanders' orders. The host then closes its sockets without sending a departure message. Survivors verify the successor, computer takeover, fresh orders and the winner after scripted HQ destruction.
 
 The [process checks](../tests/duel_process.ps1) each run two hidden DX11 clients on loopback. Run both with `ctest --test-dir build/gpu -V -R "^(duel|coop)_process$"`. The duel host uses `--smoke-duel 0` to request an ephemeral TCP port. The other process uses `--smoke-duel PORT` to join. The co-op variant uses `--smoke-coop 0` and `--smoke-coop PORT` with an ephemeral UDP port, discovers a room with four human seats and connects via the listing. The host fills the remaining two seats with AI for a 2v2 match. Logs and panel captures go to separate directories under `build/gpu/duel-runs` and `build/gpu/coop-runs`. Both tests use loopback only. The direct duel also captures `shared-pause.png` on both clients. The guest pauses, the host attempts to resume, both players send a chat message and the guest resumes.
 

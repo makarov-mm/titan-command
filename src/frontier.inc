@@ -11,7 +11,6 @@ void pressurePlate(Kit& b,Vec3 p) {
 Assembly fieldTank(WorldData& world,int team,Role role) {
     Kit b(team),top(team),mount(team);
     const auto [hull,stripe,lamp]=b.paint;
-    tracks(b);
     shell(b,navy,{{.43f,0,2.4f,3.8f},{1.55f,.04f,2.96f,4.55f},{2.36f,.04f,2.87f,4.44f}});
     shell(b,hull,{{2.24f,.04f,2.89f,4.44f},{2.89f,.45f,2.46f,3.8f}});
     for(float side:sides) {
@@ -78,16 +77,16 @@ Assembly fieldTank(WorldData& world,int team,Role role) {
     return {b.appendTo(world),top.appendTo(world),mount.appendTo(world)};
 }
 
-void drawFieldTank(Frame& frame,const Unit& u,const Assembly& a,Arena arena,float clock,Vec4 tint) {
+void drawFieldTank(Frame& frame,const Unit& u,const Assembly& a,titan::Ground arena,
+                   const Mat4& chassis,float clock,Vec4 tint) {
     // Tracks follow the terrain. The sprung hull pitches over a crest
     // and settles after recoil, including the gun and its mounting.
-    const auto tracks=groundFrame(u.pos,u.baseYaw,arena);
     const float rolling=smoothstep(.35f,6.f,length(u.velocity));
-    const auto fore=transformVector(tracks,back*3.1f);
+    const auto fore=transformVector(chassis,back*(3.1f*modelScale(u)));
     const float bump=rolling*std::clamp(.5f*(groundHeight(arena,u.pos+fore)+
         groundHeight(arena,u.pos-fore))-u.pos.y,-.35f,.35f);
     const float stroke=.048f*rolling*std::sin(u.phase*2.f);
-    const auto base=tracks*T(up*(stroke+.43f*bump-.085f*u.recoil))*
+    const auto base=chassis*T(up*(stroke+.43f*bump-.085f*u.recoil))*
         rx(.22f*stroke+.035f*u.recoil)*rz(rolling*.013f*std::sin(u.phase+u.id));
     emit(frame,a.body,base,tint);
     if(u.role==Role::Tank) {

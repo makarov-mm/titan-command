@@ -84,6 +84,117 @@ void sharedDestination() {
         require(u.path.empty() && length(u.velocity)==0 && gap(u.pos,center)<40.f,"crowded destination");
 }
 
+// The front vehicle is initially closer to either flank's destination.
+// Assignment by straight-line distance used to send it across the ranks.
+void formationOrder() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    Vec3 center{};
+    bool found=false;
+    for(int z=-300;z<=300 && !found;z+=30) for(int x=-300;x<=300 && !found;x+=30) {
+        center={float(x),0,float(z)};
+        found=true;
+        for(float dx:{-11.f,0.f,11.f})
+            found&=b.traversable(center+Vec3{dx,0,-40},center+Vec3{dx,0,40});
+    }
+    require(found,"formation test lane");
+    for(int i:{1,0,2}) {
+        auto u=recruit(b,Role::Tank,100+i,center+Vec3{(i-1)*11.f,0,i==1?-18.f:-38.f});
+        if(i==2) {
+            u.role=Role::Custom;
+            u.design={3,0,1,0,0};
+            u.kit=spec(u.design).kit;
+        }
+        b.units.push_back(u);
+    }
+    const std::vector<int> ids{102,100,101};
+    require(!b.move(ids,center+Vec3{0,0,30},false,Formation::Line),"mixed line");
+    require(!b.move(ids,center-Vec3{0,0,30},false,Formation::Line,March::Queue),"return line");
+    for(const auto& u:b.units) {
+        require(!u.path.empty() && u.orders.size()==1,"all three units have both orders");
+        require(std::abs(u.path.back().x-u.pos.x)<.01f && std::abs(u.orders.front().point.x-u.pos.x)<.01f,
+                "tanks and hovercraft preserve separate files in both directions");
+    }
+
+    // A faster hull closing on its leader must slow down. Contact never
+    // lends the rear tank's engine power to the one at the front.
+    b.units={recruit(b,Role::Tank,104,center-Vec3{0,0,29}),
+             recruit(b,Role::Tank,105,center-Vec3{0,0,18})};
+    b.units[0].speed=28;
+    b.units[1].speed=8;
+    require(!b.move({104,105},center+Vec3{0,0,30},false,Formation::Column),"column move");
+    require(b.units[1].path.back().z>b.units[0].path.back().z,"leader keeps the front slot");
+    for(int i=0;i<2*tickRate;++i) {
+        const auto start=b.units[1].pos;
+        b.step();
+        const auto& lead=b.units[1];
+        require(gap(start,lead.pos)<lead.speed*1.15f/tickRate+.001f,"rear tank pushed its leader");
+        require(lead.pos.z-b.units[0].pos.z>2*unitRadius-.01f,"following distance");
+    }
+    run(b,12*tickRate);
+    for(const auto& u:b.units) require(u.path.empty(),"column arrives");
+
+    // Simulate a tank making less than two metres of real progress.
+    // Orders every half second must not postpone the first 1.25 s timeout.
+    for(bool engage:{false,true}) {
+        const auto start=center-Vec3{0,0,20},goal=center+Vec3{0,0,30};
+        b.units={recruit(b,Role::Tank,106,start)};
+        b.units.front().speed=.25f;
+        const int began=b.ticks;
+        for(int i=0;i<2*tickRate;++i) {
+            if(i%(tickRate/2)==0) require(!b.move({106},goal,engage),"refresh march");
+            b.step();
+        }
+        const auto& u=b.units.front();
+        const int stalled=began+5*tickRate/4;
+        require(u.detours==1 && u.stalledAt==stalled && gap(u.waypoint,start)<.01f,
+                "repeated move must preserve the stall clock and progress marker");
+        const auto next=center-Vec3{0,0,34};
+        require(!b.move({106},next,engage,Formation::Box,March::Queue) &&
+                u.orders.size()==1 && u.detours==1 && u.stalledAt==stalled,
+                "appending a later leg must not change the active leg");
+        require(!b.move({106},next,engage) && u.orders.empty() && !u.detours &&
+                !u.detourUntil && u.stalledAt==b.ticks && gap(u.waypoint,u.pos)<.01f,
+                "replacing the active leg with the queued destination resets traffic history");
+    }
+}
+
+void bridgeTraffic() {
+    Battle b;
+    b.reset(Arena::Pier);
+    b.autoplay={};
+    b.units.clear();
+    const auto& lots=titan::coverFor(b.ground());
+    for(int i=0;i+1<citySiteCount;++i) {
+        if(lots[i].kind!=titan::CoverKind::NorthApproach) continue;
+        b.city[i].open=b.city[i+1].open=true;
+        b.city[i].hp=b.city[i+1].hp=crossingHealth;
+        BattleFixture::rebuildObstacles(b);
+        const auto center=titan::crossing::center(lots[i]);
+        const auto a=center-Vec3{0,0,24},d=center+Vec3{0,0,24};
+        if(!b.traversable(a,d)) continue;
+        b.units={recruit(b,Role::Tank,100,a),recruit(b,Role::Tank,101,d)};
+        require(!b.move({100},d) && !b.move({101},a),"opposing bridge traffic");
+        bool seen[2]{};
+        for(int tick=0;tick<10*tickRate;++tick) {
+            b.step();
+            for(int j:{0,1}) {
+                const auto& u=b.units[j];
+                require(!u.detours && !u.squeezeUntil && b.passable(u.pos),"no forced passing on a restored deck");
+                if(std::abs(u.pos.z-center.z)>2) continue;
+                seen[j]=true;
+                require((u.pos.x-center.x)*(j?1.f:-1.f)>unitRadius,"opposite bridge lanes");
+            }
+        }
+        require(seen[0] && seen[1] && gap(b.units[0].pos,d)<.1f && gap(b.units[1].pos,a)<.1f,
+                "both vehicles crossed and regained the ordered destination");
+        return;
+    }
+    require(false,"restored crossing fixture");
+}
+
 // Two tanks meet nose to nose between two rows of foundations.
 void narrowLane() {
     Battle b;
@@ -384,6 +495,10 @@ void depotHandover() {
 } // namespace
 
 int main() {
+    formationOrder();
+    bridgeTraffic();
+    parallelExits(false);
+    parallelExits(true);
     for(int i=0;i<titan::arenaCount;++i) {
         trucks(Arena(i),false);
         trucks(Arena(i),true);
@@ -394,8 +509,6 @@ int main() {
     crossingColumns(10);
     crossingColumns(20);
     blockedDestination();
-    parallelExits(false);
-    parallelExits(true);
     fireLanes();
     slopes();
     hiddenVessel();

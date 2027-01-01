@@ -22,7 +22,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 26. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 27. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -107,13 +107,15 @@ Every commander opens with a Headquarters, two Line tanks and three Riflemen. Lo
 
 The cover of the field manual shows a Brawler at the rolling mill. A live skirmish runs beside it. Two columns approach from opposite corners and bring in reserves as they lose ground. Returning to the menu leaves your own battle paused. The highlighted row follows the mouse or the arrow keys. Press **Enter** or **Space** to open it.
 
-On the [deployment map](preview/Setup.png), the small boxed digits are shortcuts for the eight maps on the current page. The counter above the map gives its position in the full list. The scale bar measures 100 metres horizontally. Each player’s chosen color has a check mark. Move the pointer over the swatches in a row to see all eight colors at full size.
+The [deployment screen](preview/Setup.png) pairs a tactical map with a live 3D view of the selected terrain. Click anywhere on the terrain outside the start circles to inspect that area. The white frame shows the area in view. Click the 3D view to return to the opening shot. The number beside each map is its keyboard shortcut on the current page. The counter above the map gives its position in the full list. The scale bar measures 100 metres horizontally. Each player’s chosen color has a check mark. Move the pointer over the swatches in a row to see all eight colors at full size.
 
 **Display on Windows and macOS.** Each normal launch opens in borderless fullscreen, even after a windowed session. While focused, the game stays above other application windows and keeps the hidden system pointer at the center of the display. Mouse movement controls the in-game pointer, including at the edges of the map. **Alt+Tab** on Windows, **Command+Tab** on macOS and minimizing release the mouse. Returning to the game restores capture. For a window, choose **Settings → Display mode** for this session or start with `--windowed`.
 
 **Windows source checkout.** Install the [Windows build prerequisites](#windows), open [TitanCommand.sln](TitanCommand.sln) and press **F5**. If you prefer the batch scripts, run `build.bat Release` after each source or shader update. `run.bat` launches `build\Release\bin\TitanCommand.exe` and only builds it when the EXE is missing.
 
-**Graphics test.** Open **Settings** from the main menu and choose **Graphics test** or press **P**. The game runs the same battle at three levels of detail and [recommends settings](docs/settings.md#graphics-test) based on frame rate and frame times. Review the results before applying them. If a graphics device is lost during play, the game [tries to restore the scene](docs/GPU_COMPATIBILITY.md) in the same window and keeps your match in memory.
+**Graphics test.** Open **Settings** from the main menu and choose **Graphics test** or press **P**. The game runs the same battle at three levels of detail and [recommends settings](docs/settings.md#graphics-test) based on frame rate and frame times. Each pass generates its own tracks and dust. Review the results before applying them. If a graphics device is lost during play, the game [tries to restore the scene](docs/GPU_COMPATIBILITY.md) in the same window and keeps your match in memory.
+
+**Adaptive rendering.** Windows now uses [GPU timing](docs/GPU_COMPATIBILITY.md#adaptive-resolution) in ray-traced Vulkan and DX12 matches to adjust the scene and shadows toward 60 FPS. Menus and the HUD stay at display resolution. Set **Min. RT scale** between 40% and 100% to keep distant units legible. The default 60% keeps a 3440 × 1440 battlefield at or above 2064 × 864. The camera, field of view and simulation speed stay fixed. On Mac, use **Adaptive** in the Metal ray tracing setting. **Balanced** is a separate detail preset that keeps shadows and reflections while reducing particles.
 
 **Settings.** Mouse speed controls relative motion in fullscreen. Windows tablets and remote sessions that send absolute coordinates keep their pixel scale. The default is **150%** of raw motion, adjustable from 50% to 300% in 10% steps. Changes apply immediately. Windowed play uses the system pointer. Camera speed controls keyboard and edge panning separately. Toggle the FPS display with **F3**.
 
@@ -142,7 +144,7 @@ From a solo pause, **Main menu** keeps the current match in memory. **Resume** r
 
 | [Match setup](preview/Setup.png) | [Settings](preview/Settings.png) |
 |---|---|
-| ![Victory condition, teams, difficulty, tactics and colors](preview/Setup.png) | ![Display, controls and six audio levels](preview/Settings.png) |
+| ![Deployment map, live terrain preview and eight-player setup](preview/Setup.png) | ![Display, controls and six audio levels](preview/Settings.png) |
 
 ## GPU compatibility
 
@@ -222,7 +224,11 @@ See the [GPU compatibility guide](docs/GPU_COMPATIBILITY.md) for measurements, s
 
 On **Hard** and **Very Hard**, commanders compare visible threats with available escorts and artillery. A main attack can send a second group around visible guns. Standard keeps its mixed column, Union adds armored Line tanks and Caravan favors fast Flankers with a wider raiding party. The stock Flanker and the same Workshop design both cost 115 credits. See the [mirrored faction trials](docs/verification.md#flanker-price). Damaged vehicles try nearby powered Repair pads in order of distance. If the nearest approach is blocked, they try the next pad. Veterans withdraw earlier and critical casualties remain eligible for rescue flights.
 
-See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for examples.
+**Roads and assaults.** Columns preserve row order and keep right on a restored bridge. A fast vehicle can brake behind a slower leader. Hard and Very Hard commanders compare the risk along a route and at the landing zone. Infantry can occupy bunkers and houses, artillery can suppress active batteries and damaged machines can fall back behind a healthy escort. [Movement and AI rules](docs/simulation.md)
+
+**Profile recovery.** The game keeps a checked copy of your settings, campaign progress and Workshop plans beside the primary profile. See [recovery and upgrades](docs/archive.md#profile-recovery) before moving to another computer.
+
+See the [twelve automated duels](docs/tactics.md#twelve-automated-duels) for examples and the [912 mirrored duels and 57 full lobbies](docs/balance-27.md) for a comparison of tactics, factions and starting positions across all 19 maps.
 
 ## First minute
 
@@ -538,7 +544,7 @@ The batch scripts use a separate CMake build tree under `build\Release`. Run the
 
 Use `--infantry`, `--vehicles`, `--naval` or `--air` to open a production tab at launch. Older commands using `--units` still open Vehicles. `--defense` and `--designs` open the other catalogs.
 
-`tests.bat` builds Release and runs 44 CPU suites by default. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 49 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 102. See the [verification results](docs/verification.md) for the tested configurations.
+`tests.bat` builds Release and runs 44 CPU suites by default, plus the audio source checks if Python 3.11 or newer is available. The [extended Windows configuration](docs/engineering.md#build-and-test) adds 55 presentation and graphics checks and five multi-process network tests. Four optional loopback relay checks bring the total to 109. See the [verification results](docs/verification.md) for the tested configurations.
 
 Run `.\tools\package.ps1` after `.\build.bat Release` to create the universal ZIP and a matching unpacked folder in `build\packages`. Both Windows editions put only `TitanCommand.exe` and `assets/` at the archive root. The 14 Vulkan modules live in `assets/shaders`. The decoder and its license live in `assets/lib` as `vorbisfile.dll` and `LICENSE.txt`.
 
@@ -565,4 +571,4 @@ The demo keeps its own settings, vehicle designs and battle files in `%LOCALAPPD
 
 ## Current scope
 
-Local skirmishes support one human and up to seven computers. Network play is experimental. Internet rooms require a shared relay. Direct connections and LAN discovery remain available for trusted networks on stock maps. Large formations can congest narrow routes. Each faction has its own specialist parts and equipment. Access to technology depends on the buildings in play. [Release checks and remaining work](docs/playtest.md) · [Eight-army load test](docs/stress.md)
+Local skirmishes support one human and up to seven computers. Network play is experimental. Internet rooms require a shared relay. Direct connections and LAN discovery remain available for trusted networks on stock maps. Large formations can congest narrow routes. Each faction has its own specialist parts and equipment. Access to technology depends on the buildings in play. [Release checks and remaining work](docs/playtest.md) · [Four-hour results with eight armies](docs/stress.md#four-hour-results-on-windows-x64) · [Windows graphics and package checks](docs/verification.md#eight-armies-on-giza-plateau)

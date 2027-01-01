@@ -45,12 +45,12 @@ Use a fresh Windows account without a compiler or graphics SDK. Extract the pack
 
 Keep a backup of an older profile and test the update on a disposable copy. Verify blueprints, settings, maps, local saves and one replay after replacing only the game directory. Check that removing an unreadable save does not remove a neighboring save. Verify that quitting a test map leaves the player's ordinary saves untouched.
 
-Run the [eight-army workload](stress.md) for four to eight hours. Separately run a long rendered game with audio, weather and effects. Log committed memory, GPU memory, frame time percentiles, open handles and reproduction steps for any growth. A short simulation run cannot establish long-term memory behavior.
+Compare a future eight-hour run on an idle machine with the [four-hour measurements](stress.md#four-hour-results-on-windows-x64). Extend the [rendered test](verification.md#rendered-endurance-run) with audio, weather and effects. Track committed memory, GPU memory, frame time percentiles and open handles. Investigate long individual frame intervals and document reproduction steps for any growth.
 
 ## Before open beta
 
 * Repeat the full build and the Metal presentation tests on actual macOS hardware. Match a Mac against Windows over a real network and test disconnection, recovery, migration and the pause owner leaving.
-* Review travel times, faction results and late-game combat on all maps after the AI changes. Keep results for each side and starting position. Record incomplete games as well as wins.
+* Use the [mirrored trials and opening samples](balance-27.md) to review travel times and late-game combat with human players. Start with Fern Basin, Knife Pass, Wind Cape and the exposed middle positions in eight-player matches. Track the first ore delivery and the first engagement on both starts.
 * Test direct connections only on trusted networks. [Internet rooms](../relay/README.md) need a deployment before cross-network play. Test TLS, connection recovery, real-world latency, traffic limits and version upgrades on a staging service. Spectators remain outstanding.
 * Test the terrain brushes across all nineteen templates. Assess the 256-edit limit, the available house slots and editing of built-in terrain. Design custom mission objectives. Review all campaign chapters with human players, including the time budget, unclear objectives, naval access and late-game difficulty.
 * Publish only after the owner has chosen the distribution channel, approved the build and arranged signing. Keep the release build hash, known issues and a rollback package. Verify the supported system requirements against real devices.

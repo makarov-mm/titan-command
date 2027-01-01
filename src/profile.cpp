@@ -50,13 +50,62 @@ fs::path Profile::defaultPath() {
     return result;
 #endif
 }
+namespace {
+fs::path backupPath(fs::path p) {p+=".bak";return p;}
+// Detect incomplete writes and accidental edits. Normalize line endings so
+// a Windows text editor can still convert LF to CRLF or add a UTF-8 BOM.
+std::uint32_t profileCheck(std::string_view text) {
+    std::uint32_t hash=2166136261u;
+    for(unsigned char c:text) if(c!='\r') hash=(hash^c)*16777619u;
+    return hash;
+}
+enum class ReadResult { Missing, Invalid, OtherVersion, Valid };
+ReadResult profileText(const fs::path& file,std::string& data) {
+    std::error_code ec;
+    const auto size=fs::file_size(file,ec);
+    if(ec==std::errc::no_such_file_or_directory) return ReadResult::Missing;
+    if(ec || !size || size>16*1024*1024) return ReadResult::Invalid;
+    std::ifstream input(file,std::ios::binary);
+    data.resize(size_t(size));
+    if(!input.read(data.data(),std::streamsize(size))) return ReadResult::Invalid;
+    if(data.starts_with("\xef\xbb\xbf")) data.erase(0,3);
+    std::erase(data,'\r');
+    const auto first=data.find('\n');
+    if(!data.starts_with("TITAN-COMMAND ")) return ReadResult::Invalid;
+    if(first==data.npos) return ReadResult::Invalid;
+    if(data.compare(0,first,"TITAN-COMMAND 1")) return ReadResult::OtherVersion;
+    const auto second=data.find('\n',first+1);
+    if(second==data.npos && data.size()<first+3) return ReadResult::Invalid;
+    if(second!=data.npos && data.compare(second+1,6,"check ")==0) {
+        const auto end=data.find('\n',second+1);
+        if(end==data.npos) return ReadResult::Invalid;
+        const auto digest=data.substr(second+7,end-second-7);
+        data.erase(second+1,end-second);
+        if(digest!=std::to_string(profileCheck(data))) return ReadResult::Invalid;
+    }
+    return ReadResult::Valid;
+}
+}
 void Profile::read(const fs::path& path) {
     file=path;
     plans.clear();
     prefs={};
     campaign=1;
     language=Language::English;
-    std::ifstream in(file,std::ios::binary);
+    readOnly=recovered=false;
+    if(file.empty()) return;
+    std::string contents;
+    const auto primary=profileText(file,contents);
+    if(primary==ReadResult::OtherVersion) {readOnly=true;return;}
+    if(primary!=ReadResult::Valid) {
+        const auto backup=profileText(backupPath(file),contents);
+        if(backup!=ReadResult::Valid) {
+            readOnly=primary!=ReadResult::Missing || backup!=ReadResult::Missing;
+            return;
+        }
+        recovered=true;
+    }
+    std::istringstream in(contents);
     std::string line;
     auto readLine=[&]() {
         if(!std::getline(in,line)) return false;
@@ -90,6 +139,9 @@ void Profile::read(const fs::path& path) {
             if(input>>tag>>q.edgePan>>q.uiScale>>q.colorAssist>>q.fpsLimit>>q.subtitles
                     >>q.shadows>>q.reflections>>q.fullEffects) {
                 q.uiScale=std::clamp(q.uiScale,80,110);
+                int minimum{};
+                if(input>>minimum && minimum>=40 && minimum<=100 && minimum%10==0)
+                    q.minimumScale=minimum;
                 if(std::find(std::begin(frameLimits),std::end(frameLimits),q.fpsLimit)==std::end(frameLimits))
                     q.fpsLimit=0;
                 prefs=q;
@@ -147,33 +199,13 @@ void Profile::read(const fs::path& path) {
         plans.push_back(std::move(p));
     }
 }
-bool Profile::write() const {
-    if(file.empty()) return false;
+static bool publishProfile(const fs::path& file,std::string_view text) {
     std::error_code ec;
-    if(!file.parent_path().empty()) fs::create_directories(file.parent_path(),ec);
-    if(ec) return false;
     auto tmp=file;
     tmp+=".tmp-"+std::to_string(processId());
     std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
     if(!out) return false;
-    out<<"TITAN-COMMAND 1\n"<<localeCodes[int(language)]<<'\n';
-    out<<"options "<<prefs.master<<' '<<prefs.effects<<' '<<prefs.interfaceLevel<<' '<<prefs.ambience
-       <<' '<<prefs.panSpeed<<' '<<int(prefs.fullscreen)<<' '<<int(prefs.fps)<<' '<<prefs.music<<' '<<prefs.graphics<<' '<<prefs.mouseSpeed<<' '
-#ifdef __APPLE__
-       <<int(prefs.msaa)<<' '<<prefs.rayQuality<<'\n';
-#else
-       <<int(prefs.rt)<<'\n';
-#endif
-    out<<"voices "<<prefs.voices<<'\n';
-    out<<"view "<<prefs.edgePan<<' '<<prefs.uiScale<<' '<<prefs.colorAssist<<' '<<prefs.fpsLimit
-       <<' '<<prefs.subtitles<<' '<<prefs.shadows<<' '<<prefs.reflections<<' '<<prefs.fullEffects<<'\n';
-    out<<"campaign "<<campaign<<'\n';
-    out<<"keys "<<prefs.keys<<'\n';
-    for(auto& p:plans) {
-        const auto& d=p.design;
-        out<<d.drive<<' '<<d.hull<<' '<<d.left<<' '<<d.right<<' '<<d.roof<<' '<<std::quoted(p.name)
-           <<(d.platform==1?" ship":d.platform==2?" air":d.harvester?" harvester":"")<<'\n';
-    }
+    out.write(text.data(),std::streamsize(text.size()));
     out.close();
 #ifdef __APPLE__
     if(out) {
@@ -181,8 +213,7 @@ bool Profile::write() const {
         if(!ec) return true;
     }
 #else
-    // Another reader may briefly hold the previous profile without delete
-    // sharing. Retry only the atomic replacement, keeping the old file intact.
+    // Another reader may briefly hold the previous profile without delete sharing.
     if(out) for(unsigned delay=2;;delay*=2) {
         if(MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
         const auto error=GetLastError();
@@ -193,5 +224,39 @@ bool Profile::write() const {
 #endif
     fs::remove(tmp,ec);
     return false;
+}
+bool Profile::write() const {
+    if(file.empty() || readOnly) return false;
+    std::error_code ec;
+    if(!file.parent_path().empty()) fs::create_directories(file.parent_path(),ec);
+    if(ec) return false;
+    std::ostringstream out;
+    out<<"TITAN-COMMAND 1\n"<<localeCodes[int(language)]<<'\n';
+    const auto header=size_t(out.tellp());
+    out<<"options "<<prefs.master<<' '<<prefs.effects<<' '<<prefs.interfaceLevel<<' '<<prefs.ambience
+       <<' '<<prefs.panSpeed<<' '<<int(prefs.fullscreen)<<' '<<int(prefs.fps)<<' '<<prefs.music<<' '<<prefs.graphics<<' '<<prefs.mouseSpeed<<' '
+#ifdef __APPLE__
+       <<int(prefs.msaa)<<' '<<prefs.rayQuality<<'\n';
+#else
+       <<int(prefs.rt)<<'\n';
+#endif
+    out<<"voices "<<prefs.voices<<'\n';
+    out<<"view "<<prefs.edgePan<<' '<<prefs.uiScale<<' '<<prefs.colorAssist<<' '<<prefs.fpsLimit
+       <<' '<<prefs.subtitles<<' '<<prefs.shadows<<' '<<prefs.reflections<<' '<<prefs.fullEffects
+       <<' '<<prefs.minimumScale<<'\n';
+    out<<"campaign "<<campaign<<'\n';
+    out<<"keys "<<prefs.keys<<'\n';
+    for(auto& p:plans) {
+        const auto& d=p.design;
+        out<<d.drive<<' '<<d.hull<<' '<<d.left<<' '<<d.right<<' '<<d.roof<<' '<<std::quoted(p.name)
+           <<(d.platform==1?" ship":d.platform==2?" air":d.harvester?" harvester":"")<<'\n';
+    }
+    if(!out) return false;
+    auto text=out.str();
+    text.insert(header,"check "+std::to_string(profileCheck(text))+"\n");
+    if(text.size()>16*1024*1024 || !publishProfile(file,text)) return false;
+    // A failed mirror update leaves the last readable copy in place.
+    publishProfile(backupPath(file),text);
+    return true;
 }
 } // namespace tc

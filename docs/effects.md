@@ -6,6 +6,8 @@
 
 A moving crawler leaves two broken ruts. A walker marks the point where each shoe lands, including the rear legs of the Strider. Infantry leave alternating boot prints. The [contact sampler](../src/client.cpp) records these positions six simulation ticks apart. The [particle renderer](../src/effects.cpp) uses the newest contacts as emission sites. Dust lifts away in the wind for up to 1.7 seconds. It thins on pavement and damp ground, takes on the local soil color and becomes pale powder in snow. No dust appears on water.
 
+The Line tank, Minelayer and Crawler draw the tracks separately from the sprung hull. Recoil and suspension move the hull and its attachments while the tracks follow the ground. The terrain samples include height changes made in the map editor. The graphics test samples its own contacts from scratch on each pass, independent of how long the main menu has been open.
+
 Human soldiers fall onto their packs. A dark bloodstain appears on impact and spreads over the first 0.55 seconds. Passing a tracked vehicle over the body stains the nearer tread. The stain on the tread diminishes over about ten metres of travel. Engineers consumed by successful building work leave no casualty.
 
 When a machine breaks up, its pieces follow ballistic paths, bounce and settle on the local terrain. The original loadout determines the visible parts. Each infantry bot leaves a torso, weapon and four leg segments near a small scorch mark. The orientation of each part determines its resting height. Bots leave no blood. Wreckage is cosmetic and never blocks a route or offers cover.
@@ -13,6 +15,8 @@ When a machine breaks up, its pieces follow ballistic paths, bounce and settle o
 A damaging laser volley casts up to four local lights along the visible path. The targeting indicator has no lights. Rocket trails expand and drift with the wind. Rising smoke curls over the fireball as fragments disperse. Scorch marks follow the moving parts of damaged vehicles and fade as repairs restore health. Heavy building sections lose support in stages before settling on the local terrain.
 
 Wake slopes and impact rings disturb water normals and reflections in both raster and ray lighting. A storm can produce a brief local lightning discharge over visible terrain. Balanced keeps up to 16 drifting fog or dust banks alongside the smaller track dust budget.
+
+Impact rings use shoreline distance and height above the water plane. Hits on a vessel can disturb the surface. Airbursts at least 12 metres above it leave no ring. A guided missile creates its impact only on arrival, even if its target moves during flight.
 
 Explosions, fires, muzzle flashes and welding light up nearby walls, hulls and ground. A blast starts with a flash of a few frames, throws sparks and fragments and turns into a smoke column that drifts with the wind. Cannon and rocket hits raise a cloud of dirt. Wrecks keep burning for a few seconds. Smoke and fire disappear behind buildings in front of them.
 

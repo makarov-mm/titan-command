@@ -82,6 +82,7 @@ void training() {
     reread.read(c.profile.file);
     check(reread.campaign==11 && reread.plans==c.profile.plans,"chapter and design share the profile");
     fs::remove(c.profile.file);
+    fs::remove(fs::path(c.profile.file)+=".bak");
     fs::remove(temp);
     c.profile.file.clear();
     check(b.missionProgress==5 && c.tab==Tab::Designs && c.lessonTarget()>=Card,"training design saved");

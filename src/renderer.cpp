@@ -4,6 +4,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include "backend.hpp"
+#include "adaptive.hpp"
 #include "batches.hpp"
 #include "finish_map.hpp"
 #include <format>
@@ -140,7 +141,13 @@ struct Vulkan final:Backend {
     VkSwapchainKHR swap{};
     std::vector<VkImage> backbuffers;
     VkExtent2D extent{};
+    post::Extent world{};
+    AdaptiveResolution adaptive;
+    VkQueryPool timing{};
+    uint32_t timestampBits{},shadowDim=shadowSize;
+    bool timed=false,adjusting=false;
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+    VkSampleCountFlagBits displaySamples{VK_SAMPLE_COUNT_1_BIT};
     // The interface is drawn into multisampled display colors. Its slanted
     // edges and icons are plain triangles.
     Image images[post::ImageCount],display,depth,msaa,shadow,atlas,finishMap,reflection,reflectionDepth;
@@ -163,6 +170,8 @@ struct Vulkan final:Backend {
     void init(const DeviceRequest&,const Atlas&);
     ~Vulkan();
     void resize(uint32_t w, uint32_t h);
+    void sceneTargets(post::Extent size,uint32_t shadowWidth);
+    void adjust(bool testing,int minimum);
     void cleanupTargets();
     void bindResources();
     enum class Blend { Opaque, Alpha, Premultiplied, Add };
@@ -339,6 +348,7 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
             if (present && (families[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) {
                 physical=gpu;
                 family=i;
+                timestampBits=families[i].timestampValidBits;
                 props=p;
                 break;
             }
@@ -349,6 +359,7 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
         "A Vulkan 1.3 device with dynamic rendering is required.");
     auto counts=props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts;
     if(!request.lite && (counts&VK_SAMPLE_COUNT_4_BIT)) samples=VK_SAMPLE_COUNT_4_BIT;
+    displaySamples=samples;
     float priority=1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     q.queueFamilyIndex=family;
@@ -393,6 +404,8 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
         }
         if(!supported) gpuLog("Vulkan RT unavailable: missing driver capabilities, using Vulkan raster");
     } else gpuLog("Vulkan RT disabled by preference");
+    if(supported && window && !request.lite && (counts&VK_SAMPLE_COUNT_2_BIT))
+        samples=VK_SAMPLE_COUNT_2_BIT;
     VkPhysicalDeviceVulkan13Features enabled{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     enabled.dynamicRendering=VK_TRUE;
     if(supported) enabled.pNext=&accel;
@@ -406,6 +419,17 @@ void Vulkan::init(const DeviceRequest& request,const Atlas& tex) {
     VKCHECK(vkCreateDevice(physical,&dc,nullptr,&device));
     vkGetDeviceQueue(device,family,0,&queue);
     if(supported) rays=std::make_unique<RayScene>(*this);
+    if(rays && window && !request.lite && timestampBits && props.limits.timestampPeriod>0) {
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType=VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount=2;
+        const auto created=vkCreateQueryPool(device,&info,nullptr,&timing);
+        if(created==VK_ERROR_DEVICE_LOST) check(created,"Create timing queries");
+        if(created!=VK_SUCCESS) {
+            timing={};
+            gpuLog("Vulkan: no GPU timer, retaining native resolution");
+        }
+    }
     VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pc.queueFamilyIndex=family;
     VKCHECK(vkCreateCommandPool(device,&pc,nullptr,&pool));
@@ -646,7 +670,7 @@ VkPipeline Vulkan::pipeline(const std::string& vertex,const std::string& fragmen
     rs.depthBiasConstantFactor=-1.25f;
     rs.depthBiasSlopeFactor=-1.8f;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    ms.rasterizationSamples=look.sampled?samples:VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples=look.sampled?(look.format==colorFormat?displaySamples:samples):VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable=!overlay && !post;
     ds.depthWriteEnable=ds.depthTestEnable && !effect;
@@ -690,6 +714,8 @@ VkPipeline Vulkan::pipeline(const std::string& vertex,const std::string& fragmen
 }
 
 void Vulkan::cleanupTargets() {
+    world={};
+    timed=false;
     for(auto& image:images) release(image);
     release(display);
     release(depth);
@@ -739,16 +765,10 @@ void Vulkan::resize(uint32_t w, uint32_t h) {
         for(auto& sem:complete) VKCHECK(vkCreateSemaphore(device,&sc,nullptr,&sem));
     }
     gpuLog(std::format("Vulkan: creating {}x{} frame targets and half-resolution reflection",extent.width,extent.height));
-    for(int i=0;i<post::ImageCount;++i) {
-        const auto size=post::extent(i,{extent.width,extent.height});
-        create(images[i],size.width,size.height,i==post::Display?colorFormat:i==post::Shade?shadeFormat:sceneFormat,
-               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|(i==post::Display?VK_IMAGE_USAGE_TRANSFER_SRC_BIT:VK_IMAGE_USAGE_SAMPLED_BIT));
-    }
-    create(depth,extent.width,extent.height,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,samples);
-    if(samples!=VK_SAMPLE_COUNT_1_BIT) {
-        create(msaa,extent.width,extent.height,sceneFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,samples);
-        create(display,extent.width,extent.height,colorFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,samples);
-    }
+    create(images[post::Display],extent.width,extent.height,colorFormat,
+           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if(displaySamples!=VK_SAMPLE_COUNT_1_BIT)
+        create(display,extent.width,extent.height,colorFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,displaySamples);
 
     // Reflected silhouettes are filtered and distorted by the surface shader.
     // They need a separate depth buffer but neither MSAA nor full resolution.
@@ -766,8 +786,90 @@ void Vulkan::resize(uint32_t w, uint32_t h) {
     update.pImageInfo=&reflected;
     vkUpdateDescriptorSets(device,1,&update,0,nullptr);
     if(rays) rays->bindingsDirty=true;
-    bindTargets();
+    adjusting=timing && rays;
+    adaptive.reset(extent.width,extent.height);
+    sceneTargets(adjusting?adaptive.world():post::Extent{extent.width,extent.height},shadowSize);
     gpuLog("Vulkan: swapchain and render targets ready");
+}
+
+// Called only after the previous submission fence. Keep the swapchain,
+// full-size HUD and reflection fallback alive across quality changes.
+void Vulkan::sceneTargets(post::Extent size,uint32_t shadowWidth) {
+    Image next[post::Display]{},nextDepth{},nextMsaa{},nextShadow{};
+    ScopeExit releaseOld([&]{
+        for(auto& image:next) release(image);
+        release(nextDepth);
+        release(nextMsaa);
+        release(nextShadow);
+    });
+    const bool changed=size.width!=world.width || size.height!=world.height;
+    if(changed) {
+        for(int i=0;i<post::Display;++i) {
+            const auto part=post::extent(i,size);
+            create(next[i],part.width,part.height,i==post::Shade?shadeFormat:sceneFormat,
+                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        }
+        create(nextDepth,size.width,size.height,depthFormat,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,samples);
+        if(samples!=VK_SAMPLE_COUNT_1_BIT)
+            create(nextMsaa,size.width,size.height,sceneFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,samples);
+    }
+    // Allocate before swapping. A failed upshift must leave the previous
+    // images and their descriptors usable, including after a memory error.
+    if(shadowWidth!=shadowDim) {
+        create(nextShadow,shadowWidth,shadowWidth,depthFormat,
+               VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        std::swap(nextShadow,shadow);
+        shadowDim=shadowWidth;
+        VkDescriptorImageInfo info{point,shadow.view,VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet update{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        update.dstSet=set;
+        update.dstBinding=1;
+        update.descriptorCount=1;
+        update.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        update.pImageInfo=&info;
+        vkUpdateDescriptorSets(device,1,&update,0,nullptr);
+        if(rays) rays->bindingsDirty=true;
+    }
+    if(changed) {
+        world=size;
+        for(int i=0;i<post::Display;++i) std::swap(next[i],images[i]);
+        std::swap(nextDepth,depth);
+        std::swap(nextMsaa,msaa);
+        bindTargets();
+    }
+    gpuLog(std::format("Vulkan: {} world {}x{}, shadow {}, HUD {}x{}",
+        adjusting?"adaptive RT":"native",world.width,world.height,shadowDim,extent.width,extent.height));
+}
+
+void Vulkan::adjust(bool testing,int minimum) {
+    if(!adjusting) return;
+    if(adaptive.setMinimum(minimum)) {
+        try {sceneTargets(adaptive.world(),adaptive.shadow());}
+        catch(const DeviceLost&) {throw;}
+        catch(const std::runtime_error& e) {
+            adjusting=false;
+            gpuLog(std::string("Vulkan: cannot allocate requested minimum scale: ")+e.what());
+        }
+        return;
+    }
+    if(testing) {
+        adaptive.clearSamples();
+        return;
+    }
+    if(!timed) return;
+    uint64_t ticks[2]{};
+    const auto result=vkGetQueryPoolResults(device,timing,0,2,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT);
+    if(result==VK_NOT_READY) return;
+    check(result,"GPU timestamps");
+    const uint64_t mask=UINT64_MAX>>(64-timestampBits);
+    const double ms=double((ticks[1]-ticks[0])&mask)*props.limits.timestampPeriod*1.e-6;
+    if(!adaptive.sample(ms)) return;
+    try {sceneTargets(adaptive.world(),adaptive.shadow());}
+    catch(const DeviceLost&) {throw;}
+    catch(const std::runtime_error& e) {
+        adjusting=false;
+        gpuLog(std::string("Vulkan: retaining current world size after allocation failure: ")+e.what());
+    }
 }
 
 void Vulkan::uploadGeometry(const MeshData& mesh) {
@@ -805,7 +907,7 @@ void Vulkan::uploadGeometry(const MeshData& mesh) {
 
 void Vulkan::modelPass(const Frame& frame,Pass pass) {
     const bool light=pass==Pass::Shadow, mirror=pass==Pass::Reflection;
-    const VkExtent2D size=light?VkExtent2D{shadowSize,shadowSize}:mirror?reflectionExtent:extent;
+    const VkExtent2D size=light?VkExtent2D{shadowDim,shadowDim}:mirror?reflectionExtent:VkExtent2D{world.width,world.height};
     const auto zImage=light?shadow:mirror?reflectionDepth:depth;
     const auto target=mirror?reflection:images[post::Scene];
     const bool resolve=!mirror && msaa.view;
@@ -904,7 +1006,7 @@ void Vulkan::filter(const post::Pass& pass) {
         col.resolveImageView=target.view;
         col.resolveImageLayout=col.imageLayout;
     }
-    const auto size=post::extent(pass.target,{extent.width,extent.height});
+    const auto size=last?post::Extent{extent.width,extent.height}:post::extent(pass.target,world);
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
     info.renderArea={{0,0},{size.width,size.height}};
     info.layerCount=info.colorAttachmentCount=1;
@@ -922,7 +1024,9 @@ void Vulkan::filter(const post::Pass& pass) {
 
 void Vulkan::postprocess(const Frame& frame) {
     const post::Extent full{extent.width,extent.height};
-    for(const auto& pass:post::passes(frame.scene,full,full)) {
+    auto view=frame.scene;
+    view.viewport.z*=float(full.height)/world.height;
+    for(const auto& pass:post::passes(view,world,full)) {
         filter(pass);
         if(pass.target==post::Display) break;
         vkCmdEndRendering(cmd);
@@ -944,19 +1048,23 @@ void Vulkan::postprocess(const Frame& frame) {
 DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
     const uint32_t w=uint32_t(frame.scene.viewport.x), h=uint32_t(frame.scene.viewport.y);
     if(!w || !h) return DrawResult::Skipped;
-    if(w!=extent.width || h!=extent.height) resize(w,h);
+    if(w!=extent.width || h!=extent.height) {
+        adaptive.setMinimum(frame.minimumScale);
+        resize(w,h);
+    }
     if(w!=extent.width || h!=extent.height) return DrawResult::Skipped;
     // Pack the next frame on the CPU while the GPU can still be reading
     // the previous upload. Leave the ray scene's draw order unchanged.
     batches.prepare(frame);
     VKCHECK(vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX));
+    adjust(frame.testingQuality,frame.minimumScale);
+    timed=false;
     uint32_t idx=0;
     if(window) {
         VkResult got=vkAcquireNextImageKHR(device,swap,UINT64_MAX,acquired,VK_NULL_HANDLE,&idx);
         if(got==VK_ERROR_OUT_OF_DATE_KHR) { extent={}; return DrawResult::Skipped; }
         if(got!=VK_SUBOPTIMAL_KHR) check(got,"Acquire swapchain image");
     }
-    memcpy(uniforms.cpu,&frame.scene,sizeof(Uniforms));
     // The fence above covers every previous reader of this growable storage buffer.
     const size_t markBytes=frame.ground.size()*sizeof(Vec4);
     if(!marks.handle || markBytes>marks.size) {
@@ -995,14 +1103,51 @@ DrawResult Vulkan::render(const Frame& frame,const fs::path& path) {
             gpuLog(std::string("Vulkan RT disabled, reverting to raster: ")+e.what());
             rays.reset();
             useRays=false;
+            adjusting=false;
+            try {sceneTargets({w,h},shadowSize);}
+            catch(const DeviceLost&) {throw;}
+            catch(const std::runtime_error& failure) {
+                gpuLog(std::string("Vulkan: keeping smaller raster targets: ")+failure.what());
+            }
         }
     }
+    // HUD vertices use the display dimensions. Only world-space derivatives
+    // and texel offsets depend on the adaptive render size.
+    auto view=frame.scene;
+    view.viewport.z*=float(h)/world.height;
+    if(!useRays && (world.width!=w || world.height!=h)) {
+        // Planar reflections use pixel coordinates. If the driver could
+        // not restore native targets, compensate in the HUD upload only.
+        view.viewport.x=float(world.width);
+        view.viewport.y=float(world.height);
+        const float sx=float(world.width)/w,sy=float(world.height)/h;
+        auto* verticesOut=static_cast<OverlayVertex*>(ui.cpu);
+        for(size_t i=0;i<frame.overlay.size();++i) {
+            const auto p=frame.overlay[i].position;
+            verticesOut[i].position={p.x*sx,p.y*sy};
+        }
+    }
+    if(shadowDim!=shadowSize) {
+        const float halfMap=.5f*shadowDim;
+        for(int axis:{0,1}) {
+            float& offset=view.light.col[3][axis];
+            offset=std::round(offset*halfMap)/halfMap;
+        }
+        view.grid.w*=float(shadowSize)/shadowDim;
+    }
+    memcpy(uniforms.cpu,&view,sizeof(Uniforms));
     begin();
+    timed=adjusting && useRays && !frame.testingQuality && path.empty();
+    if(timed) {
+        vkCmdResetQueryPool(cmd,timing,0,2);
+        vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,timing,0);
+    }
     if(useRays) rays->record();
     modelPass(frame,Pass::Shadow);
     if(!useRays) modelPass(frame,Pass::Reflection);
     modelPass(frame,Pass::Scene);
     postprocess(frame);
+    if(timed) vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,timing,1);
     const auto& picture=images[post::Display];
     transition(cmd,picture.handle,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,
@@ -1088,6 +1233,7 @@ Vulkan::~Vulkan() {
         vkDestroyDescriptorPool(device,postPool,nullptr);
         vkDestroyDescriptorSetLayout(device,postDescriptors,nullptr);
         vkDestroySemaphore(device,acquired,nullptr);
+        vkDestroyQueryPool(device,timing,nullptr);
         vkDestroyFence(device,fence,nullptr);
         vkDestroyCommandPool(device,pool,nullptr);
         vkDestroyDevice(device,nullptr);

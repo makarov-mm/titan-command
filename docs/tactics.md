@@ -48,7 +48,9 @@ On Hard and Very Hard two slots in each eight-unit production cycle can respond 
 
 Allies share sight. Commanders spread their patrols across drills and can reinforce an ally already attacking a visible headquarters. A mobile wing can take a second approach with two attack-move legs. When an enemy start is empty, patrols look beyond the drills, check other starts and revisit previously explored areas for relocated bases. They do not learn the position of a new headquarters from the victory rules.
 
-Hard and Very Hard commanders with a working Barracks and enough income can fund one troop shuttle after the first offensive and the two-minute mark. Known anti-air batteries favour an APC. A well-funded commander with a Helipad can use a Dropship. A squad of up to three walks to the ramp. The shuttle waits up to 18 seconds before leaving with the troops on board. It tries a side approach, unloads on open ground and returns for another squad. A blocked landing keeps the passengers aboard. Intercepting the transport destroys the troops inside.
+Hard and Very Hard commanders with a working Barracks and enough income can fund one troop shuttle after the first offensive and the two-minute mark. Known anti-air batteries favour an APC. A well-funded commander with a Helipad can use a Dropship. The nearest eligible infantry form a squad of up to three and walk to the ramp. The shuttle waits up to 18 seconds before leaving with the troops on board. It compares four landing approaches against visible, powered defenses, unloads on open ground and returns for another squad. A blocked landing keeps the passengers aboard. Intercepting the transport destroys the troops inside.
+
+On Hard and Very Hard, Standard prioritizes hostile air defenses when directing artillery. Foundry Union keeps a tighter assault group and pulls heavy machines back earlier. Caravan sends a larger flanking group around the outside. A Fortress commander with enough cash can add a faction bunker after the opening defenses.
 
 ## Tactical playtests · 0.11.0
 

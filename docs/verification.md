@@ -2,6 +2,78 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Windows x64 · protocol 27
+
+The Release build passed **109/109** checks with `TC_GPU_TESTS` and `TC_RELAY_TESTS` enabled. Demo passed **5/5**. No MSVC build warnings were recorded. The suite exercised four graphics APIs, WARP, simulated device loss, migration between hosts and loopback relay rooms with four and eight clients. All 14 SPIR-V modules passed validation. A separate 3440 × 1440 Vulkan run with ray tracing, validation and synchronization checks logged no errors. The hardware available for this pass covered NVIDIA and AMD. Intel GPUs, physical device removal, macOS and a public relay across separate networks still need testing.
+
+The archive suite used a disposable profile for the upgrade. It checked preferences and Workshop plans from the older format, campaign progress, a custom map, a saved battle, a replay and recovery of a damaged save from a separate copy. The profile now has an [automatic recovery copy](archive.md#profile-recovery). Preserve independent backups for saves, replays and maps.
+
+See the [balance report](balance-27.md) for all 912 duels, 57 full lobbies, opening samples and an unresolved abnormal exit during the parallel tournament. The affected scenario and the traffic and strategy suites later passed under AddressSanitizer.
+
+### Eight armies on Giza Plateau
+
+Start with `--battle-benchmark --ticks 7200 --arena giza --weather rain --benchmark 900`. The match uses four Hard Rush commanders per team. The camera follows action at the normal scale. Set `--width` and `--height` to the output dimensions. On the GeForce RTX 4060 Laptop GPU these runs used `--rt on` with the default 60% minimum scale. The heads-up display stays at output resolution. Vulkan ran hidden. DirectX 12 used a visible non-activating window with `--display-stats` for the DXGI measurements.
+
+| API and output | Run | Submissions/s | P95 / P99 submission interval, ms | Matched DXGI pairs | Display FPS for matched pairs | P95 / P99 display interval, ms |
+|---|---|---:|---:|---:|---:|---:|
+| DirectX 12 · 1920 × 1080 | 1 | 19.39 | 99.5 / 124.0 | 806 | 19.26 | 100.0 / 120.8 |
+| DirectX 12 · 1920 × 1080 | 2 | 52.05 | 34.2 / 52.5 | 849 | 51.81 | 33.3 / 54.1 |
+| DirectX 12 · 3440 × 1440 | 1 | 11.71 | 120.7 / 143.6 | 852 | 11.38 | 120.8 / 145.8 |
+| DirectX 12 · 3440 × 1440 | 2 | 36.57 | 42.9 / 74.2 | 857 | 36.58 | 45.6 / 75.0 |
+| Vulkan · 1920 × 1080 | 1 | 78.52 | 16.4 / 18.3 | — | — | — |
+| Vulkan · 1920 × 1080 | 2 | 82.62 | 15.9 / 17.8 | — | — | — |
+| Vulkan · 3440 × 1440 | 1 | 30.95 | 48.0 / 66.3 | — | — | — |
+| Vulkan · 3440 × 1440 | 2 | 55.72 | 24.6 / 26.0 | — | — | — |
+
+The DXGI column uses consecutive observed presents whose refresh counts matched timestamps. Missing observations cannot establish which individual frames were dropped. The GPU was shared. During the first wide DX12 pass, adapter-wide use reached about 4.4 GiB, then fell to about 2.1 GiB when the AMD tests ran. Other CPU simulations were also active. These are repeat runs on a working machine. The variation does not establish a performance change between builds.
+
+The physical Radeon 610M ran the same scene at 1280 × 720 with `--adapter 1 --rt off --benchmark 480`. The hidden D3D11 run averaged 17.58 submissions/s (P95 73.1 ms, P99 83.6 ms). D3D12 averaged 13.49 (94.0 and 103.9 ms). Neither reached 30 submissions/s. Adapter indices depend on the machine. Check the first-frame log to confirm the renderer and GPU.
+
+### Rendered endurance run
+
+A separate hidden 1920 × 1080 pass used `--dx12 --rt on --battle-benchmark --ticks 7200 --arena giza --weather dynamic --benchmark 54000 --benchmark-audio`. It submitted 54,000 frames over 781 seconds (69.14/s). Submission intervals reached 17.4 ms at P95, 17.9 ms at P99 and 79.41 ms at maximum. No draws were skipped. The first match ended at tick 30,726 and the next match ran to tick 23,347. The simulation peaked at 97 units and 86 effects. WASAPI mixed 37,634,976 active stereo frames into silenced output buffers. This verifies mixer activity, not perceived sound quality.
+
+| Counter | Sample range | Final sample |
+|---|---:|---:|
+| Private commit, MiB | 625.0–863.2 | 683.9 |
+| Working set, MiB | 339.0–482.2 | 340.6 |
+| Handles | 455–468 | 455 |
+| Local GPU memory, MiB | 332.2–433.4 | 403.7 |
+
+These 61 samples cover the first frame and every 900th frame. An earlier 54,000-frame run during concurrent balance trials recorded an 829.83 ms outlier. It did not recur here. Its cause is unknown. The [two four-hour runs](stress.md#four-hour-results-on-windows-x64) covered 2,254 complete rounds of CPU simulation and two partial rounds. Each process maintained 55 handles at every round boundary. Final simulation peak private commit reached 120.22 MiB. These shorter rendered measurements cannot rule out a slower GPU or audio leak.
+
+### Windows package contents
+
+Both game archives passed CRC and byte-for-byte checks against the outputs and installed files. Their only root entries are `TitanCommand.exe` and `assets/`. The demo uses built-in maps and cannot load external maps. After extraction to temporary paths with spaces and Cyrillic characters, both executables completed a hidden 15-frame smoke run and rendered a separate 1280 × 720 Giza Plateau capture in DirectX 12. Install the matching protocol 27 relay when testing rooms.
+
+| Package | Files | ZIP bytes | Uncompressed bytes |
+|---|---:|---:|---:|
+| Universal | 234 | 14,363,511 | 18,551,852 |
+| Demo | 215 | 14,331,709 | 18,488,390 |
+
+The separate relay ZIP contains 13 files and occupies 188,277 bytes. The local packaging check verified its CRC, server version, file list and server source against this tree. No public deployment was performed.
+
+## Adaptive Vulkan and DirectX 12 · earlier Windows x64 build
+
+The MSVC x64 Release build passed 109 of 109 checks with `TC_GPU_TESTS` and `TC_RELAY_TESTS` enabled. Demo passed 5 of 5, including its access restrictions. These runs covered simulated device loss with Vulkan, Direct3D 11, Direct3D 12, OpenGL and WARP, the in-game graphics test, host migration and local relay rooms with four and eight clients. Both Windows ZIPs passed CRC and extracted-file comparisons. Each contains `TitanCommand.exe` and `assets/`, including all 186 German radio lines. The audio source tests use a substitute encoder to exercise ordering, preservation of the 13 clips without WAV masters and failure handling.
+
+All 14 Vulkan modules passed SPIR-V validation. A separate 3440 × 1440 run with the Vulkan validation layer and synchronization checks exercised downscaling, changes in shadow size and a subsequent increase in scene resolution. The logs contained no validation errors or synchronization hazards. This Windows run did not exercise macOS or physical device removal.
+
+### Ray tracing performance on a GeForce RTX 4060 Laptop GPU
+
+The Windows benchmark ran in a hidden window on Pier 07 with `--demo --ticks 620 --weather rain --rt on`, one renderer at a time. Use `--vulkan` or `--dx12` and set `--width`, `--height` and `--benchmark` to match the table. The engine times the frame loop after five warm-up frames. These figures measure submission throughput. They do not measure display cadence or guarantee a minimum frame rate.
+
+| Output | API | Frames per run | Runs | FPS (median across runs) | FPS range | ms/frame (median across runs) |
+|---|---|---:|---:|---:|---:|---:|
+| 1920 × 1080 | Vulkan | 240 | 3 | 65.23 | 59.09–80.13 | 15.33 |
+| 1920 × 1080 | DirectX 12 | 240 | 3 | 60.53 | 50.28–80.12 | 16.52 |
+| 3440 × 1440 | Vulkan | 240 | 1 | 73.93 | — | 13.53 |
+| 3440 × 1440 | DirectX 12 | 240 | 1 | 44.39 | — | 22.53 |
+| 3440 × 1440 | Vulkan | 1800 | 1 | 100.07 | — | 9.99 |
+| 3440 × 1440 | DirectX 12 | 1800 | 1 | 66.00 | — | 15.15 |
+
+For context, one 240-frame run per API on the previous Windows build (`be121bc`) gave 56.27 FPS on Vulkan and 47.59 on DX12 at 1920 × 1080. The earlier build rendered the world at full size with 4× MSAA. The new one used 2× MSAA for the world and retained a native HUD. At 1080p the world started at 1491 × 839. DX12 reached 960 × 540 during two of the three short runs. At 3440 × 1440 both started at 1728 × 723. Both reached 1113 × 466 and subsequently returned to 1728 × 723 in their longer runs. The lower settings can soften small details even while interface text stays sharp. Given the different scene budgets, changes in effects and run-to-run variation, the measurements cannot isolate the speedup of a single change.
+
 ## Adaptive Metal and Balanced with reflections · Apple M5
 
 The arm64 Release build passed 121 of 122 checks on the first run. The catalog check detected the changed model sources. Regenerating the illustrated catalog and rerunning that check completed the set. Demo passed 5 of 5 checks. Both signed application archives passed extraction, signature and CRC checks. Both included all 186 German radio clips. The nine Metal and OpenGL raster comparisons at 960 × 540 differed by at most 0.0134 RGB levels per channel on average. Both renderers presented again after simulated device loss.

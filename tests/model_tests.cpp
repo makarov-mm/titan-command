@@ -655,6 +655,44 @@ void visibility(const Fixture& f) {
     check(visible.draws.size()>2*drillCount,"Camera recenter skipped visible structures");
 }
 
+void editedSuspension(const Fixture& f) {
+    // The stock pier is flat. A painted slope rises from left to right,
+    // with level ground along the vehicle's longitudinal axis.
+    auto layer=std::make_unique<titan::TerrainLayer>(Arena::Pier);
+    constexpr int mid=titan::Terrain::cells/2;
+    for(int z=-3;z<=3;++z) for(int x=-3;x<=3;++x)
+        layer->mesh.grid[mid+z][mid+x]=8.f+.75f*x;
+    const titan::Ground ground{Arena::Pier,layer.get()};
+    const auto normal=groundNormal(ground,{});
+    check(normal.x<-.1f,"suspension fixture must have a slope");
+    for(auto role:{Role::Tank,Role::Minelayer,Role::Crawler,Role::APC,Role::Bastion}) {
+        auto u=sample(role,0);
+        u.pos=onGround(ground,{});
+        u.baseYaw=u.phase=u.recoil=0;
+        u.velocity={0,0,9};
+        const auto pose=[&] {
+            Frame frame;
+            f.models.drawUnit(frame,f.world,u,ground,0);
+            f.validate(frame);
+            return frame.draws;
+        };
+        const auto neutral=pose();
+        const auto& chassis=neutral.front().model;
+        check(length(normalize(chassis.col[1].xyz())-normal)<.001f &&
+              length(chassis.col[3].xyz()-u.pos)<.001f,"chassis ignored edited slope");
+        if(role==Role::APC || role==Role::Bastion) continue;
+        check(neutral.size()>=4 && length(neutral[1].model.col[3].xyz()-u.pos)<.001f,
+              "field tank suspension sampled stock terrain");
+        u.recoil=1;
+        const auto fired=pose();
+        check(length(fired.front().model.col[3].xyz()-u.pos)<.001f &&
+              length(fired[1].model.col[3].xyz()-u.pos)>.07f,
+              "recoil must move the hull independently of the tracks");
+        if(role!=Role::Crawler)
+            check(length(fired.back().model.col[3].xyz()-u.pos)<.001f,"track fittings moved with the hull");
+    }
+}
+
 void editedStreets() {
     auto map=stockMap(Arena::Pier);
     const auto stock=titan::streetPlan(map.arena);
@@ -759,6 +797,7 @@ int main() try {
     debris(f);
     visibility(f);
     shipyardFacing(f);
+    editedSuspension(f);
     editedStreets();
     fairground(f);
     largeArmy(f);

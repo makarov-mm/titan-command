@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -313,9 +314,125 @@ struct Temp {
             fs::remove(sub,ec);
         }
         for(auto name:{"cut.tcmap","other.tcmap","sector.tcmap","copy.tcmap"}) fs::remove(dir/name,ec);
+        fs::remove(dir/"maps"/"sector-3.tcmap",ec);
+        fs::remove(dir/"maps",ec);
+        fs::remove(dir/"blueprints.txt",ec);
+        fs::remove(dir/"blueprints.txt.bak",ec);
         fs::remove(dir,ec);
     }
 };
+// Use two independent profile roots. Keep the first one untouched as the
+// user's backup and exercise the real browser and file decoders in the second.
+void portableUpgrade() {
+    Temp backup,updated;
+    const auto original=backup.dir/"blueprints.txt";
+    const auto installed=updated.dir/"blueprints.txt";
+    // A pre-adaptive profile has no resolution floor and no voices record.
+    const std::string legacy="\xef\xbb\xbfTITAN-COMMAND 1\r\nuk\r\n"
+        "options 74 31 62 45 100 1 0 57\r\nview 0 95 1 60 1 1 0 1\r\ncampaign 7\r\n"
+        "2 1 1 0 0 \"Ranger\"\r\n3 1 0 0 0 \"Руда\" harvester\r\n";
+    check(bool(std::ofstream(original,std::ios::binary)<<legacy),"create legacy profile");
+    const auto mapFile=fs::path("maps")/"sector-3.tcmap";
+    auto map=stockMap(Arena::Pier);
+    map.name="East Basin";
+    map.rich[0][0]=!map.rich[0][0];
+    check(fs::create_directory(backup.dir/"maps") && map.save(backup.dir/mapFile),"back up a custom map");
+    auto player=std::make_unique<Client>();
+    player->audio.mute(true);
+    player->profile.read(original);
+    player->charts.user=backup.dir/"maps";
+    player->charts.chosenFile=backup.dir/mapFile;
+    player->reset(map.arena,false,preset(2),&map);
+    player->staging=false;
+    player->tick();
+    player->key(VK_F7,false,false);
+    check(player->notice=="Battle saved","create portable checkpoint");
+    const auto checkpoint=archive::encode(player->battle,map);
+    player->key(VK_F9,false,false);
+    for(int i=0;i<12;++i) player->tick();
+    player->key(VK_F9,false,false);
+    check(player->notice=="Replay saved","create portable recording");
+    const auto end=archive::encode(player->battle,map);
+    player.reset();
+
+    const auto onlyFile=[&](const char* folder) {
+        auto it=fs::directory_iterator(backup.dir/folder);
+        check(it!=fs::directory_iterator{},"missing file in backup");
+        const auto relative=fs::path(folder)/it->path().filename();
+        check(++it==fs::directory_iterator{},"ambiguous backup");
+        return relative;
+    };
+    const auto save=onlyFile("saves"),film=onlyFile("replays");
+    for(const auto& file:{mapFile,save,film}) {
+        fs::create_directories((updated.dir/file).parent_path());
+        check(fs::copy_file(backup.dir/file,updated.dir/file),"copy user data to updated installation");
+    }
+    check(fs::copy_file(original,installed),"copy old preferences");
+    auto next=std::make_unique<Client>();
+    Client& c=*next;
+    c.audio.mute(true);
+    c.profile.read(installed);
+    const auto plans=c.profile.plans;
+    check(c.profile.campaign==7 && c.profile.language==Language::Ukrainian && c.profile.prefs.music==57 &&
+          !c.profile.prefs.edgePan && c.profile.prefs.fpsLimit==60 &&
+          c.profile.prefs.minimumScale==Preferences{}.minimumScale && plans.size()==2 &&
+          plans[0].name=="Ranger" && plans[1].name=="Руда" && plans[1].role()==Role::Harvester,
+          "upgrade a profile without the resolution floor");
+    c.profile.prefs.minimumScale=70;
+    check(c.profile.write(),"save updated preferences");
+    c.profile.read(installed);
+    check(c.profile.plans==plans && c.profile.campaign==7 && c.profile.prefs.minimumScale==70 &&
+          c.profile.language==Language::Ukrainian,"settings update preserves the campaign and Workshop");
+    c.charts.user=updated.dir/"maps";
+    c.reset(Arena::Polar,false);
+    c.staging=false;
+    const auto key=[&](int k) {c.key(k,false,false);};
+    key(VK_F8);
+    check(c.charts.activeFile==updated.dir/mapFile && c.charts.active==map &&
+          archive::encode(c.battle,map)==checkpoint,"restore the map from the new root");
+    key(VK_F11);
+    check(c.archive.playing && c.archive.playback==updated.dir/film,"open relocated replay");
+    for(int i=0;i<15 && !c.archive.ended;++i) c.tick();
+    check(c.archive.ended && archive::encode(c.battle,map)==end,"play relocated replay to its final state");
+    key(VK_ESCAPE);
+    c.tick();
+    const auto adjacent=archive::encode(c.battle,map);
+    key(VK_F7);
+    check(c.notice=="Battle saved","create adjacent save after upgrade");
+
+    const auto damaged=updated.dir/save;
+    fs::resize_file(damaged,9);
+    fs::last_write_time(damaged,fs::file_time_type::clock::now()+std::chrono::hours(1));
+    key(VK_F8);
+    check(c.notice=="Load failed" && archive::encode(c.battle,map)==adjacent,"failed quick load preserves live state");
+    c.panel=Panel::Pause;
+    archive::open(c);
+    auto& browser=c.archive.browser;
+    check(browser.files.size()==2 && browser.files[0].file==damaged && !browser.files[0].valid &&
+          browser.files[1].valid,"isolate unreadable save in the library");
+    const auto neighbor=browser.files[1].file;
+    c.pointer(Vec2{c.camera.width,c.camera.height}*.5f+Vec2{191,269}*c.scale());
+    c.press(0,false);
+    c.release(0,false);
+    check(browser.dialog==archive::Browser::Dialog::ConfirmDelete,"confirm damaged save deletion");
+    key(VK_RETURN);
+    check(!fs::exists(damaged) && browser.files.size()==1 && browser.files[0].file==neighbor &&
+          browser.files[0].valid,"only the damaged entry was removed");
+    key(VK_ESCAPE);
+    key(VK_F8);
+    check(c.archive.checkpoint==neighbor && archive::encode(c.battle,map)==adjacent,"neighbor still loads");
+    check(fs::copy_file(backup.dir/save,damaged),"restore one save from the untouched backup");
+    fs::last_write_time(damaged,fs::file_time_type::clock::now()+std::chrono::hours(1));
+    key(VK_F8);
+    check(c.archive.checkpoint==damaged && archive::encode(c.battle,map)==checkpoint &&
+          c.charts.activeFile==updated.dir/mapFile,"restored checkpoint loads independently");
+    c.profile.read(installed);
+    check(c.profile.campaign==7 && c.profile.plans==plans && SectorMap::read(updated.dir/mapFile)==map &&
+          fs::exists(neighbor) && fs::exists(updated.dir/film),"restore keeps unrelated user data");
+    std::ifstream in(original,std::ios::binary);
+    check(std::string(std::istreambuf_iterator<char>(in),{})==legacy,"original profile stays untouched");
+}
+
 void authoredObjects() {
     Temp temp;
     auto player=std::make_unique<Client>();
@@ -601,6 +718,7 @@ int main() try {
     yard();
     authoredObjects();
     customMapIdentity();
+    portableUpgrade();
     archiveBrowser();
     controls(0);
     controls(2);

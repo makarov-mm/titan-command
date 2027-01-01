@@ -115,6 +115,8 @@
     <ClInclude Include="..\src\launch.hpp" />
     <ClInclude Include="..\src\pointer.hpp" />
     <ClInclude Include="..\src\profile.hpp" />
+    <ClInclude Include="..\src\adaptive.hpp" />
+    <ClInclude Include="..\src\benchmark.hpp" />
     <ClInclude Include="..\src\quality.hpp" />
     <ClInclude Include="..\src\recovery.hpp" />
     <ClInclude Include="..\src\archive_browser.inc" />

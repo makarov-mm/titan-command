@@ -52,6 +52,15 @@ struct HudPaint : LayoutUI {
             " "+char('A'+battle.settings.alliance[player]);
     }
     void rect(Rect r,Ink color) {g.rect(px(r),color);}
+    // Keep an opening onto the scene. The panel and the outer dimmer share
+    // the same edges at every interface scale, including fractional widths.
+    void surround(Rect r,Rect window,Ink color) {
+        const float right=window.x+window.w,bottom=window.y+window.h;
+        rect({r.x,r.y,r.w,window.y-r.y},color);
+        rect({r.x,window.y,window.x-r.x,window.h},color);
+        rect({right,window.y,r.x+r.w-right,window.h},color);
+        rect({r.x,bottom,r.w,r.y+r.h-bottom},color);
+    }
     void boxLine(Rect r,Ink color,float size=1) {g.outline(px(r),color,size*s);}
     void text(float x,float y,float size,std::string_view value,Ink color=white,float align=0,bool bold=true,float space=0) {
         g.text(x*s,y*s,size*s,value,color,align,bold,space*s);
@@ -159,18 +168,18 @@ void elapsed(HudPaint& ui,float mid,int seconds) {
 
 // Use the deployment camera for every card, even when setup was opened
 // from a rotated match. Only the terrain is shared between map variants.
-void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& rules,int humans,int selected=-1,int hovered=-1,bool printed=false) {
+void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& rules,int humans,int selected=-1,int hovered=-1,const Camera* survey=nullptr) {
     auto& h=ui.g;
     const auto s=ui.s;
     const auto frame=ui.px(box);
-    if(!printed) h.rect(frame,chrome::well);
+    if(!survey) h.rect(frame,chrome::well);
     Camera view;
     view.turn=1;
     view.mapLimit=sectorLimit(map.compact);
     const RadarProjection radar(view,frame);
     h.radarImage(radar,map.arena,true);
     h.terrainMarks(radar.center,radar.east,radar.south,radar.extent,map.terrain);
-    if(printed) {
+    if(survey) {
         const auto grid=alpha(ice,.105f);
         for(int i=1;i<12;++i) {
             const float u=box.x+i*box.w/12;
@@ -221,6 +230,14 @@ void sectorPreview(HudPaint& ui,Rect box,const SectorMap& map,const Skirmish& ru
         const auto p=radar.project(item.pos);
         const auto size=(item.unit?2.f:3.f)*s*k;
         h.rect({p.x-size,p.y-size,size*2,size*2},faction(rules.colors[j]));
+    }
+    if(survey) {
+        const auto polygon=radar.footprint(*survey);
+        for(size_t i=0;i<polygon.size();++i) {
+            const auto a=polygon[i],b=polygon[(i+1)%polygon.size()];
+            h.line(a,b,3.f*s,chrome::well);
+            h.line(a,b,1.35f*s,white);
+        }
     }
     const int markers=box.h>200?map.capacity():rules.players;
     for(int i=0;i<markers;++i) {
@@ -2091,7 +2108,7 @@ void Client::drawPanel() {
     const bool allBases=(panel==Panel::Maps?setup:battle.settings).victory==VictoryRule::AllBases;
     const auto objective=allBases?"Destroy all enemy bases.":"Destroy all enemy headquarters.";
     constexpr auto exclusions="Defenses and captured buildings do not count.";
-    ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,182));
+    if(panel!=Panel::Maps) ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,182));
     if(panel==Panel::Connection) {
         const bool retry=duel->recovering();
         const int partner=duel->guest?duel->coordinator():
@@ -2169,8 +2186,10 @@ void Client::drawPanel() {
         return;
     }
     if(panel==Panel::Maps) {
-        ui.rect({x-647,y-352,1294,704},bg);
-        ui.rect({x-647,y-352,640,604},chrome::well);
+        const Rect landscape=ui.landscapeBox();
+        ui.surround({0,0,ui.w,ui.h},landscape,rgb(0x07080a,200));
+        ui.rect({x-7,y-352,654,604},bg);
+        ui.surround({x-647,y-352,640,604},landscape,chrome::well);
         const auto ink=white,secondary=dim;
         const bool custom=!charts.chosenFile.empty();
         ui.fit({x-562,y-326,210,22},14,std::string(t("Skirmish"))+"   /   "+
@@ -2189,9 +2208,18 @@ void Client::drawPanel() {
         }
         const int first=charts.firstCard();
         const auto chart=ui.sectorBox();
-        sectorPreview(ui,chart,charts.choice,setup,1,charts.swapPlayer,hover-SwapStart,true);
+        sectorPreview(ui,chart,charts.choice,setup,1,charts.swapPlayer,hover-SwapStart,&charts.survey);
         const auto span=value(2*sectorLimit(setup.compact));
         ui.fit({chart.x+8,chart.y+7,138,24},15,span+" x "+span+" m",ink,0);
+        ui.fit({chart.x+chart.w-158,chart.y+chart.h-30,150,24},14,t("Click terrain to inspect"),ice,1);
+        if(renderer && charts.landscape && !worldReady(charts.landscape->ground())) {
+            ui.rect(landscape,chrome::panel);
+            ui.fit(landscape,16,t("Loading terrain..."),dim);
+        } else if(charts.inspection && landscape.contains(cursor/ui.s)) {
+            const Rect label{landscape.x,landscape.y+landscape.h-27,landscape.w,27};
+            ui.rect(label,shade);
+            ui.fit(label,15,t("Reset view"),white);
+        }
         ui.fit({chart.x+54,chart.y+chart.h+2,chart.w-108,34},16,
                t(charts.swapPlayer<0?"Click two circles to move or swap players.":"Choose a second start or click again to cancel."),
                charts.swapPlayer<0?secondary:ice);
@@ -2202,12 +2230,10 @@ void Client::drawPanel() {
             const auto& m=entry.data;
             if(chosen || hover==Change+i) ui.rect(r,chosen?chrome::selected:chrome::button(true));
             // These are keyboard shortcuts for this page, not map numbers.
-            const Rect key{r.x+8,r.y+8,21,21};
-            ui.boxLine(key,chosen?white:secondary);
-            ui.fit(key,14,std::to_string(i+1),chosen?white:secondary);
+            ui.fit({r.x+4,r.y,20,r.h},14,std::to_string(i+1),chosen?white:secondary);
             const auto name=entry.path.empty()?(m.compact?t(m.name):t(maps[int(m.arena)])):std::string_view(m.name);
-            ui.fit({r.x+39,r.y,184,r.h},17,name,chosen?white:ink,0);
-            ui.fit({r.x+227,r.y,55,r.h},15,m.compact==2?"1v1":m.compact==4?"2v2":"2 - 8",chosen?white:secondary,1);
+            ui.fit({r.x+30,r.y,184,r.h},16,name,chosen?white:ink,0);
+            ui.fit({r.x+217,r.y,46,r.h},14,m.compact==2?"1v1":m.compact==4?"2v2":"2 - 8",chosen?white:secondary,1);
         }
         const auto sky=ui.box(WeatherChoice);
         ui.button(sky,hover==WeatherChoice);

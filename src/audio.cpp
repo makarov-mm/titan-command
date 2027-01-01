@@ -851,6 +851,8 @@ struct Audio::Impl {
     std::mutex mutex;
     sound::Mixer mixer;
     Event wake{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
+    bool silentBenchmark=false;
+    std::uint64_t measuredFrames{};
     std::jthread worker;
 
     void startOutput() { if(wake) SetEvent(wake.get()); }
@@ -900,12 +902,14 @@ struct Audio::Impl {
             if (free) {
                 BYTE* data=nullptr;
                 if (FAILED(s.output->GetBuffer(free,&data))) return false;
-                bool active;
+                bool active,quiet;
                 {
                     std::lock_guard lock(mutex);
                     active=mixer.mix(reinterpret_cast<float*>(data),free);
+                    quiet=silentBenchmark;
+                    if(active && quiet) measuredFrames+=free;
                 }
-                if (FAILED(s.output->ReleaseBuffer(free,active?0:AUDCLNT_BUFFERFLAGS_SILENT))) return false;
+                if (FAILED(s.output->ReleaseBuffer(free,active && !quiet?0:AUDCLNT_BUFFERFLAGS_SILENT))) return false;
                 if (active) lastSound=GetTickCount64();
                 else if (GetTickCount64()-lastSound>1000) break;
             }
@@ -1049,6 +1053,17 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music,int voic
     lock.unlock();
     if(start) impl_->startOutput();
 }
+#ifdef _WIN32
+void Audio::startSilentBenchmark() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->silentBenchmark=true;
+    impl_->measuredFrames=0;
+}
+std::uint64_t Audio::benchmarkAudioFrames() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->measuredFrames;
+}
+#endif
 void Audio::mute(bool value) {
     std::unique_lock lock(impl_->mutex);
     impl_->mixer.mute(value);

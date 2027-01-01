@@ -2,6 +2,8 @@
 #include "layout_ui.hpp"
 #ifdef _WIN32
 #include "pointer.hpp"
+#include "graphics.hpp"
+#include <thread>
 #endif
 #include <algorithm>
 #include <cmath>
@@ -422,9 +424,76 @@ void fieldEditing(const fs::path& folder) {
     fs::remove(e.chosenFile);
 }
 
+#ifdef _WIN32
+// Optional hardware check. Keep one Vulkan device alive across rapid choices,
+// F2, a custom layer on the same biome and the return to a suspended match.
+void landscapeTour(const fs::path& templates) {
+    auto owner=std::make_unique<Client>();
+    auto& c=*owner;
+    Graphics request{};
+    request.api=Api::Vulkan;
+    Renderer renderer(nullptr,templates.parent_path(),c.hud.makeAtlas(),candidates(request).front());
+    c.renderer=&renderer;
+    c.audio.mute(true);
+    c.camera.resize(1920,1080);
+    c.charts.templates=templates;
+    c.reset(Arena::Pier,false,preset(4,2));
+    c.compose();
+    c.togglePanel(Panel::Maps);
+    const auto out=fs::current_path()/"map-tour";
+    fs::create_directories(out);
+    auto capture=[&](const char* name) {
+        const auto start=std::chrono::steady_clock::now();
+        c.compose();
+        while(c.pendingMesh.valid()) {
+            check(std::chrono::steady_clock::now()-start<std::chrono::seconds(30),"mesh worker timeout");
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            c.compose();
+        }
+        check(c.worldReady(c.charts.landscape->ground()) && c.renderedArena==c.charts.choice.arena &&
+              c.frame.scene.sun.w==float(c.renderedArena),"stale world after changing map");
+        check(renderer.draw(c.frame,out/(std::string(name)+".png"))==DrawResult::Presented,"preview capture");
+    };
+    c.activate(Change+1);
+    c.compose();
+    check(c.pendingMesh.valid(),"first request runs asynchronously");
+    c.activate(Change+2);
+    c.compose();
+    c.activate(Change+3);
+    capture("fast-switch");
+    for(int i=0;i<customMapCode;++i) {
+        c.charts.select(i);
+        c.applyMapChoice();
+        const auto& map=c.charts.choice;
+        capture(stockFilename(map));
+    }
+    auto variant=c.charts.choice;
+    for(int z=-90;z<=90 && variant.terrain.empty();z+=10)
+        for(int x=-90;x<=90 && variant.terrain.empty();x+=10)
+            variant.paint(TerrainTool::House,{float(x),0,float(z)});
+    check(!variant.terrain.empty() && variant.valid(),"find site for preview edit");
+    c.charts.library.push_back({variant,"test.tcmap"});
+    c.charts.select(customMapCode);
+    c.applyMapChoice();
+    capture("edited");
+    check(c.renderedTerrain==variant.terrain,"preview must apply custom terrain on the same biome");
+    c.activate(CancelMatch);
+    c.compose();
+    check(c.renderedArena==Arena::Pier && c.renderedTerrain.empty() && !c.charts.landscape &&
+          renderer.draw(c.frame,out/"resumed.png")==DrawResult::Presented,"restore previous match geometry");
+    c.renderer=nullptr;
+}
+#endif
+
 int main(int argc,char** argv) try {
     if(argc!=2 && argc!=3) return 2;
     const fs::path templates=argv[1];
+#ifdef _WIN32
+    if(argc==3 && std::string_view(argv[2])=="--preview") {
+        landscapeTour(templates);
+        return 0;
+    }
+#endif
     if(argc==3 && std::string_view(argv[2])=="--export") {
         for(int i=0;i<titan::arenaCount;++i) {
             if(!stockMap(Arena(i)).save(templates/mapFiles[i])) {
@@ -497,6 +566,41 @@ int main(int argc,char** argv) try {
     auto click=[&](Vec2 p,int button=0) {
         c.pointer(p); c.press(button,false); c.release(button,false);
     };
+    {
+        const auto match=archive::encode(c.battle,e.active);
+        const auto view=c.camera;
+        const auto scale=c.profile.prefs.uiScale;
+        c.profile.prefs.uiScale=80;
+        const LayoutUI ui(c);
+        c.compose();
+        check(e.landscape && e.landscape->arena==Arena::Pier && e.landscape->fog(0,e.choice.starts[4])==0,
+              "unobscured skirmish preview without a renderer");
+        const auto landmark=e.survey.focus;
+        const Vec3 point{0,0,110};
+        const auto inspect=[&] {
+            click(ui.sectorProjection(c).project(point)*c.scale());
+            c.compose();
+            check(e.landscape && e.inspection && equal(*e.inspection,point) && e.swapPlayer<0 &&
+                  length(e.survey.screen(onGround(e.landscape->ground(),point))-e.survey.origin())<.01f,
+                  "scaled sector click centers the preview on the terrain");
+        };
+        inspect();
+        const auto window=ui.px(ui.landscapeBox());
+        click({window.x+window.w*.5f,window.y+window.h*.5f});
+        c.compose();
+        check(!e.inspection && equal(e.survey.focus,landmark),"preview click restores the landmark");
+        inspect();
+        c.activate(Change+1);
+        c.compose();
+        check(!e.inspection && e.landscape && e.landscape->arena==Arena::Canyon,"new map clears inspection");
+        inspect();
+        c.activate(CancelMatch);
+        c.compose();
+        check(!e.inspection && !e.landscape && !match.empty() && archive::encode(c.battle,e.active)==match &&
+              equal(c.camera.focus,view.focus) && c.camera.turn==view.turn,"leaving preview preserves the match and camera");
+        c.profile.prefs.uiScale=scale;
+        c.togglePanel(Panel::Maps);
+    }
     const LayoutUI panel(c);
     auto press=[&](int action) {
         const auto box=panel.px(panel.box(action));
@@ -514,6 +618,9 @@ int main(int argc,char** argv) try {
         check(c.setup.weatherMode==mode,"cycle forecast");
     }
     press(NightMode);
+    c.compose();
+    check(e.landscape && e.landscape->night && e.landscape->weather.snow>0 &&
+          e.landscape->arena==Arena::Pripyat && !e.landscape->ticks,"preview follows light and weather without simulation");
     press(StartMatch);
     check(c.battle.arena==Arena::Pripyat && c.battle.night &&
           c.battle.weather.snow>0 && c.battle.settings.weatherMode==WeatherMode::Snow,"night snowfall in Pripyat");
@@ -541,6 +648,18 @@ int main(int argc,char** argv) try {
         click(controls.startMarker(c,cap-1));
         check(c.setup.positions[0]==cap-1 && c.setup.positions[cap-1]==0 &&
               c.setup.colors==original.colors && c.setup.alliance==original.alliance,"swap starts alone");
+        c.compose();
+        check(!e.inspection && e.landscape && e.survey.mapLimit==sectorLimit(cap) &&
+              equal(e.landscape->bases[0],e.choice.starts[original.startIndex(cap-1)]),"compact preview uses swapped starts");
+        c.setup.alliance.fill(0);
+        press(NightMode);
+        c.activate(DoctrineChoice);
+        c.compose();
+        check(!c.setup.valid() && e.landscape->settings.compact==cap && e.landscape->night &&
+              e.landscape->settings.doctrine[0]==c.setup.doctrine[0],"incomplete teams retain the selected layout");
+        c.setup.doctrine=original.doctrine;
+        c.setup.alliance=original.alliance;
+        press(NightMode);
         const auto starts=c.setup.positions;
         c.activate(Swatch+1);
         check(c.setup.positions==starts && c.setup.colors[0]==original.colors[1],"independent color change");
@@ -618,8 +737,9 @@ int main(int argc,char** argv) try {
           e.firstCard()==finalPage*Client::Cartography::pageSize &&
           e.choice.name=="Pier / 02" && e.writable(),"save and show the custom card");
     // Match the exact team marker drawn on the new card to the edited start.
-    c.hud.vertices=&c.frame.overlay;
-    c.drawPanel();
+    c.compose();
+    check(e.landscape && e.landscape->bases[0].x==240 && e.landscape->relays[0].pos.x==-450 &&
+          !e.landscape->city[tenement].hp && e.landscape->city[bridge].open,"preview loads the edited map");
     const LayoutUI layout(c);
     Camera camera;
     camera.turn=1;

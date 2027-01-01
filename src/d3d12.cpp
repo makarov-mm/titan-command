@@ -12,6 +12,8 @@
 #include <initializer_list>
 #include <stdexcept>
 #include "graphics.hpp"
+#include "adaptive.hpp"
+#include "benchmark.hpp"
 #include "dxshaders.hpp"
 #include <unordered_map>
 #ifdef TC_DXR_SHADERS
@@ -50,20 +52,32 @@ enum Pass { Shadow, WorldPass, RayPass, EffectPass, AmbientPass, BloomPass, Wide
             ResamplePass, HudPass, PassCount };
 static_assert(sizeof(OverlayVertex)==20 && sizeof(Vertex)==32);
 
+struct SceneTargets {
+    Resource shadow,depth,msaa;
+    std::array<Resource,post::Display> images;
+};
 struct Flight {
     ComPtr<ID3D12CommandAllocator> commands;
     UINT64 ticket{};
     Resource uniforms,marks,ui,sprites,instances;
+    Resource timing;
+    bool timed{};
+    SceneTargets retired;
 };
-// Shader-visible descriptors: the images of the screen-space passes follow
-// the shadow map, atlas and finish, then one buffer of ground marks per flight.
-enum Texture : UINT { ShadowMap, Icons, Finish, Image0, Ground0=Image0+UINT(post::Display) };
+// Keep a second set of scene descriptors for the previous submission when
+// changing internal resolution. The HUD, materials and mark buffers persist.
+enum Texture : UINT { Icons, Finish, Ground0, ShadowMap=Ground0+buffered, Image0 };
+constexpr UINT bankSize=1+post::Display;
 // Color views: the swapchain, the multisampled scene and interface, images.
 enum View : UINT { SceneView=buffered, InterfaceView, ImageView0 };
 struct Dx12 final : Backend {
     HWND window{};
     bool lite{},full{},presented{},uma{},tracing{};
-    UINT samples=1;
+    UINT samples=1,sceneSamples=1,bank{};
+    AdaptiveResolution adaptive;
+    ComPtr<ID3D12QueryHeap> timestamps;
+    UINT64 frequency{};
+    bool adjusting{};
 #ifdef TC_DXR_SHADERS
     ComPtr<ID3D12Device5> rtDevice;
     ComPtr<ID3D12GraphicsCommandList4> rtList;
@@ -94,8 +108,8 @@ struct Dx12 final : Backend {
     Heap rtv,dsv,srv;
     std::array<Flight,buffered> frames;
     std::array<Resource,buffered> output;
-    std::array<Resource,post::Display> images;
-    Resource atlas,finishMap,shadow,depth,msaa,display,geometry;
+    SceneTargets targets;
+    Resource atlas,finishMap,display,geometry;
     InstanceBatches batches;
     D3D12_VERTEX_BUFFER_VIEW vertices{};
     D3D12_INDEX_BUFFER_VIEW indices{};
@@ -124,6 +138,9 @@ struct Dx12 final : Backend {
     Resource buffer(UINT64 size,D3D12_HEAP_TYPE type);
     Resource surface(UINT w,UINT h,DXGI_FORMAT format,D3D12_RESOURCE_STATES state,UINT samples=1);
     void copyTextures(const Atlas& image);
+    void startTiming();
+    void adjust(UINT flight,bool testing,int minimum);
+    void sceneTargets(UINT w,UINT h,UINT sun,Flight* previous=nullptr);
     void resize(UINT w,UINT h);
     void viewport(UINT w,UINT h);
     void populate(const Frame& frame,UINT flight);
@@ -164,6 +181,7 @@ Dx12::~Dx12() {
 }
 void Dx12::begin(Flight& f) {
     wait(f.ticket);
+    f.retired={};
     check(f.commands->Reset(),"reset command allocator");
     check(list->Reset(f.commands.Get(),nullptr),"reset command list");
 }
@@ -194,6 +212,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE Dx12::cpu(const Heap& heap,UINT index) const {
     return h;
 }
 void Dx12::bind(UINT slot,UINT index) {
+    if(index>=ShadowMap) index+=bank;
     auto h=srv->GetGPUDescriptorHandleForHeapStart();
     h.ptr+=UINT64(index)*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     list->SetGraphicsRootDescriptorTable(2+slot,h);
@@ -278,13 +297,18 @@ void Dx12::init(const DeviceRequest& request,const Atlas& image) {
     check(list->Close(),"close initial command list");
     rtv=descriptors(D3D12_DESCRIPTOR_HEAP_TYPE_RTV,ImageView0+post::Display);
     dsv=descriptors(D3D12_DESCRIPTOR_HEAP_TYPE_DSV,2);
-    srv=descriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,Ground0+buffered);
+    srv=descriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,ShadowMap+bankSize*buffered);
+    bool twoSamples=false;
     if(!lite) {
         auto accepts=[&](DXGI_FORMAT format,UINT count) {
             D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS q{format,count,D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE};
             return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS,&q,sizeof(q))) && q.NumQualityLevels;
         };
-        for(UINT n:{4u,2u}) if(accepts(rgba,n) && accepts(radiance,n) && accepts(depthFormat,n)) {samples=n;break;}
+        for(UINT n:{4u,2u}) {
+            if(!accepts(radiance,n) || !accepts(depthFormat,n)) continue;
+            if(n==2) twoSamples=true;
+            if(samples==1 && accepts(rgba,n)) samples=n;
+        }
     }
     // Linear light, bloom and sky visibility need a multisampled scene.
     // Lite finishes its colors in one pass and relies on the FXAA filter.
@@ -294,22 +318,20 @@ void Dx12::init(const DeviceRequest& request,const Atlas& image) {
 #else
     if(request.rt) log12("DXC was unavailable at build time, using raster lighting");
 #endif
+    // Keep the display pass at native size and its original sample count.
+    // Only the interactive ray-traced world trades coverage for bandwidth.
+    sceneSamples=window && tracing && twoSamples?2:samples;
     log12("queue ready, loading embedded shader bytecode");
     buildPipelines();
-    log12("RT {} (requested={}), scene samples {}",tracing?"ON":"OFF",request.rt,samples);
-    log12("pipelines ready, allocating {}x{} reverse-depth shadow map",shadowDim,shadowDim);
-    shadow=surface(shadowDim,shadowDim,DXGI_FORMAT_R32_TYPELESS,sampled);
-    D3D12_DEPTH_STENCIL_VIEW_DESC z{};
-    z.Format=depthFormat;
-    z.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
-    device->CreateDepthStencilView(shadow.Get(),&z,cpu(dsv,0));
-    D3D12_SHADER_RESOURCE_VIEW_DESC s{};
-    s.Format=DXGI_FORMAT_R32_FLOAT;
-    s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
-    s.Texture2D.MipLevels=1;
-    s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    device->CreateShaderResourceView(shadow.Get(),&s,cpu(srv,ShadowMap));
-    log12("shadow map ready, uploading HUD atlas and material texture");
+    if(!tracing && sceneSamples!=samples) {
+        sceneSamples=samples;
+        pipelines={};
+        root.Reset();
+        buildPipelines();
+    }
+    if(window && tracing) startTiming();
+    log12("RT {} (requested={}), scene samples {}, HUD samples {}",tracing?"ON":"OFF",request.rt,sceneSamples,samples);
+    log12("pipelines ready, uploading HUD atlas and material texture");
     copyTextures(image);
     log12("textures ready");
 }
@@ -396,7 +418,7 @@ void Dx12::buildPipelines() {
         p.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_GREATER_EQUAL;
         if(z) p.DSVFormat=depthFormat;
         const bool interface_=pass==FinishPass || pass==HudPass;
-        p.SampleDesc={world || interface_?samples:1,0};
+        p.SampleDesc={world?sceneSamples:interface_?samples:1,0};
         if(pass!=Shadow) {
             p.NumRenderTargets=1;
             p.RTVFormats[0]=pass==AmbientPass?coverage:interface_ || !full?rgba:radiance;
@@ -494,6 +516,10 @@ void Dx12::copyTextures(const Atlas& image) {
 
 void Dx12::upload(const MeshData& mesh) {
     wait(submitted);
+    for(auto& f:frames) {
+        f.timed=false;
+        f.retired={};
+    }
 #ifdef TC_DXR_SHADERS
     rays={};
 #endif
@@ -540,18 +566,132 @@ void Dx12::upload(const MeshData& mesh) {
     log12("geometry uploaded");
 }
 
+void Dx12::startTiming() {
+    try {
+        check(queue->GetTimestampFrequency(&frequency),"timestamp frequency");
+        if(!frequency) throw std::runtime_error("invalid timestamp frequency");
+        D3D12_QUERY_HEAP_DESC desc{D3D12_QUERY_HEAP_TYPE_TIMESTAMP,2*buffered,0};
+        check(device->CreateQueryHeap(&desc,IID_PPV_ARGS(&timestamps)),"timestamp queries");
+        for(auto& f:frames) f.timing=buffer(2*sizeof(UINT64),D3D12_HEAP_TYPE_READBACK);
+    } catch(const DeviceLost&) {
+        throw;
+    } catch(const std::runtime_error& error) {
+        check(device->GetDeviceRemovedReason(),"device during timer setup",true);
+        log12("GPU timing unavailable: {}. Using native resolution",error.what());
+        timestamps.Reset();
+        for(auto& f:frames) f.timing.Reset();
+    }
+}
+
+void Dx12::adjust(UINT flight,bool testing,int minimum) {
+    if(!adjusting) return;
+    if(adaptive.setMinimum(minimum)) {
+        for(auto& pending:frames) pending.timed=false;
+        const auto size=adaptive.world();
+        try {
+            sceneTargets(size.width,size.height,adaptive.shadow(),&frames[(flight+buffered-1)%buffered]);
+        } catch(const DeviceLost&) {
+            throw;
+        } catch(const std::runtime_error& error) {
+            check(device->GetDeviceRemovedReason(),"device during minimum scale change",true);
+            adjusting=false;
+            log12("Cannot allocate requested minimum scale: {}",error.what());
+        }
+        return;
+    }
+    if(testing) {
+        adaptive.clearSamples();
+        for(auto& f:frames) f.timed=false;
+        return;
+    }
+    // begin() already retired this flight. Reading its two GPU timestamps
+    // needs no extra fence and excludes the frame limiter and Present.
+    auto& f=frames[flight];
+    if(!f.timed) return;
+    f.timed=false;
+    try {
+        UINT64 ticks[2]{};
+        D3D12_RANGE read{0,sizeof(ticks)},noWrite{};
+        void* data{};
+        check(f.timing->Map(0,&read,&data),"read GPU timestamps");
+        std::memcpy(ticks,data,sizeof(ticks));
+        f.timing->Unmap(0,&noWrite);
+        if(ticks[1]<=ticks[0]) return;
+        const double ms=1000.*double(ticks[1]-ticks[0])/double(frequency);
+        if(!adaptive.sample(ms)) return;
+        const auto size=adaptive.world();
+        sceneTargets(size.width,size.height,adaptive.shadow(),&frames[(flight+buffered-1)%buffered]);
+        for(auto& pending:frames) pending.timed=false;
+        log12("adaptive RT: {}x{} world, {} shadow, {:.2f} ms GPU",sceneW,sceneH,shadowDim,ms);
+    } catch(const DeviceLost&) {
+        throw;
+    } catch(const std::runtime_error& error) {
+        check(device->GetDeviceRemovedReason(),"device during adaptive resize",true);
+        adjusting=false;
+        log12("adaptive RT suspended at {}x{}: {}",sceneW,sceneH,error.what());
+    }
+}
+
+void Dx12::sceneTargets(UINT w,UINT h,UINT sun,Flight* previous) {
+    // Allocate before changing any live descriptors. On memory pressure a
+    // failed upscale leaves the previous frame dimensions fully usable.
+    SceneTargets next;
+    const bool reuse=previous && w==sceneW && h==sceneH;
+    if(reuse) next=targets;
+    else {
+        for(int i=post::Scene;i<(full?post::Display:post::Scene+1);++i) {
+            const auto size=post::extent(i,{w,h});
+            next.images[i]=surface(size.width,size.height,!full?rgba:i==post::Shade?coverage:radiance,sampled);
+        }
+        if(full) next.msaa=surface(w,h,radiance,renderTarget,sceneSamples);
+        next.depth=surface(w,h,depthFormat,D3D12_RESOURCE_STATE_DEPTH_WRITE,sceneSamples);
+    }
+    next.shadow=targets.shadow && sun==shadowDim?targets.shadow:surface(sun,sun,DXGI_FORMAT_R32_TYPELESS,sampled);
+
+    // RTV/DSV handles are consumed while recording. The sampled views and
+    // backing textures must outlive the last command list that uses them.
+    if(previous) {
+        previous->retired=std::move(targets);
+        bank=(bank+bankSize)%(bankSize*buffered);
+    }
+    targets=std::move(next);
+    sceneW=w;
+    sceneH=h;
+    shadowDim=sun;
+    for(int i=post::Scene;i<(full?post::Display:post::Scene+1);++i) {
+        const auto& image=targets.images[i];
+        device->CreateRenderTargetView(image.Get(),nullptr,cpu(rtv,ImageView0+i));
+        device->CreateShaderResourceView(image.Get(),nullptr,cpu(srv,bank+Image0+i));
+    }
+    if(full) device->CreateRenderTargetView(targets.msaa.Get(),nullptr,cpu(rtv,SceneView));
+    device->CreateDepthStencilView(targets.depth.Get(),nullptr,cpu(dsv,1));
+    D3D12_DEPTH_STENCIL_VIEW_DESC z{};
+    z.Format=depthFormat;
+    z.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
+    device->CreateDepthStencilView(targets.shadow.Get(),&z,cpu(dsv,0));
+    D3D12_SHADER_RESOURCE_VIEW_DESC s{};
+    s.Format=DXGI_FORMAT_R32_FLOAT;
+    s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    s.Texture2D.MipLevels=1;
+    s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    device->CreateShaderResourceView(targets.shadow.Get(),&s,cpu(srv,bank+ShadowMap));
+}
+
 void Dx12::resize(UINT w,UINT h) {
     drain();
     width=w;
     height=h;
     // Match the DX11 Lite pixel budget on standard and ultrawide displays.
     const auto scale=lite?std::min(1.,std::sqrt((1440.*810.)/(double(w)*h))):1.;
-    sceneW=std::max(1u,UINT(std::lround(scale*w)));
-    sceneH=std::max(1u,UINT(std::lround(scale*h)));
-    msaa.Reset();
+    const post::Extent base{std::max(1u,UINT(std::lround(scale*w))),std::max(1u,UINT(std::lround(scale*h)))};
+    adjusting=tracing && timestamps;
+    if(adjusting) adaptive.reset(w,h);
+    for(auto& f:frames) {
+        f.timed=false;
+        f.retired={};
+    }
+    targets={};
     display.Reset();
-    depth.Reset();
-    for(auto& image:images) image.Reset();
     for(auto& image:output) image.Reset();
     if(window) {
         log12("{} {}x{} flip-discard swapchain",swap?"resizing":"creating",w,h);
@@ -584,28 +724,13 @@ void Dx12::resize(UINT w,UINT h) {
         output[0]=surface(w,h,rgba,renderTarget);
         device->CreateRenderTargetView(output[0].Get(),nullptr,cpu(rtv,0));
     }
-    log12("allocating {}x{} scene color and depth",sceneW,sceneH);
-    const auto view=[&](const Resource& image,UINT index) {
-        device->CreateRenderTargetView(image.Get(),nullptr,cpu(rtv,index));
-    };
-    const auto allocateScene=[&] {
-        for(int i=post::Scene;i<(full?post::Display:post::Scene+1);++i) {
-            const auto size=post::extent(i,{sceneW,sceneH});
-            images[i]=surface(size.width,size.height,!full?rgba:i==post::Shade?coverage:radiance,sampled);
-            view(images[i],ImageView0+i);
-            device->CreateShaderResourceView(images[i].Get(),nullptr,cpu(srv,Image0+i));
-        }
-        if(full) {
-            msaa=surface(sceneW,sceneH,radiance,renderTarget,samples);
-            view(msaa,SceneView);
-            // Slanted edges of the interface need coverage samples of their own.
-            display=surface(w,h,rgba,renderTarget,samples);
-            view(display,InterfaceView);
-        }
-        depth=surface(sceneW,sceneH,depthFormat,D3D12_RESOURCE_STATE_DEPTH_WRITE,samples);
-    };
     try {
-        allocateScene();
+        if(full) {
+            display=surface(w,h,rgba,renderTarget,samples);
+            device->CreateRenderTargetView(display.Get(),nullptr,cpu(rtv,InterfaceView));
+        }
+        const auto size=adjusting?adaptive.world():base;
+        sceneTargets(size.width,size.height,adjusting?adaptive.shadow():lite?1024u:shadowSize);
     } catch(const DeviceLost&) {
         throw;
     } catch(const std::runtime_error& error) {
@@ -614,19 +739,19 @@ void Dx12::resize(UINT w,UINT h) {
         // resize() drained the queue. Rebuild the format-dependent pipelines
         // before retrying with single-sample display colors.
         log12("scene allocation failed: {}. Retrying the reduced pipeline",error.what());
-        msaa.Reset();
         display.Reset();
-        depth.Reset();
-        for(auto& image:images) image.Reset();
-        samples=1;
-        full=tracing=false;
+        samples=sceneSamples=1;
+        full=tracing=adjusting=false;
+#ifdef TC_DXR_SHADERS
+        rays={};
+#endif
         pipelines={};
         root.Reset();
         buildPipelines();
-        allocateScene();
+        sceneTargets(base.width,base.height,1024u);
     }
-    device->CreateDepthStencilView(depth.Get(),nullptr,cpu(dsv,1));
-    log12("targets ready, HUD {}x{}, samples {}, {}",w,h,samples,full?"linear light":"FXAA");
+    log12("targets ready, {}x{} world, {} shadow, HUD {}x{}, samples {}, {}",sceneW,sceneH,shadowDim,
+          w,h,sceneSamples,adjusting?"adaptive RT":full?"linear light":"FXAA");
 }
 void Dx12::report() {
     // Committed resources only. Swapchain allocation and the DXGI process
@@ -640,20 +765,21 @@ void Dx12::report() {
     add(geometry);
     add(atlas);
     add(finishMap);
-    add(depth);
-    add(msaa);
+    add(targets.depth);
+    add(targets.msaa);
     add(display);
-    for(const auto& r:images) add(r);
+    for(const auto& r:targets.images) add(r);
 #ifdef TC_DXR_SHADERS
     for(const auto& block:rays.pages) add(block);
     for(const auto& slot:rays.frame) {
         add(slot.tlas);add(slot.scratch);add(slot.instances);add(slot.materials);
     }
 #endif
-    add(shadow);
+    add(targets.shadow);
     for(const auto& r:output) add(r);
     for(const auto& f:frames) {
         add(f.uniforms);
+        add(f.timing);
         add(f.marks);
         add(f.ui);
         add(f.sprites);
@@ -742,13 +868,15 @@ void Dx12::screenPass(Pass pass,UINT view,post::Extent size,const post::Params& 
 }
 void Dx12::postprocess(const Frame& frame) {
     constexpr Pass stages[]{AmbientPass,BloomPass,WidenPass,FinishPass};
-    for(const auto& pass:post::passes(frame.scene,{sceneW,sceneH},{width,height})) {
+    auto view=frame.scene;
+    view.viewport.z*=float(height)/sceneH;
+    for(const auto& pass:post::passes(view,{sceneW,sceneH},{width,height})) {
         const auto stage=stages[int(pass.shader)];
         if(pass.target==post::Display) {
             screenPass(stage,InterfaceView,{width,height},pass.params,{post::Scene,post::Bloom,post::Shade});
             continue;
         }
-        const auto& image=images[pass.target];
+        const auto& image=targets.images[pass.target];
         barrier(image,sampled,renderTarget);
         screenPass(stage,ImageView0+pass.target,post::extent(pass.target,{sceneW,sceneH}),pass.params,{pass.source});
         barrier(image,renderTarget,sampled);
@@ -759,12 +887,18 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
     const UINT w=UINT(frame.scene.viewport.x),h=UINT(frame.scene.viewport.y);
     if(!w || !h) return DrawResult::Skipped;
     const bool changed=w!=width || h!=height;
-    if(changed) resize(w,h);
+    if(changed) {
+        adaptive.setMinimum(frame.minimumScale);
+        resize(w,h);
+    }
     const UINT index=swap?swap->GetCurrentBackBufferIndex():0;
     const UINT flight=UINT(frameIndex++%buffered);
     auto& f=frames[flight];
     begin(f);
+    adjust(flight,frame.testingQuality,frame.minimumScale);
     populate(frame,flight);
+    const bool measure=adjusting && !frame.testingQuality && path.empty();
+    if(measure) list->EndQuery(timestamps.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2*flight);
     list->SetGraphicsRootSignature(root.Get());
     ID3D12DescriptorHeap* heaps[]={srv.Get()};
     list->SetDescriptorHeaps(1,heaps);
@@ -780,20 +914,32 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
         throw;
     } catch(const std::exception& error) {
         log12("RT OFF: {}. Continuing with raster lighting",error.what());
-        tracing=false;
+        tracing=adjusting=false;
+        // Discard the partial recording and restore the raster pipeline's
+        // original coverage and resolution. No simulation step is repeated.
+        check(list->Close(),"discard DXR command list");
         wait(submitted);
         rays={};
+        if(sceneSamples!=samples) {
+            sceneSamples=samples;
+            pipelines={};
+            root.Reset();
+            buildPipelines();
+        }
+        resize(w,h);
+        --frameIndex;
+        return draw(frame,path);
     }
 #endif
     if(changed) report();
     viewport(shadowDim,shadowDim);
-    barrier(shadow,sampled,D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    barrier(targets.shadow,sampled,D3D12_RESOURCE_STATE_DEPTH_WRITE);
     list->OMSetRenderTargets(0,nullptr,FALSE,&sun);
     list->ClearDepthStencilView(sun,D3D12_CLEAR_FLAG_DEPTH,0,0,0,nullptr);
     if(frame.scene.limits.z<.5f) models(f,Shadow);
-    barrier(shadow,D3D12_RESOURCE_STATE_DEPTH_WRITE,sampled);
+    barrier(targets.shadow,D3D12_RESOURCE_STATE_DEPTH_WRITE,sampled);
 
-    const auto& color=images[post::Scene];
+    const auto& color=targets.images[post::Scene];
     viewport(sceneW,sceneH);
     if(!full) barrier(color,sampled,renderTarget);
     list->OMSetRenderTargets(1,&scene,FALSE,&z);
@@ -820,11 +966,11 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
     if(full) {
-        barrier(msaa,renderTarget,D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+        barrier(targets.msaa,renderTarget,D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
         barrier(color,sampled,D3D12_RESOURCE_STATE_RESOLVE_DEST);
-        list->ResolveSubresource(color.Get(),0,msaa.Get(),0,radiance);
+        list->ResolveSubresource(color.Get(),0,targets.msaa.Get(),0,radiance);
         barrier(color,D3D12_RESOURCE_STATE_RESOLVE_DEST,sampled);
-        barrier(msaa,D3D12_RESOURCE_STATE_RESOLVE_SOURCE,renderTarget);
+        barrier(targets.msaa,D3D12_RESOURCE_STATE_RESOLVE_SOURCE,renderTarget);
     } else barrier(color,renderTarget,sampled);
 
     // Input, text, cursor and icons remain in output-pixel coordinates on
@@ -864,6 +1010,10 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
         barrier(back,D3D12_RESOURCE_STATE_COPY_SOURCE,swap?D3D12_RESOURCE_STATE_PRESENT:renderTarget);
     } else if(swap) barrier(back,renderTarget,D3D12_RESOURCE_STATE_PRESENT);
 
+    if(measure) {
+        list->EndQuery(timestamps.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2*flight+1);
+        list->ResolveQueryData(timestamps.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2*flight,2,f.timing.Get(),0);
+    }
     if(!presented) log12("submitting first frame, {} scene draws, {} overlay vertices",frame.draws.size(),
                          frame.overlay.size());
     f.ticket=execute();
@@ -873,6 +1023,26 @@ DrawResult Dx12::draw(const Frame& frame,const std::filesystem::path& path) {
         auto hr=swap->Present(1,0);
         if(FAILED(hr)) check(device->GetDeviceRemovedReason(),"device during Present",true);
         check(hr,"Present");
+        f.timed=measure && hr==S_OK && scenePass==RayPass;
+        if(auto* sample=frame.benchmarkSample) {
+            if(sample->display) {
+                sample->dxgi=true;
+                sample->occluded=hr==DXGI_STATUS_OCCLUDED;
+                DXGI_FRAME_STATISTICS stats{};
+                sample->valid=swap->GetFrameStatistics(&stats)==S_OK && stats.PresentCount!=0;
+                sample->image=stats.PresentCount;
+                sample->refresh=stats.PresentRefreshCount;
+                sample->sync=stats.SyncRefreshCount;
+                sample->qpc=stats.SyncQPCTime.QuadPart;
+            }
+            if(sample->memory) {
+                ComPtr<IDXGIAdapter3> info;
+                DXGI_QUERY_VIDEO_MEMORY_INFO memory{};
+                if(SUCCEEDED(adapter.As(&info)) &&
+                   SUCCEEDED(info->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&memory)))
+                    sample->localBytes=memory.CurrentUsage;
+            }
+        }
     }
     if(!presented) {
         log12("first frame {}",swap?"submitted to swapchain":"rendered offscreen");
