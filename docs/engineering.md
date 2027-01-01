@@ -162,11 +162,11 @@ Before each interactive attempt, the launcher records the API in `%LOCALAPPDATA%
 
 [LiveRecovery](../src/recovery.hpp) handles reported device loss after that first frame. It keeps the client and window alive, recreates the backend, reloads the HUD and active scene and retries presentation without another simulation step. A forced API stays on that API. Automatic recovery can fall back to DX11 Lite and WARP on Windows or switch between Metal and OpenGL on macOS. A second loss within 120 presented frames consumes the remaining attempts. A driver hang that never returns an error cannot trigger this path.
 
-The [graphics test](settings.md#graphics-test) runs each preset on a fresh exhibition with rain at the current resolution. [QualityTest](../src/quality.hpp) ignores 12 warm-up frames and records up to 72 intervals between successful presentations on a monotonic clock. A slow pass ends after three seconds of measurements once it has at least 12 samples. Losing focus, resizing, skipping a presentation or rebuilding the device restarts the comparison. The target is 60 FPS or the lower user cap. The first preset with at least 97% of target FPS and P90 at most 105% of the target frame interval wins. If none qualify, the score weights mean frame time at 60% and P90 at 40%. A lower-detail preset must improve this score by more than 3%.
+The [graphics test](settings.md#graphics-test) runs each preset on a fresh exhibition with rain at the current resolution. [QualityTest](../src/quality.hpp) ignores 12 warm-up frames and records up to 72 intervals between successful presentations on a monotonic clock. A slow pass ends after three seconds of measurements once it has at least 12 samples. Adaptive Metal keeps the same scene and lighting dimensions for all passes and excludes pending test frames from the next adaptation window. These are frame submission intervals. Use a visible window and Metal presentation timestamps to measure display cadence. Losing focus, resizing, skipping a presentation or rebuilding the device restarts the comparison. The target is 60 FPS or the lower user cap. The first preset with at least 97% of target FPS and P90 at most 105% of the target frame interval wins. If none qualify, the score weights mean frame time at 60% and P90 at 40%. A lower-detail preset must improve this score by more than 3%.
 
 | Backend | World resolution | Sun map | Water and antialiasing |
 |---|---|---|---|
-| Metal (macOS) | Native or adaptive in Balanced | 3072² or 1536² | Planar reflections or hardware ray queries with sight masking and up to 4× MSAA |
+| Metal (macOS) | Native or adaptive | 3072² or 1536² | Planar reflections or hardware ray queries with sight masking and up to 4× MSAA |
 | OpenGL 4.1 (macOS) | Native | 3072² | Planar reflections and up to 4× MSAA |
 | Vulkan 1.3 | Native | 3072² | Planar reflections, optional ray queries and up to 4× MSAA |
 | OpenGL 4.3 (Windows) | Native | 3072² | Planar reflections and up to 4× MSAA |
@@ -307,7 +307,7 @@ The optional `voices N` line stores the unit voice level from 0 to 100. Earlier 
 | Platform | Graphics preset ID | Fields after mouse speed |
 |---|---|---|
 | Windows | Automatic (0), DX11 (1), DX11 Lite (2), Vulkan (3), DX12 (4), OpenGL (5), WARP (6) | Ray tracing off (0) or on (1, default). Both DX11 presets use Safe startup with software fallback. |
-| macOS | Automatic (0), Metal (1), OpenGL (2) | MSAA flag, then ray quality off (0), balanced (1, default) or full resolution (2). |
+| macOS | Automatic (0), Metal (1), OpenGL (2) | MSAA flag, then ray quality off (0), adaptive (1, default) or full resolution (2). |
 
 Each plan line contains five part indices and a quoted design name. A Harvester plan appends the token `harvester` and reserves all three weapon fields as zero. Ship and aircraft plans append `ship` or `air`. They store the deck or airframe in `drive`, the payload in `left` and zero in the other three fields. Ground combat plans keep the original format without a suffix. The reader skips invalid records. When saving a duplicate name, the client leaves room for a unique numeric suffix within the 96-byte limit and truncates at a UTF-8 character boundary. The writer creates a sibling temporary file and replaces the saved file with `MoveFileExW` on Windows or `std::filesystem::rename` on macOS.
 
@@ -365,7 +365,7 @@ cmake --build build/gpu --parallel 8
 ctest --test-dir build/gpu --output-on-failure --timeout 300
 ```
 
-[CMake](../CMakeLists.txt) stages five music tracks, three vehicle recordings, four combat recordings and 173 individual German calls in `bin/assets`. The full edition also copies [TCMAP files](map-editor.md) from `assets/maps`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/assets/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
+[CMake](../CMakeLists.txt) stages five music tracks, three vehicle recordings, four combat recordings and 186 individual German calls in `bin/assets`. The full edition also copies [TCMAP files](map-editor.md) from `assets/maps`. The [FXC build step](../cmake/dxshader.cmake) embeds fourteen Shader Model 5 programs shared by both Direct3D backends. The two scene pixel shaders take FXC about a minute each. When `dxc.exe` is present the build embeds two additional SM6.5 stages for DXR. Without DXC the game retains DX12 raster lighting. CMake embeds OpenGL 4.3 shader sources and compiles fourteen Vulkan 1.3 modules to SPIR-V 1.5 in `bin/assets/shaders`. Scene, reflection, effects and HUD each have a vertex and fragment stage. Shadows use a vertex stage alone. The three screen passes share one vertex stage. The extra `scene.rt.frag.spv` is the ray query variant of the scene fragment shader. A change to any `.glsl` file rebuilds the programs of all backends.
 
 | CPU suites | Selected checks |
 |---|---|
@@ -493,7 +493,7 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 | `--adapter N` | Select a zero-based hardware DXGI index. OpenGL and WARP reject this switch. |
 | `--safe --simulate-gpu-failure --smoke 8` | Inject a failure before initializing the first candidate and exercise WARP fallback. |
 | `--benchmark N` | Warm up for five frames, then time 5–3,600 frames. On macOS keep the window visible for Metal presentation timestamps. On Windows the benchmark uses a hidden window. |
-| `--rt on` / `--rt off` | Override the saved preference. Use `on` for ray queries on supported Vulkan, DX12 or Metal devices. Metal uses its balanced adaptive mode. Use `off` for raster lighting. |
+| `--rt on` / `--rt off` | Override the saved preference. Use `on` for ray queries on supported Vulkan, DX12 or Metal devices. Metal uses its adaptive mode. Use `off` for raster lighting. |
 | `--rt full` | macOS only. Request Metal ray tracing at full display resolution. Use `--rt on` for automatic resolution adjustment. |
 
 ## Limitations

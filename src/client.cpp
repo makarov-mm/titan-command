@@ -353,6 +353,22 @@ void Client::tick() {
     }
     if(localRadio && battle.ticks%6==0)
         if(auto tx=radio.observe(battle,clock);tx!=Line::Count) audio.say(tx,false);
+    // Trigger once on the flight clock, including accelerated games. Sample
+    // the same arc as the renderer and never pan toward an unseen endpoint.
+    if(!muted) for(const auto& e:battle.effects) {
+        if(e.kind!=Fx::Shell && e.kind!=Fx::Rocket && e.kind!=Fx::Cannon) continue;
+        const float flight=e.duration*(e.kind==Fx::Rocket && e.structure!=Structure::Missile?.66f:1.f);
+        if(flight<.16f || e.age<flight*.24f || e.age-1.f/tickRate>=flight*.24f) continue;
+        const auto start=e.trajectory(.24f), end=e.trajectory(.88f);
+        if(!battle.canSee(0,start) || !battle.canSee(0,end) || lengthSq(end-start)<18.f*18.f) continue;
+        const auto mid=e.trajectory(.56f);
+        const float distance=length(mid-camera.focus);
+        if(distance>132 || !battle.canSee(0,mid)) continue;
+        const auto pan=[&](Vec3 p) {
+            return std::clamp(2.f*camera.screen(p).x/std::max(1.f,camera.width-camera.sidebar)-1.f,-.97f,.97f);
+        };
+        audio.play(Cue::Flyby,pan(start),.84f*(1.f-distance/132.f),{},pan(end));
+    }
     // A volley needs one return path per weapon class, not one per gun.
     struct Loudest { Vec3 pos{}; float pan{},volume{}; };
     std::array<Loudest,unsigned(Cue::Count)> shots{};
@@ -577,7 +593,7 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
         // inside a 16 m bin carrying either drive type or remaining opacity.
         const float snow=std::min(trail.snow,active.weather.snow);
         const float age=float(active.ticks-trail.tick)/(trailLife+snowLife*snow);
-        const float pressure=lerp(trail.strength,1.f,snow);
+        const float pressure=lerp(std::min(1.f,trail.strength*(trail.drive==1?1.22f:1.f)),1.f,snow);
         const float fade=pressure*(1-smoothstep(.04f,.25f+.75f*pressure,age));
         const float opacity=std::round(31*fade);
         if(opacity<1) continue; // keep the second component positive, unlike range rings
@@ -588,6 +604,13 @@ void Client::groundMarks(const Battle& active,const Camera& cam,bool title) {
                           (1-smoothstep(.15f,.84f,float(active.ticks-trail.tick)/trailLife)));
         if(stain>0) insert({trail.mid.x,trail.mid.z,100.f+16*(trail.blood<0?4:5)+trail.delta.x,
                             stain*16.f+trail.delta.z},extent,extent);
+    }
+    // Transient water disturbances share the tiled mark list, never the saved terrain.
+    for(const auto& hit:active.effects) {
+        if((hit.kind!=Fx::Explosion && hit.kind!=Fx::Impact && hit.kind!=Fx::Wreck) ||
+           hit.duration<=0 || hit.age>=std::min(1.f,hit.duration) || !visible.intersects(hit.to,19.f) ||
+           !active.canSee(0,hit.to) || waterDepth(active.ground(),hit.to)<.45f) continue;
+        insert({hit.to.x,hit.to.z,-86.f,hit.age/std::min(1.f,hit.duration)},19.f,19.f);
     }
     // Negative size bands identify craters, old foundations, blood and ore.
     for(const auto& mark:active.scars) {
@@ -723,6 +746,7 @@ void Client::compose() {
     frame.sprites.clear();
     frame.particles.clear();
     frame.gpuParticles=renderer!=nullptr;
+    frame.testingQuality=quality.running();
     hud.vertices=&frame.overlay;
     auto& scene=frame.scene;
     scene={};
@@ -811,11 +835,11 @@ void Client::compose() {
         models.preview(frame,placing,p,active.canBuild(placing,p)==nullptr,
                        placing==Structure::Shipyard?active.shipyardYaw(p):0.f,active.settings.doctrine[0]);
     }
-    if(detail.effects) drawDust(active,cam,title);
+    if(detail.effects || detail.reflections) drawDust(active,cam,title,!detail.effects);
     drawEffects(frame,cam,active,world);
     illuminate(scene,cam,active);
-    if(detail.effects) drawWeather(active,cam);
-    else scene.limits.x=std::min(scene.limits.x,reducedLamps);
+    if(detail.effects || detail.reflections) drawWeather(active,cam,!detail.effects);
+    if(!detail.effects) scene.limits.x=std::min(scene.limits.x,reducedLamps);
     if(title || panel==Panel::Settings) {
         if(panel!=Panel::Connection) drawFront();
         if(panel!=Panel::Settings && panel!=Panel::Main) drawPanel();

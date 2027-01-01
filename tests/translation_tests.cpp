@@ -92,7 +92,7 @@ void checkDictionary() {
             "Host changed. AI took over the former host's army.",
             "Co-op","Versus","Visible in LAN games","LAN search unavailable","Use a port from 1 to 65535."})
         requireKey(key);
-    for (auto key : {"MSAA", "Balanced", "Balanced tactics", "Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
+    for (auto key : {"MSAA", "Adaptive", "Balanced", "Balanced tactics", "Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
                      "Match format", "Player", "Players", "Team", "Color", "You", "Free for all", "Spectating",
                      "Victory condition", "All bases", "Headquarters only", "Destroy all enemy bases.",
                      "Destroy all enemy headquarters.", "Defenses and captured buildings do not count.",

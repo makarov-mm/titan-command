@@ -8,10 +8,12 @@ Export one channel at 24,000 Hz as signed 16-bit PCM WAV or Ogg Vorbis. Use a du
 
 | Bus | File stems |
 |---|---|
-| Weapons and impacts | Gun, Laser, Shell, Flame, Explosion, Rocket, Heavy, Collapse |
+| Weapons and impacts | Gun, Laser, Shell, Flame, Explosion, Rocket, Heavy, Collapse, Flyby |
 | Vehicles and work | Engine, Treads, Hydraulic, Suspension, Weld, Rotor, Ore |
 | Environment | Surf, Wind, Hangar, Rain |
 | Interface and reports | Select, Order, Invalid, Queue, Ready, Captured, Victory, Defeat, Debit, Warning, Deploy |
+
+Flyby follows the visible part of a nearby shell or rocket flight. Its 340 ms pitch sweep moves between two camera-relative stereo positions. Flybys contribute to the existing music intensity meter. Explosion, Heavy and Collapse include a brief 73 to 45 Hz pressure pulse with both recorded and synthesized effects.
 
 The engine decodes each valid replacement once at startup. The existing controls still govern gain, voice priority, rate limits and spatial position. A replacement plays once at its own length. Weapons retain their pitch variation and facade reflections. No file I/O or decoding occurs on the mixer thread.
 

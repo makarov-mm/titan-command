@@ -52,12 +52,13 @@ struct Metal final:Backend {
     // which can be smaller than the display.
     Texture images[post::Display],sceneDepth,sceneMulti,smallShadow;
     post::Extent world{};
-    bool adaptive=false;
+    bool adaptive=false,testingQuality=false;
     // Pixel budgets for the world and lighting at each quality step.
     struct Budget { int world,light; };
-    static constexpr Budget budgets[]={{640000,280000},{900000,400000},{1250000,540000},
-                                      {1650000,675000},{2100000,810000},{2800000,900000}};
-    int level=4,measured=0,slow=0,fast=0;
+    static constexpr Budget budgets[]={{518400,207360},{640000,280000},{900000,400000},
+                                      {1250000,540000},{1650000,675000},{2100000,810000},{2800000,900000}};
+    static constexpr int initialLevel=3, captureLevel=5;
+    int level=captureLevel,measured=0,slow=0,fast=0;
     double lastEnd=0;
     id<MTLComputePipelineState> lighting;
     Texture surface,normals,surfaceDepth,visibility,radiance;
@@ -191,7 +192,14 @@ struct Metal final:Backend {
         require(device!=nil,"no compatible GPU");
         queue=[device newCommandQueue];
         require(queue!=nil,"command queue");
-        if(!r.lite) samples=[device supportsTextureSampleCount:4]?4:[device supportsTextureSampleCount:2]?2:1;
+        if(!r.lite) {
+            // Reserve bandwidth for reflections in the interactive adaptive
+            // path. Full RT, raster and stills retain the highest coverage.
+            const bool interactiveRT=r.rt && !r.fullRT && r.window && device.supportsRaytracing &&
+                                     [device supportsFamily:MTLGPUFamilyApple9];
+            if(interactiveRT && [device supportsTextureSampleCount:2]) samples=2;
+            else samples=[device supportsTextureSampleCount:4]?4:[device supportsTextureSampleCount:2]?2:1;
+        }
         shadow=pipeline("shadow");
         reflection=pipeline("reflection");
         scene=pipeline("scene",samples);
@@ -289,7 +297,7 @@ struct Metal final:Backend {
             std::memcpy(current.sprites.contents,f.particles.data(),bytes);
         }
         reserve(current.models,std::max(size_t(1),f.draws.size())*sizeof(ModelInstance));
-        batches.pack(f.draws,static_cast<ModelInstance*>(current.models.contents));
+        batches.prepare(f,static_cast<ModelInstance*>(current.models.contents));
     }
     void disableRays(const std::string& reason) {
         gpuLog("Metal: falling back to raster lighting: "+reason);
@@ -310,6 +318,7 @@ struct Metal final:Backend {
         drain();
         rays.reset();
         require(!mesh.vertices.empty() && !mesh.indices.empty(),"empty geometry");
+        batches.upload(mesh);
         vertices=buffer(mesh.vertices);
         indices=buffer(mesh.indices);
     }
@@ -331,9 +340,10 @@ struct Metal final:Backend {
         };
         auto [w,h]=dims(adaptive?budget.world:width*height);
         auto [x,y]=dims(fullRT?width*height:budget.light);
-        if(adaptive && level<2 && !smallShadow)
+        if(adaptive && level<initialLevel && !smallShadow)
             smallShadow=target(shadowSize/2,shadowSize/2,depthFormat,1,true);
-        worldTargets(w,h);
+        if(!sceneDepth || world.width!=unsigned(w) || world.height!=unsigned(h)) worldTargets(w,h);
+        if(surface && surface.width==NSUInteger(x) && surface.height==NSUInteger(y)) return;
         gpuLog(std::format("Metal RT: {}x{} world, {}x{} lighting",w,h,x,y));
         surface=target(x,y,MTLPixelFormatRGBA32Float,1,true);
         normals=target(x,y,MTLPixelFormatRGBA16Float,1,true);
@@ -360,7 +370,7 @@ struct Metal final:Backend {
         measured=slow=fast=0;
         lastEnd=0;
         // Start with a conservative workload until GPU timing is available.
-        level=adaptive?2:4;
+        level=adaptive?initialLevel:captureLevel;
         try { qualityTargets(); }
         catch(const std::exception& e) { disableRays(e.what()); }
     }
@@ -462,12 +472,14 @@ struct Metal final:Backend {
         if(warmup || ms<=0.) return;
         // A synchronized display can produce 16.67 ms intervals even when
         // there is headroom. Ignore isolated stalls and refresh jitter.
-        slow+=ms>17.8;
-        fast+=ms<11.5;
+        // Leave the compositor a margin before the 16.67 ms deadline.
+        // Demand sustained headroom before increasing the render targets.
+        slow+=ms>15.4;
+        fast+=ms<10.8;
         ++measured;
         int next=level;
-        if(slow>=3) next=std::max(0,level-1);
-        else if(measured>=45 && fast>=40 && level+1<int(std::size(budgets)) &&
+        if(slow>=3) next=std::max(0,level-(ms>25.?2:1));
+        else if(measured>=90 && fast>=83 && level+1<int(std::size(budgets)) &&
                 (world.width<unsigned(width) || surface.width<NSUInteger(width))) ++next;
         if(next!=level) {
             // A second submission may still be using the old targets.
@@ -477,7 +489,7 @@ struct Metal final:Backend {
             try { qualityTargets(); }
             catch(const std::exception& e) { disableRays(e.what()); }
         }
-        if(measured>=45 || slow>=3) measured=slow=fast=0;
+        if(measured>=90 || slow>=3) measured=slow=fast=0;
     }
     bool finish(Submission& frame) {
         auto completed=frame.command;
@@ -485,14 +497,18 @@ struct Metal final:Backend {
         [completed waitUntilCompleted];
         frame.command=nil;
         if(completed.status==MTLCommandBufferStatusCompleted) {
-            if(frame.rt && adaptive && frame.quality==level) adapt(completed);
+            if(frame.rt && adaptive && !testingQuality && frame.quality==level) adapt(completed);
             return true;
         }
         NSError* error=completed.error;
         // A removed device cannot run even the raster fallback. For timeouts
         // and driver failures, try disabling ray queries before rebuilding.
         if([error.domain isEqualToString:MTLCommandBufferErrorDomain] &&
-           (error.code==MTLCommandBufferErrorDeviceRemoved || error.code==MTLCommandBufferErrorAccessRevoked ||
+           (
+#if defined(__x86_64__)
+            error.code==MTLCommandBufferErrorDeviceRemoved ||
+#endif
+            error.code==MTLCommandBufferErrorAccessRevoked ||
             (!frame.rt && (error.code==MTLCommandBufferErrorTimeout || error.code==MTLCommandBufferErrorInternal))))
             throw DeviceLost(std::format("Metal GPU execution ({}): {}",error.code,error.localizedDescription.UTF8String));
         if(!frame.rt) require(false,"GPU execution",error);
@@ -532,12 +548,23 @@ struct Metal final:Backend {
         auto view=f.scene;
         const int w=int(view.viewport.x),h=int(view.viewport.y);
         if(w<=0 || h<=0) return DrawResult::Skipped;
+        // Compare presets at the same internal resolution. Ignore in-flight
+        // samples from the opposite side of the test boundary as well.
+        const bool beginTest=!testingQuality && f.testingQuality;
+        if(testingQuality!=f.testingQuality) {
+            testingQuality=f.testingQuality;
+            measured=slow=fast=0;
+            lastEnd=0;
+        }
         auto& current=frames[slot];
         finish(current);
         if(width!=w || height!=h) {
             drain();
             resize(w,h);
         }
+        if(beginTest && adaptive)
+            gpuLog(std::format("Graphics test: fixed {}x{} world, {}x{} lighting",
+                world.width,world.height,surface.width,surface.height));
         stream(current,f);
         auto drawable=[layer nextDrawable];
         if(layer && !drawable) {
@@ -553,7 +580,7 @@ struct Metal final:Backend {
             try {
                 if(!rays) rays=std::make_unique<MetalRays>(device);
                 auto light=view.light;
-                const bool reduced=adaptive && level<2;
+                const bool reduced=adaptive && level<initialLevel;
                 if(reduced) {
                     constexpr float halfMap=shadowSize*.25f;
                     for(int axis:{0,1}) {
@@ -562,8 +589,6 @@ struct Metal final:Backend {
                     }
                 }
                 traced=rays->prepare(cmd,f,light,vertices,indices,slot);
-                if(traced) batches.cull(static_cast<ModelInstance*>(current.models.contents),view,
-                    [&](MeshRange mesh){return rays->bounds(mesh);});
                 if(traced && reduced) {
                     view.light=light;
                     view.grid.w*=2;
@@ -574,7 +599,7 @@ struct Metal final:Backend {
             }
         }
         // Contact rays still resolve near-field detail at the lower shadow budget.
-        auto shadowTexture=traced && adaptive && level<2?smallShadow:shadowMap;
+        auto shadowTexture=traced && adaptive && level<initialLevel?smallShadow:shadowMap;
         auto e=pass(cmd,shadow,shadowTexture);
         if(view.limits.z<.5f) objects(e,f,view,true);
         [e endEncoding];
@@ -675,7 +700,7 @@ struct Metal final:Backend {
         [cmd commit];
         current.command=cmd;
         current.rt=traced;
-        current.quality=level;
+        current.quality=testingQuality?-1:level;
         slot=(slot+1)%metalFrames;
         // Retry a failed first frame or screenshot once with raster lighting.
         if((!submitted || readback) && !finish(current)) return draw(f,path);

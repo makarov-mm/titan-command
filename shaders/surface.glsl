@@ -74,6 +74,20 @@ void vehicleFinish(inout Finish f, float code, int arena, bool enamel, bool rubb
     f.rough=mix(f.rough,.82-.36*wet,cover);
     f.rough=clamp(f.rough-.11*wet*facing.y,.17,.94);
     f.metal*=1.-cover;
+    // Scorch clusters stay in part space through turret rotation and
+    // recede with repairs. The fractional field contains 0..0.4 wear.
+    float hurt=clamp(2.5*fract(code),0.,1.);
+    BRANCH if(hurt>0.) {
+        vec2 dent=fract(uv*.38+id+grain.yz*.055)-V2(.5);
+        float radius=length(dent)+.12*(grit-.5);
+        float scar=1.-smoothstep(.055,.18+.12*hurt,radius);
+        float charMask=clamp(scar+smoothstep(.74-.39*hurt,.92-.26*hurt,grit),0.,1.)*hurt;
+        float lip=band(radius-.13,.035)*hurt*(rubber?0.0f:1.0f);
+        f.base=mix(f.base,vec3(.014,.011,.010),.94*charMask)+V3(.14*lip);
+        f.metal=mix(f.metal,.06,charMask);
+        f.rough=mix(f.rough,.94,charMask);
+        f.normal=embossed(f.normal,faceSlope(dent*(2.5*scar*hurt),facing));
+    }
 }
 
 // Object kinds in params.x: 0 map geometry, 1 Titan rig, 2 open sea,
@@ -285,6 +299,7 @@ vec3 shadeWater(Water w,Light l,vec3 N,vec3 mirror,float mirrored) {
     // Lift the reflections. At the fixed camera angle the physical amount
     // would leave the surface without a visible sky or skyline.
     float reflection=1.9*fresnel+.05;
+    if(scene.limits.w<.5) reflection+=.055*(1.-w.foam)*(1.-smoothstep(.04,.32,length(w.tilt)));
 #if defined(TC_METAL) && defined(TC_RAYS)
     if(scene.limits.w<.5) reflection+=(1.-w.foam)*(.07+.09*(1.-nv));
 #endif

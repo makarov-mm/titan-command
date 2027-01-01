@@ -1616,10 +1616,13 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const Vec3 position=e.from-up*((1-build)*siteRise(e.structure));
         const auto base=siteTransform(position,e.structure,e.yaw);
         const Vec4 tint{3,0,float(e.team),1};
-        if (e.age<.73f && parts.front().indexCount) {
-            const float top=bounds.at(parts.front().firstIndex).hi.y+1;
-            const float drop=top*smoothstep(0.f,.73f,e.age);
-            emit(frame,parts.front(),T(-up*drop)*base,tint);
+        if (e.age<1.6f && parts.front().indexCount) {
+            const auto& box=bounds.at(parts.front().firstIndex);
+            const float buckle=smoothstep(.08f,.83f,e.age);
+            const float drop=smoothstep(.28f,1.56f,e.age);
+            const float tilt=(.15f*buckle)*(1.f-drop)*std::sin(e.from.z+e.from.x);
+            const auto core=T(-up*((box.hi.y+1.f)*drop))*base*rz(tilt);
+            emit(frame,parts.front(),core,tint);
             first=frame.draws.size();
         }
         for (size_t j=1;j<parts.size();j++)
@@ -1656,7 +1659,11 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const float radius=length(box.extent());
         Rng rng(hash32(seed+uint32_t(i-first)));
         const bool bot=!site && robotInfantry(e.role);
-        const float impulse=site?1.55f:bot?.62f:1.35f;
+        // Support failure travels up the structure. Heavy sections fold
+        // close to the foundation while small fittings can fly clear.
+        const float delay=site?std::clamp((origin.y-e.from.y)*.028f,0.f,.56f)+.065f*float((i-first)%4):0.f;
+        const float elapsed=std::max(0.f,e.age-delay);
+        const float impulse=site?lerp(1.34f,.23f,smoothstep(1.f,6.f,radius)):bot?.62f:1.35f;
         const float speed=impulse*rng.range(8.f,16.f)/(1.f+.12f*radius);
         const float angle=rng.range(0,2*pi);
         const Vec3 direction=normalize(Vec3{origin.x-e.from.x,0,origin.z-e.from.z}+
@@ -1668,8 +1675,8 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         const float level=groundHeight(battle.ground(),origin+direction*speed)+.15f*radius;
         const float vy=std::sqrt(lift*lift+2*gravity*std::max(0.f,origin.y-level));
         const float impact=(lift+vy)/gravity;
-        const float flight=std::min(e.age,impact);
-        const float bounce=std::clamp(e.age-impact,0.f,.44f*vy/gravity);
+        const float flight=std::min(elapsed,impact);
+        const float bounce=std::clamp(elapsed-impact,0.f,.44f*vy/gravity);
         const float motion=flight+.4f*bounce;
         Vec3 pos=origin+direction*(motion*speed);
         pos.y+=flight*(lift-.5f*gravity*flight)+bounce*(.22f*vy-.5f*gravity*bounce);
@@ -1678,7 +1685,7 @@ void Models::drawWreck(Frame& frame,const WorldData& world,const Battle& battle,
         // Dither its coverage during the last 1.55 s without moving it.
         const float spin=motion*speed/(1.3f+radius*.24f);
         const auto rotation=ry(spin*rng.range(-1,1))*rx(spin)*rz(spin*rng.range(-1,1));
-        float height=.1f*radius;
+        float height=(site?.24f:.1f)*radius;
         if(bot) {
             // Small weapons and limbs disappear into the pavement when the
             // center of each piece is treated as its contact point.

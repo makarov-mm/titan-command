@@ -179,8 +179,8 @@ struct Client {
     std::deque<Trail> menuTrails;
     std::unordered_map<int,TrailOrigin> menuOrigins;
     void groundMarks(const Battle&,const Camera&,bool title);
-    void drawDust(const Battle&,const Camera&,bool title);
-    void drawWeather(const Battle&,const Camera&);
+    void drawDust(const Battle&,const Camera&,bool title,bool reduced=false);
+    void drawWeather(const Battle&,const Camera&,bool reduced=false);
     void drawHud();
     void drawPanel();
     bool networked{},addressFocused{};

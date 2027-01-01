@@ -79,7 +79,16 @@ Assembly fieldTank(WorldData& world,int team,Role role) {
 }
 
 void drawFieldTank(Frame& frame,const Unit& u,const Assembly& a,Arena arena,float clock,Vec4 tint) {
-    const auto base=groundFrame(u.pos,u.baseYaw,arena);
+    // Tracks follow the terrain. The sprung hull pitches over a crest
+    // and settles after recoil, including the gun and its mounting.
+    const auto tracks=groundFrame(u.pos,u.baseYaw,arena);
+    const float rolling=smoothstep(.35f,6.f,length(u.velocity));
+    const auto fore=transformVector(tracks,back*3.1f);
+    const float bump=rolling*std::clamp(.5f*(groundHeight(arena,u.pos+fore)+
+        groundHeight(arena,u.pos-fore))-u.pos.y,-.35f,.35f);
+    const float stroke=.048f*rolling*std::sin(u.phase*2.f);
+    const auto base=tracks*T(up*(stroke+.43f*bump-.085f*u.recoil))*
+        rx(.22f*stroke+.035f*u.recoil)*rz(rolling*.013f*std::sin(u.phase+u.id));
     emit(frame,a.body,base,tint);
     if(u.role==Role::Tank) {
         auto aim=base*T({0,3.65f,-.21f})*ry(u.baseYaw-u.yaw);

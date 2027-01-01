@@ -10,6 +10,10 @@ Human soldiers fall onto their packs. A dark bloodstain appears on impact and sp
 
 When a machine breaks up, its pieces follow ballistic paths, bounce and settle on the local terrain. The original loadout determines the visible parts. Each infantry bot leaves a torso, weapon and four leg segments near a small scorch mark. The orientation of each part determines its resting height. Bots leave no blood. Wreckage is cosmetic and never blocks a route or offers cover.
 
+A damaging laser volley casts up to four local lights along the visible path. The targeting indicator has no lights. Rocket trails expand and drift with the wind. Rising smoke curls over the fireball as fragments disperse. Scorch marks follow the moving parts of damaged vehicles and fade as repairs restore health. Heavy building sections lose support in stages before settling on the local terrain.
+
+Wake slopes and impact rings disturb water normals and reflections in both raster and ray lighting. A storm can produce a brief local lightning discharge over visible terrain. Balanced keeps up to 16 drifting fog or dust banks alongside the smaller track dust budget.
+
 Explosions, fires, muzzle flashes and welding light up nearby walls, hulls and ground. A blast starts with a flash of a few frames, throws sparks and fragments and turns into a smoke column that drifts with the wind. Cannon and rocket hits raise a cloud of dirt. Wrecks keep burning for a few seconds. Smoke and fire disappear behind buildings in front of them.
 
 Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater has a broken rim, a shaded bowl and its own surface normal. Pavement damage and old foundations are drawn in world coordinates through the terrain material. The terrain mesh, pathfinding surface and aiming rules stay unchanged. A collapsed city block uses the last observed damage stage. Ordinary scars and tracks are drawn within current vision.
@@ -24,7 +28,7 @@ Shells, rockets, cannon strikes and wrecks leave persistent craters. A crater ha
 |---|---:|---|
 | Ground contacts | 4,096 per battle or title scene | Oldest first after 9 seconds on bare ground, up to 24 seconds in snow, or on overflow |
 | Contact origins | One per tracked actor | Expire after one second without an update, including skipped menu ticks |
-| Dust | 900 quads per frame | Reconstructed from contacts on every frame |
+| Dust | 900 quads at full detail or 96 in Balanced | Reconstructed from contacts on every frame |
 | All effect sprites | 12,000 quads per frame | Reconstructed from the simulation state on every frame |
 | Point lights | 16 per frame, six in the reduced pipeline | The strongest sources in view |
 | Resting poses | 128 per battle | Oldest first on overflow. Mechanical and structural debris fades out by 5.4 seconds. Human bodies and blood pools fade out by 6.2 seconds |

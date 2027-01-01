@@ -44,6 +44,10 @@ void survey(vec4 tint,vec4 params,vec4 n) {
             skin.glow=d.glow+d.pool*(liquid?pool.body:d.albedo);
             skin.ao=d.ao;
             pool.foam=clamp(pool.foam+1.3*d.foam,0.,1.);
+            if(liquid) {
+                pool.tilt+=clamp(d.slope,V2(-.36),V2(.36));
+                skin.normal=normalize(vec3(-pool.tilt.x,1.,-pool.tilt.y));
+            }
         }
     } else {
         skin.normal=geometric;

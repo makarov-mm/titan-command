@@ -27,7 +27,7 @@ void apron(vec2 off,float owner,inout vec3 base,inout vec3 glow) {
 }
 // Wake marks carry a heading in radians. A +12 bias tags the twin curtains
 // of spray from a hover drive, outside the range of wrapped hull headings.
-float wake(vec2 off,float heading) {
+float wake(vec2 off,float heading,inout vec2 slope) {
     bool hover=heading>6.;
     float angle=heading-(hover?12.0f:0.0f);
     vec2 side=vec2(cos(angle),sin(angle));
@@ -40,7 +40,9 @@ float wake(vec2 off,float heading) {
     float prop=abs(x-(hover?3.23f:1.55f));
     float churn=(1.-smoothstep(.15,.55+.13*max(0.,z),prop))*
                 smoothstep(hover?-3.0f:3.0f,5.,z)*(1.-smoothstep(6.,20.,z));
-    return (bow+churn)*(.066+1.23*froth*froth);
+    float swell=sin(v*4.3)*exp(-abs(v)*.75)*smoothstep(-5.,0.,z)*(1.-smoothstep(8.,20.,z));
+    slope+=.18*swell*(side*sign(dot(off,side))-.38*vec2(-side.y,side.x));
+    return (bow+churn)*(.066+1.23*froth*froth)+.15*max(0.,swell);
 }
 struct Decal {
     vec3 albedo;
@@ -73,6 +75,16 @@ void markings(inout Decal s,vec2 p,bool wet) {
     LOOP for(int i=first;i<last;i++) {
         vec4 v=mark[i];
         vec2 off=p-v.xy;
+        if(v.z== -86.) {
+            if(wet) {
+                float r=length(off);
+                float delta=r-1.-13.*v.w;
+                float envelope=exp(-abs(delta)*.64)*(1.-v.w);
+                s.slope+=off/max(.1,r)*(.32*sin(delta*3.8)*envelope);
+                s.foam+=.87*envelope*band(delta,.47);
+            }
+            continue;
+        }
         if(v.z== -85.) {
             bool tower=v.w>400.;
             float reach=tower?55.0f:21.0f;
@@ -216,7 +228,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
                 float lamp=max(0.,1.-length(off)/radius);
                 s.pool+=(cool?vec3(.55,.92,1.30):vec3(1.45,.86,.34))*(1.15*lamp*lamp);
             } else if(v.w>=20.) apron(off,v.w-20.,s.albedo,s.glow);
-            else if(wet) s.foam+=wake(off,v.w);
+            else if(wet) s.foam+=wake(off,v.w,s.slope);
             continue;
         }
         if(v.z<0.) {
@@ -249,7 +261,7 @@ void markings(inout Decal s,vec2 p,bool wet) {
         float pressure=.50+.25*noise(p*1.63);
         s.albedo*=1.-pressure*track;
         s.ao*=1.-.14*track;
-        s.slope+=rut*.42;
+        s.slope+=rut*.57;
     }
     if(blood>0.) {
         vec3 pigment=mix(vec3(.030,.003,.004),vec3(.115,.008,.006),noise(p*2.57));

@@ -92,6 +92,16 @@ void flameVisibility(Client& c) {
     illuminate(scene,c.camera,b);
     check(scene.limits.x==0,"laser light outlived the flash");
 
+    b.effects={{Fx::Laser,target,target+Vec3{18,0,0},0,.04f,.38f}};
+    illuminate(scene,c.camera,b);
+    bool beam=false;
+    for(int i=0;i<int(scene.limits.x);++i)
+        beam|=std::abs(scene.lamps[i].place.x-target.x-9.f)<.01f;
+    check(beam,"combat beam did not illuminate its visible midpoint");
+    b.effects[0].shotPower=0;
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==1,"cosmetic beam duplicated the impact or path lights");
+
     // The impact is just inside the first visible cell. Even the last
     // three percent of the shot starts outside it.
     constexpr int n=Battle::sightSide;
@@ -218,6 +228,9 @@ void boundedHistory(Client& c) {
     c.trails.assign(4096,Client::Trail{p,{2.4f,0,0},1,b.ticks-13,.71f});
     c.drawDust(b,c.camera,false);
     check(c.frame.sprites.size()==900*6,"dust vertex cap");
+    c.frame.sprites.clear();
+    c.drawDust(b,c.camera,false,true);
+    check(c.frame.sprites.size()==96*6,"balanced dust cap");
     const auto capacity=c.frame.sprites.capacity();
     for(int pass=0;pass<150;++pass) {
         c.frame.sprites.clear();

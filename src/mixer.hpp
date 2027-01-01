@@ -24,6 +24,7 @@ struct Voice {
     float echoLeft{}, echoRight{}, filtered{};
     unsigned offset{};
     float rainBand{}, drop{}, phase{}, frequency{};
+    float leftStep{},rightStep{};
     float sample(const Recordings& recordings);
 };
 
@@ -115,7 +116,8 @@ struct Mixer {
         float hiss{};
     } radio;
 
-    bool play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection={});
+    bool play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection={},
+              std::optional<float> endPan={});
     bool say(Line line,bool order,std::uint64_t now);
     bool mixRadio(float* stereo,unsigned frames);
     bool mixEffects(float* stereo,unsigned frames);

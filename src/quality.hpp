@@ -27,7 +27,7 @@ struct QualityTest {
     State state=State::Idle;
     bool running() const { return state==State::Testing; }
     bool open() const { return state!=State::Idle; }
-    static constexpr QualitySettings presets[]={{true,true,true},{true,false,false},{false,false,false}};
+    static constexpr QualitySettings presets[]={{true,true,true},{true,true,false},{false,false,false}};
     static constexpr int count=int(std::size(presets)), warmup=12, samples=72;
     static constexpr int total=count*(warmup+samples);
     struct Result { double fps{},p90{}; };

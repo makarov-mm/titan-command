@@ -99,7 +99,7 @@ int fallingPetals(const Battle& b,const WorldData& world,const Sprites& fx,float
 // Ground-hugging material travels more slowly than the high cloud layer.
 // Maritime fog gathers along the banks. Dry winds lift soil in the fields
 // and dunes, but never over the water or after the ground is saturated.
-void banks(const Battle& b,const Sprites& fx,float gust) {
+void banks(const Battle& b,const Sprites& fx,float gust,bool reduced) {
     const auto& w=b.weather;
     const bool arid=b.arena==Arena::Desert || b.arena==Arena::Canyon || b.arena==Arena::Breadbasket ||
                     b.arena==Arena::Giza;
@@ -111,7 +111,7 @@ void banks(const Battle& b,const Sprites& fx,float gust) {
     const float spray=maritime?gust:0.f;
     const float mist=(humid?.29f:0.f)+.38f*w.clouds+.37f*w.rain+.25f*w.water;
     const float spindrift=w.snow*gust;
-    parcels(fx.camera,w.drift*.38f,61.f,28.f,48,[&](Vec3 p,Rng& rng) {
+    parcels(fx.camera,w.drift*.38f,reduced?83.f:61.f,28.f,reduced?16:48,[&](Vec3 p,Rng& rng) {
         if(!b.canSee(0,p)) return false;
         const float radius=rng.range(10.f,22.f);
         p=onGround(b.ground(),p)+up*rng.range(1.4f,5.5f);
@@ -121,21 +121,50 @@ void banks(const Battle& b,const Sprites& fx,float gust) {
         const float cycle=.5f+.5f*std::sin(b.time*rng.range(.21f,.54f)+rng.unit()*6.28f);
         const float dry=dust*smoothstep(0.f,20.f,-distance)*(.41f+1.12f*gustAt(p,b.time));
         const float wet=(mist*(humid?.55f:.22f)+bank*(mist*.47f+spray*.65f)+spindrift*.65f);
-        const float opacity=std::max(wet,dry)*cycle*.17f;
+        const float valley=1.f-smoothstep(3.f,23.f,p.y);
+        const float opacity=std::min(.24f,std::max(wet*(.8f+.7f*valley),dry)*cycle*.21f);
         if(opacity<.012f) return false;
         const Vec3 tint=dry>wet?(yard?Vec3{.42f,.39f,.344f}:Vec3{.63f,.44f,.24f}):Vec3{.67f,.76f,.81f};
         fx.gas(p,radius,tint,opacity,0,rng.unit());
+        if(!reduced && wet>dry && valley>.35f)
+            fx.gas(p+w.wind*1.6f+up*2.7f,radius*1.48f,tint,.39f*opacity,0,rng.unit());
         return true;
     });
 }
 }
 
-void Client::drawWeather(const Battle& active,const Camera& cam) {
+void Client::drawWeather(const Battle& active,const Camera& cam,bool reduced) {
     const auto& w=active.weather;
     const float seconds=active.time;
     const float strength=smoothstep(3.2f,8.6f,length(w.wind));
     const float precip=w.snowfall+w.rain;
     const Sprites fx(frame,cam);
+    // A storm cell stays in world space, including across pauses and
+    // camera turns. One short local discharge, no screen-wide whiteout.
+    if(w.rain>.52f) {
+        const int cycle=int(seconds/17.f);
+        Rng rng(hash32(cycle,int(active.arena),872u));
+        const float age=seconds-17.f*cycle-rng.range(3.f,13.f);
+        if(age>=0 && age<.48f) {
+            Vec3 p=onGround(active.ground(),{rng.range(-220.f,220.f),0,rng.range(-220.f,220.f)});
+            if(active.canSee(0,p) && fx.visible(p,108.f)) {
+                const Vec3 tint{.55f,.74f,1.f};
+                const float energy=w.rain*(1.f-smoothstep(.02f,.48f,age));
+                fx.glow(p+up*9.f,51.f,tint,energy*1.6f);
+                if(int(frame.scene.limits.x)<lampCount) {
+                    const int index=int(frame.scene.limits.x++);
+                    frame.scene.lamps[index]={{p+up*19.f,94.f},{tint*(19.f*energy),12.f/(94.f*94.f)}};
+                }
+                for(int j=0;j<14 && age<.21f;++j) {
+                    const auto q=p+Vec3{rng.range(-4.f,5.f),7.f,rng.range(-4.f,4.f)};
+                    fx.ribbon(p,q,.38f,tint,energy*8.f,.92f);
+                    p=q;
+                }
+            }
+        }
+    }
+    banks(active,fx,strength,reduced);
+    if(reduced) return;
     if(precip>.01f) {
         const bool snow=w.snowfall>0;
         const float gap=std::max(cam.width<1600?12.f:9.6f,std::sqrt(cam.span()*.22f));
@@ -158,7 +187,6 @@ void Client::drawWeather(const Battle& active,const Camera& cam) {
         });
     }
     impacts(active,fx);
-    banks(active,fx,strength);
     const bool autumn=active.arena==Arena::Autumn;
     const bool straw=active.arena==Arena::Breadbasket;
     const bool blossom=active.arena==Arena::Blossom;

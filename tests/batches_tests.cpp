@@ -77,6 +77,11 @@ int main() {
         if(group.visible!=1 || group.count!=2 || batches.instances[0].params.z!=(center==0?1.f:0.f)
             || world.draws[0].params.z!=0)
             throw std::runtime_error("Stale camera bounds or changed ray index");
+        std::array<ModelInstance,2> shared{};
+        batches.prepare(world,shared.data());
+        if(batches.groups.at(0).visible!=1 || shared[0].params.z!=batches.instances[0].params.z ||
+           shared[1].params.z!=batches.instances[1].params.z)
+            throw std::runtime_error("Shared Metal stream disagrees with host packing");
     }
     batches.upload({});
     batches.prepare(world);

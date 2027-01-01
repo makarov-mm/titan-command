@@ -40,6 +40,17 @@ void voiceLimit() {
 }
 
 void channels() {
+    {
+        Mixer fly;
+        check(fly.play(Cue::Flyby,-1.f,1,1,{},1.f),"passing shell");
+        const auto n=fly.voices[0].length;
+        std::vector<float> signal(2*n);
+        check(fly.mix(signal.data(),n),"flyby playback");
+        double balance[2]{};
+        for(unsigned j=0;j<n;++j)
+            balance[j>=n/2]+=std::abs(signal[2*j])-std::abs(signal[2*j+1]);
+        check(balance[0]>0 && balance[1]<0,"flyby crosses stereo field");
+    }
     std::array<float,1024> samples{};
     for(int i=0;i<int(Cue::Count);++i) {
         Mixer m;
@@ -409,6 +420,15 @@ void dispatch() {
     check(crew.reply(tank,Call::Move,1)==Line::CrewPullBack,"damaged crew pulling back");
     Battle battle;
     battle.reset(Arena::Pier);
+    Radio crisis;
+    battle.units={tank};
+    battle.units.front().hp=200;
+    check(crisis.observe(battle,1)==Line::CrewPenetration && crisis.observe(battle,13)==Line::Count,
+          "one emergency exchange on entering critical health");
+    battle.units.front().hp=700;
+    crisis.observe(battle,15);
+    battle.units.front().hp=190;
+    check(crisis.observe(battle,18)==Line::CrewEvade,"different reply after repair");
     tank.hp=850;
     battle.units={tank};
     battle.units[0].lastKillTick=battle.ticks=120;

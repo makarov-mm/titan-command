@@ -40,8 +40,13 @@ struct InstanceBatches {
 
     void prepare(const Frame& frame) {
         instances.resize(frame.draws.size());
-        pack(frame.draws,instances.data());
-        cull(instances.data(),frame.scene,[&](MeshRange mesh) -> const Aabb* {
+        prepare(frame,instances.data());
+    }
+
+    // Metal packs directly into its current shared submission buffer.
+    void prepare(const Frame& frame,ModelInstance* dst) {
+        pack(frame.draws,dst);
+        cull(dst,frame.scene,[&](MeshRange mesh) -> const Aabb* {
             auto it=boxes.find(keyOf(mesh));
             // An unregistered range (such as a piece of a broken building)
             // must still render, even when its parent is outside the camera.

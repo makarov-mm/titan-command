@@ -2,6 +2,30 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Adaptive Metal and Balanced with reflections · Apple M5
+
+The arm64 Release build passed 121 of 122 checks on the first run. The catalog check detected the changed model sources. Regenerating the illustrated catalog and rerunning that check completed the set. Demo passed 5 of 5 checks. Both signed application archives passed extraction, signature and CRC checks. Both included all 186 German radio clips. The nine Metal and OpenGL raster comparisons at 960 × 540 differed by at most 0.0134 RGB levels per channel on average. Both renderers presented again after simulated device loss.
+
+The graphics test held the world at 1491 × 839 and lighting at 980 × 551 for all three 1920 × 1080 passes. Its short submission-rate estimate cannot establish actual display cadence during a complete game.
+
+### Four versus four on Giza Plateau
+
+Three instrumented Release runs on battery used a partially visible window with a 1920 × 1080 backing surface, eight Hard AI players using Rush in two teams, normal speed, fixed camera scale and an automatic camera following visible concentrations of units and effects. The runs used the benchmark path with audio muted. Each reached a winner at tick 32,663, about 9 minutes and 4 seconds, with a peak of 93 units. All three kept shadows, reflections and adaptive Metal RT enabled. The intervals below come from all recorded drawable presentation timestamps, including startup.
+
+| Run | MSAA | Display FPS | P95 ms | P99 ms | Maximum ms | Intervals over 20 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| After preset, test lock, culling and SDK changes | 4× | 51.66 | 33.33 | 50.00 | 83.34 | 5,106 / 28,109 |
+| Revised renderer and effects | 2× | 59.68 | 16.67 | 16.67 | 116.66 | 119 / 32,480 |
+| Same build with process monitoring | 2× | 50.76 | 33.33 | 50.00 | 216.67 | 3,351 / 27,635 |
+
+The second run used a 960 × 540 world for 32,415 of 32,487 submissions. Lighting at that step was 607 × 342. The HUD remained at display resolution. Minute nine averaged 57.33 FPS and contained 102 of the 119 long intervals. In a separate replay of the last 94 seconds, the revised build averaged 54.90 FPS with a 66.67 ms P99. GPU utilization before that replay was 75%.
+
+GPU utilization before the three complete matches was 62%, 27% and 30%, respectively. During the third match OctaneRivals was active in 30 of 36 process samples taken about 15 seconds apart. Pausing one instance around 4:14 did not prevent new instances from starting. Minute nine averaged 29.14 FPS. A separate attempt at isolation ended early after OctaneRivals appeared in all three initial samples. These measurements do not establish a locked 60 FPS or isolate the effect of the renderer changes.
+
+The unpacked Release application loaded the bundled Vorbis library and rendered a rainy Pier 07 capture at tick 500 with Metal RT, a 1920 × 1080 scene and 4× MSAA. Still captures use a different rendering budget from interactive play.
+
+The macOS host compiled and validated the 14 Vulkan modules and cross-compiled 14 regular and Lite HLSL variants to SPIR-V with glslang. Native Windows compilation, DXR and Windows runtime testing remain unverified for this revision.
+
 ## Graphics test, device recovery and adaptive music · Windows x64
 
 The Release build passed **44/44** standard checks. After adjusting the below-target recommendation, the menu, translations, audio, Vorbis and combat effects suites passed again. The menu checks exercise cancellation, applying settings, restoring the saved values and keeping the active match unchanged. The audio checks cover changes in combat intensity, crossfades, missing recordings and loops using the shipped music.
@@ -26,7 +50,7 @@ Both ZIPs passed CRC checks. Every entry matched the extracted copy and build ou
 - The [decoder tests](../tests/vorbis_tests.cpp) checked five real song transitions including both playlist wraps. The extra step at a join, relative to the incoming track itself, stayed below 0.000008 of full scale. The mixer tests exercised voice playback, stereo pan, sampled shots, reflections and procedural fallback. These were digital output checks without a speaker listening test.
 - Truncated data, a bad page checksum, incorrect sample rates or channel counts and excess PCM lengths were rejected. With a missing DLL, an invalid file or a library without Vorbis exports, the real EXE logged a warning, presented a DX11 frame and exited normally even with a valid library available through the working directory and `PATH`.
 
-The macOS packaging script passed a Bash syntax check on Windows. The dylib build, signing, Metal and OpenGL runtime checks still require a Mac.
+The packaging script passed a Bash syntax check on Windows. The Apple M5 results above cover the subsequent macOS library build, signing and rendering checks.
 
 ## Windows instances, materials and effects · protocol 26
 

@@ -477,7 +477,7 @@ void Client::drawFront() {
             const std::string values[]={languageName(profile.language),std::string(t(p.fullscreen?"Fullscreen":"Windowed")),
                 p.graphics?graphicsNames[p.graphics]:std::string(t("Automatic")),
 #ifdef __APPLE__
-                std::string(t(p.rayQuality==2?"Full resolution":p.rayQuality==1?"Balanced":"Off")),yes(p.msaa),
+                std::string(t(p.rayQuality==2?"Full resolution":p.rayQuality==1?"Adaptive":"Off")),yes(p.msaa),
 #else
                 yes(p.rt),
 #endif

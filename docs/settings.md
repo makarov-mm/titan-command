@@ -12,7 +12,7 @@ Open **Settings** from the main menu or the pause screen. Use the arrows beside 
 | Frame limit | Unlimited | Cap rendering at 30, 45, 60, 90, 120, 144, 165 or 240 FPS. The simulation keeps its normal speed. The monitor and driver may impose a lower limit. |
 | Shadows | On | Toggle shadows cast by buildings, units and terrain. Cloud cover and ambient shading remain visible. |
 | Scene reflections | On | Show reflected scenery on water and wet surfaces where the renderer supports it. Turning this off keeps the sky tint and highlights. |
-| Particle detail | Full detail | Reduced removes dust and airborne weather particles and limits simultaneous local lights. Combat effects and weather changes on the ground remain visible. |
+| Particle detail | Full detail | Reduced limits local lights and removes airborne precipitation. With reflections on, it keeps a small budget for dust and fog. Combat effects and weather changes on the ground remain visible. |
 
 Try **Reduced** particle detail first if busy battles slow down. On a laptop, try a frame limit of 60 or 30 to reduce power use. These settings take effect during play and only affect your own view.
 
@@ -27,10 +27,10 @@ Open **Settings** from the main menu and select **Graphics test** or press **P**
 | Preset | Shadows | Scene reflections | Particle detail |
 | --- | --- | --- | --- |
 | Full detail | On | On | Full detail |
-| Balanced | On | Off | Reduced |
+| Balanced | On | On | Reduced |
 | Performance | Off | Off | Reduced |
 
-The results show average FPS and **P90** in milliseconds. Nine out of ten measured frame intervals were at or below that time. A lower P90 means fewer long waits between frames. The test favors the most detailed preset that stays close to 60 FPS or your lower frame limit. When all three miss the target, it prioritizes shorter frame times.
+On Metal, Adaptive ray tracing holds its internal resolution constant throughout the three passes. It resumes scaling after the test. The results show average FPS and **P90** in milliseconds. Nine out of ten measured frame intervals were at or below that time. A lower P90 means fewer long waits between frames. The test favors the most detailed preset that stays close to 60 FPS or your lower frame limit. When all three miss the target, it prioritizes shorter frame times.
 
 Choose **Apply** to save the recommendation or **Cancel** to keep your settings. After applying, choose **Undo** to restore the previous values or **Back** to keep the new ones. **Esc** cancels the test or undoes a change on the confirmation screen. The test leaves the renderer, ray tracing, resolution and frame limit unchanged.
 

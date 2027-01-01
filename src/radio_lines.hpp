@@ -179,7 +179,20 @@ namespace tc {
     X(UnionPower) \
     X(UnionForge) \
     X(CaravanRoll) \
-    X(CaravanBay)
+    X(CaravanBay) \
+    X(CrewStandBy) \
+    X(CrewLocked) \
+    X(CrewOpenFire) \
+    X(CrewAdvanceNow) \
+    X(CrewHold) \
+    X(CrewEngine) \
+    X(CrewEnRoute) \
+    X(CrewCopy) \
+    X(CrewStopping) \
+    X(CrewPush) \
+    X(CrewPenetration) \
+    X(CrewTurretFire) \
+    X(CrewEvade)
 
 enum class Line : unsigned {
 #define TC_LINE(name) name,
@@ -242,6 +255,9 @@ constexpr std::string_view subtitleKey(Line line) {
     case InfHelp:return "I need a medic!";
     case TechHelp:return "My Harvester is under fire!";
     case TechHit:return "Help! I'm just the mechanic!";
+    case CrewPenetration:return "Armor pierced! Still moving!";
+    case CrewTurretFire:return "Turret fire! Putting it out!";
+    case CrewEvade:return "Get us out of here!";
     case CrewHit:return "We've been hit!";
     case CrewLow:return "The armor won't hold much longer!";
     case BotDamage:return "Armor critical!";

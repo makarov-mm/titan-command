@@ -87,6 +87,7 @@ struct Frame {
     std::vector<Vec4> ground; // per-tile spans, then a variable number of ground marks
     std::vector<SpriteVertex> sprites;
     bool gpuParticles=false;
+    bool testingQuality=false;
     std::vector<Particle> particles;
     std::vector<OverlayVertex> overlay;
 };

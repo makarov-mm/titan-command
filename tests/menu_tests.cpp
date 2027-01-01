@@ -171,6 +171,7 @@ void voiceProfiles() {
 }
 void qualityChecks(Client& c) {
     using Test=QualityTest;
+    static_assert(Test::presets[1].reflections && Test::presets[1].shadows && !Test::presets[1].effects);
     const auto original=c.profile.prefs;
     const auto tick=c.battle.ticks;
     const auto menuTick=c.exhibition->battle.ticks;
@@ -192,7 +193,7 @@ void qualityChecks(Client& c) {
         require(p==test.pass,"quality pass order");
         if(p) c.startQualityPass();
         c.compose();
-        require((c.frame.scene.limits.z<.5f)==Test::presets[p].shadows &&
+        require(c.frame.testingQuality && (c.frame.scene.limits.z<.5f)==Test::presets[p].shadows &&
                 (c.frame.scene.limits.w<.5f)==Test::presets[p].reflections,"test live graphics flags");
         for(int i=1;i<=Test::warmup+Test::samples;++i) {
             // A high average with a slow tail should lose to steady 60 Hz.
@@ -205,6 +206,7 @@ void qualityChecks(Client& c) {
     require(test.state==Test::State::Review && test.recommended==1 && test.results[0].fps>60 &&
             test.results[0].p90==25 && c.profile.prefs==original,"recommend stable preset without saving");
     c.compose();
+    require(!c.frame.testingQuality,"release resolution lock after measurement");
     click(c,QualityAccept);
     Profile saved;
     saved.read(c.profile.file);

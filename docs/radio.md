@@ -1,6 +1,6 @@
 # Unit radio
 
-Titan Command has 173 original German lines, including 141 unit responses, 27 command post reports and five faction calls. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
+Titan Command has 186 German clips, including 154 unit responses, 27 command post reports and five faction calls. All seven interface languages use the same recordings. In **Settings → Unit voices (DE)**, use 0% to silence speech independently of weapons, alarms and music. The default is 85%. Press **M** to mute the entire game.
 
 The Signal station, Walker forge and Reclamation yard use the shared German construction report when completed.
 
@@ -259,6 +259,26 @@ The tables below list the shipped dialogue in cue order. The keys are internal a
 | `CrewFlank` | Die kommen von allen Seiten! |
 | `CrewKill` | Volltreffer! Der ist erledigt. |
 | `CrewClear` | Weiter geht’s! |
+
+### Vehicle crew
+
+At or below 25% health, a new hit can trigger an emergency exchange. A vehicle needs repairs above 45% before another exchange. Only tanks report a turret fire. Both speakers share one clip so routine orders cannot split their exchange. The original 173 entries keep their indices for legacy banks.
+
+| Line | German |
+|---|---|
+| `CrewStandBy` | Besatzung bereit! |
+| `CrewLocked` | Ziel erfasst! |
+| `CrewOpenFire` | Feuer frei! |
+| `CrewAdvanceNow` | Wir rücken vor. |
+| `CrewHold` | Stellung halten! |
+| `CrewEngine` | Motor läuft! |
+| `CrewEnRoute` | Bin unterwegs. |
+| `CrewCopy` | Schon dabei! |
+| `CrewStopping` | Halte an. |
+| `CrewPush` | Wir kommen durch! |
+| `CrewPenetration` | Durchschlag! Alle da? — Ja! Wir fahren noch! |
+| `CrewTurretFire` | Feuer im Turm! — Ich lösche! |
+| `CrewEvade` | Fahrer, raus hier! — Wir kommen durch! |
 
 ### Faction dispatch
 

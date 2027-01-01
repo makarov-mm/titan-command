@@ -56,7 +56,7 @@ constexpr Profile profiles[] = {
     { 3.8f,.14f,840 }, { 4.2f,.115f,840 }, { 4.3f,.14f,840 }, // surf, wind, hangar
     { .21f,.14f,55 }, { .9f,.19f,1600 }, { .58f,.16f,170 },
     { .91f,.115f,290 }, { .63f,.12f,315 }, { .46f,.10f,650 }, // driveline, hydraulic piston, suspension
-    { 4.f,.135f,840 } // rainfall
+    { 4.f,.135f,840 }, { .34f,.13f,185 } // rainfall, passing projectile
 };
 static_assert(std::size(profiles) == unsigned(Cue::Count));
 
@@ -64,7 +64,7 @@ void loadEffects(const std::filesystem::path& assets,Recordings& recordings) {
     constexpr const char* names[]{
         "Select","Order","Invalid","Queue","Ready","Gun","Laser","Shell","Flame","Explosion",
         "Captured","Victory","Defeat","Rocket","Heavy","Collapse","Weld","Treads","Rotor","Ore",
-        "Surf","Wind","Hangar","Debit","Warning","Deploy","Engine","Hydraulic","Suspension","Rain"
+        "Surf","Wind","Hangar","Debit","Warning","Deploy","Engine","Hydraulic","Suspension","Rain","Flyby"
     };
     static_assert(std::size(names)==unsigned(Cue::Count));
     constexpr unsigned hz=rate/2;
@@ -86,6 +86,14 @@ static float fieldSample(const Samples& pcm,float at,unsigned offset) {
 float Voice::sample(const Recordings& recordings) {
     // One-shots never wrap. Preserve the recorded attack, including the first
     // few milliseconds of a shot. The common mixer handles pan, gain and echo.
+    // Short, falling 73 to 45 Hz pressure pulse under both the shipped
+    // blast recordings and the procedural fallback. No extra mixer voice.
+    float pressure=0.f;
+    if((cue==Cue::Heavy || cue==Cue::Explosion || cue==Cue::Collapse) && frame<rate/2) {
+        const float u=float(frame)/rate;
+        pressure=.34f*std::sin(283.f*u+10.f*(1.f-std::exp(-18.f*u)))*
+                 std::min(1.f,u*125.f)*std::exp(-7.f*u)*(1.f-2.f*u);
+    }
     if(cue!=Cue::Count) {
         const auto& clip=recordings.effects[unsigned(cue)];
         if(!clip.empty()) {
@@ -95,7 +103,7 @@ float Voice::sample(const Recordings& recordings) {
             ++frame;
             if(index>=clip.size()) return 0.f;
             const auto next=index+1<clip.size()?index+1:index;
-            return std::lerp(float(clip[index]),float(clip[next]),at-index)*(fade/32768.f);
+            return (std::lerp(float(clip[index]),float(clip[next]),at-index)/32768.f+pressure)*fade;
         }
     }
     const float t = float(frame) * pitch / float(rate);
@@ -175,6 +183,13 @@ float Voice::sample(const Recordings& recordings) {
         s=(.31f*noise+2.3f*low)*exp(-4.75f*t)+
           (.33f*sin(15200*t)+.18f*sin(21324*t)+.34f*noise)*pulse(69*t+3*sin(24*t),9.f)*exp(-4*t);
         break;
+    case Cue::Flyby: {
+        const float u=float(frame)/length;
+        const float envelope=sin(3.141593f*u);
+        // A short pitch drop and a broadband slipstream at closest approach.
+        s=(.23f*sin(t*(7200.f-5100.f*t)+.48f*low)+.24f*noise+2.7f*low)*envelope*envelope;
+        break;
+    }
     case Cue::Rain: {
         // A broad wash under individual splashes. A droplet's pitch rises
         // briefly as its air pocket shrinks. Each overlapping voice gets
@@ -243,7 +258,7 @@ float Voice::sample(const Recordings& recordings) {
         s = (3.2f*low + .62f*sin(1760*t/(1+2*t) + 1.2f*sin(125*t)))*exp(-3.4f*t);
         break;
     }
-    return s * rise * tail;
+    return (s+pressure) * rise * tail;
 }
 
 static int priority(Cue cue) {
@@ -255,7 +270,7 @@ static int priority(Cue cue) {
     return cue>=Cue::Gun && cue<=Cue::Explosion ? 0 : 1;
 }
 
-bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection) {
+bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection reflection,std::optional<float> endPan) {
     const unsigned i=unsigned(cue);
     if (i>=std::size(profiles) || !std::isfinite(pan) || !(volume>0) ||
         muted || now<retryAfter) return false;
@@ -283,6 +298,11 @@ bool Mixer::play(Cue cue,float pan,float volume,std::uint64_t now,Reflection ref
     const auto& clip=recordings.effects[i];
     if(!clip.empty()) slot->length=unsigned(std::ceil(2.f*float(clip.size())/pitch));
     slot->offset=random>>8;
+    if(endPan && std::isfinite(*endPan) && slot->length) {
+        const float end=std::clamp(*endPan,-1.f,1.f);
+        slot->leftStep=(gain*std::sqrt(1-end)-slot->left)/slot->length;
+        slot->rightStep=(gain*std::sqrt(1+end)-slot->right)/slot->length;
+    }
     if(reflection.gain>0 && std::isfinite(reflection.pan) && std::isfinite(reflection.delay)) {
         const float side=std::clamp(reflection.pan,-1.f,1.f);
         const float level=gain*std::min(.4f,reflection.gain);
@@ -298,23 +318,27 @@ RadioBank RadioBank::read(std::istream& file) {
     // TCR1, rate, count, one length in samples per line, then mono s16le.
     static_assert(std::endian::native==std::endian::little);
     constexpr unsigned count=unsigned(Line::Count);
-    constexpr unsigned headerSize=12+4*count;
     const std::streamoff bytes=file.seekg(0,std::ios::end).tellg();
-    if(bytes<=headerSize || bytes>64*1024*1024 || bytes%2) return {};
+    if(bytes<=12 || bytes>64*1024*1024 || bytes%2) return {};
     file.seekg(0);
     char magic[4];
     std::array<std::uint32_t,2+count> header{};
     if(!file.read(magic,4) || std::string_view(magic,4)!="TCR1" ||
-       !file.read(reinterpret_cast<char*>(header.data()),sizeof(header)) ||
-       header[0]!=rate/2 || header[1]!=count) return {};
+       !file.read(reinterpret_cast<char*>(header.data()),8) || header[0]!=rate/2) return {};
+    const unsigned lines=header[1];
+    if(lines!=count && lines!=unsigned(Line::CrewStandBy)) return {};
+    const unsigned headerSize=12+4*lines;
+    if(bytes<=headerSize || !file.read(reinterpret_cast<char*>(header.data()+2),4*lines)) return {};
     const auto samples=unsigned((bytes-headerSize)/2);
     RadioBank result;
-    for(unsigned i=0;i<count;++i) {
+    result.offsets.fill(samples);
+    result.offsets[0]=0;
+    for(unsigned i=0;i<lines;++i) {
         const auto n=header[i+2];
         if(!n || n>samples-result.offsets[i]) return {};
         result.offsets[i+1]=result.offsets[i]+n;
     }
-    if(result.offsets.back()!=samples) return {};
+    if(result.offsets[lines]!=samples) return {};
     result.pcm.resize(samples);
     if(!file.read(reinterpret_cast<char*>(result.pcm.data()),bytes-headerSize)) return {};
     return result;
@@ -482,6 +506,8 @@ bool Mixer::mixEffects(float* stereo,unsigned frames) {
             const float s=v.sample(recordings);
             stereo[2*i]+=s*v.left*gain;
             stereo[2*i+1]+=s*v.right*gain;
+            v.left+=v.leftStep;
+            v.right+=v.rightStep;
             if(v.delay) {
                 // A dull wall return followed by a quieter, diffuse bounce.
                 // The two taps live in one fixed ring, never in new voices.
@@ -606,6 +632,7 @@ void MissionScore::silence() {
 void MissionScore::hear(Cue cue,float volume) {
     float weight;
     switch(cue) {
+        case Cue::Flyby: weight=.28f; break;
         case Cue::Gun: case Cue::Laser: case Cue::Flame: weight=.4f; break;
         case Cue::Shell: case Cue::Rocket: weight=.65f; break;
         case Cue::Heavy: case Cue::Explosion: case Cue::Collapse: weight=1; break;
@@ -898,14 +925,14 @@ struct Audio::Impl {
 Audio::Audio() : impl_(std::make_unique<Impl>()) {}
 Audio::~Audio() = default;
 
-void Audio::play(Cue cue,float pan,float volume,Reflection reflection) {
+void Audio::play(Cue cue,float pan,float volume,Reflection reflection,std::optional<float> endPan) {
     auto& m=*impl_;
 #ifndef __APPLE__
     if(!m.worker.joinable()) return;
 #endif
     {
         std::lock_guard lock(m.mutex);
-        if(!m.mixer.play(cue,pan,volume,sound::nowMs(),reflection)) return;
+        if(!m.mixer.play(cue,pan,volume,sound::nowMs(),reflection,endPan)) return;
     }
     m.startOutput();
 }

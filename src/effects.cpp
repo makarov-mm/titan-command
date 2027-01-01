@@ -371,8 +371,22 @@ struct Particles {
         const float floor=e.from.y+.15f;
         if(!airborne(e) || !wreck) shockwave(e.from,s,.62f*size,rng.unit());
         fireball(e.to,s,.80f*size,rng);
-        sparks(e.to,s/(.85f+.05f*size),size*2.4f,rng,structure?46:wreck?30:20);
-        debris(e.to,s,7.f+.75f*size,rng,structure?34:wreck?16:9,wreck?.24f:.17f,wreck?Vec3{.055f,.055f,.058f}:dust*.6f,floor);
+        sparks(e.to,s/(.85f+.05f*size),size*2.4f,rng,structure?60:wreck?42:25);
+        debris(e.to,s,7.f+.75f*size,rng,structure?46:wreck?23:12,wreck?.24f:.17f,wreck?Vec3{.055f,.055f,.058f}:dust*.6f,floor);
+        // Second, cooler layer rolls over the rising core. Keep a separate
+        // seed so this detail never changes the later magazine bursts.
+        if(size>=3.f && s>.12f && s<1.72f) {
+            const float age=(s-.12f)/1.6f;
+            const float density=smoothstep(0.f,.2f,age)*fadeOut(age,.42f,1.f);
+            for(int j=0;j<6;++j) {
+                const auto axis=radial(j*tau/6.f+e.to.x);
+                const float roll=age*3.7f+.31f*j;
+                const auto p=e.to+(axis*(.68f-.28f*std::cos(roll))+
+                    up*(.23f+1.55f*age+.21f*std::sin(roll)))*size+breeze*(.42f*s);
+                fx.gas(p,size*(.37f+.53f*age),lerp(soot,dust,.38f*age),
+                       .55f*density,.32f*fadeOut(age,0.f,.35f),j*.17f+e.to.z);
+            }
+        }
         if(!wreck || size<3.f) return;
         // Fuel cells and secondary magazines cook off in a rolling cascade.
         const int charges=structure?footprint(e.structure)+2:2;
@@ -429,12 +443,16 @@ struct Particles {
         }
         // Leave the vapor at the positions the round has already crossed.
         const float trail=atlas?.36f:shell?.15f:.62f;
-        const int puffs=atlas?26:shell?9:16;
+        const int puffs=atlas?32:shell?9:21;
         for(int i=puffs;i>0;--i) {
             const float back=i/float(puffs), s=u-back*trail;
             if(s<=0) continue;
-            fx.gas(at(s)+up*(.5f*back),(atlas?.72f:shell?.30f:.34f)+(atlas?2.f:shell?.7f:1.05f)*back,{.42f,.41f,.40f},
-                   fade*(1-back)*(shell?.34f:.55f),back<.12f && !shell?.7f:0.f,rng.unit());
+            const float age=std::max(0.f,e.age-s*flight*e.duration);
+            const auto drift=shell?up*(.5f*back):
+                (breeze*.56f+up*2.7f)*age+radial(29.f*s+e.from.x)*(.68f*back);
+            fx.gas(at(s)+drift,(atlas?.72f:shell?.30f:.42f)+(atlas?2.45f:shell?.7f:1.48f)*back,
+                   lerp(steam,dust,.22f+.4f*back),fade*(1-back)*(shell?.34f:.67f),
+                   back<.12f && !shell?.7f:0.f,s*3.f+e.from.z);
         }
         if(u<1) {
             fx.ribbon(at(u-(shell?.035f:.075f)),head,shell?.52f:.40f,shell?spark:fire,shell?9.f:12.f,.1f);
@@ -616,6 +634,14 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
             break;
         case Fx::Laser:
             add(e.from+up,14.f,linear(faction(battle.color(e.team))),10.f*(1-s/e.laserBeamTime()));
+            if(e.shotPower>0 && s<e.laserBeamTime()) {
+                const auto tint=lerp(linear(faction(battle.color(e.team))),Vec3{1,1,1},.14f);
+                const int points=std::clamp(int(length(e.to-e.from)/13.f),1,4);
+                for(int i=0;i<points;++i) {
+                    const auto p=lerp(e.from,e.to,(i+.5f)/points);
+                    if(battle.canSee(0,p)) add(p+up*.7f,15.f,tint,6.8f*(1-s/e.laserBeamTime()));
+                }
+            }
             if(e.shotPower>0) add(e.to+up*2.7f,14.f,fire,7.f*fadeOut(s,.02f,.19f));
             break;
         case Fx::Bullet: add(e.from+up*.6f,10.f,{1,.66f,.34f},4.5f*fadeOut(t,0.f,.6f)); break;
@@ -650,22 +676,22 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
 // Replay the most recent contacts from the exact same ground samples used
 // for tracks. A planted foot produces one kick, a crawler two rolling plumes.
 // Wind keeps them moving after the unit stops or changes direction.
-void Client::drawDust(const Battle& active,const Camera& cam,bool title) {
+void Client::drawDust(const Battle& active,const Camera& cam,bool title,bool reduced) {
     if(active.winner>=0) return;
     const auto& history=title?menuTrails:trails;
     const auto frustum=Frustum::fromMatrix(cam.matrix());
     const Sprites fx(frame,cam);
     const bool snow=active.weather.snow>.4f;
-    const bool desert=active.arena==Arena::Desert || active.arena==Arena::Canyon;
+    const bool desert=active.arena==Arena::Desert || active.arena==Arena::Canyon || active.arena==Arena::Giza;
     const Vec3 soil=dustOf(active.arena,active.weather.snow);
-    int budget=900;
+    int budget=reduced?96:900;
     for(auto it=history.rbegin();it!=history.rend() && budget>0;++it) {
         const auto& trail=*it;
         const float age=(active.ticks-trail.tick)/float(tickRate);
-        if(age>1.7f) break;
+        if(age>(reduced?.75f:1.7f)) break;
         if(trail.drive==3 || !frustum.intersects(trail.mid,16.f) || !active.canSee(0,trail.mid)) continue;
         const bool foot=trail.drive==2, road=trail.strength<.5f;
-        const float life=age/(foot?1.3f:road?1.1f:1.7f);
+        const float life=age/(reduced?.75f:foot?1.3f:road?1.1f:1.7f);
         if(life>=1) continue;
         const float opacity=smoothstep(0.f,.08f,life)*(1-smoothstep(.12f,1.f,life))*(foot?.62f:.42f)*
                             (road && !snow?.40f:desert?1.f:.80f)*(1.f-.82f*active.weather.water);

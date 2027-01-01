@@ -119,9 +119,13 @@ Line Radio::pick(const Unit& u,Call call) {
             u.role==Role::Bastion || u.role==Role::Artillery?CrewGuns:
             u.role==Role::Tank || u.role==Role::FlameTank?CrewTank:CrewTruck;
         switch(call) {
-        case Call::Ready:case Call::Select:return ready?intro:choose({intro,CrewHere,CrewYes});
-        case Call::Stop:return CrewStop;
-        case Call::Attack:return choose({sub?CrewTorpedo:CrewTarget,CrewFire,sub?CrewTarget:CrewAttack});
+        case Call::Ready:case Call::Select:
+            if(ready) return intro;
+            return ship?choose({intro,CrewHere,CrewYes}):choose({intro,CrewHere,CrewEngine,CrewYes,CrewStandBy});
+        case Call::Stop:return ship?CrewStop:choose({CrewStop,CrewStopping,CrewHold});
+        case Call::Attack:
+            if(ship) return choose({sub?CrewTorpedo:CrewTarget,CrewFire,sub?CrewTarget:CrewAttack});
+            return choose({CrewTarget,CrewFire,CrewLocked,CrewAttack,CrewOpenFire});
         case Call::AttackMove:if(u.range>0) return CrewAdvance; break;
         case Call::Move:
             if(u.range>0 && u.hurt>0 && u.hp<=.55f*u.maxHp && !u.path.empty() &&
@@ -135,7 +139,7 @@ Line Radio::pick(const Unit& u,Call call) {
         case Call::Hurt:return low?CrewLow:CrewHit;
         default:break;
         }
-        return ship?choose({CrewSail,CrewYes,CrewGo}):choose({CrewMove,CrewGo,CrewForward,CrewYes});
+        return ship?choose({CrewSail,CrewYes,CrewGo}):choose({CrewMove,CrewEnRoute,CrewGo,CrewAdvanceNow,CrewForward,CrewCopy,CrewYes,CrewPush});
     }
     }
     return Count;
@@ -167,7 +171,7 @@ Line Radio::reply(const Unit& u,Call call,float now) {
 
 Line Radio::report(Line line,Report event,float now) {
     // Drop stale reports instead of building a narration queue in a firefight.
-    constexpr float spacing[]{1.9f,12.f,7.f,28.f,7.f,4.f,24.f,14.f};
+    constexpr float spacing[]{1.9f,10.f,12.f,7.f,28.f,7.f,4.f,24.f,14.f};
     static_assert(std::size(spacing)==int(Report::Count));
     if(line==Line::Count || event==Report::Count || now<quietUntil || now<nextReport[int(event)])
         return Line::Count;
@@ -248,7 +252,17 @@ Line Radio::observe(const Battle& b,float now) {
                 offer(killCycle++%2?Line::CrewClear:Line::CrewKill,Report::Kill);
         }
         state.surrounded=surrounded;
-        if(!surrounded && low && !state.critical && u.hurt>0) offer(pick(u,Call::Hurt),Report::Damage);
+        // A second damage edge lets the crew answer even after the initial
+        // half-health report. Re-arm only after substantial repairs.
+        if(u.hp>.45f*u.maxHp) state.emergency=false;
+        if(!state.emergency && u.hp<=.25f*u.maxHp && u.hurt>0 &&
+           speaker(u)==Speaker::Crew && isLand(mobility(u))) {
+            state.emergency=true;
+            static constexpr std::array calls{Line::CrewPenetration,Line::CrewEvade,Line::CrewTurretFire};
+            const unsigned options=(u.role==Role::Tank || u.role==Role::FlameTank)?3:2;
+            const auto start=emergencyCycle++%options;
+            offer(calls[start]==lastLine?calls[(start+1)%options]:calls[start],Report::Emergency);
+        } else if(!surrounded && low && !state.critical && u.hurt>0) offer(pick(u,Call::Hurt),Report::Damage);
         state.critical=low;
         state.seen=b.ticks;
         if(u.role==Role::Carrier) {
