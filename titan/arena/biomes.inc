@@ -47,8 +47,9 @@ void condenser(Yard& b,const Site& lot) {
     for(float side:sides) {
         const float t=u+side*x*.17f;
         b.paint(faded,M::GalvanizedSteel);
-        b.tube(std::array{Vec3{t,h*.4f,0},Vec3{t,h*.4f,z*.57f},Vec3{t,h*.4f-.8f,z*.67f},
-                          Vec3{t,.7f,z*.67f},Vec3{t-.56f,.48f,z*.67f},Vec3{.75f-x,.48f,z*.67f}},.41f,9);
+        const float run=z*.67f+side*.47f;
+        b.tube(std::array{Vec3{t,h*.4f,0},Vec3{t,h*.4f,z*.57f},Vec3{t,h*.4f-.8f,run},
+                          Vec3{t,.7f,run},Vec3{t-.56f,.48f,run},Vec3{.75f-x,.48f,run}},.41f,9);
         b.paint(zinc);
         b.rod({t,h*.4f,z*.48f},{t,h*.4f,z*.5f},.56f,9);
     }
@@ -69,7 +70,7 @@ void boiler(Yard& b,const Site& lot) {
         for(int i=0;i<panels;++i) {
             const float dx=(i+.5f-panels*.5f)*pitch;
             b.paint(cement*.68f,M::FacadeConcrete);
-            b.box({dx-.5f*pitch,.5f*level,0},{.16f,level*.5f,.22f});
+            b.box({dx-.5f*pitch,.5f*level,0},{.16f,level*.5f-.045f,.22f});
             b.paint(steel*.72f,M::WindowGlass);
             b.rect({dx,level*.6f,.027f},pitch*.35f,level*.24f);
             b.paint(tar);
@@ -217,19 +218,19 @@ void barn(Yard& b,const Site& lot,bool tropical) {
         b.paint(tar);
         b.rect({0,eave+.21f,.081f},.151f*d,.157f*(h-eave));
         b.paint(enamel*.72f);
-        for(float s:sides) b.beam({s*d,eave,.152f},{0,h,.152f},.114f,.126f);
+        for(float s:sides) b.beam({s*d,eave,.152f+s*.017f},{0,h,.152f+s*.017f},.114f,.126f);
     }
     b.transform=base;
     if(!tropical) {
         for(int i=0;i<3;++i) bale(b,{.31f-x*.67f+2.25f*i,.91f,z*.69f});
-        bale(b,{1.44f-x*.67f,2.77f,z*.69f});
+        bale(b,{1.44f-x*.67f,2.89f,z*.69f});
     } else {
         for(float s:sides) {
             b.paint(oxide);
             b.rod({s*.78f*x,0,.61f*z},{s*.78f*x,eave*.81f,.61f*z},.13f);
-            b.paint(roof*1.52f);
-            b.box({0,eave*.801f,.48f*z},{.81f*x,.108f,.191f*z});
         }
+        b.paint(roof*1.52f);
+        b.box({0,eave*.801f,.48f*z},{.81f*x,.108f,.191f*z});
     }
 }
 
@@ -262,7 +263,7 @@ void elevator(Yard& b,const Site& lot) {
     b.box({.26f*x,.324f*h,.613f*z},{x*.617f,.13f,.256f*z});
     b.paint(ink);
     for(float dx:{0.f,.44f}) b.rect({dx*x,.126f*h,.847f*z+.053f},x*.135f,.126f*h);
-    for(float dx:{-.74f,-.51f}) bale(b,{x*dx,.9f,.56f*z});
+    for(float s:sides) bale(b,{-.60f*x+1.14f*s,.9f,.56f*z});
 }
 
 void garage(Yard& b,const Site& lot,bool office) {
@@ -280,7 +281,7 @@ void garage(Yard& b,const Site& lot,bool office) {
         for(int i=0;i<=n;++i) {
             const float u=span*i-w;
             b.paint(office?zinc:cement*.87f,M::FacadeConcrete);
-            b.box({u,.5f*h,0},{.17f,.5f*h,.21f});
+            b.box({u,.5f*h,0},{.17f,.5f*h-(face%2?.025f:0.f),.21f});
             if(!office || i==n) continue;
             for(int j=0;j<decks;++j) {
                 b.paint(steel*.72f,M::WindowGlass);
@@ -291,13 +292,13 @@ void garage(Yard& b,const Site& lot,bool office) {
         }
         for(int j=1;j<=decks;++j) {
             b.paint(j==decks?accent:cement,M::FacadeConcrete);
-            b.box({0,j*pitch-.32f,.11f},{w+.19f,.302f,.35f});
+            b.box({0,j*pitch-.32f,.11f},{w+(face%2?-.245f:.19f),.302f,.35f});
             b.paint(tar);
             b.rect({0,j*pitch-.55f,.49f},w,.049f);
         }
         if(face%2) continue;
         b.paint(accent);
-        b.box({.64f*w,.48f*h,.22f},{1.68f,.48f*h,.31f});
+        b.box({.64f*w,.48f*h,.22f},{1.68f,.48f*h+.04f,.31f});
         b.paint(enamel);
         b.label(office?serial(id%100):"P",{.64f*w,h-2.57f,.563f},2.07f,.653f);
     }
@@ -322,8 +323,6 @@ void garage(Yard& b,const Site& lot,bool office) {
     }
 }
 
-// A broken line of glacial boulders or chalk outcrops makes a real barrier
-// below the tree line. Roots conform to the relief rather than a square pad.
 // A crooked, low fork and broad, uneven fans of blossom distinguish
 // cherry trees from the tight crowns on the neighbouring evergreen slopes.
 void cherryTree(Yard& b,Vec3 root,float h,float spread,Rng& rng) {
@@ -334,7 +333,7 @@ void cherryTree(Yard& b,Vec3 root,float h,float spread,Rng& rng) {
     const auto elbow=root+up*(.23f*h)+lean;
     const auto fork=root+up*(.44f*h)+lean*.36f;
     const float thick=std::min(.47f,.102f*spread);
-    b.paint(bark,M::Concrete);
+    b.paint(bark,M::Bark);
     b.cylinder(root,elbow,thick,thick*.81f,7,false);
     b.cylinder(elbow,fork,thick*.89f,thick*.71f,7,false);
     const auto hue=lerp(Vec3{.71f,.204f,.302f},Vec3{1.f,.686f,.73f},rng.unit());
@@ -370,9 +369,15 @@ void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
         const auto v=radial(2*pi*i/16);
         const auto p=point(v.x*rng.range(.51f,.72f),v.z*rng.range(.52f,.75f));
         const auto r=rng.range(.17f,.31f)*std::min(c.half.x,c.half.z);
-        const auto high=p+up*(r*rng.range(.65f,1.56f))+v*(r*.33f);
-        b.paint(stone*rng.range(.67f,1.36f),M::Concrete);
-        b.cylinder(p-up*r*.54f,high,r*1.14f,r*.59f,5+i%3);
+        const float height=r*rng.range(.65f,1.56f);
+        const auto tint=stone*rng.range(.67f,1.36f);
+        Rng boulder(hash32(int(p.x),int(p.z),473));
+        stoneBlock(b,p,r*1.14f,height,tint,boulder);
+        if(i%2==0) {
+            const auto base=point(v.x*.83f,v.z*.83f)-up*.14f;
+            const auto shade=autumn?Vec3{.33f,.134f,.024f}:palms?fern:Vec3{.082f,.153f,.043f};
+            shrub(b,base,std::min(2.28f,r*.84f),shade,boulder);
+        }
         if(palms) fronds(b,p+up*.84f,r*.77f,7,3,rng);
     }
     const int count=std::clamp(int(c.half.x*c.half.z*.066f),7,14);
@@ -399,7 +404,7 @@ void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
         const bool silver=rng.chance(.44f);
         const Vec3 bark=silver?cement*1.45f:oxide*.54f;
         const Vec3 fork=root+up*(hi*.47f);
-        b.paint(bark,M::Concrete);
+        b.paint(bark,M::Bark);
         b.cylinder(root,fork,.27f,.17f,6);
         if(silver) {
             b.paint(tar,M::ConcreteDark);
@@ -413,7 +418,7 @@ void copse(Yard& b,Arena arena,const Cover& c,Rng& rng) {
         const Vec3 tint=autumn?leaves[rng.index(5)]:lerp(forest,fern,rng.range(.2f,.81f));
         for(int k=0;k<3;++k) {
             const auto tip=root+radial(i+2.1f*k)*(r*.56f)+up*(hi-r*(.66f+.44f*k));
-            b.paint(bark*.68f,M::Concrete);
+            b.paint(bark*.68f,M::Bark);
             b.cylinder(fork,tip,.151f,.056f,5,false);
             leafCrown(b,tip,r*.82f,rng,24,tint*rng.range(.81f,1.16f),
                       autumn?ochre:fern);
@@ -507,49 +512,77 @@ void ridgeGrowth(Yard& b,Arena arena,Vec3 crest,Vec3 axis,Rng& rng) {
     landmark::cherryTree(b,foot,h,h*.41f,rng);
 }
 
-// Short tufts never close a lane. Follow the plot edges of Breadbasket,
-// the wet margins of the flood channels and the understory of wooded cuts.
-// Bound work by tile so the camera can reject all but a few strips at once.
+// Small colonies grow on the sheltered sides of rock and between
+// outcrops. Keep a margin around roads and edits to the landscape.
 void vergeGrowth(WorldData& w,Ground ground) {
     const Arena arena=ground.arena;
-    if(arena!=Arena::Breadbasket && arena!=Arena::Autumn && arena!=Arena::Flooded &&
-       arena!=Arena::Archipelago && arena!=Arena::Timberland && arena!=Arena::Blossom &&
-       arena!=Arena::Pripyat) return;
     const bool wet=arena==Arena::Flooded;
     const bool crop=arena==Arena::Breadbasket;
     const bool fall=arena==Arena::Autumn;
-    const float step=wet?5.f:10.f;
+    const bool dry=arena==Arena::Canyon || arena==Arena::Desert || arena==Arena::Giza;
+    const bool cold=arena==Arena::Icebreaker || arena==Arena::Polar;
+    const bool paved=arena==Arena::Concrete || arena==Arena::Industrial || arena==Arena::Pier;
+    const bool woods=arena==Arena::Blossom || arena==Arena::Timberland || fall || arena==Arena::Pripyat;
+    const float step=wet?5.f:woods || crop?10.f:16.f;
+    const Vec3 tips=fall?Vec3{.53f,.226f,.034f}:crop?Vec3{.67f,.438f,.116f}:
+                    cold?Vec3{.33f,.277f,.16f}:dry?Vec3{.43f,.265f,.075f}:fern;
+    const auto clear=[&](Vec3 p) {
+        constexpr Vec3 margin{2.8f,0,2.8f};
+        return !touchesRoad(arena,p,margin) && !displacedScenery(ground,p,margin);
+    };
     for(int row=-5;row<5;++row) for(int col=-5;col<5;++col) {
         Yard b;
         Rng rng(hash32(row,col,3917+int(arena)));
-        for(float u=0;u<120;u+=step) for(float v=0;v<120;v+=step) {
-            Vec3 p{120*col+u+rng.range(0,step),0,120*row+v+rng.range(0,step)};
-            if(touchesRoad(arena,p) || displacedScenery(ground,p,{2.8f,0,2.8f})) continue;
-            const auto bank=waterDepth(ground,p);
-            if(bank>(wet?1.14f:-.64f) || (wet && bank<-3.7f)) continue;
-            if(crop && std::abs(std::remainder(p.x-130.f,100.f))>3.f &&
-                       std::abs(std::remainder(p.z-36.f,80.f))>3.f) continue;
-            if(!wet && !crop && !rng.chance(.32f)) continue;
-            const Vec3 hue=lerp(forest,fall?Vec3{.53f,.226f,.034f}:
-                crop?Vec3{.67f,.438f,.116f}:fern,rng.range(.34f,1.f));
-            const float size=rng.range(.63f,1.08f)*(wet?1.67f:.85f);
-            for(int j=0;j<(wet?25:10);++j) {
+        const Vec3 origin{120.f*col,0,120.f*row};
+        auto patch=[&](Vec3 p,float size,bool shelter) {
+            const bool reeds=wet && !shelter, grain=crop && !shelter;
+            const auto hue=lerp(forest,tips,rng.range(dry || cold?.62f:.34f,1.f));
+            const int count=reeds?18:grain?14:shelter?12:8;
+            for(int j=0;j<count;++j) {
                 const auto axis=radial(j*2.39f);
-                const auto foot=onGround(ground,p+axis*rng.range(.05f,2.4f))-up*.14f;
-                const auto side=cross(up,axis)*rng.range(.09f,.29f);
-                const auto head=foot+(up+axis*rng.range(.21f,.76f))*size*rng.range(.67f,1.2f);
-                const auto n=normalize(up*.72f+axis);
-                b.paint(hue*.42f,M::Concrete);
-                const auto k=b.vertex(foot-side,n,{});
-                b.vertex(foot+side,n,{});
-                b.paint(hue*rng.range(.9f,1.45f),M::Concrete);
-                b.vertex(head+side*.22f,n,{});
-                b.vertex(head-side*.22f,n,{});
-                b.wind(k,foot,size,1.55f);
-                for(auto tri:{std::array{0,1,2},std::array{0,2,3},std::array{2,1,0},std::array{3,2,0}})
-                    b.triangle(k+tri[0],k+tri[1],k+tri[2]);
+                const auto foot=onGround(ground,p+axis*rng.range(.05f,reeds || grain?2.16f:1.04f))-up*.09f;
+                const auto half=cross(up,axis)*rng.range(.12f,.25f);
+                const auto head=foot+(up+axis*rng.range(.22f,.81f))*size*rng.range(.68f,1.23f);
+                bladeMesh(b,foot,head,half,hue*rng.range(.94f,1.46f));
+                if((reeds || grain) && j%4==0) {
+                    const auto k=b.mesh.vertices.size();
+                    const auto tip=foot+up*(size*1.35f)+axis*.28f;
+                    b.paint(hue*.86f,M::Grass);
+                    b.quad(foot-half*.28f,foot+half*.28f,tip+half*.18f,tip-half*.18f);
+                    const auto seed=reeds?Vec3{.175f,.067f,.024f}:Vec3{.8f,.55f,.15f};
+                    spray(b,tip,up*(size*.27f)+axis*.1f,half*.61f,up,seed,M::Grass);
+                    b.wind(k,foot,size*1.6f,1.34f);
+                }
+            }
+            if(shelter && !cold && rng.chance(.69f)) {
+                const auto tint=dry?Vec3{.19f,.17f,.057f}:hue;
+                const float radius=rng.range(1.11f,1.95f);
+                shrub(b,onGround(ground,p)-up*.09f,radius,tint,rng);
+            }
+        };
+        // Barren ice and urban paving stay open. Only rock pockets on the
+        // landward side support small tufts of dry sedge or hardy weeds.
+        for(const auto& rock:cliffsFor(ground)) {
+            const auto local=rock.center-origin;
+            if(local.x<0 || local.x>=120 || local.z<0 || local.z>=120) continue;
+            for(int n=0;n<3;++n) {
+                auto p=rock.center+radial(n*2.4f+rng.range(-.7f,.7f))*(rock.half.x*1.12f);
+                p.y=0;
+                if(!clear(p) || waterDepth(ground,p)>-3.f) continue;
+                patch(p,rng.range(.97f,1.46f)*(cold?.81f:1.f),true);
             }
         }
-        chunk(w,b,false);
+        if(!cold && !paved) for(float u=0;u<120;u+=step) for(float v=0;v<120;v+=step) {
+            const auto p=origin+Vec3{u+rng.range(0,step),0,v+rng.range(0,step)};
+            if(!clear(p)) continue;
+            const auto bank=waterDepth(ground,p);
+            if(bank>(wet?1.14f:-2.6f) || (wet && bank<-3.7f)) continue;
+            if(crop && std::abs(std::remainder(p.x-130.f,100.f))>3.f &&
+                       std::abs(std::remainder(p.z-36.f,80.f))>3.f) continue;
+            if(!wet && !crop && !rng.chance(dry?.12f:woods?.36f:.25f)) continue;
+            const auto growth=fbm(p.x*.028f,p.z*.033f,2,465);
+            patch(p,rng.range(.78f,1.19f)*(wet?1.65f:crop?1.14f:1.f),!wet && !crop && growth>.12f);
+        }
+        chunk(w,b,!wet && !crop);
     }
 }

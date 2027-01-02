@@ -24,10 +24,19 @@ vec3 develop(vec3 c,int arena) {
     if(arena==14) {exposure=.52; saturation=.98;}
     if(arena==15) {exposure=.27; saturation=.95; cool=vec3(-.009,.013,.028);}
     if(arena==16) {exposure=.39; saturation=.86; cool=vec3(.005,.013,-.009);}
-    c=filmic(c*exposure);
+    // Roll the hottest channels towards neutral before the display curve.
+    // Preserve the hue of team paint and keep detail in wet specular peaks.
+    c*=exposure;
+    float peak=max(c.r,max(c.g,c.b));
+    c=mix(c,V3(dot(c,vec3(.2126,.7152,.0722))),.23*smoothstep(.72,3.8,peak));
+    c=filmic(c);
     c=pow(c,V3(1./2.2));
     float l=dot(c,vec3(.2126,.7152,.0722));
-    c=mix(V3(l),c,saturation);
+    // Gentle print contrast with a lifted toe. Applied before the HUD.
+    float printLuma=l+.072*(2.*l-1.)*l*(1.-l)+.009*(1.-l)*(1.-l);
+    c=V3(printLuma)+(c-V3(l))*(saturation*.965);
+    cool+=vec3(-.004,.003,.006);
+    warm+=vec3(.009,.002,-.006);
     float dark=1.-l;
     return clamp(c+cool*(dark*dark*smoothstep(0.,.18,l)*2.)+warm*(l*l),V3(0.),V3(1.));
 }

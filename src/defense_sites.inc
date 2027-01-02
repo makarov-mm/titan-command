@@ -17,8 +17,11 @@ void launchDetector(Kit& base,Kit& head) {
         base.plate(steel,{0,2.61f,3.15f},{1.37f,.19f,.44f},.14f);
         for(float s:sides) {
             base.stack(hazard,{s*2.56f,2.39f,3.17f},.42f,.17f,.17f,8);
-            base.pipe(steel,{s*2.51f,2.41f,2.5f},{s*.72f,7.67f,.72f},.19f);
-            base.pipe(hull,{s*2.51f,2.41f,2.5f},{s*1.98f,3.98f,1.97f},.26f);
+            // Each diagonal is shared by two faces. Build it once per corner.
+            if(s>0) {
+                base.pipe(steel,{2.5f,2.41f,2.5f},{.72f,7.67f,.72f},.19f);
+                base.pipe(hull,{2.5f,2.41f,2.5f},{1.97f,3.98f,1.97f},.26f);
+            }
             base.pipe(black,{s*2.f,3.97f,2.f},{0,5.51f,1.17f},.09f);
         }
     });
@@ -61,9 +64,10 @@ void fixedBunker(Kit& b,bool reinforced) {
             b.plate(hull,{s*2.35f,1.26f,4.31f},{.27f,.63f,.08f},.05f);
             for(float y:{.65f,2.61f,4.12f})
                 b.pipe(black,{s*2.35f,y,4.32f},{s*2.35f,y,4.46f},.115f,6);
-            b.plate(navy,{s*2.48f,4.98f,2.48f},{.37f,.24f,.37f},.11f);
+            // Adjacent faces share one corner cap.
+            if(s>0) b.plate(navy,{2.48f,4.98f,2.48f},{.37f,.24f,.37f},.11f);
             b.stack(silver,{s*2.26f,5.19f,2.48f},.12f,.135f,.135f,6);
-            if(face) b.at(T({0,1.52f,4.13f})*rz(s*.411f),[&]{
+            if(face) b.at(T({0,1.52f,4.13f+s*.033f})*rz(s*.411f),[&]{
                 b.plate(steel,{},{2.32f,.16f,.115f},.05f);
                 b.plate(silver,{0,0,.115f},{2.22f,.067f,.024f});
             });

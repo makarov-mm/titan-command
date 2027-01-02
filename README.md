@@ -16,13 +16,13 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 **Continue.** Return to a paused game or load the latest local checkpoint from the title. **Saves & replays** lists manual saves, automatic saves and recordings with a tactical preview. Use **New save** from the pause menu to name a checkpoint. Three automatic slots rotate every five minutes of game time for each operation, training and skirmish. [Archive controls](docs/archive.md)
 
-**Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
+**Skirmish.** Press **F2** and click a faction in the player list. [Standard, Foundry Union and Caravan](docs/factions.md) each have a facility, a chassis, a roof module and a ready-to-build vehicle. Choose daylight or night. Set **Dynamic weather** for local conditions or click the forecast to cycle through **Clear skies**, **Rain** and **Snow**. The host chooses the weather in multiplayer. Watch for lightning in heavy rain, sand swirls in dry gusts and wind turbines on coastal and agricultural maps. [Regional weather](docs/weather.md) · [Second page of maps](preview/Biomes.png)
 
 **Wildlife and crossings.** Watch for [seven wild species](docs/field-guide.md#wildlife) in the field. Deer flee, orcas dive away from boats and bears can kill isolated infantry. Hover to identify an animal. Use **T** and left-click to attack it. Each new skirmish rolls its own positions. In network play the host shares them with every commander.
 
 Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 29. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 30. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -68,7 +68,7 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 
 **Crucible and Tempest.** The Foundry Union can order a Crucible at a Factory with a Walker forge and Radar. Its mortar leaves burning metal on the ground for three seconds. Caravan can order a Tempest with a Factory and a Reclamation yard. Its electric arc locks one vehicle or infantry bot for two seconds. Human soldiers can safely close the gap. See [faction tactics](docs/factions.md#foundry-union).
 
-**Resonator.** Standard can order this tracked ultrasound tank under **Vehicles** with a Factory and an active Signal station. Aim down an enemy column to hit up to three surface targets. Watch the moving rings and cyan damage numbers. A sideways move can dodge the pulse. See the [faction guide](docs/factions.md#standard).
+**Resonator.** Standard can order this tracked ultrasound tank under **Vehicles** with a Factory and an active Signal station. Aim down an enemy column to hit up to three surface targets. Watch the moving rings and the flash on impact. A sideways move can dodge the pulse. See the [faction guide](docs/factions.md#standard).
 
 **Laser hits.** Combat lasers throw sparks and a brief amber flash on impact. Above a visible target, the orange number shows the HP your side's lasers took off, rounded to the nearest point. Beams from allies that hit the same target on the same tick share one number. Overkill is excluded, even when shells and lasers hit wildlife together. The Kestrel's artillery mark deals no damage.
 
@@ -131,16 +131,13 @@ The [deployment screen](preview/Setup.png) pairs a tactical map with a live 3D v
 
 **Language.** English is the default. Press **F6** or click the language code above the battlefield to choose Deutsch, English, Español, Français, Italiano, Русский or Українська. The game remembers this choice, other settings and designs in `%LOCALAPPDATA%\TitanCommand\blueprints.txt` on Windows or `~/Library/Application Support/TitanCommand/blueprints.txt` on macOS. Documentation is in English.
 
-Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. Choose a player count up to the map limit and set teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Choose a **Victory condition**, then select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
+Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. Choose a player count up to the map limit and set teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
 
-| Victory condition | When a commander is eliminated |
-| --- | --- |
-| **All bases** (default) | They lose their last original Base building, including HQs deployed from crawlers. Construction sites count. Defenses, garrisons, captured buildings, drills and service sites do not count. |
-| **Headquarters only** | The commander loses control of their last completed HQ. A second completed HQ protects them, including one taken by an Engineer. |
+**Victory.** Eliminate every opposing commander by destroying or capturing their last building. Each structure counts for its current owner, including defenses, walls, unfinished sites and powered-down buildings. Units, garrisoned houses, drills and service points cannot keep a commander in play. Training and campaign missions have their own objectives.
 
-**Losing your last HQ.** Players and computer commanders need a completed HQ under their control to build. In **All bases**, losing it blocks new construction and pauses unfinished sites. Surviving factories can still produce units. Deploy an **HQ crawler** or capture a completed HQ with an Engineer to resume construction. On every difficulty the computer looks for an existing crawler first. If it needs one, it saves 1,050 credits, orders it at a surviving Factory and drives it to a clear site. Destroying the crawler before it deploys interrupts the recovery.
+**Losing your last HQ.** Players and computer commanders need a completed HQ under their control to build. Losing it blocks new construction and pauses unfinished sites. Surviving factories can still produce units. Deploy an **HQ crawler** or capture a completed HQ with an Engineer to resume construction. On every difficulty the computer looks for an existing crawler first. If it needs one, it saves 1,050 credits, orders it at a surviving Factory and drives it to a clear site. Destroying the crawler before it deploys interrupts the recovery.
 
-Both rules apply separately to each commander, even on a team. If every side loses its last objective on the same tick, the alliance with the most surviving units wins. Troops in shelters and passengers in transports count individually. An exact tie goes to the alliance with the lowest active player number. **Restart** keeps the chosen rule.
+If every side loses its last objective on the same tick, the alliance with the most surviving units wins. Troops in shelters and passengers in transports count individually. An exact tie goes to the alliance with the lowest active player number.
 
 **Starting positions.** Click a player's numbered circle on the map and then a second circle. A plus marks a free pad. Selecting another player's number exchanges the two positions. Click the same circle again or press **Esc** to cancel. Colors, alliances, doctrines and AI settings stay with the commander. Changing a color never moves a start. These placements also apply to network games.
 
@@ -325,7 +322,7 @@ Double-click a unit to select other units of its type in the current view. Harve
 
 ![Design a twin-arm walker in the Workshop](preview/Workshop.png)
 
-Press **F4** to design a unit. The Workshop pauses a solo battle. A network game replaces the Workshop button with Chat. You can produce saved designs during a network game. You can start from a selected machine, rotate the model, name the design and save it for future skirmishes. Order a saved plan from **Designs**. A queued unit keeps its original parts even if you revise the plan. The Workshop supports **180 combinations per faction**.
+Press **F4** to design a unit. The Workshop pauses a solo battle. A network game replaces the Workshop button with Chat. You can produce saved designs during a network game. You can start from a selected machine. Drag left or right to turn the model with the pointer, or use the left and right arrow keys. Name the design and press **Enter** to save it for future skirmishes. Order a saved plan from **Designs**. A queued unit keeps its original parts even if you revise the plan. The Workshop supports **180 combinations per faction**.
 
 | Family | Variants | Producer | Parts |
 |---|---:|---|---|

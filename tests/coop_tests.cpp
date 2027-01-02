@@ -72,16 +72,17 @@ struct Session {
         }
     }
 
-    void destroyHQ(int player) {
-        for(auto& site:a.buildings) if(site.team==player && site.type==Structure::HQ) {
+    void destroyBuildings(int player) {
+        bool found=false;
+        for(auto& site:a.buildings) if(site.team==player) {
             auto other=std::find_if(b.buildings.begin(),b.buildings.end(),[&](const auto& peer) {
                 return peer.id==site.id;
             });
-            require(other!=b.buildings.end() && other->team==remote(player),"headquarters ownership");
+            require(other!=b.buildings.end() && other->team==remote(player),"building ownership");
             site.incoming=other->incoming=site.maxHp+1000;
-            return;
+            found=true;
         }
-        throw std::runtime_error("missing HQ");
+        require(found,"missing buildings");
     }
 };
 
@@ -137,7 +138,6 @@ void allied() {
     auto rules=preset(4,2);
     rules.positions={1,0,3,2,4,5,6,7};
     rules.night=true;
-    rules.victory=VictoryRule::Headquarters;
     rules.colors={4,6,0,2,1,3,5,7};
     rules.doctrine={Doctrine::Union,Doctrine::Caravan,Doctrine::Standard,Doctrine::Union};
     rules.difficulty={Difficulty::Normal,Difficulty::Hard,Difficulty::Easy,Difficulty::VeryHard};
@@ -187,7 +187,6 @@ void compactMaps() {
 
 void results(int count,bool allies) {
     auto rules=preset(count);
-    rules.victory=VictoryRule::Headquarters;
     if(allies) rules.alliance[1]=rules.alliance[0];
     Session s(rules);
     s.advance(12);
@@ -196,14 +195,14 @@ void results(int count,bool allies) {
         s.a.lastSeen[p*cells]=s.b.lastSeen[remote(p)*cells]=p;
     }
     s.advance(30);
-    s.destroyHQ(0);
+    s.destroyBuildings(0);
     s.advance(43);
     require(s.a.defeated[0] && s.b.defeated[1] && s.host->networked && s.guest->networked &&
             s.a.winner<0 && s.b.winner<0,"early loss ended the network game");
     require(s.a.canSee(0,s.a.bases[1]) && s.a.canSee(0,s.a.bases[2])==!allies &&
             s.b.canSee(1,s.b.bases[2])==!allies && !s.b.canSee(0,s.b.bases[2]),
             "spectator vision leaked to allies or hid the remaining battle");
-    for(int p=2;p<count;++p) s.destroyHQ(p);
+    for(int p=2;p<count;++p) s.destroyBuildings(p);
     s.advance(44);
     require(s.a.winner==1 && s.b.winner==0 && s.a.allied(0,s.a.winner)==allies &&
             !s.host->networked && !s.guest->networked && s.host->panel==Panel::Result &&

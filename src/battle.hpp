@@ -286,7 +286,7 @@ inline bool canRally(const Building& site) {
 inline bool victoryTarget(const Building& b,VictoryRule rule) {
     if(b.hp<=0) return false;
     if(rule==VictoryRule::Headquarters) return b.type==Structure::HQ && b.progress==1;
-    return baseBuilding(b.type) && b.builder==b.team;
+    return b.team>=0 && b.team<maxPlayers && b.type!=Structure::Count;
 }
 inline constexpr Vec3 gemColors[]={{.24f,.075f,.52f},{.045f,.23f,.64f},{.03f,.42f,.36f}};
 struct Mine {

@@ -65,10 +65,10 @@ void cityWings(Yard& b,Ground ground,const Cover& c,int id,int damage,bool tower
             b.transform=origin*yaw({},side*pi*.5f)*Mat4::translation({0,podium,side%2?width:depth});
             const float height=rise*levels;
             b.paint(stone*.68f,M::FacadeConcrete);
-            b.box({0,height-.21f,.19f},{length,.23f,.22f});
+            b.box({0,height-.24f,.20f},{length-.045f,.20f,.22f});
             if(!damage) {
                 b.paint(steel,M::GalvanizedSteel);
-                b.box({0,height+.17f,.07f},{length,.16f,.12f});
+                b.box({0,height+.17f,.07f},{length-.068f,.16f,.12f});
             }
             // Narrow mullions carry uninterrupted vertical reflections on the
             // office blocks. Elsewhere the solid bays support projecting loggias.
@@ -76,7 +76,7 @@ void cityWings(Yard& b,Ground ground,const Cover& c,int id,int damage,bool tower
                 for(int i=0;i<=panels;++i) {
                     const float u=(i-.5f*panels)*pitch;
                     b.paint(i%2?steel:stone,M::GalvanizedSteel);
-                    b.box({u,height*.5f,.14f},{.108f,height*.5f,.16f});
+                    b.box({u,height*.5f,.14f},{.108f,height*.5f-.06f,.16f});
                 }
             }
             for(int k=0;k<levels;++k) {
@@ -95,7 +95,7 @@ void cityWings(Yard& b,Ground ground,const Cover& c,int id,int damage,bool tower
                     const float sill=door?.08f:balcony?.28f:office?.22f:.91f;
                     const float h=(rise-sill-.75f)*.5f;
                     b.paint(ink,M::DarkMetal);
-                    b.rect({u,y+sill+h,.035f},w+.085f,h+.092f);
+                    b.rect({u,y+sill+h,.035f},std::min(w+.085f,.495f*pitch),h+.092f);
                     if(shattered) {
                         b.shattered({u,y+sill+h,.67f});
                         b.paint(ink*.52f,M::ConcreteDark);
@@ -108,12 +108,12 @@ void cityWings(Yard& b,Ground ground,const Cover& c,int id,int damage,bool tower
                     b.rect({u,y+sill+h,.06f},w,h);
                     b.paint(office?steel:stone*.58f);
                     b.rect({u,y+sill+h,.095f},.064f,h);
-                    if(brick) b.rect({u,y+sill+.78f*h,.095f},w,.049f);
+                    if(brick) b.rect({u,y+sill+.78f*h,.109f},w,.049f);
                     if(balcony) {
                         b.paint(stone*.75f,M::Concrete);
                         b.box({u,y+.04f,.49f},{w+.31f,.095f,.5f});
                         b.paint(trim);
-                        b.box({u,y+.56f,.92f},{w+.31f,.44f,.055f});
+                        b.box({u,y+.56f,.92f},{w+.28f,.44f,.055f});
                         b.paint(enamel);
                         b.rect({u,y+1.f,.99f},w+.3f,.048f);
                     }
@@ -207,7 +207,7 @@ void tenement(Yard& b,Ground ground,const Cover& c,int id,int damage) {
     // A surviving elevator core anchors the undamaged corner.
     const Vec3 core{dx*.5f-x,top*.5f,dz*.5f-z};
     b.paint(wall*.69f,facade);
-    b.box(core,{dx*.49f,top*.5f,dz*.49f});
+    b.box(core,{dx*.49f,top*.5f+.055f,dz*.49f});
     b.paint(enamelBand);
     b.box({core.x,top+.15f,core.z},{dx*.43f,.16f,dz*.44f});
 
@@ -230,9 +230,9 @@ void tenement(Yard& b,Ground ground,const Cover& c,int id,int damage) {
             // Roof membrane and pale concrete fracture edges.
             b.paint((k==cap?floorColor:ink)*rng.range(.65f,1.28f),M::Concrete);
             b.box({px,y-.19f,pz},{.5f*dx,.19f,.5f*dz});
-            const Vec3 post{px-.5f*dx+.19f,bottom+rise*.5f,pz-.5f*dz+.19f};
+            const Vec3 post{px-.5f*dx+.22f,bottom+rise*.5f-.18f,pz-.5f*dz+.22f};
             b.paint(concrete*.83f,M::FacadeConcrete);
-            b.box(post,{.19f,rise*.5f,.19f});
+            b.box(post,{.19f,rise*.5f-.18f,.19f});
             if(!edge) continue;
             for(int side=0;side<4;++side) {
                 if((side==0 && j!=nz-1)||(side==1 && i!=nx-1)||
@@ -241,13 +241,13 @@ void tenement(Yard& b,Ground ground,const Cover& c,int id,int damage) {
                 b.transform=base*yaw({px,bottom,pz},side*pi*.5f)
                                 *Mat4::translation({0,0,(side%2?dx:dz)*.5f});
                 b.paint(concrete*rng.range(.69f,1.02f),M::FacadeConcrete);
-                b.box({.21f-r,.5f*rise,0},{.21f,.5f*rise,.19f});
-                b.box({0,rise-.22f,.13f},{r,.22f,.19f});
+                b.box({.23f-r,.5f*rise-.17f,0},{.21f,.5f*rise-.17f,.19f});
+                b.box({0,rise-.25f,.13f},{r-(side%2?.09f:.025f),.22f,.19f});
                 bool blasted=cap<floors && k>=cap-1 && rng.chance(.71f);
                 if(!blasted) {
                     const bool balcony=hotel && k>1 && side%2==0;
                     b.paint(wall*rng.range(.75f,1.19f),facade);
-                    b.box({0,.52f,0},{r,.52f,.14f});
+                    b.box({0,.52f,0},{r-(side%2?.16f:.015f),.52f,.14f});
                     b.box({.54f-r,rise*.45f,0},{.21f,rise*.4f,.12f});
                     b.paint(enamelBand);
                     b.rect({0,.81f,.15f},r,.19f);
@@ -271,7 +271,7 @@ void tenement(Yard& b,Ground ground,const Cover& c,int id,int damage) {
                         b.paint(concrete,M::Concrete);
                         b.box({0,.01f,.43f},{r-.12f,.1f,.4f});
                         b.paint(navy);
-                        b.box({0,.55f,.81f},{r-.12f,.53f,.044f});
+                        b.box({0,.55f,.81f},{r-.15f,.53f,.044f});
                         b.paint(steel);
                         b.rect({0,1.07f,.86f},r-.08f,.062f);
                     }
@@ -376,7 +376,9 @@ void clearing(Yard& b,Ground ground,const Cover& c,int id) {
     };
     for(int q=0;q<42;++q) {
         const auto p=point(rng.range(-h.x+1,h.x-1),rng.range(-h.z+1,h.z-1));
-        b.transform=base*yaw(p,rng.range(-.43f,.43f));
+        // Broken paving rests at different pitches even on a level lot.
+        b.transform=base*yaw(p,rng.range(-.43f,.43f))*
+                    toMat4(Quat::axisAngle(right,.13f*std::sin(2.4f*q+.5f)),{});
         b.paint(Vec3{.18f,.155f,.132f}*rng.range(.32f,1.31f),M::FacadeConcrete);
         b.box({0,-.08f,0},{rng.range(1.09f,2.1f),.16f,rng.range(.36f,1.3f)});
         if(q%4==0) {
@@ -455,7 +457,7 @@ void viaduct(Yard& b,Arena arena,const Cover& c,int id) {
         const float end=rng.range(-7.3f,-3.57f);
         const auto tip=Vec3{x,rng.range(-2.2f,-.21f),end};
         b.paint(ink,M::ConcreteDark);
-        b.box({x,-.24f,-12.38f},{.583f,.31f,3.62f});
+        b.box({x,-.24f,-12.38f},{.58f,.31f,3.62f});
         b.paint(steel*.49f,M::FacadeConcrete);
         b.beam({x,-.31f,-8.97f},tip,.578f,.32f);
         b.paint(rust*.74f,M::GalvanizedSteel);

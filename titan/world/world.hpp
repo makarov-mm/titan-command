@@ -50,7 +50,15 @@ struct FerrisWheel {
     static constexpr bool missing(int i) {return i==8 || i==13;}
 };
 
+struct WindTurbine {
+    Mat4 axle;
+    float radius{},phase{};
+};
+
 struct WorldData {
+    MeshRange rotor;
+    std::vector<WindTurbine> turbines;
+    std::vector<Vec3> crowns;
     MeshData mesh;
     std::vector<DrawChunk> chunks;
     std::vector<CityLot> cityLots;

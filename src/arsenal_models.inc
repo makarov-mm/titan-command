@@ -115,7 +115,9 @@ Assembly surveyor(WorldData& world) {
         for(int j=1;j<=6;++j) {
             const float r=.52f*j, h=.05f+r*r*.093f;
             const auto bar=j==6?(i%4?paint:trim):silver;
-            dish.plate(bar,{0,h,r},{r*.204f,j==6?.122f:.064f,j==6?.15f:.09f});
+            // Stop the inner corners short of the adjacent 22.5-degree sector.
+            const float depth=j==6?.15f:.09f;
+            dish.plate(bar,{0,h,r},{(r-depth)*.198f,j==6?.122f:.064f,depth});
         }
         if(!(i%4)) dish.pipe(copper,edge,{0,2.75f,0},.083f,6);
     });
@@ -246,7 +248,7 @@ Assembly deckBattery(WorldData& world,bool rotary) {
         // counter-rotating six-barrel guns on the standard foredeck pintle.
         for(float s:sides) {
             mount.plate(navy,{s*1.29f,.82f,.02f},{.43f,.73f,1.1f},.25f);
-            mount.plate(paint,{s*1.47f,.86f,-.16f},{.29f,.56f,1.06f},.18f);
+            mount.plate(paint,{s*1.47f,.86f,-.18f},{.29f,.56f,1.06f},.18f);
             mount.pipe(steel,{s*1.59f,.61f,0},{s*1.92f,.61f,0},.45f,12);
             mount.pipe(copper,{s*1.91f,.61f,0},{s*1.96f,.61f,0},.27f,12);
             mount.plate(trim,{s*1.29f,1.55f,-.36f},{.34f,.057f,.23f});
@@ -353,7 +355,7 @@ Assembly helicopter(WorldData& world,MeshRange& panniers) {
     });
     for(int i=0;i<3;i++) tailRotor.at(rx(i*2*pi/3),[&]{
         tailRotor.plate(steel,{0,.83f,0},{.081f,.85f,.144f},.075f);
-        tailRotor.plate(hazard,{0,1.59f,0},{.09f,.116f,.144f});
+        tailRotor.plate(hazard,{0,1.59f,0},{.09f,.116f,.16f});
     });
     tailRotor.pipe(trim,-right*.18f,right*.19f,.26f);
     panniers=armor.appendTo(world);

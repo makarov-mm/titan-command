@@ -119,6 +119,58 @@ void prints(Client& c) {
     check(c.trails.empty(),"old snow prints leaked");
 }
 
+void localWeather(Client& c) {
+    auto& b=c.battle;
+    c.camera.focus={};
+    std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(1));
+    const auto draw=[&](Arena arena,int tick,WeatherMode mode) {
+        b.arena=arena;
+        b.ticks=tick;
+        b.time=float(tick)/tickRate;
+        b.weather=weatherAt(arena,tick,mode);
+        c.frame.scene={};
+        c.frame.sprites.clear();
+        // Start with a full combat light list on the balanced preset.
+        c.frame.scene.limits.x=lampCount;
+        c.drawWeather(b,c.camera,true);
+        return c.frame.scene.lamps[int(reducedLamps)-1].place;
+    };
+    bool strike=false,cloud=false;
+    for(int tick=65*tickRate;tick<78*tickRate;++tick) {
+        const auto lamp=draw(Arena::Concrete,tick,WeatherMode::Rain);
+        if(lamp.w==0) continue;
+        check(c.frame.scene.limits.x==reducedLamps,"weather exceeded the light budget");
+        strike|=lamp.y<50;
+        cloud|=lamp.y>60;
+        const auto vertices=c.frame.sprites;
+        const auto again=draw(Arena::Concrete,tick,WeatherMode::Rain);
+        check(lamp.xyz()==again.xyz() && vertices.size()==c.frame.sprites.size(),"paused storm changed");
+        for(size_t i=0;i<vertices.size();++i)
+            check(vertices[i].position==c.frame.sprites[i].position,"paused bolt moved");
+        check(draw(Arena::Concrete,tick,WeatherMode::Clear).w==0,"lightning in clear skies");
+        std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(0));
+        check(draw(Arena::Concrete,tick,WeatherMode::Rain).w==0 && c.frame.sprites.empty(),
+              "storm exposed terrain under fog of war");
+        std::fill(b.sight.begin(),b.sight.end(),static_cast<unsigned char>(1));
+        if(strike && cloud) break;
+    }
+    check(strike && cloud,"missing ground or cloud illumination");
+    c.world.crowns.clear();
+    for(int i=-12;i<=12;++i) c.world.crowns.push_back({float(i*2),12,3});
+    draw(Arena::Autumn,43*tickRate,WeatherMode::Clear);
+    check(std::any_of(c.frame.sprites.begin(),c.frame.sprites.end(),[](auto v) {
+        return int(v.kind)==int(Sprite::Chip);
+    }),"balanced preset did not shed leaves from crowns");
+    c.world.crowns.clear();
+    bool dust=false;
+    for(int second=0;second<90 && !dust;++second) {
+        draw(Arena::Giza,second*tickRate,WeatherMode::Dynamic);
+        // Background mist alone is capped at sixteen quads in this preset.
+        dust=c.frame.sprites.size()>16*6;
+    }
+    check(dust,"missing wind-driven sand columns");
+}
+
 void particles(Client& c) {
     auto& b=c.battle;
     c.camera.resize(1920,1080);
@@ -188,6 +240,7 @@ int main() try {
     auto client=std::make_unique<tc::Client>();
     prints(*client);
     particles(*client);
+    localWeather(*client);
     std::cout<<"Regional weather cycles, presets, runoff, traction, prints, spray and fog verified.\n";
     return 0;
 } catch(const std::exception& e) {

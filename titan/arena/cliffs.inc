@@ -305,6 +305,43 @@ const CliffPlan& cliffPlan(Arena arena) {
     return arenaData<elevateCliffs>(arena);
 }
 
+// Broken blocks have an uneven shoulder, a chipped rim and a tilted top.
+// Share the ring vertices so even the small fragments have rounded edges.
+void stoneBlock(Yard& b,Vec3 foot,float radius,float height,Vec3 tint,Rng& rng) {
+    constexpr int sidesCount=7;
+    const auto first=std::uint32_t(b.mesh.vertices.size());
+    const float spin=rng.range(0,2*pi);
+    const Vec3 lean{rng.range(-.21f,.21f),0,rng.range(-.21f,.21f)};
+    const float stretch=rng.range(.61f,1.f);
+    const float chip=rng.range(.39f,.79f);
+    const Vec3 tip=foot+lean*radius+up*height;
+    std::array<Vec3,sidesCount> rays;
+    for(int j=0;j<sidesCount;++j) {
+        const float a=spin+2*pi*(j+rng.range(-.16f,.16f))/sidesCount;
+        rays[j]=Vec3{std::cos(a),0,stretch*std::sin(a)}*rng.range(.77f,1.f);
+    }
+    for(int ring=0;ring<3;++ring) for(int j=0;j<sidesCount;++j) {
+        const auto v=rays[j];
+        const float h=ring==0?-.8f: ring==1?chip*.66f:rng.range(.68f,.95f);
+        const float r=ring==0?1.f:ring==1?.91f:rng.range(.43f,.78f);
+        const auto pos=foot+up*(h<0?h*radius:h*height)+(v*r+lean*std::max(h,0.f))*radius;
+        const Vec3 n=normalize(v+up*(ring==0?0.f:ring==1?.24f:.85f));
+        b.paint(tint*(ring==0?.46f:ring==1?.81f:1.04f),M::Rock);
+        b.vertex(pos,n,{});
+    }
+    const auto peak=b.vertex(tip,up,{});
+    for(int j=0;j<sidesCount;++j) {
+        auto a=first+j,c=first+(j+1)%sidesCount;
+        for(int ring=0;ring<2;++ring) {
+            b.triangle(a,a+sidesCount,c+sidesCount);
+            b.triangle(a,c+sidesCount,c);
+            a+=sidesCount;
+            c+=sidesCount;
+        }
+        b.triangle(a,peak,c);
+    }
+}
+
 void escarpments(WorldData& w,Ground ground) {
     const Arena arena=ground.arena;
     struct Stone { Vec3 face,cap; };
@@ -318,7 +355,7 @@ void escarpments(WorldData& w,Ground ground) {
         {{.106f,.098f,.086f},{.22f,.17f,.11f}}, // slag
         {{.21f,.134f,.091f},{.26f,.19f,.069f}},
         {{.16f,.165f,.159f},{.11f,.15f,.083f}},
-        {{.15f,.169f,.175f},{.29f,.30f,.29f}},
+        {{.098f,.113f,.124f},{.158f,.162f,.149f}},
         {{.245f,.168f,.094f},{.253f,.235f,.083f}},
         {{.22f,.206f,.194f},{.12f,.217f,.066f}},
         {{.154f,.137f,.15f},{.18f,.26f,.104f}},
@@ -328,16 +365,17 @@ void escarpments(WorldData& w,Ground ground) {
         {{.15f,.144f,.123f},{.16f,.166f,.079f}}
     };
     static_assert(std::size(stone)==arenaCount);
-    // The eroded ledge below the cap casts a narrow shadow. Wider bands
-    // are interspersed with dark seams that track the whole length of a cut.
+    // The undercut, hard shelves and broken cap form one connected surface.
+    // The relief between surveyed sections is visual only.
     struct Bed {float extent,lift,light;};
     constexpr Bed beds[]={
-        {1.f,0,.54f},{.83f,.21f,.82f},{.71f,.39f,.66f},
-        {.65f,.43f,.47f},{.73f,.48f,.65f},{.63f,.78f,.98f},
-        {.53f,.84f,.5f},{.6f,.87f,.82f},{.43f,.975f,1.05f}
+        {1.f,0,.42f},{.88f,.16f,.69f},{.76f,.30f,.84f},
+        {.65f,.38f,.46f},{.74f,.43f,.77f},{.69f,.50f,1.f},
+        {.61f,.69f,.83f},{.54f,.74f,.51f},{.60f,.79f,.84f},
+        {.53f,.87f,.95f},{.40f,.92f,.96f},{.27f,.95f,1.02f},{.14f,.97f,.96f}
     };
-    constexpr int mid=int(std::size(beds));
-    using Profile=std::array<Vec3,2*mid+1>;
+    constexpr int mid=int(std::size(beds)),stride=2*mid+1;
+    using Profile=std::array<Vec3,stride>;
     const auto& plan=cliffPlan(arena);
     const auto& palette=stone[int(arena)];
     if(ground.layer) for(const auto& stamp:ground.layer->stamps) {
@@ -345,25 +383,12 @@ void escarpments(WorldData& w,Ground ground) {
         Yard b;
         if(stamp.tool==TerrainTool::Rock) {
             Rng random(hash32(stamp.x,stamp.z,4728));
-            // An angular cap above several broken, tilted shelves. Its
-            // silhouette stays inside the same 12 m obstacle used by AI.
-            const auto peak=onGround(ground,center)+up*9;
-            const auto root=onGround(ground,center)-up*2;
-            Vec3 base=root;
-            float radius=5.9f;
-            for(int j=0;j<5;++j) {
-                Vec3 end=lerp(root,peak,(j+1)*.2f);
-                end+=Vec3{random.range(-.68f,.68f),0,random.range(-.68f,.68f)};
-                const float taper=radius*random.range(.73f,.98f);
-                b.paint(j==4?palette.cap:palette.face*random.range(.67f,1.15f),M::Concrete);
-                b.cylinder(base-up*.16f,end,radius,taper,7);
-                radius=taper;
-                base=end;
-            }
+            const auto foot=onGround(ground,center);
+            stoneBlock(b,foot,5.9f,9.f,palette.face,random);
             for(int n=0;n<12;++n) {
                 const auto p=onGround(ground,center+Vec3{std::cos(n*2.4f),0,std::sin(n*2.4f)}*random.range(3.9f,5.2f));
-                b.paint(palette.face*random.range(.55f,1.34f),M::Concrete);
-                b.cylinder(p-up*.45f,p+up*random.range(.48f,3.8f),1.25f,.53f,5);
+                const float h=random.range(.48f,3.8f);
+                stoneBlock(b,p,1.25f,h,palette.face,random);
             }
             chunk(w,b);
         } else if(stamp.tool==TerrainTool::Road) {
@@ -394,39 +419,60 @@ void escarpments(WorldData& w,Ground ground) {
         Yard b;
         Rng rng(hash32(int(arena),int(first),693));
         Rng trees(hash32(int(arena),int(first),1637));
-        Profile prev{},next{};
+        Rng debris(hash32(int(arena),int(first),9382));
+        std::vector<Profile> rows;
+        rows.reserve((end-first)*6+3);
         const Vec3 tint=palette.face*rng.range(.79f,1.16f);
         const auto point=[&](std::size_t i) {
             Vec3 v=plan.sections[i].center;
             v.y=0;
             return v;
         };
-        auto section=[&](Vec3 center,Vec3 axis,float width,float roof,bool buried) {
+        auto section=[&](Vec3 center,Vec3 axis,float width,float roof,float tip) {
+            auto& row=rows.emplace_back();
             const Vec3 normal{-axis.z,0,axis.x};
-            const float floor=groundHeight(arena,center);
-            const float crown=buried?floor-5.f:roof-rng.range(.03f,1.1f);
-            const float tilt=rng.range(-.11f,.11f);
-            const Vec3 crest=center+normal*(width*tilt);
-            next[mid]=crest+up*crown;
+            const float floor=groundHeight(ground,center);
+            // The profile narrows before it runs into the ground. Flatten
+            // undercuts in order, or the buried shelves fold over each other.
+            const float taper=tip*tip;
+            width*=1.f-.76f*taper;
+            const float high=lerp(roof-rng.range(.08f,.98f),floor-2.f,taper);
+            const float tilt=(1.f-taper)*1.6f*gradientNoise(center.x*.08f,center.z*.08f,794);
+            const Vec3 crest=center+normal*tilt;
+            row[mid]=crest+up*high;
             for(int s:{-1,1}) {
-                const float cut=width*s*rng.range(.74f,1.06f);
-                const float crack=rng.range(-.042f,.042f);
+                const auto side=normal*float(s);
+                const auto p=center+side*width;
+                const float cut=width*(.87f+.22f*fbm(p.x*.11f,p.z*.11f,3,378)+rng.range(-.09f,.09f));
+                const float crack=rng.range(-.038f,.038f);
                 for(int j=0;j<mid;++j) {
                     const auto& bed=beds[j];
-                    Vec3 v=lerp(center,crest,bed.lift)+normal*(cut*(bed.extent+rng.range(-.044f,.044f)));
-                    const float toe=groundHeight(arena,v);
-                    v.y=buried || !j ? toe-2.f : lerp(toe,crown,bed.lift+crack);
-                    next[mid+s*(mid-j)]=v;
+                    const float radius=lerp(bed.extent+rng.range(-.036f,.036f),1.f-float(j)/mid,taper);
+                    auto v=lerp(center,crest,bed.lift)+side*(cut*radius);
+                    const float toe=groundHeight(ground,v);
+                    const float lift=bed.lift+crack+rng.range(-.015f,.015f);
+                    v.y=tip==1.f || !j ? toe-2.f : lerp(toe,high,lift);
+                    // Recesses cut across the crown, breaking up the flat strip
+                    // without raising the skyline above the cover profile.
+                    if(tip<1.f && j>=9) {
+                        const float joint=gradientNoise(v.x*.21f,v.z*.21f,307);
+                        v.y-=.91f*std::abs(joint)+rng.range(.0f,.45f);
+                    }
+                    row[mid+s*(mid-j)]=v;
                 }
-                if(buried) continue;
-                // Fallen blocks at the foot of the cliff follow the local
-                // ground, including steep dune slopes on the desert map.
-                for(int n=0;n<3;++n) {
-                    const float r=rng.range(.25f,1.7f);
-                    const Vec3 base=onGround(arena,center+normal*cut*.9f+axis*rng.range(-1.6f,1.6f));
-                    b.paint(tint*rng.range(.61f,1.1f),M::Concrete);
-                    b.cylinder(base-up*(.6f*r),base+up*r*rng.range(.4f,1.55f)+axis*(.32f*r),
-                               r,r*rng.range(.32f,.74f),5);
+                if(tip>.65f) continue;
+                // Larger buttresses break through the wall. Fallen pieces
+                // gather in their lee, still inside the surveyed shoulder.
+                if(debris.chance(.38f)) {
+                    const auto foot=onGround(ground,center+side*(.66f*cut));
+                    const float r=debris.range(.20f,.34f)*cut;
+                    stoneBlock(b,foot,r,std::max(r,(high-foot.y)*debris.range(.36f,.88f)),tint,debris);
+                }
+                for(int n=0;n<2;++n) {
+                    const float r=debris.range(.34f,n?1.06f:1.93f);
+                    const auto foot=onGround(ground,center+side*(.93f*cut)+axis*debris.range(-1.3f,1.3f));
+                    const float h=r*debris.range(.57f,1.32f);
+                    stoneBlock(b,foot,r,h,tint*debris.range(.68f,1.17f),debris);
                 }
             }
         };
@@ -438,31 +484,46 @@ void escarpments(WorldData& w,Ground ground) {
             const auto tangent=[&](std::size_t j) {
                 return normalize(point(std::min(j+1,end-1))-point(j==first?first:j-1));
             };
-            const int cuts=start?1:finish?2:4;
-            for(int n=1;n<=cuts;++n) {
+            const int cuts=start || finish?4:6;
+            for(int n=start?0:1;n<=cuts;++n) {
                 const float t=float(n)/cuts;
                 const Vec3 axis=normalize(lerp(tangent(a),tangent(bx),t));
-                const float offset=start?-9.f:finish?t*9:0.f;
+                const float offset=start?(t-1)*9:finish?t*9:0.f;
                 section(lerp(point(a),point(bx),t)+axis*offset,axis,
                         lerp(left.half.x,rightBox.half.x,t),2*lerp(left.half.y,rightBox.half.y,t),
-                        start || (finish && n==cuts));
-                if(!start) {
-                    const float fault=rng.range(.76f,1.08f);
-                    for(int j=0;j<2*mid;++j) {
-                        const int bed=std::min(j,2*mid-1-j);
-                        const Vec3 base=(bed==mid-1?palette.cap:tint);
-                        b.paint(base*(beds[bed].light*fault*rng.range(.91f,1.09f)),M::Concrete);
-                        b.quad(prev[j],prev[j+1],next[j+1],next[j]);
-                    }
-                }
+                        std::abs(offset)/9.f);
                 // Grow trees inside the existing rock footprint. Use a
                 // separate stream so adding vegetation cannot change a cut.
                 if(!start && !finish && (arena==Arena::Blossom || arena==Arena::Timberland) &&
                    trees.chance(arena==Arena::Timberland?.72f:.40f)) {
+                    const auto& next=rows.back();
                     const auto edge=next[mid+(trees.chance(.5f)?1:-1)];
                     ridgeGrowth(b,arena,lerp(next[mid],edge,trees.range(.05f,.97f)),axis,trees);
                 }
-                prev=next;
+            }
+        }
+        // A shared mesh gives a continuous normal field across section
+        // boundaries. Unit tangents keep the narrow ledges from being lost
+        // next to a tall wall. Keep the recessed beds darker under the lip.
+        const auto base=std::uint32_t(b.mesh.vertices.size());
+        for(std::size_t i=0;i<rows.size();++i) {
+            const auto& row=rows[i];
+            const auto& prev=rows[i?i-1:i];
+            const auto& next=rows[std::min(i+1,rows.size()-1)];
+            for(int j=0;j<stride;++j) {
+                const auto& v=row[j];
+                const auto across=normalize(v-row[j?j-1:j],{})+normalize(row[std::min(j+1,stride-1)]-v,{});
+                const auto n=normalize(cross(across,next[j]-prev[j]));
+                const int k=std::min(j,stride-1-j);
+                const float cap=smoothstep(8.f,13.f,float(k))*smoothstep(.2f,.94f,n.y);
+                const float light=k==mid?1.f:beds[k].light;
+                const auto color=lerp(tint,palette.cap,cap*.74f);
+                b.paint(color*light,M::Rock);
+                const auto id=b.vertex(v,n,{});
+                if(id>=base+stride && j) {
+                    b.triangle(id-stride-1,id-stride,id);
+                    b.triangle(id-stride-1,id,id-1);
+                }
             }
         }
         chunk(w,b);

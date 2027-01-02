@@ -8,7 +8,7 @@ bool Skirmish::valid() const {
     if (players<2 || players>maxPlayers || mission<0 || mission>trainingMission) return false;
     if (mission==trainingMission && (compact!=2 || players!=2)) return false;
     if (compact && ((compact!=2 && compact!=4) || players>compact || (mission && mission!=trainingMission))) return false;
-    if (victory!=VictoryRule::AllBases && victory!=VictoryRule::Headquarters) return false;
+    if (victory!=VictoryRule::AllBases && (!mission || victory!=VictoryRule::Headquarters)) return false;
     std::array<bool,maxPlayers> occupied{};
     for (int i=0;i<maxPlayers;++i) {
         const int pad=positions[i];

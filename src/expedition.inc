@@ -56,7 +56,7 @@ Assembly armored(WorldData& w,int team,bool siege,MeshRange& outrigger) {
         top.pipe(black,{.61f,.9f,.5f},{.69f,2.84f,.77f},.046f);
         gun.plate(b.paint.stripe,{0,.07f,0},{1.18f,.09f,1.09f},.09f);
         gun.plate(ivory,{0,.17f,0},{.17f,.035f,.77f});
-        gun.plate(ivory,{0,.17f,0},{.77f,.035f,.17f});
+        for(float s:sides) gun.plate(ivory,{s*.47f,.17f,0},{.30f,.035f,.17f});
     } else {
         Kit arm(team);
         arm.pipe(black,{},{1.35f,-.49f,0},.36f);
@@ -95,7 +95,7 @@ Assembly maritime(WorldData& w,int team,bool sub) {
             const Vec2 hull[]{{.07f,-8.25f},{1.08f,-7.95f},{1.82f,-7.22f},{2.18f,-5.24f},
                 {2.26f,-2.14f},{2.08f,3.13f},{1.39f,5.86f},{.68f,7.14f},{.56f,7.7f}};
             b.color=navy;b.lathe(hull,24);
-            for(float z:{-5.01f,-4.47f,3.06f}) b.turntable(b.paint.stripe,z,z+.23f,2.21f,2.22f,24);
+            for(float z:{-5.01f,-4.51f,3.06f}) b.turntable(b.paint.stripe,z,z+.23f,2.21f,2.22f,24);
         });
         b.plate(b.paint.hull,{0,1.35f,-.08f},{1.04f,.31f,4.39f},.24f);
         b.plate(steel,{0,2.25f,.37f},{.74f,1.19f,1.48f},.53f);

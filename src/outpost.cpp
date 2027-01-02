@@ -296,7 +296,7 @@ void refinery(Kit& b,Kit& rotor) {
     }
     for (int i=0;i<5;i++)
         b.pipe(i&1?steel:silver,{-3.21f,1.17f+i*.41f,7.13f},{3.21f,1.17f+i*.41f,7.13f},.176f);
-    b.plate(hazard,{0,4.27f,7.22f},{4.54f,.61f,.48f},.16f);
+    b.plate(hazard,{0,4.27f,7.22f},{4.54f,.61f,.48f},.19f);
     for (int j=-3;j<=3;j++) b.at(T({1.18f*j,4.27f,7.71f})*rz(-.46f),[&]{
         b.plate(black,{},{.24f,.57f,.033f});
     });
@@ -343,12 +343,15 @@ void workshop(Kit& b, Kit& press) {
         for (float z:{-4.88f,.8f}) {
             b.plate(navy,{x,4.96f,z},{1.48f,4.39f,.68f},.26f);
             b.plate(lamp,{x,6.43f,z-.68f},{.26f,2.36f,.05f});
-            b.plate(stripe,{0,9.11f,z},{8.27f,.71f,.75f},.29f);
-            for (int i=-4;i<=4;i++) b.plate(steel,{1.56f*i,9.12f,z+.76f},{.41f,.35f,.06f});
         }
         b.plate(hazard,{s*3.85f,.95f,0},{.17f,.025f,6.24f});
         b.pipe(steel,{s*2.2f,5.15f,-2.1f},{s*2.2f,10.48f,-2.1f},.43f);
         press.pipe(copper,{s*2.2f,4.28f,-2.1f},{s*2.2f,7.46f,-2.1f},.66f);
+    }
+    // The two portals share a single crossbeam each.
+    for (float z:{-4.88f,.8f}) {
+        b.plate(stripe,{0,9.11f,z},{8.27f,.71f,.75f},.29f);
+        for (int i=-4;i<=4;i++) b.plate(steel,{1.56f*i,9.12f,z+.76f},{.41f,.35f,.06f});
     }
     b.plate(hull,{0,9.63f,-2.1f},{4.04f,.64f,3.46f},.41f);
     intake(b,{0,10.27f,-2.1f});
@@ -443,7 +446,7 @@ void shipyard(Kit& b, Kit& hook) {
     // The foundation ends at the slipway so the water between the piers
     // reaches the sloped ramp. Local -Z always faces the launch channel.
     b.at(T(back*6.12f),[&]{foundation(b,9.92f,3.8f,.92f,.27f);});
-    b.plate(steel,{0,1.01f,5.64f},{8.76f,.145f,3.12f});
+    b.plate(steel,{0,1.01f,5.64f},{8.69f,.145f,3.12f});
     b.at(T(back*2.12f+up*.48f)*rx(-.235f),[&]{
         b.plate(navy,{0,0,0},{5.21f,.31f,3.91f});
         for (int i=-3;i<=3;i++)
@@ -451,7 +454,7 @@ void shipyard(Kit& b, Kit& hook) {
     });
     for (float side:sides) {
         const float x=6.83f*side;
-        b.at(T(right*side*7.42f),[&]{foundation(b,2.49f,9.92f,1.03f,.25f);});
+        b.at(T(right*side*7.42f),[&]{foundation(b,2.49f,9.87f,1.03f,.25f);});
         for(int i=-4;i<=4;i++) b.plate(steel,{side*9.29f,1.06f,i*2.13f},{.49f,.11f,.92f});
         b.plate(b.paint.hull,{x,1.69f,0},{1.93f,1.1f,8.86f},.51f);
         b.plate(steel,{x,2.77f,0},{1.78f,.24f,8.49f},.17f);
@@ -523,7 +526,7 @@ void battery(Kit& b, Kit& mount, Kit& gun, Structure type) {
     }
     if (type==Structure::FlameTurret) {
         const Vec3 tip=barrelTip(type,0);
-        gun.pipe(steel,{},tip+back*.81f,.64f,12);
+        gun.pipe(steel,-back*.12f,tip+back*.81f,.64f,12);
         gun.pipe(navy,{},-back*1.71f,.81f,12);
         gun.pipe(hazard,-back*1.72f,-back*2.29f,.77f,12);
         gun.pipe(black,tip+back*1.16f,tip+back*.12f,.96f,12);
@@ -531,7 +534,7 @@ void battery(Kit& b, Kit& mount, Kit& gun, Structure type) {
         gun.pipe(tinted(Material::SignalAmber),tip+back*.16f,tip+back*.04f,.68f,12);
         gun.pipe(black,tip+back*.05f,tip,.45f,12);
     } else if (type==Structure::Cannon) {
-        gun.pipe(steel,{},-back*6.92f,.47f,12);
+        gun.pipe(steel,-back*.12f,-back*6.92f,.47f,12);
         gun.pipe(black,{},-back*2.36f,.84f,12);
         gun.pipe(hazard,-back*2.36f,-back*2.67f,.69f,12);
         gun.plate(navy,-back*6.56f,{.81f,.74f,1.17f},.31f);
@@ -548,8 +551,11 @@ void researchLab(Kit& b,Kit& antenna) {
         b.plate(b.paint.stripe,{0,3.68f,end*4.14f},{1.93f,1.66f,.22f},.19f);
         for(int i=-2;i<=2;++i)b.plate(b.paint.lamp,{i*.68f,3.76f,end*4.39f},{.16f,1.29f,.055f});
         for(int i=0;i<8;i++)b.plate(steel,{0,6.42f,-3.22f+i*.91f},{1.92f,.16f,.31f},.13f);
-        for(float s:sides)b.pipe(copper,{s*1.28f,4.f,-end*4.1f},{s*1.28f,4.f,-end*8.19f},.29f);
     });
+    for(float side:sides) for(float s:sides) {
+        const float x=side*9.75f+s*1.28f;
+        b.pipe(copper,{x,4,-4.05f},{x,4,4.05f},.29f);
+    }
     for(float s:sides)b.plate(steel,{s*6.19f,3.23f,0},{3.47f,1.85f,2.48f},.42f);
     // Chamfered central lab, two server galleries and a scanning roof arm.
     b.plate(navy,{0,3.8f,0},{6.66f,2.77f,6.45f},.84f);
@@ -606,7 +612,8 @@ void gridReactor(Kit& b,Kit& rotor) {
         b.cable(copper,{{dx*s,5.f,1.f},{dx*s,8.41f,-.79f},{dx*s,8.51f,-5.f},{dx*s,5.31f,-5.f}},.38f);
     b.turntable(steel,1,7.1f,2.71f,2.38f);
     for(int i=0;i<5;i++)b.turntable(i%2?b.paint.lamp:steel,7.1f+i*.79f,7.89f+i*.79f,2.31f,2.23f);
-    for(int i=0;i<8;i++)rotor.at(ry(i*pi/4),[&]{rotor.plate(steel,{1.27f,11.2f,0},{1.21f,.16f,.31f});});
+    rotor.turntable(steel,11.04f,11.43f,.91f,.86f,16);
+    for(int i=0;i<8;i++)rotor.at(ry(i*pi/4),[&]{rotor.plate(steel,{1.62f,11.2f,0},{.86f,.16f,.31f});});
 }
 void interferenceTower(Kit& b,Kit& spin) {
     b.turntable(navy,1.f,4.38f,5.84f,4.55f,8);
@@ -722,7 +729,7 @@ void bunkerSite(Kit& base,Kit& cabin,bool field) {
             cabin.stack(steel,hatch+up*.29f,.19f,3.38f,2.93f,10);
             cabin.stack(hull,hatch+up*.48f,.1f,2.88f,2.7f,10);
             for(float s:sides) {
-                for(int i=0;i<2;++i) cabin.at(T(hatch+Vec3{s*.78f,.603f,i*1.26f-.5f})*ry(s*.55f),[&]{
+                for(int i=0;i<2;++i) cabin.at(T(hatch+Vec3{s*.96f,.603f,i*1.26f-.5f})*ry(s*.55f),[&]{
                     cabin.plate(stripe,{},{.91f,.037f,.31f});
                 });
                 cabin.plate(steel,{-.54f,.24f,s*4.74f},{3.43f,.28f,.45f},.18f);
@@ -751,7 +758,7 @@ void bunkerSite(Kit& base,Kit& cabin,bool field) {
             for(int j=-2;j<=2;j++)
                 cabin.plate(steel,{s*.216f+j*.067f,.103f,-.5f},{.015f,.05f,.115f});
             // The same white chevron identifies the packed and deployed module.
-            cabin.at(T({s*.084f,.59f,.12f})*ry(s*.55f),[&]{
+            cabin.at(T({s*.116f,.59f,.12f})*ry(s*.55f),[&]{
                 cabin.plate(stripe,{},{.103f,.04f,.046f});
             });
         }
@@ -782,7 +789,7 @@ Assembly structure(WorldData& world, int team, Structure type) {
             for(float s:sides) {
                 for(float t:sides) {
                     const Vec3 p{s*4.08f,0,t*4.08f};
-                    b.plate(steel,p+up*2.08f,{.88f,1.97f,.88f},.19f);
+                    b.plate(steel,p+up*2.08f,{.88f,2.f,.88f},.19f);
                     b.plate(b.paint.stripe,p+up*4.11f,{.78f,.15f,.78f},.09f);
                     moving.plate(steel,{s*2.72f,4.11f,t*2.72f},{.26f,.11f,.26f});
                 }
@@ -905,7 +912,7 @@ void vein(WorldData& world, std::array<MeshRange,37>& veinMesh,bool rich) {
         };
         if(kind==0) {
             const float h=rng.range(1.75f,2.75f), w=rng.range(.42f,.64f);
-            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.46f,w*2.5f,w*1.3f,7);
+            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.31f+.3f*w,w*2.5f,w*1.3f,7);
             shard(root,h,w,turn,rng.range(.06f,.27f));
             for(int k=0;k<4;++k) {
                 const float a=turn+1.f+k*1.5f+rng.range(-.35f,.35f), scale=rng.range(.30f,.64f);
@@ -913,7 +920,7 @@ void vein(WorldData& world, std::array<MeshRange,37>& veinMesh,bool rich) {
             }
         } else if(kind==1) {
             const float h=rng.range(.95f,1.6f), w=rng.range(.26f,.40f);
-            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.34f,w*2.6f,w*1.3f,6);
+            b.stack(metal({.085f,.066f,.050f}),root-up*.20f,.24f+.3f*w,w*2.6f,w*1.3f,6);
             shard(root,h,w,turn,rng.range(.12f,.40f));
             const float a=turn+rng.range(2.f,4.f);
             shard(root+Vec3{std::cos(a),0,-std::sin(a)}*(w*1.4f),h*.55f,w*.72f,a,rng.range(-.55f,-.35f));

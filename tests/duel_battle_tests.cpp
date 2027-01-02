@@ -46,7 +46,6 @@ void play() {
         c->duel=std::make_unique<Duel>();
     }
     auto config=preset(2);
-    config.victory=VictoryRule::Headquarters;
     config.doctrine[0]=Doctrine::Caravan;
     config.doctrine[1]=Doctrine::Union;
     host->reset(Arena::Pier,false,config);
@@ -102,7 +101,7 @@ void play() {
     advance(0);
     int hq=-1;
     for(const auto& site:a.buildings) if(!site.team && site.type==Structure::HQ) hq=site.id;
-    check(hq>=0 && b.settings.victory==VictoryRule::Headquarters,"enemy headquarters");
+    check(hq>=0 && b.settings.victory==VictoryRule::AllBases,"enemy headquarters");
     const auto startingOre=ore(a);
     // Stagger the build orders across turn boundaries. No game state is
     // injected after the handshake. Each side pays for its own orders.

@@ -44,7 +44,7 @@ Walker makeWalker(WorldData& world,bool siege) {
         shell(beam,paint,{{-.84f,.12f,.96f,1.08f},{.04f,0,1.75f,1.9f},{.71f,0,1.42f,1.57f}});
         for(float s:sides) {
             hinge(beam,right*(s*1.74f),.65f,.52f);
-            beam.plate(trim,{1.71f*s,.38f,-.21f},{.68f,.18f,.81f},.13f);
+            beam.plate(trim,{1.71f*s,.38f,-.21f},{.65f,.18f,.81f},.13f);
             beam.plate(light,{s*.81f,.23f,-1.62f},{.35f,.078f,.09f});
         }
     }
@@ -58,7 +58,6 @@ Walker makeWalker(WorldData& world,bool siege) {
     hinge(upper,-up*mech::Femur,w+.08f,w*.99f);
     for(float s:sides) {
         const Vec3 a{s*w*.77f,-.27f,w*.58f}, end{s*w*.77f,-mech::Femur,0};
-        upper.pipe(rubber,a,end,.112f);
         upper.pipe(steel,a,lerp(a,end,.49f),w*.39f);
         upper.pipe(silver,lerp(a,end,.49f),end,w*.215f);
         upper.pipe(copper,lerp(a,end,.46f),lerp(a,end,.54f),w*.43f);
@@ -70,10 +69,10 @@ Walker makeWalker(WorldData& world,bool siege) {
     const float k=mech::Tibia;
     lower.pipe(black,{},-up*k,w*.72f);
     lower.pipe(steel,{0,-.63f,.04f},{0,-1.84f,0},w*.86f);
-    lower.pipe(silver,{0,-1.82f,0},{0,-k,0},w*.54f);
+    lower.pipe(silver,{0,-1.82f,0},{0,-k+.04f,0},w*.54f);
     for(float s:sides) {
         const Vec3 a{s*w*.74f,-.25f,0}, end{s*w*.62f,-k,-.23f};
-        lower.pipe(navy,a,end,w*.25f,6);
+        lower.pipe(navy,lerp(a,end,.03f),end,w*.25f,6);
         lower.pipe(copper,a,lerp(a,end,.62f),w*.32f,6);
     }
     lower.plate(paint,{0,-1.33f,-w*.77f},{w*1.08f,1.02f,.29f},.16f);
@@ -89,7 +88,7 @@ Walker makeWalker(WorldData& world,bool siege) {
     for(float side:sides) {
         const float x=side*width*.58f;
         sole.plate(paint,{x,.43f,-1.07f},{width*.36f,.38f,siege?.66f:.78f},.17f);
-        sole.plate(steel,{x,.22f,-1.54f},{width*.38f,.18f,.31f},.10f);
+        sole.plate(steel,{x,.22f,-1.57f},{width*.38f,.18f,.31f},.10f);
         sole.plate(accent,{x,.79f,-1.24f},{width*.25f,.052f,.13f});
         sole.plate(steel,{x,.35f,1.04f},{width*.3f,.31f,.42f},.14f);
     }
@@ -263,18 +262,28 @@ Assembly siegeMortar(WorldData& world) {
     }
     cradle.plate(steel,{0,0,.03f},{1.13f,.94f,1.23f},.29f);
     cradle.plate(paint,{0,.71f,-.62f},{1.11f,.41f,1.23f},.16f);
-    // Align the open muzzle exactly with the simulation's recoiling ShellTip.
-    tube.pipe(navy,{0,0,-.83f},mech::ShellTip,.69f,14);
+    // End the core inside the sleeve, behind the recessed bore.
+    tube.pipe(navy,{0,0,-.83f},-back*6.10f,.69f,14);
     for(int j=0;j<4;j++) {
         const auto p=back*(-1.74f-j*.6f);
         tube.pipe(j==2?copper:steel,p,p-back*.31f,.92f,12);
     }
     tube.pipe(paint,-back*3.86f,-back*5.73f,.83f,12);
     tube.pipe(trim,-back*5.34f,-back*5.67f,.85f,12);
-    tube.pipe(steel,-back*6.01f,-back*7.37f,1.01f,12);
+    // Revolve a continuous lip and inner wall. Two capped cylinders ending
+    // at ShellTip used to put overlapping discs across the muzzle.
+    tube.at(rx(-pi*.5f),[&]{
+        constexpr float mouth=-mech::ShellTip.z;
+        constexpr Vec2 sleeve[]={{.67f,6.01f},{.94f,6.01f},{1.01f,6.08f},
+                                 {1.01f,mouth-.08f},{.93f,mouth},{.79f,mouth},{.73f,mouth-.06f}};
+        constexpr Vec2 bore[]={{.73f,mouth-.06f},{.73f,6.20f},{0,6.20f}};
+        tube.color=steel;
+        tube.lathe(sleeve,16);
+        tube.color=black;
+        tube.lathe(bore,16);
+    });
     for(float s:sides) for(int j=0;j<3;j++)
         tube.plate(black,{s*.962f,0,-6.29f-j*.37f},{.063f,.18f,.094f});
-    tube.pipe(black,-back*7.36f,mech::ShellTip,.80f,14);
     return {bed.appendTo(world),cradle.appendTo(world),tube.appendTo(world)};
 }
 
@@ -321,13 +330,13 @@ void serviceCrane(WorldData& world,SpecialistParts& parts) {
                        {0,-1.27f,0},{-.31f,-1.05f,0},{-.35f,-.89f,0}},.112f);
     // A pleated canopy slides out from each shoulder. Stretch only its
     // horizontal span and the hydraulic post, keeping the toe on the terrain.
-    shelter.plate(canvas,{span*.5f,0,0},{span*.5f,.081f,1.49f});
+    shelter.plate(canvas,{span*.5f,0,0},{span*.5f-.02f,.081f,1.49f});
     for(int i=0;i<6;i++) {
         const float x=(i+.5f)*span/6;
-        shelter.plate(i==4?trim:canvas,{x,.082f,0},{span/12,.086f,1.49f},.058f);
+        shelter.plate(i==4?trim:canvas,{x,.082f,0},{span/12,.086f,1.47f},.058f);
     }
     for(float end:sides)
-        shelter.pipe(silver,{0,-.116f,end*1.49f},{span,-.116f,end*1.49f},.096f);
+        shelter.pipe(silver,{.03f,-.116f,end*1.49f},{span,-.116f,end*1.49f},.096f);
     shelter.plate(navy,{span,-.11f,0},{.14f,.22f,1.62f});
     const auto green=tinted(Material::Neon,{.17f,.94f,.42f});
     shelter.plate(green,{span*.5f,.189f,0},{.21f,.031f,1.09f});

@@ -141,7 +141,7 @@ void Tool::missiles() {
     // Outdoor sealed box launcher with individually collared tubes. Four
     // ports are on the physical launch line x = ±0.44 and ±1.32 metres.
     panel(armor,{0,0,-.071f},{1.996f,.739f,1.263f},.203f);
-    panel(iron,{0,0,-1.239f},{1.936f,.613f,.131f},.113f);
+    panel(iron,{0,0,-1.256f},{1.936f,.613f,.131f},.113f);
     hull(shell,{{.182f,0,-.069f,2.107f,1.245f,.09f},
                 {.618f,0,-.041f,2.097f,1.259f,.09f},
                 {.797f,0,.014f,1.931f,1.098f,.13f}});

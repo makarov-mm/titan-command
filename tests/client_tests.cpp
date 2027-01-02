@@ -530,7 +530,6 @@ void matchSetup(Client& c) {
     };
     choose(SetupGame);
     require(c.setup.victory==VictoryRule::AllBases,"default skirmish requires all bases");
-    choose(VictoryHQ);
     choose(Fewer);
     require(c.setup.players==2,"minimum of two players");
     choose(TeamChoice+2);
@@ -560,7 +559,7 @@ void matchSetup(Client& c) {
     auto& b=c.battle;
     require(c.staging && c.panel==Panel::None && b.arena==Arena(2) && b.settings.players==4 &&
         b.allied(0,2) && b.allied(1,3) && b.color(0)==7 &&
-        b.settings.victory==VictoryRule::Headquarters,"apply match settings and preserve victory rule across presets");
+        b.settings.victory==VictoryRule::AllBases,"apply match settings and preserve victory rule across presets");
     for(int slot:{2,3}) {
         const bool enemy=slot==3;
         c.pointer(c.mini(b.bases[slot]));
@@ -578,17 +577,15 @@ void matchSetup(Client& c) {
     }
     c.key(VK_F2,false,false);
     choose(Preset);
-    choose(VictoryBases);
-    require(c.setup.victory==VictoryRule::AllBases,"change victory rule");
+    require(c.setup.victory==VictoryRule::AllBases,"fixed victory rule");
     choose(CancelMatch);
-    require(c.playing() && b.settings.players==4 && b.settings.victory==VictoryRule::Headquarters,
+    require(c.playing() && b.settings.players==4 && b.settings.victory==VictoryRule::AllBases,
             "discard skirmish edits");
     c.key(VK_ESCAPE,false,false);
     choose(Restart);
     require(c.staging && b.settings.players==4 && b.allied(0,2) && b.color(0)==7 &&
-            b.settings.victory==VictoryRule::Headquarters,"restart preserves settings");
+            b.settings.victory==VictoryRule::AllBases,"restart preserves settings");
     choose(SetupGame);
-    choose(VictoryBases);
     choose(StartMatch);
     require(c.staging && b.settings.victory==VictoryRule::AllBases,"deploy with all bases");
     auto imported=preset(4,2);
@@ -1055,6 +1052,20 @@ void factionCards(Client& c) {
     c.goHome(false);
     click(c,buttonCenter(c,FrontWorkshop));
     require(c.panel==Panel::Workshop,"open menu workshop");
+    const LayoutUI studio(c);
+    const Vec2 center{studio.ws*.5f*studio.s,c.camera.height*.5f};
+    const auto angle=c.spin;
+    c.pointer(center);
+    c.press(0,false);
+    c.pointer(center+Vec2{32,0});
+    require(c.spinning && c.spin<angle,"drag right rotates the near side to the right");
+    c.pointer(center);
+    c.release(0,false);
+    require(!c.spinning && std::abs(c.spin-angle)<.0001f,"reverse drag restores the preview");
+    c.key(VK_RIGHT,false,false);
+    require(c.spin<angle,"right arrow follows the same direction as a right drag");
+    c.key(VK_LEFT,false,false);
+    require(std::abs(c.spin-angle)<.0001f,"left arrow reverses the turn");
     for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
         const auto kit=signature(side);
         click(c,buttonCenter(c,WorkshopPreset+int(side)));
@@ -1339,7 +1350,7 @@ void closingBlast(Client& c) {
     c.battle.effects.push_back(blast);
     require(c.showingFinalBlast(),"play the final non-HQ base explosion");
     c.battle.effects.back().structure=Structure::Turret;
-    require(!c.showingFinalBlast(),"an unrelated defense explosion does not delay results");
+    require(c.showingFinalBlast(),"a final defense explosion delays results");
     c.battle.settings.victory=VictoryRule::Headquarters;
     c.battle.effects.back().structure=Structure::Refinery;
     require(!c.showingFinalBlast(),"headquarters mode ignores other building explosions");

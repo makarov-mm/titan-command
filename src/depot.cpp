@@ -19,7 +19,7 @@ Assembly fieldHospital(WorldData& world,int scheme) {
     b.plate(steel,{0,9.85f,-2.4f},{9.17f,.11f,6.49f});
     b.plate(ivory,{0,10.03f,-2.4f},{4.66f,.13f,4.66f},.65f);
     b.plate(med,{0,10.21f,-2.4f},{1.25f,.09f,3.98f});
-    b.plate(med,{0,10.21f,-2.4f},{3.98f,.09f,1.25f});
+    for(float s:sides) b.plate(med,{s*2.615f,10.21f,-2.4f},{1.365f,.09f,1.25f});
     for(float x:sides) {
         b.plate(plaster,{x*6.6f,3.1f,6.52f},{2.54f,2.52f,2.43f});
         b.plate(b.paint.hull,{x*6.6f,5.84f,6.52f},{2.73f,.22f,2.65f},.14f);
@@ -47,7 +47,7 @@ Assembly fieldHospital(WorldData& world,int scheme) {
     b.plate(tinted(Material::LampCold),{0,4.78f,8.67f},{3.92f,.11f,.17f});
     b.plate(ivory,{0,6.2f,9.f},{1.42f,1.41f,.13f});
     b.plate(med,{0,6.2f,9.17f},{.36f,1.07f,.06f});
-    b.plate(med,{0,6.2f,9.17f},{1.07f,.36f,.06f});
+    for(float s:sides) b.plate(med,{s*.715f,6.2f,9.17f},{.355f,.36f,.06f});
     b.stack(navy,{6.99f,9.92f,1.86f},.67f,1.83f,1.83f);
     b.pipe(steel,{-7.7f,9.86f,2.7f},{-7.7f,13.43f,2.7f},.2f);
     b.stack(b.paint.lamp,{-7.7f,13.4f,2.7f},.78f,.36f,.36f);
@@ -76,7 +76,7 @@ Assembly dryDock(WorldData& world,int scheme) {
         b.plate(b.paint.hull,{s*6.02f,3.54f,0},{.38f,.19f,9.82f});
         for(int j=0;j<=8;++j) {
             const float z=j*2.22f-8.88f;
-            b.plate(hazard,{s*6.02f,3.77f,z},{.38f,.05f,.52f});
+            b.plate(hazard,{s*6.02f,3.77f,z},{.36f,.05f,.52f});
             b.pipe(silver,{s*9.61f,3.31f,z},{s*9.61f,4.56f,z},.07f,5);
             b.plate(steel,{s*4.74f,1.76f,z},{.76f,.79f,.25f});
             if(j%2==0) b.stack(black,{s*8.96f,3.33f,z},.77f,.35f,.48f);
@@ -105,11 +105,11 @@ Assembly dryDock(WorldData& world,int scheme) {
     b.stack(ivory,{0,2.36f,-3.08f},.11f,1.32f,1.32f);
     b.stack(navy,{0,2.48f,-3.08f},.04f,.65f,.65f);
     b.plate(ivory,{0,2.43f,1},{.45f,.07f,3.12f});
-    b.plate(ivory,{0,2.43f,-1.23f},{2.32f,.07f,.41f});
+    for(float s:sides) b.plate(ivory,{s*1.385f,2.43f,-1.23f},{.935f,.07f,.41f});
     for(float s:sides) b.cable(ivory,{{0,2.45f,3.83f},{s*2.7f,2.45f,2.62f},{s*3.48f,2.45f,.95f}},.37f);
     crane.plate(steel,{-5.58f,10.7f,0},{1.49f,1.51f,1.42f},.22f);
     crane.plate(glass,{-5.58f,10.96f,0},{1.56f,.78f,1.46f},.22f);
-    crane.plate(b.paint.hull,{-5.58f,11.97f,0},{1.66f,.24f,1.56f});
+    crane.plate(b.paint.hull,{-5.58f,11.97f,0},{1.66f,.29f,1.56f});
     crane.plate(hazard,{3.4f,13.65f,0},{1.34f,.65f,1.22f},.19f);
     for(float s:sides) crane.pipe(black,{3.4f+s*.49f,13,0},{3.4f+s*.15f,6.25f,0},.086f);
     crane.plate(hazard,{3.4f,6,0},{.72f,.52f,.43f},.15f);
@@ -156,7 +156,7 @@ void Models::buildDepot(titan::WorldData& world) {
         b.plate(navy,{0,9.13f,0},{9.66f,.19f,9.67f});
         for(float s:sides) {
             b.plate(hazard,{s*7.9f,9.53f,0},{.34f,.23f,9.46f});
-            b.plate(silver,{s*7.9f,9.83f,0},{.18f,.12f,9.46f});
+            b.plate(silver,{s*7.9f,9.83f,0},{.18f,.12f,9.42f});
             for(int j=0;j<5;++j) b.plate(steel,{s*6,9.51f,j*.75f-2.f},{.93f,.16f,.19f});
         }
         // A mint socket wrench, visible from every camera turn.

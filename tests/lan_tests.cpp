@@ -102,7 +102,6 @@ void findAndJoin() {
     std::swap(rules.positions[0],rules.positions[3]);
     rules.night=true;
     rules.weatherMode=WeatherMode::Rain;
-    rules.victory=VictoryRule::Headquarters;
     check(!server.host(0,Arena::Jungle,rules,0) && !server.host(34127,Arena::Count,rules,0) &&
           !server.host(34127,Arena::Pier,rules,0) &&
           !browser.browse(0,true),"accepted invalid ports or map");
@@ -120,7 +119,7 @@ void findAndJoin() {
     check(game.port==host.port() && game.address=="127.0.0.1" &&
           game.arena==Arena::Jungle && game.compact==4 && game.players==4 && game.humans==2 && game.joined==1 &&
           game.positions==rules.positions && game.allied && game.night && game.weatherMode==WeatherMode::Rain &&
-          game.victory==VictoryRule::Headquarters,"incorrect endpoint or match settings");
+          game.victory==VictoryRule::AllBases,"incorrect endpoint or match settings");
     check(guest.join(game.address,game.port),"join advertised TCP port");
     until([&]{
         host.poll(); guest.poll();

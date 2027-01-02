@@ -211,17 +211,20 @@ void reinforce(Tool& t, Link part, float s) {
 // straight run translates by one pitch and recycles behind the last tooth.
 // The upper return runs under a continuous armor skirt.
 void grouser(Tool& t, bool straight) {
-    t.panel(t.iron,{}, {1.135f,.105f,.165f});
+    // The moving belt laps the first shoe on the sprocket. Recess its
+    // side faces so the two shoes never present the same end plate.
+    t.panel(t.iron,{}, {straight?1.115f:1.135f,.105f,.165f});
     if (t.fine) {
         for(float s:{-1.f,1.f}) {
             t.at(T({s*.522f,-.135f,0})*ry(s*.109f),[&]{
                 t.panel(t.seal,{}, {.503f,straight?.065f:.052f,.100f});
             });
-            t.panel(t.cap,{s*1.065f,-.130f,0},{.068f,.047f,.092f});
+            t.panel(t.cap,{s*(straight?1.045f:1.065f),-.124f,0},{.068f,.047f,.092f});
         }
-        t.rod(t.joint,{-1.175f,.021f,.152f},{1.175f,.021f,.152f},.069f,6);
+        const float pin=straight?1.155f:1.175f;
+        t.rod(t.joint,{-pin,.021f,.152f},{pin,.021f,.152f},.069f,6);
     } else {
-        t.panel(t.seal,{0,-.135f,0},{1.045f,straight?.065f:.052f,.105f});
+        t.panel(t.seal,{0,-.135f,0},{straight?1.045f:1.065f,straight?.065f:.052f,.105f});
     }
 }
 

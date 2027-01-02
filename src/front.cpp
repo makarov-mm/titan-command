@@ -418,28 +418,19 @@ void Client::drawFront() {
         const float titleWidth=std::min(w*.49f,h*.69f);
         const float top=std::min(h*.052f,64.f);
         hud.wordmark(ui.px({x-titleWidth*.5f,top,titleWidth,titleWidth*196/620}));
-        const std::string_view shortcut[]={"F2","F4","","F1","","C","T","",canContinue?t("Esc"):""};
         for(int i=0;i<frontRows+int(ui.resume);++i) {
             const int a=FrontBattle+i;
             const auto r=ui.box(a);
             const bool locked=editionLocked(a);
             const bool hot=!locked && i==focusMenu;
-            const Ink amber=rgb(0xffc364);
             box({r.x+1,r.y+2,r.w,r.h},rgb(0x040505,116));
             hud.control(ui.px(r),locked?chrome::disabled:chrome::button(hot));
-            const float cy=r.y+r.h*.5f-1;
             const Ink text=locked?chrome::muted:hot?rgb(0xffe6af):white;
             const auto name=t(a==FrontResume && !canContinue?"Continue":actions[i]);
-            fit({r.x+21,r.y+1,r.w-124,r.h},22,name,rgb(0x040608));
-            fit({r.x+20,r.y,r.w-124,r.h},22,name,text);
-            if(locked) ui.drawPadlock(hud,{r.x+r.w-29,cy},chrome::muted,chrome::disabled);
-            else {
-                fit({r.x+r.w-104,r.y-1,52,r.h},15,shortcut[i],hot?amber:rgb(0xb8c3c6),1);
-                const float end=r.x+r.w-26;
-                edge({end-13,cy-14},{end-13,cy+14},1,rgb(0x080a0b));
-                edge({end-12,cy-14},{end-12,cy+14},1,rgb(0x849095,141));
-                for(float dy:{-7.f,7.f}) edge({end-3,cy+dy},{end+4,cy},3,hot?amber:rgb(0xe4aa5b));
-            }
+            const float labelWidth=r.w-(locked?66.f:40.f);
+            fit({r.x+21,r.y+1,labelWidth,r.h},22,name,rgb(0x040608));
+            fit({r.x+20,r.y,labelWidth,r.h},22,name,text);
+            if(locked) ui.drawPadlock(hud,{r.x+r.w-26,r.y+r.h*.5f},chrome::muted,chrome::disabled);
         }
         const float footer=ui.menuTop()+60*(frontRows+int(ui.resume))+6;
         const auto edition=demoEdition?std::string(t("Demo"))+"   /   ":"";

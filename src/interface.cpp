@@ -756,20 +756,6 @@ void selection(Client& c,HudPaint& ui) {
         const auto p=c.camera.screen(e.from)/s;
         ui.label({p.x-42,p.y-48-36*e.age,84,24},18,"+"+value(e.phase),mineral);
     }
-    // At most one number per target, even under sustained crossfire.
-    std::vector<int> hits;
-    for(auto it=c.battle.effects.rbegin();it!=c.battle.effects.rend();++it) {
-        const auto& e=*it;
-        if((e.kind!=Fx::Laser && e.kind!=Fx::Resonance) || e.shooter<0 || e.shotPower<.5f || e.age>=e.duration ||
-           !c.battle.allied(0,e.team) || c.camera.clipW(e.to)<Camera::minW) continue;
-        const auto p=c.camera.screen(e.to)/s;
-        if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h || !c.battle.canSee(0,e.to)) continue;
-        if(std::find(hits.begin(),hits.end(),e.shooter)!=hits.end()) continue;
-        hits.push_back(e.shooter);
-        const float t=e.age/e.duration;
-        ui.label({p.x-42,p.y-52-16*t,84,24},18,"-"+value(e.shotPower),
-                 alpha(rgb(e.kind==Fx::Resonance?0x63f6ff:0xffc15c),1-smoothstep(.64f,1.f,t)));
-    }
     const auto* producer=c.rallyProducer();
     if(producer && producer->rallySet && !c.tool && !c.buildingMode()) rallyFlag(c,ui,*producer);
     for(const auto& mine:c.battle.mines) if(c.battle.allied(0,mine.team)) {
@@ -1792,8 +1778,14 @@ void Client::drawWorkshop() {
     const float x=ui.ws,h=ui.h,s=ui.s,mid=x*.5f;
     const auto& d=draft.design;
     auto stats=spec(d);
-    ui.button(ui.box(Back),hover==Back);
-    ui.fit({39,24,202,48},17,"<   "+std::string(t(mainBackground?"Main menu":"Back to battle")),white,0);
+    const Rect backButton=ui.box(Back);
+    ui.button(backButton,hover==Back);
+    const Vec2 tip{backButton.x+14,backButton.y+backButton.h*.5f};
+    ui.stroke(tip+Vec2{2,0},tip+Vec2{21,0},3,white);
+    for(float side:{-1.f,1.f})
+        ui.stroke(tip+Vec2{1,-side},tip+Vec2{10,8*side},3,white);
+    ui.fit({backButton.x+46,backButton.y,backButton.w-58,backButton.h},17,
+           t(mainBackground?"Main menu":"Back to battle"),white,0);
     // Keep the antenna and the rotors clear of the blueprint name.
     const float labelWidth=std::min(345.f,mid-96.f);
     ui.fit({29,100,labelWidth,23},17,t("Workshop"),ice,0);
@@ -1928,8 +1920,6 @@ void Client::drawWorkshop() {
         auto del=ui.box(DeletePlan);
         ui.button(del,hover==DeletePlan);
         ui.fit(del,17,t(confirmDelete?"Are you sure?":"Remove design"),red);
-    } else {
-        ui.fit(ui.box(CopyPlan),17,"[ "+std::string(t("Enter"))+" ]",dim);
     }
     if(!mainBackground && training() && battle.missionProgress==4) {
         hud.outline(ui.px(save),white,2*ui.s);
@@ -2087,7 +2077,7 @@ void Client::drawLobby() {
         const auto description=std::string(t(g.allied?"Co-op":"Versus"))+"   /   "+
                                std::string(t(g.night?"Night":"Daylight"))+"   /   "+std::string(t(weatherNames[int(g.weatherMode)]));
         ui.fit({r.x+351,r.y+27,240,19},15,description,g.allied?mineral:chrome::hint,1);
-        ui.fit({r.x+351,r.y+46,240,19},14,t(g.victory==VictoryRule::Headquarters?"Headquarters only":"All bases"),dim,1);
+        ui.fit({r.x+351,r.y+46,240,19},14,t(g.victory==VictoryRule::Headquarters?"Headquarters only":"All buildings"),dim,1);
     }
     auto field=[&](int id,std::string_view name,const std::string& data,bool editing) {
         const auto r=ui.box(id);
@@ -2118,8 +2108,8 @@ void Client::drawPanel() {
     float x=ui.w*.5f,y=ui.h*.5f;
     int hover=action(cursor);
     const bool allBases=(panel==Panel::Maps?setup:battle.settings).victory==VictoryRule::AllBases;
-    const auto objective=allBases?"Destroy all enemy bases.":"Destroy all enemy headquarters.";
-    constexpr auto exclusions="Defenses and captured buildings do not count.";
+    const auto objective=allBases?"Destroy all enemy buildings.":"Destroy all enemy headquarters.";
+    constexpr auto objectiveHint="Defenses and captured buildings count.";
     if(panel!=Panel::Maps) ui.rect({0,0,ui.w,ui.h},rgb(0x07080a,182));
     if(panel==Panel::Connection) {
         const bool retry=duel->recovering();
@@ -2359,19 +2349,13 @@ void Client::drawPanel() {
             }
         }
         ui.panel({x-647,y+252,1294,100});
-        ui.fit({x-617,y+265,195,39},18,t("Victory condition"),white,0);
-        for(int a:{VictoryBases,VictoryHQ}) {
-            const auto r=ui.box(a);
-            const bool chosen=allBases==(a==VictoryBases);
-            ui.control(r,chosen?chrome::selected:chrome::button(hover==a));
-            ui.fit({r.x+8,r.y,r.w-16,r.h},17,t(a==VictoryBases?"All bases":"Headquarters only"),chosen?white:dim);
-        }
+        ui.fit({x-617,y+265,683,39},20,t(objective),white,0);
         const bool teams=hover>=TeamChoice && hover<TeamChoice+2*setup.players;
         const auto hint=hover>=DoctrineChoice && hover<DoctrineChoice+setup.players?
             (setup.doctrine[hover-DoctrineChoice]==Doctrine::Union?"Switch off a Factory for 45 extra power.":
              setup.doctrine[hover-DoctrineChoice]==Doctrine::Caravan?"Refit near a stationary Repair truck.":"Click to change faction."):
             !valid?"Choose at least two teams.":teams?"Use the same letter for allies.":
-            allBases?exclusions:objective;
+            allBases?objectiveHint:objective;
         ui.fit({x-617,y+308,683,28},16,t(hint),valid?dim:red,0);
         auto back=ui.box(CancelMatch),start=ui.box(StartMatch);
         const auto online=ui.box(NetworkSetup);
@@ -2399,7 +2383,7 @@ void Client::drawPanel() {
         ui.panel({x-479,y-346,958,692});
         ui.text(x-439,y-310,16,"TITAN COMMAND     /     "+std::string(t("Controls")),ice);
         ui.fit({x-439,y-281,878,40},31,t(objective),white,0);
-        if(allBases) ui.fit({x-439,y-240,878,22},17,t(exclusions),dim,0);
+        if(allBases) ui.fit({x-439,y-240,878,22},17,t(objectiveHint),dim,0);
         const char* tips[]={"Mine minerals and capture drills for extra income.",
             "Build near your base or a held drill",
             "Right-click damaged vehicles with a repair truck or an engineer.",
@@ -2458,10 +2442,10 @@ void Client::drawPanel() {
                 for(int col=0;col<4;++col) ui.fit({bx+48+69.f*col,row,67,36},16,std::to_string(totals[col]),white);
             }
             ui.fit({x-215,y-44,430,33},19,std::string(t("Victory condition"))+"  /  "+
-                   std::string(t(allBases?"All bases":"Headquarters only")),white);
+                   std::string(t(allBases?"All buildings":"Headquarters only")),white);
         } else {
             ui.fit({x-215,y-(allBases?56:44),430,33},20,t(objective),white);
-            if(allBases) ui.fit({x-225,y-23,450,24},15,t(exclusions),dim);
+            if(allBases) ui.fit({x-225,y-23,450,24},15,t(objectiveHint),dim);
         }
         if(networked) {
             const int owner=duel->pauseOwner();

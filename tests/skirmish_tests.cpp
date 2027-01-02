@@ -35,6 +35,8 @@ void rules() {
     check(Skirmish{}.victory==VictoryRule::AllBases && preset(4).victory==VictoryRule::AllBases,
           "skirmish defaults to all bases");
     auto invalid=preset(2);
+    invalid.victory=VictoryRule::Headquarters;
+    check(!invalid.valid(),"skirmishes cannot opt into scripted HQ victory");
     invalid.victory=VictoryRule(2);
     check(!invalid.valid(),"unknown victory rule rejected");
     auto s=preset(8,4);
@@ -278,7 +280,7 @@ void alliances() {
     check(b.units[0].focus<0,"allied buildings protected");
 }
 void destroyBases(Battle& b,int team) {
-    for(auto& x:b.buildings) if(x.team==team && x.type<Structure::Turret) x.incoming=x.hp;
+    for(auto& x:b.buildings) if(x.team==team) x.incoming=x.hp;
 }
 void allBases() {
     auto b=idle(preset(2));
@@ -313,24 +315,25 @@ void allBases() {
         Building x;
         x.type=Structure(i);
         x.hp=x.progress=1;
-        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer || factionSite(x.type)),
-              "only base-tab buildings qualify");
+        check(victoryTarget(x,VictoryRule::AllBases),"every building counts");
         x.team=1;
-        check(!victoryTarget(x,VictoryRule::AllBases),"captured sites do not qualify");
-        x.team=0;
-        check(victoryTarget(x,VictoryRule::AllBases)==(x.type<=Structure::Jammer || factionSite(x.type)),
-              "the original builder can reclaim a site");
+        x.progress=.4f;
+        check(victoryTarget(x,VictoryRule::AllBases),"captured and unfinished buildings count");
+        x.hp=0;
+        check(!victoryTarget(x,VictoryRule::AllBases),"destroyed buildings do not count");
     }
-    // Doors, posts and defensive structures are not fallback command centers.
     b=idle(preset(4));
     b.units.clear();
     for(auto& x:b.buildings) if(x.team==2 && x.type==Structure::Factory) x.type=Structure::Bunker;
     b.relays[1].owner=2;
+    for(auto& x:b.buildings) if(x.team==2 && x.type!=Structure::Bunker) x.incoming=x.hp;
+    b.step();
+    check(!b.defeated[2] && b.winner<0,"a bunker alone keeps its owner in play");
     destroyBases(b,2);
     b.step();
     check(b.defeated[2] && b.winner<0 && b.relays[1].owner<0 &&
           std::none_of(b.buildings.begin(),b.buildings.end(),[](auto& x){return x.team==2;}),
-          "a bunker and held drill do not prevent elimination in a free-for-all");
+          "a held drill does not prevent elimination in a free-for-all");
     destroyBases(b,1);
     destroyBases(b,3);
     b.step();
@@ -487,11 +490,10 @@ void recoveryOrders() {
 }
 void knockout() {
     for(auto s:{preset(4,2),preset(4),preset(8,4)}) {
-        s.victory=VictoryRule::Headquarters;
         auto b=idle(s);
         int start=s.alliance[1]==0?s.players/2:1;
         for(int p=start;p<s.players;++p) {
-            site(b,p,Structure::HQ).incoming=spec(Structure::HQ).hp;
+            destroyBases(b,p);
             b.step();
             if(p<s.players-1) {
                 check(b.winner<0 && b.defeated[p] && !b.count(p) && !b.produce(Role::Flanker,p),

@@ -248,7 +248,6 @@ Skirmish Client::Cartography::rules(const Skirmish& setup) const {
     preview.difficulty=setup.difficulty;
     preview.night=setup.night;
     preview.weatherMode=setup.weatherMode;
-    preview.victory=setup.victory;
     return preview;
 }
 

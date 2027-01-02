@@ -5,6 +5,66 @@ constexpr Vec3 fern{.150f,.235f,.055f}, forest{.040f,.088f,.030f};
 
 Vec3 radial(float a) { return {std::cos(a),0,std::sin(a)}; }
 
+// A curved spray carries several leaf tips on one stem. Meshes are rendered
+// two-sided, so each blade needs only one set of triangles.
+void spray(Yard& b,Vec3 stem,Vec3 reach,Vec3 half,Vec3 normal,Vec3 tint,M material) {
+    const auto curl=normal*(.19f*length(reach));
+    const auto bend=stem+reach*.49f+curl;
+    const auto side=normalize(half)*.54f;
+    b.paint(tint*.41f,material);
+    const auto i=b.vertex(stem,normal,{});
+    b.paint(tint*.88f,material);
+    b.vertex(bend-half,normal-side,{});
+    b.paint(tint*1.14f,material);
+    b.vertex(bend+reach*.17f,normal+up*.35f,{});
+    b.paint(tint*.71f,material);
+    b.vertex(bend+half+reach*.12f,normal+side,{});
+    b.paint(tint*1.07f,material);
+    b.vertex(stem+reach,normal+side*.36f,{});
+    b.triangle(i,i+1,i+2);
+    b.triangle(i,i+2,i+3);
+    b.triangle(i+1,i+4,i+2);
+    b.triangle(i+2,i+4,i+3);
+}
+
+// A blade bends most at its tip. The buried base and the head use
+// different colours and normals, so grazing light picks out patches.
+void bladeMesh(Yard& b,Vec3 foot,Vec3 tip,Vec3 half,Vec3 tint) {
+    const auto span=tip-foot;
+    const auto lean=Vec3{span.x,0,span.z};
+    const auto mid=foot+up*(span.y*.65f)+lean*.28f;
+    const auto n=normalize(up*.31f-normalize(lean));
+    b.paint(tint*.28f,M::Grass);
+    const auto i=b.vertex(foot-half,n,{});
+    b.vertex(foot+half,n,{});
+    b.paint(tint*.86f,M::Grass);
+    b.vertex(mid-half*.63f,n+up*.49f,{});
+    b.vertex(mid+half*.63f,n+up*.49f,{});
+    b.paint(tint*1.27f,M::Grass);
+    b.vertex(tip,n+up*1.6f,{});
+    b.triangle(i,i+1,i+2);
+    b.triangle(i+2,i+1,i+3);
+    b.triangle(i+2,i+3,i+4);
+    b.wind(i,foot,span.y,1.52f);
+}
+
+// Low, branching scrub sits around boulders and under larger trees.
+// It bends as a unit and does not add another source of falling leaves.
+void shrub(Yard& b,Vec3 p,float r,Vec3 tint,Rng& rng) {
+    const auto first=b.mesh.vertices.size();
+    const float spin=rng.range(0,2*pi);
+    for(int j=0;j<12;++j) {
+        const auto axis=radial(spin+j*2.4f);
+        const float tier=j/12.f;
+        const auto reach=axis*(r*(.39f+.52f*tier)*rng.range(.83f,1.14f))+
+                         up*(r*(1.16f-.85f*tier)*rng.range(.77f,1.23f));
+        const auto half=cross(up,axis)*(r*rng.range(.25f,.54f));
+        const auto n=normalize(axis+up*(1.45f-tier));
+        spray(b,p,reach,half,n,tint*rng.range(.68f,1.39f),M::Broadleaf);
+    }
+    b.wind(first,p,r,1.27f);
+}
+
 // Each curved frond uses three shared vertices across the blade. The ridge
 // and outer leaves have separate normals to catch the light from above.
 void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
@@ -21,20 +81,39 @@ void fronds(Yard& b,Vec3 crown,float radius,int count,int segments,Rng& rng) {
         for (int j=0;j<=segments;++j) {
             const float t=float(j)/segments;
             const Vec3 p=crown+(dir*t+up*(lift*t-drop*t*t))*reach;
-            const float width=reach*std::max(.008f,.135f*std::sin(pi*t));
+            const float width=reach*std::max(.008f,.089f*std::sin(pi*t));
             const Vec3 n=normalize(up-dir*(lift-2*drop*t));
             const auto v=p+(dir*.42f-up*.48f)*width;
-            b.paint(tint*(.54f+.36f*t),M::Concrete);
+            b.paint(tint*(.54f+.36f*t),M::Broadleaf);
             const auto k=b.vertex(v-across*width,n-across*.47f,{});
-            b.paint(tint*(.8f+.38f*t),M::Concrete);
+            b.paint(tint*(.8f+.38f*t),M::Broadleaf);
             b.vertex(p,n,{});
-            b.paint(tint*(.49f+.32f*t),M::Concrete);
+            b.paint(tint*(.49f+.32f*t),M::Broadleaf);
             b.vertex(v+across*width,n+across*.47f,{});
             if (!j) continue;
             b.triangle(k-3,k,k-2);
             b.triangle(k-2,k,k+1);
             b.triangle(k-2,k+1,k-1);
             b.triangle(k-1,k+1,k+2);
+        }
+        // Split the vanes along the rachis. Keep the centre continuous
+        // when individual pinnae become subpixel at the gameplay camera.
+        if(reach>2.6f) for(int j=1;j<=segments;++j) {
+            const float t=float(j)/(segments+1);
+            const auto mid=crown+(dir*t+up*(lift*t-drop*t*t))*reach;
+            const auto tangent=dir+up*(lift-2*drop*t);
+            const float lengthScale=reach*std::sin(pi*t);
+            for(float side:sides) {
+                const auto n=normalize(up-dir*(lift-2*drop*t)+across*(.58f*side));
+                const auto edge=mid+(across*(.17f*side)+tangent*.16f-up*.11f)*lengthScale;
+                const auto join=mid+(across*(.036f*side)-up*.026f)*lengthScale;
+                b.paint(tint*(.58f+.23f*t),M::Broadleaf);
+                const auto k=b.vertex(join-tangent*(.062f*lengthScale),n,{});
+                b.vertex(join+tangent*(.088f*lengthScale),n,{});
+                b.paint(tint*(.86f+.34f*t),M::Broadleaf);
+                b.vertex(edge,n+up*.35f,{});
+                b.triangle(k,k+1,k+2);
+            }
         }
     }
     b.wind(first,crown-up*(radius*.25f),radius*.69f);
@@ -48,10 +127,11 @@ void palm(Yard& b,Vec3 p,float height,Rng& rng,bool detail) {
         const float t=i/6.f;
         const Vec3 next=p+up*(height*t)+lean*(t*(2-t));
         const float radius=height*(.024f-.012f*t);
-        b.paint({.29f,.19f,.095f},M::Concrete);
+        b.paint({.29f,.19f,.095f},M::Bark);
         b.cylinder(last,next,radius*1.24f,radius,6,false);
         last=next;
     }
+    b.crowns.push_back(transformPoint(b.transform,last));
     fronds(b,last,height*.51f,detail?11:8,detail?5:3,rng);
     b.wind(first,p,height*1.07f);
 }
@@ -101,7 +181,7 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
             else b.cylinder({x,1,-.72f},{x,top-1.85f,-.72f},.72f,.55f,10);
             b.paint(stone*1.14f,M::Concrete);
             for (float y:{1.45f,top-2.24f})
-                b.box({x,y,-.4f},{.81f,.36f,.4f});
+                b.box({x,y,-.4f},{.81f,face%2?.335f:.36f,.435f});
         }
         Rng rubble(419*id+face);
         for (int i=0;i<(detail?6:2);++i) {
@@ -125,13 +205,7 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
                     const Vec3 lean=radial(2.4f*blade);
                     const Vec3 tip=root+up*grass.range(.36f,1.24f)+lean*.48f;
                     const Vec3 half=cross(up,lean)*.13f;
-                    const Vec3 n=normalize(up-lean);
-                    b.paint(forest,M::Concrete);
-                    auto a=b.vertex(root-half,n,{});
-                    b.vertex(root+half,n,{});
-                    b.paint(fern*grass.range(.66f,1.48f),M::Concrete);
-                    b.vertex(tip,n,{});
-                    b.triangle(a,a+1,a+2);
+                    bladeMesh(b,root,tip,half,fern*grass.range(.66f,1.48f));
                 }
             }
         }
@@ -140,15 +214,16 @@ void ruin(Yard& b,Arena arena,Vec3 h,int id,bool detail) {
         for (float x=1-span;x<span-1;x+=vines.range(1,4)) {
             const float len=vines.range(1.5f,top*.59f);
             const Vec3 tint=lerp(fern,forest,vines.unit());
-            b.paint(tint*.72f,M::Concrete);
+            b.paint(tint*.72f,M::Broadleaf);
             b.cylinder({x,top-len,.11f},{x,top,.11f},.045f,.21f,4);
             for (float y=0;y<len;y+=1.05f) {
                 const float width=.65f*(1.25f-y/len);
                 const Vec3 stem{x,top-y,.11f};
                 const Vec3 reach{std::cos(y*6)*width,-.75f*width,.54f*width};
-                b.paint(tint*(1.55f-.9f*y/len),M::Concrete);
-                b.quad(stem,stem+reach*.4f-up*.42f,stem+reach,stem+reach*.61f+up*.21f);
-                b.quad(stem,stem+reach*.61f+up*.21f,stem+reach,stem+reach*.4f-up*.42f);
+                const auto k=b.mesh.vertices.size();
+                spray(b,stem,reach,normalize(cross(reach,out))*(width*.31f),out,
+                      tint*(1.55f-.9f*y/len),M::Broadleaf);
+                b.wind(k,stem-up*width,width*1.4f,1.8f);
             }
         }
     }
@@ -219,13 +294,7 @@ void hillGrass(WorldData& w, Vec3 origin, float span, Ground ground) {
             const Vec3 direction=radial(blade*2.4f);
             const Vec3 half=cross(up,direction)*.14f;
             const Vec3 tip=p+up*rng.range(.31f,.79f)+direction*.27f;
-            const Vec3 n=normalize(up-direction*.5f);
-            blades.paint(tint*.55f,M::Concrete);
-            const auto v=blades.vertex(p-half,n,{});
-            blades.vertex(p+half,n,{});
-            blades.paint(fern*1.41f,M::Concrete);
-            blades.vertex(tip,n,{});
-            blades.triangle(v,v+1,v+2);
+            bladeMesh(blades,p,tip,half,tint*1.36f);
         }
     }
     if (blades.mesh.indices.empty()) return;
@@ -285,44 +354,45 @@ void soil(WorldData& w,bool jungle,Ground ground) {
     chunk(w,cuts.rim,false);
 }
 
-// Irregular interlocking tree crowns fill the gap between palms and distant hills.
-// A dark core carries the volume of the crown. Loose sprays of leaves
-// around it break up the outline and catch the light one by one.
+// Interleaved lobes hide the branches. Small folded sprays break up the
+// silhouette without exposing the underlying hull from a low camera angle.
 void leafCrown(Yard& b,Vec3 p,float r,Rng& rng,int leaves,Vec3 tint,Vec3 tips) {
-
-    for (int i=0;i<leaves;++i) {
-        // Even spacing over the upper three quarters of the crown.
-        const float y=1-1.5f*(i+.5f)/leaves;
-        const Vec3 outward=normalize(radial(2.39996f*i+rng.range(-.4f,.4f))*std::sqrt(std::max(0.f,1-y*y))+up*y);
-        const Vec3 at=p+Vec3{outward.x,outward.y*.74f,outward.z}*(r*rng.range(.84f,1.09f));
-        const Vec3 along=normalize(cross(outward,radial(rng.range(0,2*pi)))+outward*rng.range(-.15f,.55f));
-        const Vec3 across=normalize(cross(along,outward));
-        const float size=rng.range(.55f,1.05f)*std::clamp(r*.24f,.8f,2.4f);
-        const Vec3 n=normalize(outward+up*.35f+across*rng.range(-.4f,.4f));
-        const Vec3 hue=lerp(tint,tips,rng.range(0.f,.75f))*(rng.range(.62f,1.30f)*(.72f+.34f*std::max(0.f,y)));
-        b.paint(hue*.72f,M::Concrete);
-        const auto k=b.vertex(at-along*size,n,{});
-        b.paint(hue,M::Concrete);
-        b.vertex(at+across*(size*.52f),n,{});
-        b.vertex(at+along*size,n,{});
-        b.vertex(at-across*(size*.52f),n,{});
-        // Visible from both sides.
-        for(const auto& f:{std::array{0,1,2},std::array{0,2,3},std::array{2,1,0},std::array{3,2,0}})
-            b.triangle(k+f[0],k+f[1],k+f[2]);
+    b.crowns.push_back(transformPoint(b.transform,p));
+    const float spin=p.x*1.31f-p.z*.44f+p.y;
+    const auto lobe=[&](float a) {
+        return .92f+.13f*std::sin(5*a+spin)+.087f*std::sin(3*a-spin);
+    };
+    for(int i=0;i<leaves;++i) {
+        const float y=1-1.6f*(i+.5f)/leaves;
+        const float a=2.39996f*i+rng.range(-.4f,.4f);
+        const auto axis=radial(a);
+        const auto outward=axis*std::sqrt(1-y*y)+up*y;
+        const auto at=p+Vec3{outward.x,y*.81f,outward.z}*(r*lobe(a)*rng.range(.85f,1.16f));
+        const auto across=normalize(cross(up,axis)+up*rng.range(-.38f,.38f));
+        const auto reach=normalize(axis+up*(y+rng.range(-.68f,.31f)));
+        const float size=rng.range(.55f,1.10f)*std::min(r*.52f,3.8f);
+        const auto n=normalize(outward+up*.51f+across*rng.range(-.47f,.47f));
+        const auto hue=lerp(tint,tips,rng.range(.07f,.63f))*(rng.range(.79f,1.3f)*(.83f+.38f*y));
+        spray(b,at-reach*(size*.63f),reach*size,across*(size*.48f),n,hue,M::Broadleaf);
     }
-    constexpr int n=8;
-    for (int j=0;j<4;++j) {
-        const float angle=pi*(.002f+.332f*j);
-        for (int i=0;i<n;++i) {
-            Vec3 normal=radial(2*pi*i/n)*std::sin(angle)+up*std::cos(angle);
-            b.paint(tint*(.74f-.14f*j)*rng.range(.7f,1.2f),M::Concrete);
-            Vec3 v=normal*r*rng.range(.74f,.98f);
-            v.y*=.71f;
-            auto k=b.vertex(p+v,normal,{0,0});
-            if (j) {
-                auto l=i?k-1:k+n-1;
-                b.triangle(l-n,k-n,k);
-                b.triangle(l-n,k,l);
+    constexpr int count=8;
+    for(int j=0;j<4;++j) {
+        const float angle=pi*(.058f+.291f*j);
+        for(int i=0;i<count;++i) {
+            const float a=2*pi*(i+.25f*(j%2))/count;
+            const auto normal=radial(a)*std::sin(angle)+up*std::cos(angle);
+            b.paint(tint*(.94f-.21f*j)*rng.range(.69f,1.19f),M::Broadleaf);
+            Vec3 v=normal*(r*lobe(a)*rng.range(.82f,1.04f));
+            v.y*=.79f;
+            const auto k=b.vertex(p+v,normal+up*.24f,{});
+            const auto l=i?k-1:k+count-1;
+            if(j) {
+                b.triangle(l-count,k-count,k);
+                b.triangle(l-count,k,l);
+            }
+            if(i>=2 && (j==0 || j==3)) {
+                if(j==0) b.triangle(k-i,k,k-1);
+                else b.triangle(k-i,k-1,k);
             }
         }
     }
@@ -334,36 +404,49 @@ void canopy(Yard& b,Vec3 p,float r,Rng& rng,int leaves) {
     b.wind(first,p-up*r*1.36f,r*2.f);
 }
 
-// Conifers have uneven whorls of branches and a pale, upward-facing
-// crust in polar sectors. They share the original lot's collision envelope.
+// Staggered fans hang from a tapered leader. The gaps between them stay
+// open, especially at the bottom of the tree and on the lee side.
 void spruce(Yard& b,Vec3 p,float height,float width,Rng& rng,bool snow) {
     const auto first=b.mesh.vertices.size();
-    b.paint({.155f,.081f,.041f},M::Concrete);
-    b.cylinder(p,p+up*(height*.91f),width*.107f,width*.034f,6);
-    const auto green=lerp(Vec3{.026f,.069f,.057f},Vec3{.12f,.205f,.098f},rng.unit());
+    b.paint({.125f,.066f,.034f},M::Bark);
+    b.cylinder(p,p+up*(height*.95f),width*.093f,width*.018f,6);
+    const auto green=lerp(Vec3{.018f,.062f,.048f},Vec3{.087f,.177f,.061f},rng.unit());
+    const float spin=p.x*.92f+p.z*.37f;
     for(int tier=0;tier<6;++tier) {
-        const auto root=p+up*(height*(.13f+tier*.128f));
-        const float span=width*(1.f-.131f*tier);
-        const float rise=height*.225f;
-        const float offset=tier*2.39f;
-        constexpr int rays=16;
-        const auto top=b.vertex(root+up*rise,up,{});
-        for(int j=0;j<rays;++j) {
-            const auto v=radial(offset+2*pi*j/rays);
-            const auto n=normalize(v*rise+up*span);
-            const auto end=root+v*(span*rng.range(.89f,1.08f)*(j%2?.63f:1.f))+
-                           up*(rise*rng.range(-.16f,.12f));
-            const float light=(.77f+.055f*tier)*rng.range(.81f,1.16f);
-            b.paint(green*light,M::Concrete);
+        const float t=tier/5.f;
+        const auto root=p+up*(height*(.35f+.65f*t));
+        const float span=width*(1.15f-.87f*t);
+        const float fall=height*(.205f-.076f*t);
+        const float offset=spin+tier*2.39f;
+        for(int j=0;j<8;++j) {
+            const auto dir=radial(offset+pi*.25f*j+rng.range(-.11f,.11f));
+            const auto side=cross(up,dir);
+            const auto reach=dir*(span*rng.range(.73f,1.16f));
+            const auto sag=up*(fall*rng.range(.63f,1.14f));
+            const auto bend=root+reach*rng.range(.42f,.57f)-sag*.71f;
+            const auto end=root+reach-sag+side*(span*rng.range(-.11f,.11f));
+            const auto half=side*(span*rng.range(.19f,.33f));
+            const auto n=normalize(dir*fall+up*span);
+            const auto tint=green*((.74f+.46f*t)*rng.range(.7f,1.17f));
+            const auto bright=snow?lerp(tint,frost,rng.range(.48f,.94f)):tint*1.25f;
+            const auto lip=snow?lerp(tint,bright,rng.range(.23f,.71f)):tint;
+            b.paint(tier==5?bright:tint*.44f,M::Needles);
+            const auto k=b.vertex(root,n,{});
+            b.paint(tint*.78f,M::Needles);
+            b.vertex(bend-half,n-side*.77f,{});
+            b.vertex(bend+half,n+side*.77f,{});
+            b.paint(bright,M::Needles);
+            b.vertex(bend+up*(fall*.22f),n+up*.29f,{});
+            b.paint(lip,M::Needles);
             b.vertex(end,n,{});
-            b.paint(snow?lerp(green,frost,rng.range(.58f,.91f)):green*1.15f,M::Concrete);
-            b.vertex(lerp(end,root+up*rise,rng.range(.14f,.34f)),n,{});
-        }
-        for(int j=0;j<rays;++j) {
-            const auto a=top+1+2*j,d=top+1+2*((j+1)%rays);
-            b.triangle(a,a+1,d);
-            b.triangle(d,a+1,d+1);
-            b.triangle(a+1,top,d+1);
+            b.vertex(lerp(bend,end,rng.range(.44f,.67f))-half*1.17f,n-side*.58f,{});
+            b.vertex(lerp(bend,end,.72f)+half*.89f,n+side*.72f,{});
+            b.triangle(k,k+1,k+3);
+            b.triangle(k,k+3,k+2);
+            b.triangle(k+1,k+5,k+3);
+            b.triangle(k+3,k+6,k+2);
+            b.triangle(k+3,k+5,k+4);
+            b.triangle(k+3,k+4,k+6);
         }
     }
     b.wind(first,p,height,snow?1.32f:1.04f);
@@ -398,11 +481,11 @@ bool grove(Yard& b,Arena arena,const Cover& c,int id) {
             const auto first=b.mesh.vertices.size();
             const auto crown=std::min(width*.79f,high*.43f);
             const auto fork=root+up*(high*.47f);
-            b.paint({.138f,.091f,.059f},M::Concrete);
+            b.paint({.138f,.091f,.059f},M::Bark);
             b.cylinder(root,fork,.27f,.16f,6);
             for(int k=0;k<3;++k) {
                 const auto tip=root+radial(i+2.1f*k)*(crown*.57f)+up*(high-crown*(.66f+.31f*k));
-                b.paint({.112f,.07f,.041f},M::Concrete);
+                b.paint({.112f,.07f,.041f},M::Bark);
                 b.cylinder(fork,tip,.154f,.062f,5);
                 canopy(b,tip,crown*.78f,rng,29);
             }
@@ -419,7 +502,7 @@ void rainforest(WorldData& w) {
         const float h=i==0?1.f:.64f;
         temples.transform=yaw({i*49.f,0,-kLimit-131.f},.22f);
         temples.paint(limestone*.61f,M::Concrete);
-        temples.box({0,14*h,0},{22,16*h,22});
+        temples.box({0,14*h,0},{22.16f,16*h,22.16f});
         for (int tier=0;tier<12;++tier) {
             const float r=(22-tier*1.52f)*h;
             const float y=(tier*4.6f+32)*h;
@@ -440,7 +523,7 @@ void rainforest(WorldData& w) {
         for (int row=0;row<3;++row) for (int j=-39;j<=39;++j) {
             const float x=j*17.f+rng.range(-5,5), z=-70-row*27+rng.range(-8,8);
             float h=rng.range(16,35)+row*8;
-            b.paint({.22f,.13f,.052f},M::Concrete);
+            b.paint({.22f,.13f,.052f},M::Bark);
             b.cylinder({x,-4,z},{x,h,z},2.1f,1.3f,6,false);
             for (int k=0;k<4;++k) {
                 Vec3 p{x+rng.range(-7,7),h+rng.range(-9,6),z+rng.range(-7,7)};

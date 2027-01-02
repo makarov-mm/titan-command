@@ -308,11 +308,14 @@ void service() {
     check(!factory.rallySet && factory.rally==Vec3{},"capture clears the former owner's rally point");
     check(!b.find(id) && factory.team==0 && factory.queue.empty() && b.queue[1].empty() &&
           b.demand[0]==85 && b.demand[1]==25,"transfer ownership, queue and power");
-    check(factory.builder==1 && !victoryTarget(factory,b.settings.victory),
-          "stolen factory works without counting toward the new owner's survival");
+    check(factory.builder==1 && victoryTarget(factory,b.settings.victory),
+          "stolen factory counts toward the new owner's survival");
     for(auto& site:b.buildings) if(!site.team && site.id!=factory.id) site.incoming=site.hp;
     b.step();
-    check(b.winner==1,"a captured factory alone cannot prevent defeat");
+    check(b.winner<0 && !b.defeated[0],"a captured factory alone prevents defeat");
+    for(auto& site:b.buildings) if(!site.team) site.incoming=site.hp;
+    b.step();
+    check(b.winner==1,"losing the captured factory ends the match");
     b=idle();
     b.units.resize(1);
     b.units[0].role=Role::Engineer;

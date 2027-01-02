@@ -330,7 +330,7 @@ void LanDiscovery::poll(Clock::time_point now) {
         Arena arena{};
         int compact{};
         if(!port || !network_detail::readMap(p[12],p[13],arena,compact) ||
-           (p[14]>>2)>=int(WeatherMode::Count) || p[15]>int(VictoryRule::Headquarters) ||
+           (p[14]>>2)>=int(WeatherMode::Count) || p[15]!=int(VictoryRule::AllBases) ||
            !openRoster(p[13],p[16],p[17],(p[14]&2)!=0)) continue;
         auto rules=preset(p[13]);
         rules.compact=compact;

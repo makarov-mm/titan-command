@@ -193,10 +193,10 @@ Assembly infantry(WorldData& world, int team, Role role) {
         const auto green=tinted(Material::Neon,{.14f,.94f,.43f});
         b.plate(silver,{0,2.52f,.73f},{.67f,.66f,.31f},.12f);
         b.plate(green,{0,2.58f,1.05f},{.47f,.12f,.03f});
-        b.plate(green,{0,2.58f,1.05f},{.12f,.47f,.03f});
+        for(float s:sides) b.plate(green,{0,2.58f+s*.295f,1.05f},{.12f,.175f,.03f});
         b.plate(silver,{0,3.8f,-.04f},{.51f,.18f,.51f},.14f);
         b.plate(green,{0,3.99f,-.04f},{.37f,.02f,.11f});
-        b.plate(green,{0,3.99f,-.04f},{.11f,.02f,.37f});
+        for(float s:sides) b.plate(green,{0,3.99f,-.04f+s*.24f},{.11f,.02f,.13f});
         b.plate(steel,{.29f,2.38f,-1.16f},{.42f,.37f,.26f},.08f);
         b.plate(green,{.29f,2.43f,-1.44f},{.27f,.096f,.02f});
     } else if (engineer) {
@@ -219,7 +219,7 @@ Assembly infantry(WorldData& world, int team, Role role) {
     }
     // Both legs reuse these meshes. Their pivots are at hip and knee height.
     thigh.plate(navy,{0,-.41f,0},{.219f,.49f,.23f},.12f);
-    thigh.plate(hull,{0,-.49f,-.17f},{.228f,.3f,.12f},.07f);
+    thigh.plate(hull,{0,-.49f,-.185f},{.228f,.3f,.12f},.07f);
     return {b.appendTo(world),thigh.appendTo(world),
             grenadier?throwingArm.appendTo(world):MeshRange{}};
 }
@@ -504,7 +504,7 @@ Assembly fieldService(WorldData& world,int team) {
         b.plate(stripe,{2.72f*s,4.38f,1.42f},{.97f,.92f,2.38f},.23f);
         b.plate(navy,{3.69f*s,4.42f,1.42f},{.08f,.71f,1.81f});
         b.plate(mint,{3.79f*s,4.42f,1.42f},{.05f,.17f,.68f});
-        b.plate(mint,{3.79f*s,4.42f,1.42f},{.05f,.58f,.17f});
+        for(float t:sides) b.plate(mint,{3.79f*s,4.42f+t*.375f,1.42f},{.05f,.205f,.17f});
         b.plate(hull,{2.72f*s,5.28f,1.42f},{.97f,.158f,2.38f},.096f);
         for(int i=0;i<5;i++)
             b.plate(steel,{2.72f*s,5.44f,-.58f+i*.29f},{.69f,.059f,.071f});
@@ -520,7 +520,7 @@ Assembly fieldService(WorldData& world,int team) {
     b.turntable(mint,4.34f,4.53f,1.4f,1.4f);
     b.turntable(hull,4.52f,5.92f,1.4f,.91f);
     b.plate(mint,{0,6.26f,-2.46f},{.99f,.067f,.24f});
-    b.plate(mint,{0,6.26f,-2.46f},{.24f,.067f,.88f});
+    for(float s:sides) b.plate(mint,{0,6.26f,-2.46f+s*.56f},{.24f,.067f,.32f});
     boom.plate(hazard,{0,0,-1.69f},{.59f,.57f,2.31f},.23f);
     boom.pipe(navy,-right*.89f,right*.89f,.74f,14);
     for(float s:sides) {
@@ -646,7 +646,7 @@ void cutterHull(Kit& b) {
             b.pipe(steel,{0,1.07f,1.3f},{0,1.07f,1.96f},.69f,12);
             b.pipe(silver,{0,1.07f,1.92f},{0,1.07f,2.09f},.64f,12);
             b.pipe(black,{0,1.07f,2.08f},{0,1.07f,2.12f},.53f,12);
-            for(float x:{-.24f,0.f,.24f}) b.plate(navy,{x,1.07f,2.14f},{.052f,.42f,.06f});
+            for(float x:{-.24f,0.f,.24f}) b.plate(navy,{x,1.07f,2.15f},{.052f,.42f,.06f});
             b.plate(tinted(Material::SignalAmber),{0,2.42f,1.68f},{.26f,.071f,.054f});
         });
         // A raised gunwale follows the bow, leaving the central foredeck clear.
@@ -892,10 +892,8 @@ MeshRange dronePod(WorldData& world,int team,int kind) {
             b.pipe(b.paint.lamp,{0,0,-3.33f},{0,0,-3.47f},.36f,12);
         } else {
             b.plate(hazard,{0,.01f,-1.75f},{.7f,.48f,.1f});
-            for(int i=0;i<3;i++) {
-                b.plate(navy,{0,.08f,-1.87f},{.1f,.44f,.04f});
-                b.plate(silver,{0,-.8f,float(i)-1},{.8f,.17f,.17f});
-            }
+            b.plate(navy,{0,.08f,-1.87f},{.1f,.44f,.04f});
+            for(int i=0;i<3;i++) b.plate(silver,{0,-.8f,float(i)-1},{.8f,.17f,.17f});
         }
     });
     return b.appendTo(world);
@@ -929,9 +927,11 @@ MeshRange scaffold(WorldData& world,int team) {
         b.pipe(steel,{x,.06f,z},{-x,.91f,z},.018f);
         b.pipe(steel,{x,.06f,z},{x,.91f,-z},.018f);
     }
+    // Butt the crossbars against the side rails below the corner lamps.
+    constexpr float rail=.029f;
     for (float s:sides) {
-        b.plate(hazard,{s,1,0},{.029f,.029f,1});
-        b.plate(hazard,{0,1,s},{1,.029f,.029f});
+        b.plate(hazard,{s,1,0},{rail,rail,1});
+        b.plate(hazard,{0,1,s},{1-rail,rail,rail});
     }
     return b.appendTo(world);
 }
@@ -1376,6 +1376,12 @@ void Models::draw(Frame& frame, const WorldData& world, const Battle& battle, co
         if(a.deathTick>=0 && battle.ticks-a.deathTick>=animalTrailTicks) continue;
         if(frustum.intersects(a.pos,11.f) && battle.canSee(0,a.pos))
             drawAnimal(frame,a,battle.ground(),battle.ticks);
+    }
+    // Integrated wind keeps the rotor continuous across gusts and pauses.
+    for(const auto& turbine:world.turbines) {
+        if(!frustum.intersects(turbine.axle.col[3].xyz(),turbine.radius+40.f)) continue;
+        const float turn=(time*1.45f+battle.weather.drift.x*.92f)/std::sqrt(turbine.radius+4.f);
+        emit(frame,world.rotor,turbine.axle*rz(turbine.phase-turn),{},turbine.radius<20.f);
     }
     // A derelict wheel coasts on its axle. Only its pivot follows the
     // rotating rim. Each gondola hangs vertically and swings independently.

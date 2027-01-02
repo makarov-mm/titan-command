@@ -32,7 +32,7 @@ void signalStation(Kit& b,Kit& array) {
         b.cable(black,{{s*4.74f,5.61f,3.52f},{s*2.85f,5.61f,1.44f},
                        {s*2.23f,7.23f,.58f},{s*.85f,10.48f,0}},.18f);
     }
-    for(int i=0;i<3;i++) b.plate(steel,{0,.36f+i*.12f,7.82f-.47f*i},{1.58f,.12f,.25f});
+    for(int i=0;i<3;i++) b.plate(steel,{0,.36f+i*.12f,7.82f-.47f*i},{1.58f,.12f,.235f});
     b.plate(b.paint.lamp,{0,2.87f,6.32f},{1.27f,.096f,.11f});
     b.turntable(black,5.4f,6.14f,3.52f,3.26f,16);
     b.turntable(silver,6.14f,6.46f,3.1f,2.92f,16);
@@ -149,7 +149,7 @@ void reclamationYard(Kit& b,Kit& crane) {
     // Folded canvas cover with contrasting seams on a steel frame.
     for(float side:sides) {
         b.at(T({0,4.27f,-5.54f+side*1.35f})*rx(.35f*side),[&]{
-            b.plate(fabric,{},{6.52f,.14f,1.45f});
+            b.plate(fabric,{},{6.52f+side*.012f,.14f,1.45f});
             for(int i=-2;i<=2;++i) b.plate(i?straps:b.paint.stripe,{i*2.85f,.16f,0},
                                                {i?.088f:.29f,.062f,1.47f});
         });
@@ -172,9 +172,9 @@ void reclamationYard(Kit& b,Kit& crane) {
         b.plate(black,{x,.94f,5.25f},{2.92f,.24f,2.37f});
         for(float end:sides) {
             b.plate(b.paint.hull,{x,1.96f,5.25f+end*2.28f},{3.03f,1.16f,.19f});
-            b.plate(steel,{x+end*2.9f,1.96f,5.25f},{.16f,1.16f,2.12f});
+            b.plate(steel,{x+end*2.9f,1.96f,5.25f},{.16f,1.19f,2.12f});
             for(int i=-2;i<=2;++i)
-                b.plate(rolledIron,{x+i*1.23f,1.96f,5.25f+end*2.52f},{.097f,1.16f,.088f});
+                b.plate(rolledIron,{x+i*1.23f,1.96f,5.25f+end*2.52f},{.097f,1.13f,.088f});
         }
         b.plate(b.paint.stripe,{x,3.17f,7.57f},{3.08f,.1f,.26f});
         for(int i=0;i<7;i++) {

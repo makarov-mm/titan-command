@@ -185,6 +185,14 @@ void dress(inout Finish f,vec4 tint,vec4 params,float vertexLight,int arena) {
         f.normal=tilted(f.normal,d.slope);
         return;
     }
+    if(m>=18 && m<=21 && (kind==0 || kind==7)) {
+        vegetation(f,m);
+        return;
+    }
+    if(m==17 && kind==0) {
+        bedrock(f,arena);
+        return;
+    }
     if(m==13 || m==14) {
         if(kind==0) masonry(f,m);
         else f.rough=.85;

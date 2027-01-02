@@ -112,6 +112,14 @@ vec3 solidRadiance(Light l,vec4 params,int m,int kind) {
 #endif
     }
     vec3 result=illuminate(skin,l,geometric,image,mirrored);
+    // Thin blades and leaf edges transmit some sunlight. Keep the same
+    // shadow visibility as the reflected light, including cloud shade.
+    if((kind==0 || kind==7) && m>=18 && m<=20) {
+        float back=max(0.,-dot(skin.normal,scene.sun.xyz));
+        float rim=1.-abs(dot(skin.normal,l.view));
+        float through=(.34*back+.16*rim*rim)*(m==19?.47f:1.0f);
+        result+=sunBeam*skin.base*vec3(1.,.96,.68)*(through*l.sun*skin.ao);
+    }
     // Grazing skylight separates machinery from the ground in shadow.
     // Use the geometric normal so the edge stays stable at battle zoom.
     if((kind==1 || (kind==3 && params.w>=4.)) && params.y>=0. && (m<=4 || m==7 || m>=40)) {
@@ -150,7 +158,8 @@ vec3 radiate(vec4 tint,vec4 params,float fog) {
     vec3 result=V3(0.);
     BRANCH if(kind==6) result=showroom(p,visible);
     else {
-        vec2 sky=cloudShade(spot,scene.sun.xyz);
+        vec2 column=cloudColumn(spot);
+        vec2 sky=cloudShade(column);
         Light l;
         l.view=toEye;
         l.sun=visible*sky.x;
@@ -158,6 +167,9 @@ vec3 radiate(vec4 tint,vec4 params,float fog) {
         l.access=1.;
         BRANCH if(liquid) result=seaRadiance(l,kind);
         else result=solidRadiance(l,params,m,kind);
+#ifndef TC_LITE
+        if(kind!=4 && kind!=7) result=mistLight(result,column,sky.x,fog);
+#endif
         float border=max(abs(p.x),abs(p.y));
         if(kind!=1 && kind!=2)
             result=mix(result,mix(result,V3(luma(result)),.45)*vec3(.20,.24,.28)+vec3(.0012,.003,.0055),

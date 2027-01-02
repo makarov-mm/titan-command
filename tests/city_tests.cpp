@@ -190,7 +190,7 @@ void claimWorks(Arena map) {
         advance(b,claimTicks);
         const auto& claimed=b.buildings.back();
         check(!yard.active && claimed.builder==-1 && claimed.type==worksType(i) && claimed.team==0 &&
-              !victoryTarget(claimed,b.settings.victory) && !b.sell(claimed.id),"usable non-victory site cannot be sold");
+              victoryTarget(claimed,b.settings.victory) && !b.sell(claimed.id),"claimed site counts but cannot be sold");
         check(b.produce(i?Role::Helicopter:Role::Tank),"orders accepted at captured facility");
         check(b.cancel(claimed.id),"order cancellation after capture");
     }

@@ -40,18 +40,87 @@ vec3 lampLight(vec3 N,vec3 V,vec3 diffuse,vec3 f0,float rough) {
     return sum;
 }
 
-// Project the wind-driven cloud map along the sun vector. Broad soft
-// bands cross roofs, roads and water together, with small sunbreaks
-// travelling through the shadow of a slower, higher layer.
-vec2 cloudShade(vec3 p,vec3 L) {
-    if(scene.weather.x<=.001) return vec2(1.,0.);
-    vec2 air=p.xz-p.y*L.xz/max(.1,L.y)-scene.front.xy;
-    float veil=.58*noise(air*.0091)+.26*noise((air+.39*scene.front.xy)*.018)+
-               .16*noise(air*.036-.17*scene.front.xy);
-    float cloud=smoothstep(.525,.737,veil+.495*(scene.weather.x-.25));
-    float sunbreak=1.-smoothstep(.20,.42,veil);
-    return vec2(mix(1.05,.40,cloud)+.22*sunbreak*max(0.,scene.weather.y),cloud);
+// Project a sun ray to the base of the cloud deck. Vertical separation
+// and wind shear let the upper layer overtake the low scud. The ray from
+// a roof and the continuation of that ray on the street share one column.
+vec2 cloudColumn(vec3 p) {
+    return p.xz+(84.-p.y)*scene.sun.xz/scene.sun.y-scene.front.xy;
 }
+
+// Integrate extinction through the base, dense core and wispy cap.
+// Return direct transmission and the fraction of cool skylight.
+vec2 cloudShade(vec2 column) {
+    float cover=scene.weather.x;
+    if(cover<.001) return vec2(1.,0.);
+    vec2 slope=scene.sun.xz/scene.sun.y;
+    float body=noise((column+16.*slope)*.011);
+    float base=noise((column+.087*scene.front.xy)*.032);
+    float cap=noise((column+36.*slope-.16*scene.front.xy)*.017);
+    float edge=.72-.56*cover;
+    float low=smoothstep(edge-.10,edge+.17,.61*body+.39*base);
+    float core=smoothstep(edge-.005,edge+.20,.72*body+.28*cap);
+    float high=smoothstep(edge+.02,edge+.29,.48*body+.52*cap);
+    float thickness=(.40*low+.94*core+.48*high)*smoothstep(.055,.60,cover);
+    float direct=exp2(-thickness);
+    float gap=(1.-low)*(1.-core)*smoothstep(.16,.42,cover);
+    return vec2(.15+.85*direct+.12*gap*max(0.,scene.weather.y),1.-direct);
+}
+
+#ifndef TC_LITE
+// A single comparison per tap is enough for the soft shadow in the air.
+// Use explicit LOD even where neighbouring fragments leave the fog bank.
+float mistSun(vec3 p) {
+    if(scene.limits.z>.5) return 1.;
+#ifdef SHADOW_NONE
+    if(SHADOW_NONE) return 1.;
+#endif
+    vec3 uvz=XFORM(scene.light,vec4(p,1.)).xyz;
+    if(max(abs(uvz.x),abs(uvz.y))>.998 || uvz.z<=0. || uvz.z>=1.) return 1.;
+    vec2 uv=uvz.xy*.5+V2(.5);
+#ifdef TC_COMPARE
+    return SHADOW_TEST(uv,uvz.z);
+#else
+    return step(SHADOW_DEPTH(uv),uvz.z);
+#endif
+}
+
+// Integrate light scattered towards the eye inside a shallow mist layer.
+// The integration ends at the visible surface. Rays stay behind roofs and
+// disappear on high ground. This is separate from the player's sight mask.
+vec3 mistLight(vec3 color,vec2 column,float direct,float fog) {
+    float cover=scene.weather.x;
+    float sun=max(0.,scene.weather.y);
+    float opening=smoothstep(.18,.42,cover)*smoothstep(.035,.46,sun);
+    float moisture=smoothstep(.04,.77,scene.weather.w+.68*scene.front.z+.25*scene.front.w);
+    float height=clamp(38.-spot.y,0.,40.);
+    float amount=opening*moisture*(height/38.)*(1.-smoothstep(.0,.54,fog));
+    BRANCH if(amount>.003) {
+        vec3 path=toEye*(height/max(.28,toEye.y));
+        vec2 drift=scene.front.xy*.38;
+        float mist=noise((spot.xz+.35*path.xz-drift)*.021);
+        amount*=smoothstep(.24,.74,mist);
+        BRANCH if(amount>.003) {
+            vec2 slope=scene.sun.xz/scene.sun.y;
+            vec2 travel=path.xz-path.y*slope;
+            vec2 q=column+.36*travel;
+            // Low scud cuts narrow gaps in the broad opening. Stretch the
+            // footprint of a gap along the projected light ray, keeping the
+            // phase in world space even as the camera scrolls.
+            vec2 axis=scene.eye.xz-scene.eye.y*slope;
+            axis*=inversesqrt(max(.0001,dot(axis,axis)));
+            vec2 uv=vec2(dot(q,axis),dot(q,vec2(-axis.y,axis.x)));
+            float slit=smoothstep(.35,.78,noise(uv*vec2(.016,.095)));
+            float openingLight=smoothstep(.53,1.,direct);
+            float shadow=.62*mistSun(spot+.17*path)+.38*mistSun(spot+.61*path);
+            float beam=shadow*openingLight*(.08+.92*slit);
+            float phase=.73+.27*abs(dot(toEye,scene.sun.xyz));
+            color*=1.-.048*amount;
+            color+=amount*(.017*skyHorizon+.115*phase*beam*sunBeam);
+        }
+    }
+    return color;
+}
+#endif
 
 float sunVisibility(vec3 p,vec3 N) {
 #ifdef SHADOW_NONE

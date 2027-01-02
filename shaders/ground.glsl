@@ -23,6 +23,7 @@ struct Surface {
     float wet;
     float rough;
     float paved;
+    float retention;
 };
 
 // Water collects first where the slab or road crown is low. Lowering the
@@ -32,6 +33,13 @@ void settle(inout Surface s,vec2 p,float broad,float grit) {
     float paved=s.paved;
     if(wetness>.001) {
         float basin=.53*noise(p*.089)+.24*noise(p*.342)+.23*broad+.052*grit;
+        // Stable catchments give every piece of pavement a drying curve.
+        // The same locations darken, lose roughness and reflect the sky.
+        // No camera-relative or moving cloud noise enters the water level.
+        float drying=paved*(1.-depth);
+        float catchment=noise(p*.041+V2(.32*broad));
+        float hold=clamp(1.48*(catchment-.5)+.92*(basin-.5)+s.retention,-1.,1.);
+        wetness+=drying*hold*wetness*(1.-wetness);
         float level=.925-.42*wetness;
         float pool=smoothstep(level-.021,level+.024,basin);
         float fill=pool*wetness*(.38+.61*paved);
@@ -149,6 +157,7 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
     s.wet=0.;
     s.rough=.86;
     s.paved=0.;
+    s.retention=0.;
     if(arena==6 || arena==8 || arena==9) {
         // Iron stains, flood silt and successive repairs break up the paved blocks.
         hardstand(s,p,grain,fine,mottling,false);
@@ -231,14 +240,17 @@ void terrain(inout Surface s,vec2 p,int arena,float broad,vec3 geometry) {
         float fringe=smoothstep(.35,.71,.56*wide.x+.37*broad+.13*fine.x);
         vec3 moss=relief(.64*p+V2(.83*grain.x));
         float growth=smoothstep(.34,.63,.36*moss.x+.48*mottling+.16*grit.x+.13*grad);
-        vec3 turf=arena==12?vec3(.171,.221,.067):vec3(.046,.089,.034);
+        vec3 turf=arena==12?vec3(.108,.149,.046):vec3(.041,.084,.033);
         vec3 loam=arena==12?vec3(.146,.117,.075):vec3(.095,.062,.032);
         vec4 flake=fragments(p+V2(.56*moss.x),.77,.16+.79*fringe,.29);
         vec3 fleck=arena==12?mix(vec3(.71,.219,.308),vec3(.97,.766,.75),fine.x):
                              mix(vec3(.129,.082,.041),vec3(.278,.193,.085),fine.x);
-        s.albedo=mix(loam,turf,growth)*(.46+.49*broad+.56*moss.x);
+        // Keep the large clearings readable beneath the fine grass blades.
+        vec3 blades=relief(uv*vec2(1.84,.77)+V2(.42*moss.x));
+        growth=.55*growth+.45*smoothstep(.28,.64,.65*wide.x+.35*broad);
+        s.albedo=mix(loam,turf,growth)*(.58+.48*broad+.29*moss.x+.12*blades.x);
         s.albedo=mix(s.albedo,fleck,(arena==12?.32:.61)*flake.x+.012*fringe)*(1.-.22*flake.y);
-        s.slope=.24*grain.yz+.29*moss.yz+.19*flake.zw;
+        s.slope=.14*grain.yz+.14*moss.yz+.14*fromWind(blades.yz)+.19*flake.zw;
         s.rough=.95;
     } else if(arena==16) {
         // Cracked concrete in the abandoned courtyards, grass in the joints.
@@ -395,6 +407,11 @@ void roads(inout Surface s,vec2 p,int arena,float broad,float grit) {
     // Polished wheel paths, resurfaced strips and black arcs at junctions.
     float worn=1.-smoothstep(.17,1.15,track+aggregate.x*.16);
     float patchy=hash(floor(vec2(along*.053,step(0.,x)+7.*float(vertical))));
+    // A convex centre drains before the wheel ruts and gutters. Reuse
+    // the resurfacing pattern to break up long strips of standing water.
+    float crown=1.-smoothstep(.4,6.6,across);
+    float gutter=smoothstep(6.6,8.2,across);
+    s.retention=road*(.72*worn+.48*gutter-.65*crown+.52*(patchy-.5));
     tar*=patchy>.72?.72f:1.0f;
     tar=mix(tar,vec3(.092,.090,.086),.35*worn);
     vec2 arc=abs(offset)-V2(16.);

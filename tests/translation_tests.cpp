@@ -95,8 +95,8 @@ void checkDictionary() {
         requireKey(key);
     for (auto key : {"MSAA", "Adaptive", "Balanced", "Balanced tactics", "Rotate camera", "Cannot save screenshot", "Save screenshot", "Screenshot saved",
                      "Match format", "Player", "Players", "Team", "Color", "You", "Free for all", "Spectating",
-                     "Victory condition", "All bases", "Headquarters only", "Destroy all enemy bases.",
-                     "Destroy all enemy headquarters.", "Defenses and captured buildings do not count.",
+                     "Victory condition", "All buildings", "Headquarters only", "Destroy all enemy buildings.",
+                     "Destroy all enemy headquarters.", "Defenses and captured buildings count.",
                      "Difficulty", "Easy", "Normal", "Hard", "Very Hard", "Unit voices (DE)",
                      "Deploy bunker", "Evacuate", "Garrison", "Civilian building", "Garrison full",
                      "Right-click to garrison", "Holds 5 infantry", "Unload first", "Build near your base",

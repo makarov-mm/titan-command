@@ -91,7 +91,7 @@ Assembly fieldTank(WorldData& world,int team,Role role) {
                 };
                 const auto p=point(j),q=point(j+1);
                 mount.pipe(i==2?hull:copper,p,q,.23f,6);
-                mount.pipe(i==2?lamp:silver,p-back*.22f,q-back*.22f,.093f,6);
+                mount.pipe(i==2?lamp:silver,lerp(p,q,.04f)-back*.22f,lerp(p,q,.96f)-back*.22f,.093f,6);
                 if(j%3==0 && i) mount.pipe(navy,p,{p.x*(r-.54f)/r,p.y*(r-.54f)/r,z+1.42f},.16f);
             }
         }

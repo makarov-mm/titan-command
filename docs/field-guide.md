@@ -20,21 +20,19 @@ Choose **Skirmish** from the main menu or press **F2** to configure a match. You
 2. Choose **1v1**, **2v2**, **1v3**, **4 / Free for all** or **4v4**. In 1v3 the three AI players fight together against you. Use **−** and **+** for any count from two to eight.
 3. Use the arrows in each **Team** column to give allies the same letter. Keep at least two different letters in play. Give everyone a different letter for a free-for-all.
 4. Click the **Difficulty** and **Tactics** cells on each computer-controlled row to choose its behavior. Allies can use different strategies too.
-5. Pick a color on each row. Choosing an occupied color swaps the two players’ colors. Choose a **Victory condition**. Check the preview, then select **Deploy** or press **Enter** to start a new battle. **Esc** returns without replacing the current match.
+5. Pick a color on each row. Choosing an occupied color swaps the two players’ colors. Check the preview, then select **Deploy** or press **Enter** to start a new battle. **Esc** returns without replacing the current match.
 
 Allies share vision and appear on your minimap even without a Radar. They help defend drills and cannot damage your forces. Each player commands their own army and manages their own credits, power grid, production queues and construction sites.
 
-### Victory conditions
+### Victory
 
-**All bases** is the default. Keep at least one of your own Base structures. Construction sites and powered-down buildings count. You can lose every Headquarters and keep fighting from a surviving outpost. Walls, bunkers, gun emplacements, garrisoned houses, captured buildings, drills and service sites cannot keep you in the match. If an Engineer retakes a building you originally built, it counts again.
+**Destroy all enemy buildings.** A commander stays in the match while they control any building. This includes defenses, walls, captured structures, construction sites and powered-down buildings. A garrison in a civilian building, a drill or a service point cannot keep a commander in play.
 
-**Losing construction access.** If your last completed HQ falls or changes hands, all building projects pause, including a second HQ under construction. You cannot buy a replacement HQ, place defenses or extend walls, even at a held drill. Your troops can still fight and your production buildings can still train units. In **All bases**, deploy an **HQ crawler** from a surviving Factory or use an Engineer to take a completed HQ. Work resumes on existing foundations without a second payment. An ally's HQ only serves its owner.
+**Losing construction access.** If your last completed HQ falls or changes hands, all building projects pause, including a second HQ under construction. You cannot buy a replacement HQ, place defenses or extend walls, even at a held drill. Your troops can still fight and your production buildings can still train units. Deploy an **HQ crawler** from a surviving Factory or use an Engineer to take a completed HQ. Work resumes on existing foundations without a second payment. An ally's HQ only serves its owner.
 
 **Enemy recovery.** On every difficulty a computer opponent can use a crawler already in the field or prioritize one in a Factory queue. A new crawler costs 1,050 credits and takes 28 seconds to produce, or 80 seconds on backup power. Look for it near a surviving Factory and intercept it before it reaches a clear 3 × 3 plot. Destroying the Factory after launch leaves the crawler operational.
 
-**Headquarters only** eliminates a commander who loses their last completed HQ. A captured HQ counts for its current owner under this rule. An unfinished HQ or a traveling crawler offers no protection.
-
-Both rules apply to each commander separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and service sites become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, victory condition, teams, colors and AI settings.
+Each commander is eliminated separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and service sites become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, teams, colors and AI settings.
 
 ### Factions, light and neutral buildings
 
@@ -254,7 +252,7 @@ A shortage cuts unit production to **35%**. Radar bonuses, stationary jamming an
 
 | Structure | Cost | Power | Time | HP | Function |
 |---|---:|---:|---:|---:|---|
-| Headquarters | 850 | +20 | 22 s | 13,000 | Provides power and enables construction. In Headquarters only, complete a second HQ to protect against a strike on the first. |
+| Headquarters | 850 | +20 | 22 s | 13,000 | Provides power and enables construction. A second HQ keeps construction running if the first falls. |
 | Power plant | 220 | +100 | 8 s | 3,600 | Feeds the entire base. Spread plants apart to make simultaneous attacks harder. |
 | Refinery | 400 | −25 | 12 s | 5,400 | Includes one light wheeled Harvester. Accepts mineral deliveries. Build near a distant field to shorten the return trip. |
 | Barracks | 180 | −10 | 7 s | 3,200 | Trains four human [infantry](#infantry) types and one combat bot per faction. |
@@ -448,7 +446,7 @@ Promotion preserves the current health percentage. Repair, lifting, boarding and
 
 **Minelayer.** **N** or **Lay mine** places a mine under each ready vehicle. A pale blue ring marks a fresh charge. It arms after two seconds, reloads in six seconds and needs 8 m of separation from allied mines. Friendly troops pass safely. Enemy ground units trigger the mine. Aircraft, hovercraft and ships pass over it. The blast deals up to 900 damage, tapering to zero at 13 m. Cover blocks the blast. The mine retains its layer's firepower at planting. Mines remain hidden from enemies and stay armed after losing the vehicle.
 
-**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. In Headquarters only, deploy before losing your last completed Headquarters. A traveling crawler cannot keep a defeated commander in play.
+**HQ crawler.** Escort the slow tracked machine to a clear, visible 3 × 3 plot. Select it alone to check the footprint, or point to **Deploy HQ**. Clear nearby troops if the grid is red. Press **J** or click the button to convert the first selected crawler. The Factory price includes the whole Headquarters. It immediately supplies 20 power and allows nearby construction. Damage carries over, so repair a battered crawler first. A traveling crawler cannot keep a defeated commander in play.
 
 | [Minelayer and fresh charge](../preview/Minelayer.png) | [HQ deployment grid](../preview/Crawler.png) | [Completed second Headquarters](../preview/ForwardHQ.png) |
 |---|---|---|
@@ -498,7 +496,7 @@ Watch for [blackened armor, smoke and intermittent sparks](../preview/Damage.png
 
 Select an Engineer or a Repair truck and right-click one of your damaged bots or vehicles. The helper moves into reach and follows a moving target. Both helpers survive the job. Boats need to come close enough to shore for a land crew. Aircraft can use a powered Repair pad. Mobile repairs work through a power deficit.
 
-An Engineer can also enter a completed building. Right-click one of your damaged structures to restore it to full health, or a hostile one to take ownership. The Engineer must remain alive and in reach for the entire progress bar. Moving, stopping or losing the Engineer interrupts the job. Successful entry consumes the Engineer. Taking the last building that counts under the chosen victory condition eliminates its owner. In a mixed group, Shift + right-click on the target forces armed units to attack instead.
+An Engineer can also enter a completed building. Right-click one of your damaged structures to restore it to full health, or a hostile one to take ownership. The Engineer must remain alive and in reach for the entire progress bar. Moving, stopping or losing the Engineer interrupts the job. Successful entry consumes the Engineer. Taking a commander's last building eliminates that commander. In a mixed group, Shift + right-click on the target forces armed units to attack instead.
 
 ### Garrison a house or bunker
 

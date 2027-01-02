@@ -51,7 +51,7 @@ void productionSites(Kit& signal,Kit& mill,Kit& camp,Structure type) {
             });
             // The mill has a double I-beam portal. The convoy carries spare
             // power drums and a loose refitting kit on removable side skids.
-            mill.plate(iron,{s*9.84f,4.41f,-5.22f},{.61f,4.17f,.96f});
+            mill.plate(iron,{s*9.84f,4.41f,-5.22f},{.61f,4.17f,.93f});
             mill.plate(mill.paint.hull,{s*9.84f,8.55f,-5.22f},{.97f,.38f,1.24f});
             mill.pipe(steel,{s*9.84f,8.92f,-5.1f},{s*7,12.3f,3.91f},.48f,6);
             mill.plate(hazard,{s*9.84f,4.42f,-6.22f},{.37f,2.23f,.06f});
@@ -73,7 +73,7 @@ void productionSites(Kit& signal,Kit& mill,Kit& camp,Structure type) {
             signal.pipe(silver,p+up*8.49f,p+Vec3{5.44f,7.53f,0},.49f,6);
             mill.plate(iron,{-5.88f+s*2.07f,5.24f,-8.77f},{.34f,4.98f,1.72f});
             mill.pipe(steel,{-5.88f+s*2,3.52f,-10.54f},{-5.88f-s*2,9.7f,-10.54f},.22f,6);
-            camp.plate(steel,{10.75f*s,.61f,-6.78f},{1.64f,.35f,2.47f});
+            camp.plate(steel,{10.75f*s,.61f,-6.78f},{1.64f,.35f,2.44f});
             fieldBox(camp,{10.75f*s,.96f,-6.78f},1.36f,2.18f);
         }
         // Open-top ore hopper and a sloped enclosed ore feed.

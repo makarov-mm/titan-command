@@ -221,7 +221,7 @@ void streetFurniture(WorldData& world,Ground ground) {
                 b.paint(oxide,M::PaintedMetal);
                 b.beam({0,.41f,0},{0,2.21f,6*s},.062f,.068f);
                 ruin.paint(tar,M::DarkMetal);
-                ruin.beam({0,.28f,0},{-1.73f,.16f,5.83f*s},.1f,.12f);
+                ruin.beam({0,.28f,.05f*s},{-1.73f,.16f,5.83f*s},.1f,.12f);
                 ruin.beam({0,1.04f,0},{-.36f,.42f,5.56f*s},.081f,.097f);
             }
         }
@@ -300,7 +300,7 @@ void station(Yard& b,Arena arena,const Cover& c) {
     b.paint(cement*1.24f,M::FacadeConcrete);
     b.box({0,.5f*h,0},{width,h*.5f,edge+.44f});
     b.paint(oxide);
-    b.box({0,h-.19f,0},{width+.25f,.19f,edge+.68f});
+    b.box({0,h-.19f,0},{width+.25f,.24f,edge+.68f});
     for(float side:sides) {
         b.transform=base*yaw({side*(x-.36f),0,-2.f},side*.5f*pi);
         for(float u=2.3f-d;u<d-2.91f;u+=2.76f) {
@@ -331,7 +331,7 @@ void station(Yard& b,Arena arena,const Cover& c) {
     b.cylinder(dial+out*.142f,dial+out*.171f,r*.85f,r*.85f,16);
     b.paint(ink);
     b.beam(dial+out*.21f,dial+Vec3{.22f*r,.63f*r,.21f},.074f,.067f);
-    b.beam(dial+out*.21f,dial+Vec3{-.41f*r,.11f*r,.21f},.074f,.067f);
+    b.beam(dial+out*.235f,dial+Vec3{-.41f*r,.11f*r,.235f},.074f,.067f);
     const float y=h*.379f;
     b.paint(steel,M::GalvanizedSteel);
     b.box({0,y,1.6f},{x-.15f,.12f,1.81f});
@@ -340,7 +340,7 @@ void station(Yard& b,Arena arena,const Cover& c) {
         b.box({u,y*.5f,2.67f},{.129f,y*.5f,.129f});
         b.beam({u,y-1.6f,2.67f},{u,y,.5f},.094f,.095f);
         b.paint(zinc);
-        b.box({u,y+.18f,1.6f},{.073f,.072f,1.81f});
+        b.box({u,y+.18f,1.6f},{.073f,.072f,1.78f});
     }
 }
 
@@ -367,7 +367,7 @@ void foundryRoof(Yard& b,float span,float rear,float front,float eave,float h,in
         }
         b.paint(zinc,M::GalvanizedSteel);
         for(float x=.31f-span;x<span;x+=3.08f) {
-            b.beam(point(x,k)+up*.058f,point(x,k+1)+up*.058f,.088f,.101f);
+            b.beam(point(x,k)+up*.058f,point(x,k+1)+up*.058f,k%2?.088f:.076f,.101f);
         }
     }
     const auto vent=point(-.19f*span,divisions/2);
@@ -409,7 +409,7 @@ void works(Yard& b,Arena arena,const Cover& c,int id) {
         for(int i=0;i<panels;++i) {
             const float u=step*(i+.5f)-width;
             b.paint(cement*rng.range(.67f,1.f),M::FacadeConcrete);
-            b.box({u-.5f*step,.5f*eave,.06f},{.175f,.5f*eave,.223f});
+            b.box({u-.5f*step,.5f*eave,.06f},{.175f,.5f*eave-.024f,.223f});
             if(!face && i==panels-2) {
                 b.paint(ink);
                 b.rect({u,eave*.407f,.082f},.47f*step,eave*.407f);
@@ -611,7 +611,7 @@ void feeder(WorldData& w,const Cover& a,const Cover& b) {
         const float depth=tip.y-h*.66f+.18f;
         for(float s:sides) {
             line.beam({s*1.01f,-depth,0},{s*.44f,-.5f,0},.142f,.123f);
-            line.beam({s*1.01f,-depth,0},{-s*.44f,-.5f,0},.071f,.066f);
+            line.beam({s*1.01f,-depth,s*.078f},{-s*.44f,-.5f,s*.078f},.071f,.066f);
         }
         line.paint(cement);
         for(float s:{-1.6f,0.f,1.6f})

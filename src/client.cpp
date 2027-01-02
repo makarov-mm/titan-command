@@ -517,7 +517,7 @@ bool Client::showingFinalBlast() const {
         std::any_of(battle.effects.begin(),battle.effects.end(),[this](const Effect& fx) {
             if(fx.kind!=Fx::Wreck || fx.age>=1.65f) return false;
             return battle.settings.victory==VictoryRule::Headquarters ?
-                fx.structure==Structure::HQ : baseBuilding(fx.structure);
+                fx.structure==Structure::HQ : fx.structure!=Structure::Count;
         });
 }
 void Client::soundscape(float seconds) {
@@ -1073,7 +1073,7 @@ int Client::action(Vec2 p) const {
             if(l.box(Change+i).contains(p)) return Change+i;
         if(charts.library.size()>Cartography::pageSize)
             for(int a:{PageBack,PageForward}) if(l.box(a).contains(p)) return a;
-        for(int a:{StartMatch,CancelMatch,NetworkSetup,Fewer,More,VictoryBases,VictoryHQ,EditorOpen,MapLeft,MapRight,NightMode,WeatherChoice})
+        for(int a:{StartMatch,CancelMatch,NetworkSetup,Fewer,More,EditorOpen,MapLeft,MapRight,NightMode,WeatherChoice})
             if(l.box(a).contains(p)) return editionLocked(a)?Block:a;
         for(int i=0;i<formationCount;i++) if(formation(i).players<=charts.choice.capacity() && l.box(Preset+i).contains(p)) return Preset+i;
         for(int i=0;i<2*setup.players;i++) if(l.box(TeamChoice+i).contains(p)) return TeamChoice+i;
@@ -1255,6 +1255,7 @@ void Client::prepareSetup() {
     setup=battle.rematch();
     setup.wildlifeSeed=0; // A new lobby rolls its own seed. Restarts keep the original world.
     setup.mission=0;
+    setup.victory=VictoryRule::AllBases;
     resetNetworkSlots();
     arenaChoice=battle.arena;
     charts.choice=charts.active;
@@ -1358,8 +1359,6 @@ bool Client::activate(int a) {
         }
         else if(a==NightMode) setup.night=!setup.night;
         else if(a==WeatherChoice) setup.weatherMode=WeatherMode((int(setup.weatherMode)+1)%int(WeatherMode::Count));
-        else if(a==VictoryBases) setup.victory=VictoryRule::AllBases;
-        else if(a==VictoryHQ) setup.victory=VictoryRule::Headquarters;
         else if(a>=Preset && a<Preset+formationCount) {
             auto match=formation(a-Preset);
             if(match.players>charts.choice.capacity()) return true;
@@ -1965,7 +1964,7 @@ void Client::pointer(Vec2 p) {
         fieldClick(p/scale(),false);
     if(mapping) camera.center(mapPosition(p));
     if(panning) camera.drag(last,p,dragHeight);
-    if(spinning) spin+=(p.x-last.x)*.009f;
+    if(spinning) spin-=(p.x-last.x)*.009f;
     last=cursor=p;
 }
 int Client::toolTarget() const {
@@ -2369,7 +2368,7 @@ void Client::key(int k,bool ctrl,bool shift) {
             }
             replaceName=false;
         }
-        else if(k==VK_LEFT || k==VK_RIGHT) spin+=k==VK_LEFT?-.25f:.25f;
+        else if(k==VK_LEFT || k==VK_RIGHT) spin+=k==VK_LEFT?.25f:-.25f;
         return;
     }
     if(k=='M') { audio.mute(muted=!muted); commandMessage(muted?"Audio muted":"Audio on");return; }

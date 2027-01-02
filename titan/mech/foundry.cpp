@@ -171,7 +171,7 @@ void Tool::serial(Vec3 p, float h, int digits, Color ink) {
         for (int i = 0; i < 7; ++i) if ((1 << i) & flags) {
             const bool flat = i == 0 || i == 3 || i == 6;
             Vec3 q = p + Vec3{line[i].x + (n ? .361f : -.361f), line[i].y, 0}*h;
-            const Vec3 across = (flat ? X : Y) * (.205f*h);
+            const Vec3 across = (flat ? X : Y) * ((flat ? .182f : .205f)*h);
             const Vec3 up = (flat ? Y : -X) * (.054f*h);
             b.quad(q-across-up, q+across-up, q+across+up, q-across+up);
         }

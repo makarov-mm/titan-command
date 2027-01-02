@@ -26,8 +26,8 @@ inline constexpr Notes shipMissiles{
 inline Notes notes(Structure site) {
     switch(site) {
     case Structure::HQ:
-        return {"You start with one HQ. In All bases mode, deploy an HQ crawler to rebuild after the last HQ falls.",
-                "В начале боя у вас один штаб. В режиме «Все базы» после потери последнего штаба можно развернуть новый из мобильного штаба."};
+        return {"You start with one HQ. Deploy an HQ crawler to rebuild after the last HQ falls.",
+                "В начале боя у вас один штаб. После потери последнего штаба можно развернуть новый из мобильного штаба."};
     case Structure::Power:
         return {"Keep a spare plant away from the others. A power shortage silences defenses and slows production to 35% of normal speed.",
                 "Постройте резервную станцию в стороне от остальных. Нехватка энергии отключает орудия и снижает скорость производства до 35%."};

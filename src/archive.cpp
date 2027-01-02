@@ -342,6 +342,10 @@ struct Snapshot {
         if constexpr(IO::reading) b.landform=map.landform();
         io(b.arena,b.ticks,s.players,s.alliance,s.colors,s.difficulty,s.tactic,s.victory,s.doctrine,s.night);
         io(s.mission);
+        // Keep the wire values of earlier saves, but retire HQ-only skirmishes.
+        if constexpr(IO::reading) {
+            if(!s.mission && s.victory==VictoryRule::Headquarters) s.victory=VictoryRule::AllBases;
+        }
         require(unsigned(s.mission)<=trainingMission);
         if constexpr(demoEdition) require(!s.mission || s.mission==trainingMission);
         require(b.arena==map.arena && s.valid() && b.ticks>=0 && b.ticks<500000000);

@@ -35,6 +35,7 @@ void foreshore(WorldData& world, Ground ground) {
     const bool quay=arena==Arena::Pier || arena==Arena::Wind || arena==Arena::Industrial ||
                     arena==Arena::Concrete || arena==Arena::Flooded || arena==Arena::Pripyat;
     Yard bank;
+    std::vector<Vec3> bollards;
     Rng rng(703+int(arena)*349);
     // Keep details in short runs along the bank for camera culling.
     auto flush=[&] {
@@ -50,6 +51,9 @@ void foreshore(WorldData& world, Ground ground) {
         if(touchesRoad(arena,p) || displacedScenery(ground,p,{radius,0,radius})) return;
         if (quay) {
             const Vec3 foot=onGround(ground,p-.66f*sea);
+            // The final sample around an island can land on the first fitting.
+            for(auto other:bollards) if(length(foot-other)<1.24f) return;
+            bollards.push_back(foot);
             bank.paint(ink);
             bank.cylinder(foot,foot+up*.24f,.56f,.49f,8);
             bank.paint(ochre);

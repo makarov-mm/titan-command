@@ -113,7 +113,7 @@ void necropolisSite(Yard& b,const Site& s,Rng& rng) {
                 const float r=size*(1.f-float(tier)/76);
                 const float y=(tier+.5f)*size*1.28f/76;
                 for(int j=0;j<4;++j) {
-                    const float u=r*rng.range(-.81f,.81f);
+                    const float u=r*((j-1.5f)*.42f+rng.range(-.12f,.12f));
                     b.paint(sandstone*rng.range(.64f,1.17f),M::FacadeConcrete);
                     b.box({u,y,r},{r*.074f,size*.0079f,.074f});
                 }
@@ -125,7 +125,7 @@ void necropolisSite(Yard& b,const Site& s,Rng& rng) {
         b.paint(sandstone*1.23f,M::FacadeConcrete);
         for(float side:sides) {
             b.box({1.8f*side,1.74f,size+.18f},{.32f,1.74f,.58f});
-            b.beam({side*2.7f,3.47f,size+.2f},{0,4.92f,size+.2f},.49f,.7f);
+            b.beam({side*2.7f,3.47f,size+.2f+.018f*side},{0,4.92f,size+.2f+.018f*side},.49f,.7f);
         }
         return;
     }
@@ -185,10 +185,10 @@ void sawmill(Yard& b,const Site& lot,Rng& rng) {
         b.paint(ink,M::ConcreteDark);
         b.box({side*.54f*x,eave*.33f,.08f*z},{.21f*x,eave*.33f,.08f});
         b.paint(id%2?zinc:oxide*1.35f,M::GalvanizedSteel);
-        b.beam({0,eave,(-.42f+side*.52f)*z},{0,ridge,-.42f*z},.949f*x,.21f);
+        b.beam({0,eave,(-.42f+side*.52f)*z},{0,ridge,-.42f*z},(.949f+.003f*side)*x,.21f);
         b.paint(oxide);
         for(float end:sides) {
-            b.beam({end*x*.83f,eave,(-.42f+side*.52f)*z},{end*x*.83f,ridge,-.42f*z},.21f,.31f);
+            b.beam({end*x*.83f,eave-.07f,(-.42f+side*.524f)*z},{end*x*.83f,ridge,-.42f*z},.21f+.017f*side,.31f);
             b.box({end*x*.87f,eave*.48f,(-.42f+side*.43f)*z},{.18f,eave*.49f,.23f});
         }
         b.paint(ink);
@@ -276,7 +276,7 @@ void frozenHull(Yard& b,const Site& s) {
     // Thin sheets ride up over the waterline where the hull is trapped.
     for(float side:sides) for(int j=0;j<7;++j) {
         const auto p=Vec3{x*(j-3)*.255f,0,z*side*.672f};
-        const auto lip=p+up*(h*(j%3?.18f:.27f))-out*(side*z*.16f);
+        const auto lip=p+up*(h*(.013f*j+(j%3?.15f:.24f)))-out*(side*z*.16f);
         b.paint(lerp(frost,Vec3{.32f,.59f,.69f},.41f),M::Concrete);
         b.cylinder(p,lip,z*.292f,z*.16f,5+j%3);
         b.paint(frost*1.14f,M::Concrete);

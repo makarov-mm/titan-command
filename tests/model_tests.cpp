@@ -1,4 +1,5 @@
 #include "models.hpp"
+#include "mech/skeleton.hpp"
 #include "archive.hpp"
 #include "battery.hpp"
 #include "gunboat.hpp"
@@ -105,6 +106,27 @@ Unit sample(Role role,int team,Design design={}) {
 }
 
 Design combination(int n) { return {n&3,n>>2&1,n>>3&1,n>>4&1,n>>5}; }
+
+void mortarMuzzle(const Fixture& f) {
+    Frame frame;
+    auto u=sample(Role::Custom,0,signature(Doctrine::Union));
+    f.models.drawUnit(frame,f.world,u,Arena::Pier,0,true,Doctrine::Union);
+    f.validate(frame);
+    // The last roof part is the recoiling tube, in local barrel coordinates.
+    const auto [start,count]=frame.draws.back().mesh;
+    auto point=[&](size_t i) {return f.world.mesh.vertices[f.world.mesh.indices[i]].position;};
+    bool lip=false;
+    for(size_t i=start;i<start+count;i+=3) {
+        const auto a=point(i),b=point(i+1),c=point(i+2);
+        if(std::max({a.z,b.z,c.z})>mech::ShellTip.z+.001f) continue;
+        lip=true;
+        // A cap triangle spanning the bore covers the axis in projection.
+        const float ab=cross(a,b).z,bc=cross(b,c).z,ca=cross(c,a).z;
+        check(std::min({ab,bc,ca})<-.0001f && std::max({ab,bc,ca})>.0001f,
+              "Mortar has a cap across the muzzle");
+    }
+    check(lip,"Mortar lip does not reach ShellTip");
+}
 
 void units(const Fixture& f) {
     for (int team=0;team<maxPlayers;++team) for (bool fine:{false,true}) {
@@ -784,6 +806,7 @@ int main() try {
     malformedLofts();
     scaledNormals();
     Fixture f;
+    mortarMuzzle(f);
     liveries(f);
     structures(f);
     productionModels(f);

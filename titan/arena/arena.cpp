@@ -75,7 +75,7 @@ std::string_view stencil(char glyph) {
 
 struct Yard : MeshBuilder {
     std::array<Vec3,2>* vents=nullptr;
-    std::vector<Vec3> blossoms;
+    std::vector<Vec3> blossoms,crowns;
     // Pack the bending weight in the unused negative half of the AO
     // attribute. Ordinary meshes and the signed shoreline depth lie above
     // this band. All copies of a shared point get exactly the same weight.
@@ -127,7 +127,9 @@ struct Yard : MeshBuilder {
                     const Vec2 d = normalize(pt - prev);
                     const Vec2 n{-d.y * h * 0.6f, d.x * h * 0.6f};
                     const Vec2 a = prev - d * (h * 0.32f), b = pt + d * (h * 0.32f);
-                    quad({a.x-n.x,a.y-n.y,p.z},{b.x-n.x,b.y-n.y,p.z},{b.x+n.x,b.y+n.y,p.z},{a.x+n.x,a.y+n.y,p.z});
+                    // Overlapping brush strokes must not share a depth at the joins.
+                    const float z=p.z+.00073f*float(k)+.00031f;
+                    quad({a.x-n.x,a.y-n.y,z},{b.x-n.x,b.y-n.y,z},{b.x+n.x,b.y+n.y,z},{a.x+n.x,a.y+n.y,z});
                 }
                 prev = pt;
                 lift = false;
@@ -179,6 +181,7 @@ void chunk(WorldData& w, const Yard& b, bool shadow = true) {
     c.castsShadow = shadow;
     c.mesh = append(w,b.mesh);
     w.chunks.push_back(c);
+    w.crowns.insert(w.crowns.end(),b.crowns.begin(),b.crowns.end());
     w.blossoms.insert(w.blossoms.end(),b.blossoms.begin(),b.blossoms.end());
 }
 
@@ -244,7 +247,7 @@ void channels(WorldData& world,Ground ground) {
                 b.box({x,-2.71f,s*(halfCut-.89f)},{.36f,3.15f,.51f});
                 b.paint(i%2?steel*.71f:rust*.41f,M::GalvanizedSteel);
                 b.box({x,.62f,s*halfCut},{.14f,.61f,.14f});
-                b.box({x,1.1f,s*halfCut},{3.02f,.093f,.092f});
+                b.box({x,1.1f,s*halfCut},{3.f,.093f,.092f});
             }
             b.paint(rust*.74f,M::GalvanizedSteel);
             b.rod({-reach,-3.f,s*6.95f},{reach,-3.f,s*6.95f},.41f,9);
@@ -336,7 +339,7 @@ void deck(WorldData& w,Ground ground) {
         const float y = float(i) * 4;
         if(crossing::overlaps(coverFor(ground),{roadX,0,-y},{0,0,.1f})) continue;
         p.use(M::DarkMetal);
-        p.rect({15.3f, y, 0.009f}, 0.29f, 0.089f);
+        p.rect({15.3f, y, 0.016f}, 0.29f, 0.089f);
         p.paint(oldYellow);
         p.rect({13, y, 0.007f}, i % 4 ? 0.22f : 0.5f, 0.081f);
     }
@@ -349,7 +352,7 @@ void deck(WorldData& w,Ground ground) {
             p.rect({s*(kLimit-14), 0, 0.007f}, 0.13f, kLimit-14);
             p.paint(oldWhite);
             for (float y=20-kLimit;y<=kLimit-20;y+=8)
-                p.rect({s*(kLimit-8.5f),y,.006f},.09f,2.2f);
+                p.rect({s*(kLimit-8.5f),y,.013f},.09f,2.2f);
             p.paint(oldYellow);
             for (float y=8-kLimit;y<kLimit;y+=8)
                 p.hatching({s*(kLimit-1.3f),y,.005f},2.4f,1.55f,2);
@@ -408,7 +411,7 @@ void deck(WorldData& w,Ground ground) {
                 {
                     constexpr float y=38.f;
                     Vec3 v{side*4.37f,side*y,.008f};
-                    p.rect(v,.18f,1.7f);
+                    p.rect(v,.18f,1.38f);
                     for (float e:sides) {
                         const Vec3 tip=v+up*(side*2.7f), delta{e*1.35f,-side*1.94f,0};
                         const Vec3 tail{0,-side*1.05f,0};
@@ -430,13 +433,13 @@ void deck(WorldData& w,Ground ground) {
         for (float s:sides) {
             p.paint(oldYellow);
             p.rect({s*25.8f,29,.012f},.17f,15.5f);
-            p.rect({s*20.8f,44.5f,.012f},5.12f,.17f);
-            p.hatching({s*28.5f,28.5f,.011f},3.58f,18.f,4);
+            p.rect({s*20.8f,44.5f,.012f},4.83f,.17f);
+            p.hatching({s*28.5f,28.5f,.019f},3.58f,18.f,4);
             p.paint(oldWhite);
             p.label(home.z>0?"S":"N",{s*28.5f,41,.011f},4.4f);
             for (int lane=-1;lane<=1;++lane) for (float y:{21.f,36.f}) {
                 p.rect({lane*15.f+s*6.4f,y,.011f},.085f,4.96f);
-                p.rect({lane*15.f+s*4.85f,y-4.9f,.011f},1.59f,.085f);
+                p.rect({lane*15.f+s*4.85f,y-4.9f,.011f},1.465f,.085f);
             }
         }
     }
@@ -451,7 +454,7 @@ void deck(WorldData& w,Ground ground) {
         p.paint(oldYellow);
         for (float s : sides) for (float t : sides) {
             p.rect(base + Vec3{s*(x-1.6f),t*y,0.012f},1.7f,0.11f);
-            p.rect(base + Vec3{s*x,t*(y-1.63f),0.012f},0.1f,1.52f);
+            p.rect(base + Vec3{s*x,t*(y-1.63f),0.014f},0.1f,1.52f);
         }
         p.hatching(base+Vec3{0,-y-0.8f,0.012f},x*1.26f,1.36f,int(x*1.35f));
         p.paint(oldWhite);
@@ -475,13 +478,15 @@ void perimeter(WorldData& w) {
             Yard b;
             b.transform = frame * Mat4::translation({bayCenter(n),0,0});
             b.paint(steel);
-            b.box({0,0.07f,-1.37f},{30,0.14f,1.55f});
+            // Trim the inner lip at the two shared quay corners.
+            const float trim=n==0?.09f:n==bays-1?-.09f:0.f;
+            b.box({trim,.07f,-1.37f},{30-std::abs(trim),.14f,1.55f});
             for (int j = 0; j < 10; ++j) {
                 const float x = 6 * (float(j) - 4.5f);
                 b.use(M::ConcreteDark);
                 b.box({x,0.67f,-0.78f},{2.98f,0.68f,0.78f});
                 b.use(M::Concrete);
-                b.box({x,1.46f,-0.78f},{2.97f,0.12f,0.78f});
+                b.box({x,1.46f,-0.78f},{2.97f,0.12f,0.80f});
                 b.paint(ink);
                 b.rect({x,0.89f,0.015f},2.96f,0.39f);
                 b.paint(ochre);
@@ -500,7 +505,8 @@ void perimeter(WorldData& w) {
             }
             // Drain slots face the platform.
             b.paint(ink);
-            b.quad({-30,0.012f,0.88f},{30,0.012f,0.88f},{30,0.012f,0.52f},{-30,0.012f,0.52f});
+            const float left=n==0?-29.f:-30.f, rightEnd=n==bays-1?29.f:30.f;
+            b.quad({left,.012f,.88f},{rightEnd,.012f,.88f},{rightEnd,.012f,.52f},{left,.012f,.52f});
             b.use(M::GalvanizedSteel);
             for (int i=0;i<80;++i) {
                 const float x=.75f*i-30.f;
@@ -585,7 +591,7 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
         const float windowY=top-2.42f;
         const float windowH=std::min(1.05f,top*0.059f);
         b.paint(accent);
-        b.box({0,top-0.75f,-0.36f},{span,0.4f,0.29f});
+        b.box({0,top-0.75f,-0.36f},{span-(face%2?.73f:.09f),0.38f,0.29f});
         b.use(M::DarkMetal);
         b.box({0,windowY,-0.43f},{span-0.32f,windowH+0.14f,0.22f});
         const int windows = 2*int(span/1.53f);
@@ -621,14 +627,14 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
         }
         for (float s:sides) {
             b.use(M::Concrete);
-            b.box({s*(span-0.46f),top*0.48f,-0.43f},{0.40f,top*0.48f,0.43f});
+            b.box({s*(span-0.46f),top*0.48f,-0.43f},{0.40f,top*0.48f-(face%2?.09f:.04f),0.46f});
             b.paint(ink);
             b.rect({s*(span-0.46f),1.95f,0.011f},0.38f,1.85f);
             b.paint(ochre);
             for (float y=0.46f; y<3.6f; y+=0.7f)
                 b.rect({s*(span-0.46f),y,0.021f},0.37f,0.16f);
             b.use(M::SignalAmber);
-            b.box({s*(span-0.46f),top-0.75f,-0.11f},{0.21f,0.20f,0.11f});
+            b.box({s*(span-0.46f),top-0.75f,-0.065f},{0.21f,0.20f,0.125f});
         }
         if (face%2 == 0) {
             b.paint(ink);
@@ -669,11 +675,11 @@ void shed(WorldData& w, Yard& b, int id, const Cover& c, bool detail) {
             b.paint(frost*0.61f);
             const float x1=1.5f-span, x2=-0.3f*span;
             b.beam({s*x1,1.2f,-0.24f},{s*x2,usable,-0.24f},0.11f,0.15f);
-            b.beam({s*x2,1.2f,-0.24f},{s*x1,usable,-0.24f},0.11f,0.15f);
+            b.beam({s*x2,1.2f,-0.195f},{s*x1,usable,-0.195f},0.11f,0.15f);
             b.box({s*x2,0.5f*usable,-0.27f},{0.16f,0.5f*usable,0.24f});
         }
         b.paint(accent);
-        b.box({0,usable*0.53f,-0.345f},{0.29f*span,usable*0.47f,0.143f});
+        b.box({0,usable*0.53f,-0.345f},{0.29f*span,usable*0.466f,0.143f});
         b.paint(id%3 == 2 ? ink : enamel);
         b.crest({0,usable*0.71f,-0.19f},std::min(span*0.155f,usable*0.17f));
         b.label(number,{0,usable*0.35f,-0.19f},std::min(span*0.295f,usable*0.32f));
@@ -776,6 +782,81 @@ void localLandmark(WorldData&,Yard&,Arena,const Cover&,int);
 void ridgeGrowth(Yard&,Arena,Vec3,Vec3,Rng&);
 #include "cliffs.inc"
 
+constexpr Vec3 mint{.07f,.88f,.58f};
+
+// The rotor is shared by the distant wind farm and the smaller field stations.
+// The axle includes the rotor radius, so the blade mesh has unit span.
+void turbine(WorldData& world,Yard& b,float height,float radius,float phase) {
+    if(!world.rotor.indexCount) {
+        Yard rotor;
+        const auto section=[](float y,float x,float chord,float thickness) {
+            return std::vector<Vec3>{{x-chord,y,-thickness*.42f},{x,y,thickness},
+                                     {x+chord,y,thickness*.12f},{x,y,-thickness}};
+        };
+        for(int i=0;i<3;++i) {
+            rotor.transform=toMat4(Quat::axisAngle(out,2*pi*i/3),{});
+            rotor.paint(enamel);
+            const auto band=section(.86f,-.026f,.034f,.009f);
+            rotor.loft({section(.06f,0,.026f,.023f),section(.24f,.024f,.074f,.025f),
+                        section(.57f,.014f,.056f,.016f),band},true,false);
+            rotor.paint(vermilion);
+            rotor.loft({band,section(1.f,-.052f,.015f,.005f)},true,true);
+        }
+        rotor.transform={};
+        rotor.paint(mint);
+        rotor.cylinder({0,0,-.074f},{0,0,.079f},.116f,.083f,14);
+        rotor.paint(enamel);
+        rotor.cylinder({0,0,.074f},{0,0,.157f},.085f,.029f,14);
+        world.rotor=append(world,rotor.mesh);
+    }
+    const auto base=b.transform;
+    b.transform=base*Mat4::scale({radius,radius,radius});
+    const float h=height/radius;
+    b.paint(enamel);
+    b.cylinder({0,-.37f,0},{0,h,0},.108f,.049f,14);
+    b.beveledBox({0,h,-.052f},{.104f,.105f,.215f},.035f);
+    b.paint(ink);
+    b.cylinder({0,h,.14f},{0,h,.221f},.078f,.066f,12);
+    b.use(M::SignalRed);
+    b.box({0,h+.116f,-.178f},{.021f,.017f,.021f});
+    world.turbines.push_back({b.transform*Mat4::translation({0,h,.248f}),radius,phase});
+    b.transform=base;
+}
+
+// Reuse existing solid lots, including their height and projectile envelope.
+bool windStation(WorldData& world,Yard& b,Arena arena,const Cover& c,int id) {
+    const bool cape=arena==Arena::Wind && (id==1 || id==49 || id==99 || id==123 || id==126);
+    const bool farm=arena==Arena::Breadbasket && (id==10 || id==19 || id==27 || id==131);
+    const bool coast=arena==Arena::Archipelago && (id==25 || id==57 || id==103 || id==129);
+    if(!cape && !farm && !coast) return false;
+    const float floor=district::slab(arena,c);
+    const float h=c.half.y*2-floor;
+    if(h<6.f) return false;
+    const float radius=std::min({h*.31f,c.half.x*.72f,c.half.z*.72f});
+    b.transform=Mat4::translation({c.center.x,floor,c.center.z});
+    b.paint(steel,M::Concrete);
+    b.box({0,-floor*.5f,0},{c.half.x,.5f*floor,c.half.z});
+    b.paint(navy);
+    b.beveledBox({0,h*.145f,0},{c.half.x*.89f,h*.145f,c.half.z*.85f},.29f);
+    b.paint(steel*.66f,M::GalvanizedSteel);
+    b.box({0,h*.29f,0},{c.half.x*.9f,.12f,c.half.z*.86f});
+    for(float side:sides) {
+        b.paint(mint);
+        b.box({0,h*.19f,c.half.z*.85f*side},{c.half.x*.8f,.17f,.057f});
+        b.paint(ochre);
+        b.box({side*c.half.x*.65f,h*.14f,c.half.z*.86f*side},{.76f,h*.14f,.15f});
+        b.use(M::WindowGlass);
+        for(int i=-2;i<=2;++i)
+            b.box({i*c.half.x*.19f,h*.108f,c.half.z*.85f*side},{c.half.x*.077f,h*.044f,.054f});
+        b.paint(steel);
+        for(int i=-2;i<=2;++i)
+            b.box({side*c.half.x*.61f,h*.29f+.19f,i*.72f},{1.15f,.21f,.242f});
+    }
+    b.transform=b.transform*yaw({},.54f);
+    turbine(world,b,h-radius-.06f,radius,id*1.17f);
+    return true;
+}
+
 void shelters(WorldData& w,Ground ground) {
     const Arena arena=ground.arena;
     escarpments(w,ground);
@@ -804,7 +885,7 @@ void shelters(WorldData& w,Ground ground) {
         // Keep all template scenery when its former mutable lot slot has
         // been assigned to a player-placed tenement.
         const auto& local=coverFor(arena)[id-1];
-        if(buildings.draw(site,arena,local,id)) {
+        if(windStation(w,site,arena,local,id) || buildings.draw(site,arena,local,id)) {
             chunk(w,site);
             continue;
         }
@@ -894,16 +975,16 @@ void crane(WorldData& w, Vec3 foot, float heading, float angle, int id, Vec3 col
         for (float s:sides) {
             b.paint(color);
             b.box({span*0.5f,0,s*3.2f},{span*0.5f,0.63f,0.61f});
-            b.box({span*0.5f,3.72f,s*3.2f},{span*0.5f,0.36f,0.46f});
+            b.box({span*0.5f,3.72f,s*3.2f},{span*0.5f,0.36f,j?.48f:.46f});
             for (float x=0;x<span;x+=4) {
                 b.paint(j==1 && x>43 ? enamel : color);
                 const float y=int(x)%8 ? 0.f : 3.7f;
-                b.beam({x,y,s*3.2f},{x+4,3.7f-y,s*3.2f},0.267f,0.25f);
-                b.box({x,0,0},{0.18f,0.26f,3.2f});
+                b.beam({x,y,s*3.2f},{x+4,3.7f-y,s*3.2f},0.267f,int(x)%8?.25f:.225f);
+                if(s>0) b.box({x,0,0},{0.18f,0.26f,3.2f});
             }
             b.paint(ochre);
-            b.box({span*0.5f,5.08f,s*3.55f},{span*0.5f,0.069f,0.075f});
-            for (float x=0;x<=span;x+=4) b.box({x,4.47f,s*3.55f},{0.056f,0.65f,0.06f});
+            b.box({span*0.5f,5.08f,s*3.55f},{span*0.5f,0.069f,j?.095f:.075f});
+            for (float x=j?4.f:0.f;x<=span;x+=4) b.box({x,4.47f,s*3.55f},{0.056f,0.65f,0.06f});
         }
         b.paint(color);
         b.box({span,1.84f,0},{0.58f,2.37f,3.85f});
@@ -1246,7 +1327,7 @@ void processingPlant(WorldData& w) {
         for (int j=0;j<=32;++j) {
             const float a=pi*float(j)/16;
             rim[j]={std::cos(a)*16.35f,h+1.23f,std::sin(a)*16.35f};
-            b.rod(rim[j]-up*1.35f,rim[j],0.07f,4);
+            if(j<32) b.rod(rim[j]-up*1.35f,rim[j],0.07f,4);
         }
         b.tube(rim,0.077f,4);
         b.paint(ochre);
@@ -1295,11 +1376,11 @@ void processingPlant(WorldData& w) {
         b.paint(ochre);
         for (float z : {34.f,37.f,40.f}) {
             b.cylinder({x,height-1,z},{x,3,z},0.91f,0.91f,10);
-            b.cylinder({x,height-1,z},{x,height-1,15},0.91f,0.91f,10);
         }
+        b.cylinder({x,height-1,40},{x,height-1,15},0.91f,0.91f,10);
         b.paint(steel);
         b.beam({x-14,4,50},{x+14,21,50},0.54f,0.54f);
-        b.beam({x-14,21,50},{x+14,4,50},0.54f,0.54f);
+        b.beam({x-14,21,49.94f},{x+14,4,49.94f},0.54f,0.54f);
         for (float side:sides) b.box({x+side*14,12,50},{0.71f,10,0.84f});
         b.box({x,21,50},{17,0.69f,1.12f});
         b.use(M::LampCold);
@@ -1417,7 +1498,7 @@ void bluff(WorldData& w, Vec3 base, float facing, float width, float depth, floa
 #include "city.inc"
 #include "water.inc"
 
-constexpr Vec3 sand{.86f,.36f,.13f}, mint{.07f,.88f,.58f};
+constexpr Vec3 sand{.86f,.36f,.13f};
 
 Vec3 stripe(Arena arena) {
     switch (arena) {
@@ -1466,7 +1547,7 @@ void quarryOutcrop(Yard& b,const Cover& c,int id) {
             }
             if(bed.y>0) for(int i=0;i<rays;++i) {
                 int j=(i+1)%rays;
-                b.paint(rock*(bed.albedo*ribs[i].light),M::Concrete);
+                b.paint(rock*(bed.albedo*ribs[i].light),M::Rock);
                 b.quad(prev[j],prev[i],next[i],next[j]);
             }
             prev=next;
@@ -1475,7 +1556,7 @@ void quarryOutcrop(Yard& b,const Cover& c,int id) {
         for(int i=0;i<rays;++i) {
             int j=(i+1)%rays;
             const auto normal=normalize(cross(next[j]-peak,next[i]-peak));
-            b.paint(rock*(1.16f+.15f*ribs[i].light),M::Concrete);
+            b.paint(rock*(1.16f+.15f*ribs[i].light),M::Rock);
             const auto k=b.vertex(peak,normal,{});
             b.vertex(next[j],normal,{});
             b.vertex(next[i],normal,{});
@@ -1500,10 +1581,10 @@ void quarryOutcrop(Yard& b,const Cover& c,int id) {
         const auto dir=radial(a);
         float radius=rng.range(.39f,2.1f);
         const Vec3 p=(foot-Vec3{radius,0,radius})*dir*rng.range(.87f,1.f);
-        Vec3 root=p+up*(groundHeight(Arena::Canyon,c.center+p)-.68f);
-        b.paint(rock*rng.range(.63f,1.4f),M::Concrete);
-        b.cylinder(root,root+up*(.64f+radius*rng.range(.53f,1.59f))+dir*.34f,
-                   radius,radius*rng.range(.21f,.76f),5);
+        const auto root=p+up*groundHeight(Arena::Canyon,c.center+p);
+        const auto tint=rock*rng.range(.63f,1.4f);
+        const float height=radius*rng.range(.53f,1.59f);
+        stoneBlock(b,root,radius,height,tint,rng);
     }
     b.transform=base;
 }
@@ -1587,7 +1668,7 @@ void installation(Yard& b,Arena arena,const Cover& c,int id,bool detail) {
             for(int j=0;j<3;++j) {
                 const Vec3 v{1.31f*std::cos(j*pi/3),0,1.31f*std::sin(j*pi/3)};
                 const Vec3 p{x,1.57f,0};
-                b.beam(p-v,p+v,.185f,.065f);
+                for(float sign:sides) b.beam(p+v*(sign*.28f),p+v*sign,.185f,.065f);
             }
             b.paint(band);
             b.cylinder({x,1.6f,0},{x,1.76f,0},.47f,.4f,8);
@@ -1621,12 +1702,12 @@ void quarry(Yard& b,Rng& rng) {
     }
     // A long exposed ore conveyor on braced steel trestles.
     b.paint(ink);
-    b.box({0,24,-29},{kLimit+1,1.25f,3});
+    b.box({0,24,-29},{kLimit+1.12f,1.25f,3});
     b.paint(ochre);
     for (float x=-kLimit;x<kLimit;x+=30) {
         b.box({x,9,-29},{1,15,2});
         b.beam({x,-3,-28},{x+15,23,-28},.55f,.52f);
-        b.beam({x+30,-3,-28},{x+15,23,-28},.55f,.52f);
+        b.beam({x+30,-3,-28.08f},{x+15,23,-28.08f},.55f,.52f);
         b.box({x+15,25,-25.9f},{15,.4f,.3f});
     }
 }
@@ -1652,7 +1733,7 @@ void observatory(Yard& b,int side) {
             for (float r=1;r<31;r+=5)
                 b.quad(point(j,r),point(j+1,r),point(j+1,r+5),point(j,r+5));
             b.paint(steel);
-            b.rod(point(j,31),point(j+1,31),.49f);
+            b.rod(point(j,31),point(j+1,31),j%2?.49f:.47f);
             b.rod(point(j,31),{},.26f);
             if (j%8==0) b.rod(point(j,31),{0,26,0},.29f);
         }
@@ -1674,27 +1755,13 @@ void observatory(Yard& b,int side) {
     }
 }
 
-void turbines(Yard& b,Rng& rng) {
+void turbines(WorldData& world,Yard& b,Rng& rng) {
     const auto root=b.transform;
     for (int i=-6;i<=6;++i) {
         const float height=rng.range(68,104);
         // Keep rotor tips clear of the playable water at all camera turns.
         b.transform=root*yaw({i*92.f,0,i%2?-210.f:-170.f},rng.range(-.65f,.65f));
-        b.paint(enamel);
-        b.cylinder({0,-16,0},{0,height,0},4.4f,1.85f,18);
-        b.beveledBox({0,height,0},{3.3f,3.8f,8.5f},1.1f);
-        b.paint(mint);
-        b.cylinder({0,height,6},{0,height,13},4,1.6f,16);
-        const auto hub=b.transform;
-        const float phase=rng.range(0,2*pi);
-        for (int j=0;j<3;++j) {
-            b.transform=hub*toMat4(Quat::axisAngle(out,phase+j*2*pi/3),{0,height,10});
-            b.paint(enamel);
-            b.cylinder({0,1,0},{1,12,0},1.1f,2.32f,7);
-            b.cylinder({1,12,0},{-1,39,0},2.32f,.71f,7);
-            b.paint(vermilion);
-            b.cylinder({-1,39,0},{-1.5f,44,0},.71f,.22f,7);
-        }
+        turbine(world,b,height,44.f,rng.range(0,2*pi));
     }
     b.transform=root;
     for (int i=0;i<360;++i) {
@@ -1726,7 +1793,7 @@ void surroundings(WorldData& w,Arena arena) {
         switch (arena) {
             case Arena::Canyon: quarry(b,rng); break;
             case Arena::Polar: observatory(b,side); break;
-            case Arena::Wind: turbines(b,rng); break;
+            case Arena::Wind: turbines(w,b,rng); break;
             default: break;
         }
         chunk(w,b,false);
@@ -1763,6 +1830,7 @@ void buildArena(WorldData& world,Ground ground) {
     foreshore(world,ground);
     if (arena==Arena::Jungle || arena==Arena::Desert) {
         landscape(world,ground);
+        if(arena==Arena::Desert) vergeGrowth(world,ground);
         shelters(world,ground);
         return;
     }

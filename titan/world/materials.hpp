@@ -23,6 +23,11 @@ enum class Material : std::uint8_t {
     FacadeBrick,
     Neon,
     Deck,
+    Rock,
+    Broadleaf,
+    Needles,
+    Grass,
+    Bark,
     Count,
 };
 

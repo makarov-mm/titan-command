@@ -104,12 +104,12 @@ void awning(Kit& b,Vec3 deck,float width,float depth,float height) {
             b.pipe(steel,corner-up*height,corner,.119f);
             b.pipe(webbing,corner-up*height,corner+Vec3{-s*.85f,.37f,0},.072f);
         }
-        b.plate(b.paint.stripe,edge-up*.19f,{.113f,.23f,depth});
+        b.plate(b.paint.stripe,edge-up*.19f,{.113f,.23f,depth-.035f});
         b.at(T((edge+ridge)*.5f)*rz(-.4061f*s),[&]{
             float length=width*.546f;
             b.plate(canvas,{},{length,.095f,depth});
             for(float z:{-.93f,0.f,.93f})
-                b.plate(z?webbing:b.paint.stripe,{0,.102f,z*depth},{length,.046f,z?.081f:.23f});
+                b.plate(z?webbing:b.paint.stripe,{0,.102f,z*depth},{length+.018f,.046f,z?.081f:.23f});
         });
     }
 }
@@ -131,7 +131,7 @@ void slingTank(Kit& b,Vec3 p,float radius,float half) {
     for(float side:sides) {
         auto end=p+back*(half*side);
         b.pipe(steel,end,end+back*(.15f*side),radius*.87f,10);
-        b.pipe(iron,end,end+back*(.21f*side),radius*.45f);
+        b.pipe(iron,end+back*(.12f*side),end+back*(.21f*side),radius*.45f);
         auto strap=p+back*(half*.59f*side);
         b.pipe(webbing,strap-back*.13f,strap+back*.13f,radius*1.065f,10);
     }

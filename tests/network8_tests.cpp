@@ -70,7 +70,6 @@ struct Room {
     explicit Room(int mask) {
         rules.colors={4,2,6,0,3,7,5,1};
         rules.positions={0,1,3,2,5,4,7,6};
-        rules.victory=VictoryRule::Headquarters;
         rules.night=true;
         for(int p=0;p<8;++p) {
             rules.doctrine[p]=Doctrine(p%3);

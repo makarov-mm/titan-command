@@ -160,7 +160,7 @@ enum Action { None, Block, Mini, ChooseMap, Help, Pause, Begin, AttackMove, Stop
               Name, Save, CopyPlan, DeletePlan, Back, Home, CombatPlan, HarvesterPlan, ShipPlan, AirPlan, FastForward,
               Change=30, DrillGo=40, Category=50, Card=60, Edit=86, Part=94, LanguageChoice=110,
               RepairTool=120, SellTool, PowerTool, SetupGame, StartMatch, CancelMatch, Fewer, More,
-              Refit=129, Preset=130, VictoryBases=135, VictoryHQ, EditorOpen, MapLeft, MapRight, TeamChoice=140, Swatch=160,
+              Refit=129, Preset=130, EditorOpen=137, MapLeft, MapRight, TeamChoice=140, Swatch=160,
               NightMode=224, Disembark=225, SiegeMode, MineDrop, DeployHQ, Group=230, SelectedType=240, WorkshopPreset=410, MissionPrev=456, MissionNext, LessonPanel=459, HostGame=460, PeerAddress, JoinGame, FinishOffline, LeaveLink,
               NetworkSetup, LobbyBack, HostLan, BrowseLan, HostDirect, ConnectDirect, LobbyAddress, LobbyPort,
               LanPrev, LanNext, LanRow, SeatPick=480, EightHumans=488, FillClosed, StartWithAI, StartNow, InvitePrev, InviteNext, OpenChat=497, WeatherChoice, LessonSkip, PageBack=448, PageForward, InspectSector, SwapStart=440, InternetTab=700, LocalTab };
@@ -180,7 +180,7 @@ static_assert(int(LanRow)+lanRows<=SeatPick && SeatPick+maxPlayers<=EightHumans 
               InviteNext<OpenChat && int(OpenChat)<int(FrontBattle));
 inline constexpr const char* formations[]={"1v1","2v2","1v3","Free for all","4v4"};
 inline constexpr int formationCount=int(std::size(formations));
-static_assert(Preset+formationCount<=VictoryBases && VictoryHQ<TeamChoice);
+static_assert(Preset+formationCount<=EditorOpen && MapRight<TeamChoice);
 inline Skirmish formation(int index) {
     switch(index) {
         case 1:return preset(4,2);
@@ -231,7 +231,7 @@ struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
     Doctrine doctrine;
-    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing,resume;
+    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing,resume,editingPlan;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
@@ -244,6 +244,7 @@ struct LayoutUI {
         showQuality=c.mainBackground && !c.bindingPage && !c.networked;
         testing=c.quality.running();
         resume=c.canContinue || c.archive.savedMatch;
+        editingPlan=c.editing>=0;
         int row=0;
         for(int a:{SiegeMode,Disembark,MineDrop,DeployHQ})
             if(context(c,a)) orderRow[a-Disembark]=row++;
@@ -291,7 +292,7 @@ struct LayoutUI {
         if(a>=FrontBattle && a<=FrontResume) {
             const int pos=int(std::find(std::begin(menuOrder),std::end(menuOrder),a)-std::begin(menuOrder));
             const int row=a==FrontResume?0:pos+int(resume);
-            return {menuLeft(),menuTop()+60.f*row,342,54};
+            return {menuLeft(),menuTop()+60.f*row,252,54};
         }
         if(a==MissionPrev || a==MissionNext) return {mid+(a==MissionPrev?-365.f:315.f),h-246,50,48};
         if(a==LessonPanel) return {16,80,std::min(560.f,mid*2-32),76};
@@ -356,8 +357,6 @@ struct LayoutUI {
             case LobbyAddress:return {w/2-78,h/2+182,279,50};
             case LobbyPort:return {w/2+211,h/2+182,103,50};
             case ConnectDirect:return {w/2+325,h/2+182,203,50};
-            case VictoryBases:return {w/2-409,h/2+265,211,39};
-            case VictoryHQ:return {w/2-190,h/2+265,256,39};
             case EditorOpen:return {w/2-193,h/2-322,168,50};
             case WeatherChoice:return {w/2+5,h/2-325,188,41};
             case NightMode:return {w/2+203,h/2-325,140,41};
@@ -385,7 +384,7 @@ struct LayoutUI {
             case Name:return {ws+32,116,427,49};
             case CombatPlan:case HarvesterPlan:case ShipPlan:case AirPlan:
                 return {ws+32+(a-CombatPlan)*108.f,177,104,41};
-            case Save:return {ws+32,h-91,264,57};
+            case Save:return {ws+32,h-91,editingPlan?264.f:427.f,57};
             case CopyPlan:return {ws+308,h-91,151,57};
             case DeletePlan:return {ws+32,h-150,427,40};
             case Back:return {27,24,226,48};

@@ -37,7 +37,6 @@ void exercise(unsigned short port,int peers,std::string url={},std::string code=
     auto& d=*c.duel;
     auto& b=c.battle;
     auto rules=preset(maxPlayers);
-    rules.victory=VictoryRule::Headquarters;
     if(!url.empty()) {
         auto via=std::make_shared<RoomRelay>();
         if(hosting) {
@@ -150,7 +149,7 @@ void exercise(unsigned short port,int peers,std::string url={},std::string code=
     advance(301);
     checkOrders(1,Stance::Aggressive);
     barrier(1);
-    for(auto& site:b.buildings) if(site.type==Structure::HQ && b.settings.colors[site.team]!=7)
+    for(auto& site:b.buildings) if(b.settings.colors[site.team]!=7)
         site.incoming=site.maxHp+1000;
     c.tick();
     require(!c.networked && c.panel==Panel::Result && b.winner>=0 &&

@@ -17,7 +17,7 @@ class NetOrders;
 class Duel {
 public:
     // Version 29 adds the Crucible, Tempest, persistent heat and electric lockout.
-    static constexpr std::uint8_t protocolVersion=29;
+    static constexpr std::uint8_t protocolVersion=30;
     static constexpr unsigned short defaultPort=34127;
     Transport wire; // Guest uplink, or the host's connection to seat 1.
     bool guest{},ready{},peerLeft{};
