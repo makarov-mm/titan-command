@@ -1056,7 +1056,8 @@ void Models::build(WorldData& world) {
         f.fieldTracks=runningGear.appendTo(world);
         measure(f.fieldTracks);
         f.fieldTanks={fieldTank(world,team,Role::Tank),fieldTank(world,team,Role::Minelayer),
-                      fieldTank(world,team,Role::Crawler)};
+                      fieldTank(world,team,Role::Crawler),fieldTank(world,team,Role::Resonator),
+                      fieldTank(world,team,Role::Crucible),fieldTank(world,team,Role::Tempest)};
         for(const auto& craft:f.fieldTanks) {
             measure(craft.body);measure(craft.moving);measure(craft.barrel);
         }
@@ -1153,8 +1154,8 @@ void Models::drawUnit(Frame& frame, const WorldData& world, const Unit& u,
             axleSet(frame,f.tire,body,u.phase/1.25f,tint);
         }
         arsenalArt::platforms(frame,u,arena,arsenal,clock,tint);
-    } else if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler) {
-        const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:2];
+    } else if(u.role==Role::Tank || u.role==Role::Minelayer || u.role==Role::Crawler || specialistTank(u.role)) {
+        const auto& craft=f.fieldTanks[u.role==Role::Tank?0:u.role==Role::Minelayer?1:u.role==Role::Crawler?2:3+int(u.role)-int(Role::Resonator)];
         const auto chassis=groundFrame(u.pos,u.baseYaw,arena);
         emit(frame,f.fieldTracks,chassis,tint);
         drawFieldTank(frame,u,craft,arena,chassis,clock,tint);

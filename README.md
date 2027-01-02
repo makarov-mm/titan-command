@@ -22,7 +22,7 @@ Design a walker, send a patrol through a ruined district and hold the resource r
 
 Send an Engineer to either end of a [broken road bridge](docs/city.md). Guard the approach for eight seconds to open a 22 m crossing. The cut blocks land traffic again if the deck is destroyed. Wind bends tree crowns, scatters cherry petals in Blossom Pass and stirs dust, leaves and paper. In Pripyat, the cabins swing as the observation wheel turns.
 
-**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 27. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
+**[Network play](docs/operations.md#network-play).** Choose a map, positions, teams and colors on **F2**. Press **N** to reserve human seats, add computers or close slots. Two to eight people can play together with match protocol 29. When the host leaves a running match, the remaining group can [elect a successor](docs/operations.md#automatic-host-migration) and give the former host's army to the computer.
 
 **Internet.** Choose **Host public** to appear in the room list or **Host private** to invite friends by room code. Guests use **Refresh** or enter the ten-character code and click **Join game**. Hosts can use their own maps. Everyone connects out to one [room server](relay/README.md) without a VPN or incoming player ports. This build defaults to a local test server on the same PC. To play from separate networks, configure the same publicly reachable WSS service on each installation. There is no hosted service included.
 
@@ -65,6 +65,10 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 | Caravan | Reclamation yard | [Wayfarer](preview/Wayfarer.png) | Press **R** to repair vehicles and recover credits from nearby losses. |
 
 ![Faction facilities and signature vehicles](preview/Factions.png)
+
+**Crucible and Tempest.** The Foundry Union can order a Crucible at a Factory with a Walker forge and Radar. Its mortar leaves burning metal on the ground for three seconds. Caravan can order a Tempest with a Factory and a Reclamation yard. Its electric arc locks one vehicle or infantry bot for two seconds. Human soldiers can safely close the gap. See [faction tactics](docs/factions.md#foundry-union).
+
+**Resonator.** Standard can order this tracked ultrasound tank under **Vehicles** with a Factory and an active Signal station. Aim down an enemy column to hit up to three surface targets. Watch the moving rings and cyan damage numbers. A sideways move can dodge the pulse. See the [faction guide](docs/factions.md#standard).
 
 **Laser hits.** Combat lasers throw sparks and a brief amber flash on impact. Above a visible target, the orange number shows the HP your side's lasers took off, rounded to the nearest point. Beams from allies that hit the same target on the same tick share one number. Overkill is excluded, even when shells and lasers hit wildlife together. The Kestrel's artillery mark deals no damage.
 
@@ -352,8 +356,8 @@ Refitting a faction roof costs the same as adding that module at the factory, pl
 
 | Keep these buildings enabled | New options |
 |---|---|
-| Signal station | Laser tower for Standard, with air, land and surface fire |
-| Radar | Technology center, Marksman, Artillery, second laser, howitzer, heavy deck, air laser and faction equipment. Standard gains guided batteries and missile ships, Union gains rotary batteries and Gatling boats, Caravan gains the Surveyor. |
+| Signal station | Resonator and Laser tower for Standard. The tower also engages aircraft. |
+| Radar | Technology center, Marksman, Artillery, second laser, howitzer, heavy deck, air laser and faction equipment. Standard gains guided batteries and missile ships, Union gains the Crucible, rotary batteries and Gatling boats, Caravan gains the Surveyor. |
 | Radar and Technology center | Reactor, Jammer, Strider, Bastion or Atlas launcher, heavy airframe, bombs and mobile jammer modules |
 
 Each unit also needs its production facility. You can save a plan before its parts unlock. Losing a technology prerequisite locks the whole plan and pauses dependent jobs until it returns. If the producer itself is lost, the [queue transfer rules](#mixed-production-queues) apply. Finished units stay in service.
@@ -488,13 +492,16 @@ brew install cmake ninja glslang spirv-cross
 ./run.sh --metal --windowed
 ./run.sh --opengl --windowed
 ./run.sh --metal --arena pier --demo --ticks 120 --capture battle.png
+./run.sh --metal --rt on --battle-benchmark --arena giza --ticks 7200 --benchmark 900 --display-stats --benchmark-audio
 ```
 
 `./build.sh` defaults to Release. In a configured checkout, `./run.sh` asks Ninja to rebuild the game and its shader dependencies before launching `build/macOS/Release/bin/TitanCommand`. On first use it builds Release if the executable is missing. Keep the adjacent `assets` and `shaders` folders. Metal compiles translated shader sources at launch. No Vulkan SDK is needed on macOS.
 
+The [eight-army benchmark](docs/engineering.md#measuring-an-eight-army-battle-on-macos) follows the battle at the normal camera scale. Metal can report display timestamps separately from submissions. The optional audio test runs the mixer with silenced output.
+
 To create a standalone Finder application after a Release build, run `cmake --build build/macOS/Release --target mac_app`. Extract `build/macOS/Release/TitanCommand-macOS.zip` and open **Titan Command.app**. The archive includes the current maps, sound files and Metal shaders. The packager signs `Contents/Resources/assets/lib/libvorbisfile.dylib` first, then the app. It verifies both ad hoc signatures again after extraction. The app has no Apple notarization.
 
-Run `./build.sh Release test` for the standard CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 75 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback and the same 35 capture scenarios as Windows. Nine pixel comparisons cover six battlefields plus the Russian title screen, match setup and vehicle production sidebar. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
+Run `./build.sh Release test` for the standard CPU suites. In a graphical session, `./build.sh Release gpu-test` adds 76 checks. These cover Metal, OpenGL, ray tracing, resizing, automatic fallback and the same 35 capture scenarios as Windows. Nine pixel comparisons cover six battlefields plus the Russian title screen, match setup and vehicle production sidebar. Five multi-process checks use Python 3 and local loopback. They include eight clients, mixed human and AI seats, a duel, cooperative play across Metal and OpenGL, and host migration. See [macOS results](docs/verification.md#macos-hardware-checks) and the [Metal effects replay](docs/effects.md#repeat-the-checks). Hardware ray tracing checks can skip on unsupported Macs. For debug builds, use `./build.sh Debug` and launch `build/macOS/Debug/bin/TitanCommand` directly.
 
 Interactive Mac launches write graphics diagnostics to `~/Library/Application Support/TitanCommand/TitanCommand.log`. Automated captures and smoke tests report to the terminal and leave this log intact.
 

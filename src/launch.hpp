@@ -4,6 +4,7 @@
 #include "vorbis.hpp"
 #include <chrono>
 #include <optional>
+#include <format>
 
 namespace tc {
 // F12 can fall back to the profile directory. Explicit --capture paths
@@ -77,6 +78,54 @@ struct Options {
         if(language) profile.language=*language;
     }
 };
+
+// Keep both hosts on the same camera path and restart policy.
+struct BattleBenchmark {
+    unsigned round{1};
+    std::size_t peakUnits{},peakEffects{};
+    int nextFocus=-1;
+    Vec3 focus{};
+
+    // Move toward active clusters at the normal field scale. Re-evaluate the
+    // target once a second so an individual tracer cannot jerk the camera.
+    void follow(Client& c,const Options& opts,float elapsed) {
+        if(c.battle.winner>=0) {
+            gpuLog(std::format("Battle benchmark: round {} ended at tick {}, winner {}",
+                               round++,c.battle.ticks,c.battle.winner));
+            c.reset(opts.arena,true,opts.match);
+            c.hideUI=opts.clean;
+            if(opts.turn>=0) c.camera.turn=opts.turn;
+            nextFocus=-1;
+        }
+        const auto& b=c.battle;
+        peakUnits=std::max(peakUnits,b.units.size());
+        peakEffects=std::max(peakEffects,b.effects.size());
+        if(b.ticks>=nextFocus) {
+            const bool initial=nextFocus<0;
+            nextFocus=b.ticks+tickRate;
+            int best=-1;
+            Vec3 target=c.camera.focus;
+            for(const auto& u:b.units) {
+                if(!b.canSeeUnit(0,u)) continue;
+                int score=lengthSq(u.pos-c.camera.focus)<95*95?3:0;
+                for(const auto& v:b.units)
+                    if(lengthSq(v.pos-u.pos)<82*82 && b.canSeeUnit(0,v)) score+=v.target>=0?3:1;
+                for(const auto& e:b.effects)
+                    if(lengthSq(e.to-u.pos)<82*82 && b.canSee(0,e.to)) score+=4;
+                if(score>best) {best=score;target=u.pos;}
+            }
+            Camera view=c.camera;
+            view.center(target);
+            focus=view.focus;
+            if(initial) c.camera.center(focus);
+        }
+        const auto delta=focus-c.camera.focus;
+        const float distance=length(delta);
+        if(distance>.001f)
+            c.camera.center(c.camera.focus+delta*std::min(damp(2.f,elapsed),205.f*elapsed/distance));
+    }
+};
+
 inline Options parseOptions(int count,const wchar_t* const* argv) {
     Options options;
     bool launchMatch=false,customSeats=false;
@@ -106,10 +155,10 @@ inline Options parseOptions(int count,const wchar_t* const* argv) {
 #endif
         if(arg==L"--lite") {options.graphics.lite=true;continue;}
         if(arg==L"--windowed") {options.windowed=true;continue;}
-#ifdef _WIN32
         if(arg==L"--battle-benchmark") {options.benchmarkBattle=true;continue;}
         if(arg==L"--display-stats") {options.benchmarkDisplay=true;continue;}
         if(arg==L"--benchmark-audio") {options.benchmarkAudio=true;continue;}
+#ifdef _WIN32
         if(arg==L"--adapter") {
             if((options.graphics.adapter=std::stoi(next()))<0) throw std::runtime_error("Adapter indices start at zero.");
             continue;
@@ -320,9 +369,7 @@ inline void prepareGame(Client& c,Renderer& renderer,const Options& opts,const s
     if(!opts.smoke && !offscreen) c.profile.read(Profile::defaultPath());
     opts.applyOverrides(c.profile);
     if(!demoEdition) c.internetLobby.url=RoomRelay::server(root,c.profile.file);
-#ifdef _WIN32
     if(opts.benchmarkAudio) c.audio.startSilentBenchmark();
-#endif
     c.audio.mute(offscreen || (opts.smoke && !opts.benchmarkAudio));
     c.applyPreferences();
     c.camera.width=float(opts.width);

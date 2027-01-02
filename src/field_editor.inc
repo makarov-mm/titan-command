@@ -11,7 +11,7 @@ constexpr Role fieldUnits[]{
     Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::LaserBot,
     Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,Role::Artillery,Role::Strider,Role::FlameTank,
     Role::Bastion,Role::Minelayer,Role::APC,Role::Harvester,Role::RepairTruck,Role::Crawler,Role::BunkerTruck,
-    Role::Gunboat,Role::Corvette,Role::LandingCraft,Role::Submarine,Role::Helicopter,Role::Bomber,Role::Dropship,Role::Listener
+    Role::Gunboat,Role::Corvette,Role::LandingCraft,Role::Submarine,Role::Helicopter,Role::Bomber,Role::Dropship,Role::Listener,Role::Resonator
 };
 constexpr Rect fieldMap{14,54,332,184},fieldUndo{14,714,162,39},fieldRedo{184,714,162,39};
 constexpr Rect fieldBack{14,762,162,44},fieldSave{184,762,162,44};

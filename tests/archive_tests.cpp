@@ -43,6 +43,14 @@ void roundTrip() {
         // The old effect sentinel for a vehicle shares the new station's
         // in-memory ordinal. Both kinds must survive the same snapshot.
         const auto p=before.bases[0];
+        auto target=std::find_if(before.units.begin(),before.units.end(),[](auto& u){return !humanInfantry(u.role);});
+        check(target!=before.units.end(),"mechanical unit for stun");
+        target->stunnedUntil=before.ticks+42;
+        before.effects.push_back({Fx::Slag,p,p,0,.7f,slagLifetime,Role::Crucible});
+        before.effects.push_back({Fx::Arc,p,p,0,.12f,.32f,Role::Tempest});
+        Effect front{Fx::Sonic,p,p+Vec3{0,0,52},0,.33f,.54f,Role::Resonator};
+        front.sonicHits[0]=501;
+        before.effects.push_back(front);
         before.effects.push_back({Fx::CounterPing,p,p,0,.7f,counterSeconds});
         before.effects.push_back({Fx::Wreck,p,p,0,0,2,Role::Grenadier,Structure::CounterBattery});
         before.effects.push_back({Fx::Spawn,p,p,0,0,2,Role::Listener});
@@ -61,6 +69,11 @@ void roundTrip() {
         check(after.night && after.settings.weatherMode==rules.weatherMode && after.settings.doctrine==rules.doctrine && read.rich==map.rich &&
               read.name==map.name,"restore authored layer and settings");
         const auto n=after.effects.size();
+        check(n>=9 && after.effects[n-9].role==Role::Crucible && after.effects[n-9].age==.7f &&
+              after.effects[n-8].role==Role::Tempest && after.find(target->id) &&
+              after.find(target->id)->stunnedUntil==after.ticks+42,"electric and thermal state");
+        check(n>=7 && after.effects[n-7].kind==Fx::Sonic && after.effects[n-7].role==Role::Resonator &&
+              after.effects[n-7].sonicHits==front.sonicHits,"preserve wave contact history");
         check(n>=6 && after.effects[n-6].kind==Fx::CounterPing && after.effects[n-6].age==.7f &&
               after.effects[n-5].role==Role::Grenadier && after.effects[n-5].structure==Structure::CounterBattery &&
               after.effects[n-4].role==Role::Listener && after.effects[n-2].role==Role::Custom,

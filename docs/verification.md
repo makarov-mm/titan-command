@@ -2,6 +2,30 @@
 
 Titan Command ships as one Windows x64 executable with all four graphics backends. The [graphics test configuration](engineering.md#build-and-test) includes the CPU suites, hidden-window presentation and image captures. The [GPU compatibility guide](GPU_COMPATIBILITY.md) covers individual adapters, startup logs, performance and hardware limitations.
 
+## Crucible and Tempest on macOS arm64 · protocol 29
+
+All 128 extended checks passed, including Metal and OpenGL, loopback relay matches and the full battle suite. After the movement and transport fixes, eight focused checks passed again for strategy, combat, network orders, effects, archives, translations, the map editor and the catalog. All five Demo checks passed. Both macOS archives passed CRC checks and included all 16 Metal shaders, verified against the build outputs.
+
+On Apple M5, three controlled Metal RT scenes ran at 1440 × 1080 with 4× MSAA. A Crucible round hit a stationary Line tank for 165 and the cooling field applied six further hits of 32. The tank finished at 893 of 1,250 HP. Separate tests verified that leaving the area avoids later damage and that a hit on water leaves no molten pool.
+
+A Tempest stopped a moving Line tank and a Laser bot in separate scenes. The tank lost 65 HP, held its position during the 120-tick lockout and resumed its route. Both nearby Riflemen retained all 410 HP. Additional checks included a helicopter, gunboat, all three infantry robots, all five human infantry types and resistance to repeat shocks. These controlled scenes do not measure faction win rates or sustained frame rate. Windows binaries were not built in this run.
+
+## Resonator on macOS arm64 · protocol 28
+
+The extended Release configuration passed all 128 checks. After final visual and test adjustments, all 12 focused checks passed again, covering combat, effects, production, strategy, models, audio, localization, the menu, map editing, network orders, saves and the illustrated catalog. Demo passed 5 of 5. Both macOS ZIP archives passed CRC checks.
+
+In a controlled Metal RT scene on Apple M5 at 1440 × 1080 with 4× MSAA, a Standard Resonator fired at three stationary enemy Line tanks along one road. The pulse started on tick 41. On ticks 63, 70 and 77 the targets fell from 1,250 HP each to 1,040, 1,105 and 1,155 HP respectively. This confirms the three successive hits in that formation. Faction win rates and Windows builds were not measured in this run.
+
+## macOS arm64 · protocol 27
+
+All 128 Release checks passed across the initial test run and targeted reruns. The initial run passed 123 checks. The four loopback relay tests passed after selecting a Python 3.12 environment with websockets 15.0.1. The battle suite exceeded the initial 220-second test timeout under load and then passed as a standalone executable on all 17 full-size maps. Demo passed 5 of 5. Both ad hoc signed archives passed CRC and resource checks, including all 186 German calls and 16 Metal shaders in each archive. The full edition also includes the 19 map files.
+
+On an Apple M5, the unpacked Release application ran the [eight-army benchmark](engineering.md#measuring-an-eight-army-battle-on-macos) on Giza Plateau at a 1920 × 1080 backing resolution. With rain, a start at tick 7,200, adaptive Metal RT and the default 60% minimum scale, the world reached 1152 × 648 with lighting at 607 × 342. A 900-frame sample measured 57.82 submissions per second and 57.87 displayed FPS across 895 intervals. Display P95 was 16.7 ms and P99 was 33.3 ms. Thirty-one intervals exceeded 20 ms. AudioQueue mixed 818,176 active stereo frames into silenced buffers. Other applications and a concurrent build shared the machine. This short run does not establish sustained performance over a full match.
+
+The OpenGL run with dynamic weather advanced the simulation to the first victory at tick 30,726, then rendered the next round. AudioQueue mixed 450,048 active stereo frames. The nine raster comparisons between Metal and OpenGL averaged at most 0.0134 RGB levels of difference per channel out of 255.
+
+For a simulation comparison, six Balanced duels on Fern Basin used reversed pads, first with a 180-second limit and then with a 4,200-second limit. Each opening matched the income, unit and kill counts in the [Windows CSV](duels-27.csv). All six completed duels matched every field emitted by the Mac runner, including victory tick and winner.
+
 ## Windows x64 · protocol 27
 
 The Release build passed **109/109** checks with `TC_GPU_TESTS` and `TC_RELAY_TESTS` enabled. Demo passed **5/5**. No MSVC build warnings were recorded. The suite exercised four graphics APIs, WARP, simulated device loss, migration between hosts and loopback relay rooms with four and eight clients. All 14 SPIR-V modules passed validation. A separate 3440 × 1440 Vulkan run with ray tracing, validation and synchronization checks logged no errors. The hardware available for this pass covered NVIDIA and AMD. Intel GPUs, physical device removal, macOS and a public relay across separate networks still need testing.

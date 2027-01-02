@@ -84,13 +84,14 @@ constexpr Design cardDesign(Role role,Doctrine doctrine) {
 }
 struct Roster {
     std::array<Role,5> infantry;
-    std::array<Role,16> vehicles;
+    std::array<Role,17> vehicles;
     std::array<Role,4> naval,air;
     constexpr explicit Roster(Doctrine side):
         infantry{Role::Rifleman,heavyInfantry(side),Role::Engineer,Role::Medic,specialistBot(side)},
         vehicles{Role::Tank,Role::Brawler,Role::Flanker,Role::Marksman,Role::FlameTank,Role::Artillery,
                  deployableFor(side),Role::Strider,Role::Harvester,Role::RepairTruck,Role::APC,Role::Minelayer,
-                 Role::Crawler,Role::BunkerTruck,Role::Custom,Role::Listener},
+                 Role::Crawler,Role::BunkerTruck,Role::Custom,
+                 side==Doctrine::Caravan?Role::Tempest:Role::Listener,specialistTank(side)},
         naval{Role::Gunboat,escortFor(side),Role::Submarine,Role::LandingCraft},
         air{aircraftFor(side),Role::Bomber,Role::Dropship,Role::Carrier} {}
 };
@@ -229,12 +230,13 @@ inline constexpr float driveY=259.f, partPitch=78.f;
 struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
+    Doctrine doctrine;
     bool showSetup,platform,combat,paused,showSpeed,showQuality,testing;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
     explicit LayoutUI(const Client& c):w(c.camera.width/c.scale()),h(c.camera.height/c.scale()),s(c.scale()),
-        side(w-330),mid(side/2),ws(w-493),tab(c.tab),
+        side(w-330),mid(side/2),ws(w-493),tab(c.tab),doctrine(c.battle.settings.doctrine[0]),
         showSetup(c.staging && !c.tool && !c.buildingMode() && !c.attackMode),platform(c.draft.design.platform!=0),
         combat(!platform && !c.draft.design.harvester) {
         paused=c.panel==Panel::Pause || c.panel==Panel::Result;
@@ -396,11 +398,13 @@ struct LayoutUI {
             const int i=a-Card;
             if(tab==Tab::Designs) return planBox(i);
             if(!tabRoles(tab).empty()) {
-                // All unit tabs keep the same card size. At enlarged HUD
-                // scales reserve four rows above the Workshop button.
-                const float art=portraitEdge();
-                return {side+14+(i%unitColumns)*cardPitch+(portraitSize-art)*.5f,
-                        catalogTop+(i/unitColumns)*(art+unitCaption+4),art,art+unitCaption};
+                // Only Standard has a fifth column. Keep all four rows
+                // above Workshop, including at the largest HUD scale.
+                const int cols=cardCount(tab,doctrine)>4*unitColumns?5:unitColumns;
+                const float pitch=308.f/cols;
+                const float art=std::min(portraitEdge(),pitch-6);
+                return {side+14+(i%cols)*pitch+(pitch-6-art)*.5f,
+                        catalogTop+(i/cols)*(art+unitCaption+4),art,art+unitCaption};
             }
             const int cols=tab==Tab::Defense?3:4;
             const float pitch=308.f/cols;

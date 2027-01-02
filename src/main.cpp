@@ -199,57 +199,15 @@ HWND createWindow(HINSTANCE inst,const Options& options) {
     return hwnd;
 }
 
-struct WindowsBenchmark {
+struct WindowsBenchmark : BattleBenchmark {
     using Clock=std::chrono::steady_clock;
     LARGE_INTEGER hz{};
     FrameTimes submissions;
     DisplayCadence display;
     BenchmarkSample sample{};
     Clock::time_point previous{};
-    unsigned skipped{},round{1};
-    std::size_t peakUnits{},peakEffects{};
-    int nextFocus=-1;
-    Vec3 focus{};
-
+    unsigned skipped{};
     WindowsBenchmark() { QueryPerformanceFrequency(&hz); }
-    // Move toward active clusters at the normal field scale. Re-evaluate the
-    // target once a second so an individual tracer cannot jerk the camera.
-    void follow(Client& c,const Options& opts,float elapsed) {
-        if(c.battle.winner>=0) {
-            gpuLog(std::format("Battle benchmark: round {} ended at tick {}, winner {}",
-                               round++,c.battle.ticks,c.battle.winner));
-            c.reset(opts.arena,true,opts.match);
-            c.hideUI=opts.clean;
-            if(opts.turn>=0) c.camera.turn=opts.turn;
-            nextFocus=-1;
-        }
-        const auto& b=c.battle;
-        peakUnits=std::max(peakUnits,b.units.size());
-        peakEffects=std::max(peakEffects,b.effects.size());
-        if(b.ticks>=nextFocus) {
-            const bool initial=nextFocus<0;
-            nextFocus=b.ticks+tickRate;
-            int best=-1;
-            Vec3 target=c.camera.focus;
-            for(const auto& u:b.units) {
-                if(!b.canSeeUnit(0,u)) continue;
-                int score=lengthSq(u.pos-c.camera.focus)<95*95?3:0;
-                for(const auto& v:b.units)
-                    if(lengthSq(v.pos-u.pos)<82*82 && b.canSeeUnit(0,v)) score+=v.target>=0?3:1;
-                for(const auto& e:b.effects)
-                    if(lengthSq(e.to-u.pos)<82*82 && b.canSee(0,e.to)) score+=4;
-                if(score>best) {best=score;target=u.pos;}
-            }
-            Camera view=c.camera;
-            view.center(target);
-            focus=view.focus;
-            if(initial) c.camera.center(focus);
-        }
-        const auto delta=focus-c.camera.focus;
-        const float distance=length(delta);
-        if(distance>.001f)
-            c.camera.center(c.camera.focus+delta*std::min(damp(2.f,elapsed),205.f*elapsed/distance));
-    }
     void begin(Frame& frame,const Options& opts,int submitted) {
         sample={};
         sample.display=opts.benchmarkDisplay && submitted>=5;

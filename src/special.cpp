@@ -94,6 +94,7 @@ void Battle::updateBoarding() {
             u.path.clear();
             continue;
         }
+        if(u.stunned(ticks) || transport->stunned(ticks)) continue;
         if(!atRamp(*this,*transport,u.pos)) {
             if(ticks<u.nextPath) continue;
             u.nextPath=ticks+tickRate/2;
@@ -129,7 +130,7 @@ bool Battle::unloadFor(int owner,const std::vector<int>& ids) {
                std::none_of(landed.begin(),landed.end(),occupied);
     };
     for(auto& ship:units) {
-        if(!transportCapacity(ship.role) || ship.onPad || ship.passengers.empty() || ship.team!=owner ||
+        if(!transportCapacity(ship.role) || ship.stunned(ticks) || ship.onPad || ship.passengers.empty() || ship.team!=owner ||
            ship.hp<=0 || std::find(ids.begin(),ids.end(),ship.id)==ids.end()) continue;
         const auto before=landed.size();
         // Fill short rings from the rear hatch. A blocked or offshore

@@ -6,6 +6,8 @@
 #include <format>
 #include "keys.hpp"
 #include "launch.hpp"
+#include "benchmark.hpp"
+#include <mach/mach.h>
 #include "graphics.hpp"
 #include "recovery.hpp"
 #include "pointer.hpp"
@@ -344,10 +346,15 @@ void run(const Options& opts,const fs::path& root,bool fallback) {
     const bool probing=opts.duelProbe>=0;
     DuelProbe probe;
     if(probing) probe.begin(c,opts.duelProbe,opts.coopProbe,opts.migrationProbe);
-    auto prev=Clock::now(),benchStart=prev;
-    auto lastFrame=prev;
-    std::vector<double> timings;
-    if(opts.benchmark) timings.reserve(opts.benchmark);
+    BattleBenchmark battleTest;
+    auto timings=opts.benchmark?std::make_unique<FrameTimes>():nullptr;
+    if(opts.benchmarkBattle)
+        gpuLog(std::format("Battle benchmark: {} 4v4 Hard Rush, start tick {}, weather {}, audio {}, visible {}",
+                           arenaCodes[int(opts.arena)],c.battle.ticks,int(opts.match.weatherMode),
+                           opts.benchmarkAudio,opts.windowed));
+    if(opts.benchmarkDisplay && opts.graphics.api==Api::OpenGL)
+        gpuLog("OpenGL: display timestamps unavailable, measuring submissions only");
+    auto prev=Clock::now(),lastFrame=prev;
     int frames=0;
     ScreenshotCapture screenshots;
     id<NSObject> duelActivity=nil;
@@ -399,6 +406,7 @@ void run(const Options& opts,const fs::path& root,bool fallback) {
         if(elapsed>.00001f) c.fps=lerp(c.fps,1.f/elapsed,damp(3.f,elapsed));
         window->pan(c,elapsed);
         c.advanceFrame(elapsed);
+        if(opts.benchmarkBattle) battleTest.follow(c,opts,elapsed);
         const auto compose=[&] {
             c.compose();
             if(window->locked) drawPointer(c);
@@ -423,20 +431,31 @@ void run(const Options& opts,const fs::path& root,bool fallback) {
             continue;
         }
         if(opts.smoke && !probing) {
-            if(++frames==5) benchStart=lastFrame=Clock::now();
-            if(opts.benchmark && frames>5) {
-                auto end=Clock::now();
-                timings.push_back(std::chrono::duration<double,std::milli>(end-lastFrame).count());
+            if(++frames==5) lastFrame=Clock::now();
+            if(timings && frames>5) {
+                const auto end=Clock::now();
+                timings->add(std::chrono::duration<double,std::milli>(end-lastFrame).count());
                 lastFrame=end;
+                const int n=frames-5;
+                if(n==1 || n%900==0 || n==opts.benchmark) {
+                    mach_task_basic_info_data_t info{};
+                    mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
+                    if(task_info(mach_task_self(),MACH_TASK_BASIC_INFO,reinterpret_cast<task_info_t>(&info),&count)==KERN_SUCCESS)
+                        gpuLog(std::format("Benchmark sample: frame {}, tick {}, units {}, effects {}, resident {:.1f} MiB",
+                                           n,c.battle.ticks,c.battle.units.size(),c.battle.effects.size(),info.resident_size/1048576.));
+                }
             }
             if(frames==opts.smoke) {
-                if(!timings.empty()) {
-                    const double seconds=std::chrono::duration<double>(lastFrame-benchStart).count();
-                    std::sort(timings.begin(),timings.end());
-                    const size_t n=timings.size();
-                    gpuLog(std::format("Submission time (ms): median {:.2f}, p95 {:.2f}, p99 {:.2f}",
-                                       timings[n/2],timings[(95*n-1)/100],timings[(99*n-1)/100]));
-                    gpuLog(std::format("Benchmark: {} frames, {:.2f} FPS",frames-5,(frames-5)/seconds));
+                if(timings) {
+                    gpuLog(std::format("Submission time (ms): median {:.1f}, p95 {:.1f}, p99 {:.1f}, max {:.2f}",
+                                       timings->percentile(50),timings->percentile(95),timings->percentile(99),timings->maximum));
+                    gpuLog(std::format("Benchmark: {} frames, {:.2f} FPS",frames-5,timings->fps()));
+                    if(opts.benchmarkBattle)
+                        gpuLog(std::format("Battle benchmark: {} rounds, peak {} units and {} effects",
+                                           battleTest.round,battleTest.peakUnits,battleTest.peakEffects));
+                    if(opts.benchmarkAudio)
+                        gpuLog(std::format("AudioQueue benchmark: {} active stereo frames mixed, output silenced",
+                                           c.audio.benchmarkAudioFrames()));
                 }
                 break;
             }
@@ -456,6 +475,7 @@ int main(int argc,char** argv) {
     @autoreleasepool {
         try {
             auto opts=arguments(argc,argv);
+            if(opts.benchmarkDisplay) opts.windowed=true;
             opts.graphics.measureDisplay=opts.benchmark && opts.windowed;
             bool msaa=true;
             uint32_t size=0;

@@ -117,7 +117,7 @@ Line Radio::pick(const Unit& u,Call call) {
         const bool sub=u.role==Role::Submarine;
         const auto intro=sub?CrewSub:ship?CrewNav:
             u.role==Role::Bastion || u.role==Role::Artillery?CrewGuns:
-            u.role==Role::Tank || u.role==Role::FlameTank?CrewTank:CrewTruck;
+            u.role==Role::Tank || specialistTank(u.role) || u.role==Role::FlameTank?CrewTank:CrewTruck;
         switch(call) {
         case Call::Ready:case Call::Select:
             if(ready) return intro;
@@ -259,7 +259,7 @@ Line Radio::observe(const Battle& b,float now) {
            speaker(u)==Speaker::Crew && isLand(mobility(u))) {
             state.emergency=true;
             static constexpr std::array calls{Line::CrewPenetration,Line::CrewEvade,Line::CrewTurretFire};
-            const unsigned options=(u.role==Role::Tank || u.role==Role::FlameTank)?3:2;
+            const unsigned options=(u.role==Role::Tank || specialistTank(u.role) || u.role==Role::FlameTank)?3:2;
             const auto start=emergencyCycle++%options;
             offer(calls[start]==lastLine?calls[(start+1)%options]:calls[start],Report::Emergency);
         } else if(!surrounded && low && !state.critical && u.hurt>0) offer(pick(u,Call::Hurt),Report::Damage);

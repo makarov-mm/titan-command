@@ -1,4 +1,5 @@
 #include "mixer.hpp"
+#include "battle.hpp"
 #include "sound_files.hpp"
 
 #ifdef __APPLE__
@@ -56,7 +57,8 @@ constexpr Profile profiles[] = {
     { 3.8f,.14f,840 }, { 4.2f,.115f,840 }, { 4.3f,.14f,840 }, // surf, wind, hangar
     { .21f,.14f,55 }, { .9f,.19f,1600 }, { .58f,.16f,170 },
     { .91f,.115f,290 }, { .63f,.12f,315 }, { .46f,.10f,650 }, // driveline, hydraulic piston, suspension
-    { 4.f,.135f,840 }, { .34f,.13f,185 } // rainfall, passing projectile
+    { 4.f,.135f,840 }, { .34f,.13f,185 }, { .93f,.17f,165 }, // rain, flyby, sonic
+    { .68f,.16f,125 }, { 2.85f,.2f,225 } // electric discharge, molten slag
 };
 static_assert(std::size(profiles) == unsigned(Cue::Count));
 
@@ -64,7 +66,7 @@ void loadEffects(const std::filesystem::path& assets,Recordings& recordings) {
     constexpr const char* names[]{
         "Select","Order","Invalid","Queue","Ready","Gun","Laser","Shell","Flame","Explosion",
         "Captured","Victory","Defeat","Rocket","Heavy","Collapse","Weld","Treads","Rotor","Ore",
-        "Surf","Wind","Hangar","Debit","Warning","Deploy","Engine","Hydraulic","Suspension","Rain","Flyby"
+        "Surf","Wind","Hangar","Debit","Warning","Deploy","Engine","Hydraulic","Suspension","Rain","Flyby","Sonic","Discharge","Slag"
     };
     static_assert(std::size(names)==unsigned(Cue::Count));
     constexpr unsigned hz=rate/2;
@@ -183,6 +185,33 @@ float Voice::sample(const Recordings& recordings) {
         s=(.31f*noise+2.3f*low)*exp(-4.75f*t)+
           (.33f*sin(15200*t)+.18f*sin(21324*t)+.34f*noise)*pulse(69*t+3*sin(24*t),9.f)*exp(-4*t);
         break;
+    case Cue::Discharge: {
+        const float arc=sin(780*t+6*sin(1930*t+low*8));
+        const float crackle=pulse(98*t+low*7,4.f);
+        s=(noise*.65f+sin(3200*t/(1+12*t)))*exp(-23*t)
+          +(.5f*arc+.43f*noise)*(.23f+crackle)*exp(-5*t)+2.4f*low*exp(-10*t);
+        break;
+    }
+    case Cue::Slag: {
+        const float bubble=pulse(43*t+3*sin(24*t),19.f);
+        s=(noise+sin(360*t+6*sin(22*t)))*exp(-9*t)+3.6f*low*exp(-2.2f*t)
+          +(noise*(.13f+.45f*bubble)+.3f*sin(930*t+9*sin(70*t))*bubble)*exp(-1.3f*t);
+        break;
+    }
+    case Cue::Sonic: {
+        // Audible harmonics of the transducer, followed by a bass impulse
+        // and three damped beats. Keep all components inside the audio band.
+        const float u=std::max(0.f,t-sonicCharge);
+        const float charge=std::min(t/sonicCharge,1.f);
+        s=.23f*charge*charge*sin(t*(2100.f+8900.f*t))*exp(-42.f*u);
+        if(u>0) {
+            const float phase=425.f*u+12.f*(1.f-exp(-45.f*u));
+            const float beats=.65f+.35f*cos(74.f*u);
+            s+=(.9f*sin(phase)+.45f*sin(phase*2.045f)+2.f*low)*beats*exp(-4.9f*u)
+              +(.27f*noise+.28f*sin(phase*6))*exp(-22.f*u);
+        }
+        break;
+    }
     case Cue::Flyby: {
         const float u=float(frame)/length;
         const float envelope=sin(3.141593f*u);
@@ -632,6 +661,7 @@ void MissionScore::silence() {
 void MissionScore::hear(Cue cue,float volume) {
     float weight;
     switch(cue) {
+        case Cue::Slag: case Cue::Discharge: case Cue::Sonic: weight=.85f; break;
         case Cue::Flyby: weight=.28f; break;
         case Cue::Gun: case Cue::Laser: case Cue::Flame: weight=.4f; break;
         case Cue::Shell: case Cue::Rocket: weight=.65f; break;
@@ -741,6 +771,8 @@ void Mixer::mute(bool value) {
 struct Audio::Impl {
     std::mutex mutex;
     sound::Mixer mixer;
+    bool silentBenchmark=false;
+    std::uint64_t measuredFrames{};
     AudioQueueRef queue{};
     static constexpr unsigned frames=512, buffers=3;
     // Shared with the callback under the mutex. After a second of silence the
@@ -763,6 +795,10 @@ struct Audio::Impl {
         // Submit under the same lock so audio reaches the queue in mix order.
         std::lock_guard lock(self.mutex);
         const bool active=self.mixer.mix(static_cast<float*>(buffer->mAudioData),frames);
+        if(self.silentBenchmark) {
+            if(active) self.measuredFrames+=frames;
+            std::fill_n(static_cast<float*>(buffer->mAudioData),2*frames,0.f);
+        }
         self.quiet=active?0:self.quiet+1;
         if(self.quiet>sound::rate/frames && self.idle<buffers) {
             self.parked[self.idle++]=buffer;
@@ -1053,7 +1089,6 @@ void Audio::levels(int master,int effects,int ui,int ambience,int music,int voic
     lock.unlock();
     if(start) impl_->startOutput();
 }
-#ifdef _WIN32
 void Audio::startSilentBenchmark() {
     std::lock_guard lock(impl_->mutex);
     impl_->silentBenchmark=true;
@@ -1063,7 +1098,6 @@ std::uint64_t Audio::benchmarkAudioFrames() const {
     std::lock_guard lock(impl_->mutex);
     return impl_->measuredFrames;
 }
-#endif
 void Audio::mute(bool value) {
     std::unique_lock lock(impl_->mutex);
     impl_->mixer.mute(value);

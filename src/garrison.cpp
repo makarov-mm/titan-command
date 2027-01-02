@@ -103,7 +103,7 @@ void Battle::updateGarrisons() {
     bool changed=false;
     for(auto& u:units) {
         const int id=u.boarding;
-        if(id<0 || !infantry(u.role) || (!plot(id) && !building(id))) continue;
+        if(id<0 || u.stunned(ticks) || !infantry(u.role) || (!plot(id) && !building(id))) continue;
         const int owner=shelterOwner(id);
         if(occupants(id)>=seats(id) || (owner>=0 && owner!=u.team)) {
             u.boarding=-1;

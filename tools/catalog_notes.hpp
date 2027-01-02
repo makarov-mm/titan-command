@@ -102,14 +102,14 @@ inline Notes notes(Structure site) {
         return {"Shelters five infantry. The Bunker truck deploys at no extra cost and keeps its remaining health percentage.",
                 "Вмещает пять бойцов. Машина-бункер разворачивается бесплатно и сохраняет оставшийся процент прочности."};
     case Structure::RelayPost:
-        return {"Unlocks Scout legs, the Target designator and the Laser tower. Watches a 180 m radius with sufficient power.",
-                "Открывает ноги разведчика, целеуказатель и лазерную башню. При достаточном питании даёт обзор в радиусе 180 м."};
+        return {"Unlocks the Resonator, Scout legs, the Target designator and the Laser tower. Watches a 180 m radius with sufficient power.",
+                "Открывает «Резонатор», ноги разведчика, целеуказатель и лазерную башню. При достаточном питании даёт обзор в радиусе 180 м."};
     case Structure::Forge:
-        return {"Unlocks Siege legs and the Heavy mortar. Power the forge to raise damage reduction for anchored walkers from 25% to 35%.",
-                "Открывает осадные ноги и тяжёлый миномёт. С работающей кузницей закрепившиеся шагоходы снижают входящий урон на 35% вместо 25%."};
+        return {"Unlocks the Crucible, Siege legs and the Heavy mortar. Power the forge to raise damage reduction for anchored walkers from 25% to 35%.",
+                "Открывает «Тигель», осадные ноги и тяжёлый миномёт. С работающей кузницей закрепившиеся шагоходы снижают входящий урон на 35% вместо 25%."};
     case Structure::SalvageYard:
-        return {"Unlocks Half-tracks and the Recovery crane. A powered yard doubles the salvage payment from 12.5% to 25% of a vehicle's price.",
-                "Открывает полугусеницы и ремонтный кран. При наличии энергии плата за сбор обломков вырастает с 12,5% до 25% цены машины."};
+        return {"Unlocks the Tempest, Half-tracks and the Recovery crane. A powered yard doubles the salvage payment from 12.5% to 25% of a vehicle's price.",
+                "Открывает «Грозу», полугусеницы и ремонтный кран. При наличии энергии плата за сбор обломков вырастает с 12,5% до 25% цены машины."};
     case Structure::CounterBattery:
         return {"A powered detector marks enemy artillery launches within 320 m for five seconds. Allies share the last firing position. The contact grants no sight and cannot track a moving gun.",
                 "При наличии энергии на пять секунд отмечает позиции стрелявшей артиллерии в радиусе 320 м. Метку видят союзники. Она не даёт обзора и не следует за целью."};
@@ -160,6 +160,15 @@ inline Notes notes(Role role) {
     case Role::RepairTruck:
         return {"Repairs machines at 110 HP/s. A stationary Caravan truck reserves nine seconds for a refit starting within 18 m.",
                 "Восстанавливает технику со скоростью 110 ОЗ/с. Машина Каравана на стоянке может за девять секунд перевооружить технику в пределах 18 м. В это время ремонт приостановлен."};
+    case Role::Crucible:
+        return {"A Walker forge and Radar unlock this mortar. Every 5 s it lobs molten metal into a 12 m radius. Leave the hot ground before the next half-second pulse.",
+                "Термитная мортира. Нужны кузница шагоходов и радар. Каждые 5 с накрывает расплавом участок радиусом 12 м. В течение 3 с жар наносит урон каждые полсекунды."};
+    case Role::Tempest:
+        return {"Requires a Reclamation yard. Its arc deals 65 damage and stops one machine for 2 s. Includes aircraft and infantry bots. Humans are immune.",
+                "Нужен цех переработки. Разряд снимает 65 ОЗ и останавливает технику на 2 с. Действует на авиацию и роботов-пехотинцев. Люди невосприимчивы."};
+    case Role::Resonator:
+        return {"A widening ultrasonic pulse strikes up to three surface targets for 210, 145 and 95 damage every 3 s. Aim along a column. Structures take 60% damage.",
+                "Каждые 3 с посылает расширяющуюся волну ультразвука. Урон по трём целям в колонне — 210, 145 и 95. Строения получают 60% урона."};
     case Role::FlameTank:
         return {"Sprays fire four times a second. Attack along a line of infantry to catch several soldiers in one burst.",
                 "Бьёт струёй огня четыре раза в секунду. Заходите с фланга, чтобы одним залпом накрыть сразу нескольких бойцов."};

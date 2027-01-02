@@ -126,6 +126,23 @@ void flameVisibility(Client& c) {
     illuminate(scene,c.camera,b);
     check(scene.limits.x==0,"hidden neutral explosion lit the scene");
 
+    b.effects={{Fx::Arc,source,target,1,.1f,.32f,Role::Tempest}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x>0,"electric flash");
+    for(int i=0;i<scene.limits.x;++i) {
+        const auto q=scene.lamps[i].place;
+        check(b.canSee(0,{q.x,q.y,q.z}),"electric flash revealed hidden source");
+    }
+    b.effects={{Fx::Slag,source,source,1,.4f,slagLifetime,Role::Crucible}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==0,"hidden molten pool");
+    b.effects={{Fx::Sonic,source,target,1,.05f,.64f,Role::Resonator}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==0,"hidden sonic charge leaked across the map");
+    b.effects={{Fx::Sonic,target,target+Vec3{60,0,0},0,.39f,.64f,Role::Resonator}};
+    illuminate(scene,c.camera,b);
+    check(scene.limits.x==1 && std::abs(scene.lamps[0].place.x-target.x-30.f)<.01f,
+          "pressure front light follows the damage clock");
     b.effects={{Fx::Laser,target,source,1,.04f,.38f}};
     illuminate(scene,c.camera,b);
     check(scene.limits.x==0,"laser hit revealed a hidden target");

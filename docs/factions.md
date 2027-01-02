@@ -53,6 +53,10 @@ The [parts catalog](field-guide.md#combat-plans) lists prices and specifications
 
 ## Standard
 
+The **Resonator** costs 320 credits and takes 18 seconds to build at a Factory with a Signal station. Its 68 m ultrasonic pulse widens as it travels. Aim along a road or bridge. The first three hostile surface units in its path take up to 210, 145 and 95 damage respectively. An aimed structure takes 60% of the corresponding hit. The wave can pass through friendly tanks safely. It cannot strike aircraft or pass through solid cover.
+
+The three-second reload gives a single Line tank better sustained damage against one target. Screen the Resonator with armor and bring air defense. Against a Resonator, fan out across the lane, change direction as its emitter lights up or approach from two sides.
+
 Send a [Kestrel](../preview/Kestrel.png) ahead of the guns. **Scout legs** let the light preset travel at 22 m/s and see 184 m. Its **Target designator** automatically marks a visible enemy within 107 m. Order an attack to focus on one target. The designator itself deals no damage. The two rotary guns can still fire at close range.
 
 Allied artillery gains 15% shell damage against a marked target and leads moving vehicles. Give the spotter a clear view while the guns fire. A shell already in flight cannot follow a sudden turn. A ridge or building can break the sight line.
@@ -62,6 +66,8 @@ The **Signal station** costs 290 credits and draws 15 power. With sufficient pow
 Radar unlocks the **Missile battery** and the **Corvette**. A battery's guided missiles follow moving targets. Save space along the coast for a clear line of fire. On land, a **Bastion** can fight on the move or deploy to shell targets 34–145 m away. Build a Technology center after Radar to unlock it.
 
 ## Foundry Union
+
+The **Crucible** costs 350 credits at a Factory with a Walker forge and Radar. Its mortar fires every five seconds. The initial burst deals up to 165 damage within 12 m. On land the melt deals up to 32 more damage every half second for three seconds. Damage falls off with distance. A stationary unit at the center takes 357 before bonuses and armor. Aim where opponents have to stop, such as a ramp or a repair pad. Move sideways as soon as the glowing shell climbs. Water quenches the melt on impact.
 
 Build a **Walker forge** for 390 credits and reserve 25 power. The [Rampart](../preview/Rampart.png) mounts a **Heavy mortar** on four **Siege legs**. Position it behind the front line and press **R**. After 2.5 seconds the [anchored walker](../preview/Rampart-field.png) gains 32 m of reach. The preset's mortar goes from 103 to 135 m before Radar bonuses.
 
@@ -78,6 +84,8 @@ An operating Factory draws 30 power. Switching it off saves those 30 for any com
 Union headquarters have paired chimneys and copper pipework. Iron ribs, flanged braces and exposed generator windings mark the other industrial sites. Look for segmented steel skirts on tanks and tracked combat vehicles. The Union Line tank has 1,400 HP and moves at 12.5 m/s. The standard model has 1,250 HP and moves at 14 m/s. The mechanic calls the shift and reports a change between production and generation.
 
 ## Caravan
+
+The **Tempest** costs 275 credits at a Factory with a Reclamation yard. Its 57 m electric arc hits one exposed machine for 65 damage every five seconds. Movement and fire stop for two seconds. A further two seconds of immunity prevent repeated lockout. Infantry bots, ships and aircraft are valid targets. Human infantry, wildlife and buildings cannot be targeted. Use the pause to bring a flanking force into range. Screen valuable vehicles with human infantry to drive Tempests away.
 
 Two **Wire walls** topped with braided barbed wire cost as much as one concrete Wall. A **Sandbag bunker** costs half the Standard price. Both have half the health of their Standard counterparts. Put **Grenadiers** behind cover to hit groups with arcing grenades. Pair them with Flame bots at narrow crossings.
 

@@ -752,7 +752,7 @@ void selection(Client& c,HudPaint& ui) {
     std::vector<int> hits;
     for(auto it=c.battle.effects.rbegin();it!=c.battle.effects.rend();++it) {
         const auto& e=*it;
-        if(e.kind!=Fx::Laser || e.shooter<0 || e.shotPower<.5f || e.age>=e.duration ||
+        if((e.kind!=Fx::Laser && e.kind!=Fx::Resonance) || e.shooter<0 || e.shotPower<.5f || e.age>=e.duration ||
            !c.battle.allied(0,e.team) || c.camera.clipW(e.to)<Camera::minW) continue;
         const auto p=c.camera.screen(e.to)/s;
         if(p.x<0 || p.x>ui.side || p.y<0 || p.y>ui.h || !c.battle.canSee(0,e.to)) continue;
@@ -760,7 +760,7 @@ void selection(Client& c,HudPaint& ui) {
         hits.push_back(e.shooter);
         const float t=e.age/e.duration;
         ui.label({p.x-42,p.y-52-16*t,84,24},18,"-"+value(e.shotPower),
-                 alpha(rgb(0xffc15c),1-smoothstep(.64f,1.f,t)));
+                 alpha(rgb(e.kind==Fx::Resonance?0x63f6ff:0xffc15c),1-smoothstep(.64f,1.f,t)));
     }
     const auto* producer=c.rallyProducer();
     if(producer && producer->rallySet && !c.tool && !c.buildingMode()) rallyFlag(c,ui,*producer);
@@ -1524,6 +1524,9 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
                 const char* note=unit && role==Role::Custom?factionHints[int(doctrine)]:
                     unit && role==Role::Grenadier?"Throws grenades at surface targets":
                     unit && role==Role::Surveyor?"R  /  Sight, Strider support and launch detection":
+                    unit && role==Role::Tempest?"Stuns machines for 2 s":
+                    unit && role==Role::Crucible?"Burning ground for 3 s":
+                    unit && role==Role::Resonator?"Ultrasonic wave / Up to 3 targets":
                     unit && role==Role::Listener?"R  /  Deploy to mark artillery launches":
                     !unit && type==Structure::CounterBattery?"Marks artillery launch sites for 5 s":
                     unit && role==Role::Strider && doctrine==Doctrine::Caravan?"Deploy a Surveyor to boost the howitzer":

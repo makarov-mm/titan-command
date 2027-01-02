@@ -209,6 +209,7 @@ void Battle::staffCarriers() {
 }
 
 void Battle::routeCarrier(Unit& c,std::vector<Unit>& arrivals) {
+    if(c.stunned(ticks)) return;
     const int t=c.team;
     if(c.passengers.empty() && c.rescueTarget>=0) {
         const auto* candidate=find(c.rescueTarget);
@@ -304,7 +305,7 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
     const bool running=!pad.disabled && power[pad.team]>=demand[pad.team] && !refitting;
     const auto center=pad.pos+Vec3{0,deck,0};
     int waiting=0;
-    for(auto& c:units) if(c.hp>0 && c.role==Role::Carrier && c.repairPad==pad.id &&
+    for(auto& c:units) if(c.hp>0 && !c.stunned(ticks) && c.role==Role::Carrier && c.repairPad==pad.id &&
                             (&c!=first || !running)) {
         // Different holding points keep loaded craft individually targetable.
         const float a=2.4f*waiting;
@@ -317,6 +318,7 @@ void Battle::workPad(const Building& pad,std::vector<Unit>& arrivals) {
         ++waiting;
     }
     auto& u=*first;
+    if(u.stunned(ticks)) return;
     if(u.role==Role::Carrier) {
         if(!running || !fly(u,center,center.y+15.f)) return;
         auto& patient=u.passengers.front();

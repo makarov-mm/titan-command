@@ -41,6 +41,8 @@ float blastReach(const Effect& e) {
 bool airborne(const Effect& e) {
     return e.role==Role::Helicopter || e.role==Role::Bomber || e.role==Role::Carrier || e.role==Role::Dropship;
 }
+constexpr Vec3 plasma{.18f,.18f,1}, corona{.50f,.12f,1}, molten{1,.14f,.012f};
+constexpr Vec3 pressure{.012f,.75f,1.f},echo{.37f,.045f,1.f};
 constexpr Vec3 weldArc{.16f,.86f,1.f};
 Vec3 servicePoint(const Effect& e,float t) {
     // Sweep the tool across the top plate, or work close to ground level on a wreck.
@@ -428,6 +430,21 @@ struct Particles {
         const float u=std::min(t/flight,1.f);
         const auto at=[&](float progress) {return e.trajectory(std::max(0.f,progress));};
         const Vec3 head=at(u), dir=normalize(head-at(u-.025f),up);
+        if(shell && e.role==Role::Crucible) {
+            flash(e.from,normalize(at(.04f)-e.from,up),fadeOut(e.age,0,.18f),2.6f,molten);
+            fx.glow(head,3.8f,molten,5.f);
+            fx.glow(head,1.34f,spark,9.f);
+            for(int i=1;i<=16;++i) {
+                const float f=i/16.f, past=u-f*.24f;
+                if(past<0) break;
+                const auto p=at(past);
+                fx.ribbon(p,at(past+.015f),1.85f*(1-.82f*f),molten,4*(1-f),.85f);
+                const auto offset=radial(4*i+u*18)*f*2.7f-up*(f*f*4);
+                fx.ribbon(p+offset-dir*f,p+offset,.46f,spark,3.f*(1-f));
+                if(i%2==0) fx.gas(p+up*f,1+2*f,soot,.42f*(1-f),.32f*(1-f),rng.unit());
+            }
+            return;
+        }
         if(shell && e.role==Role::Grenadier) {
             fx.ribbon(at(u-.045f),head,.43f,{.16f,.14f,.09f},1.f,.06f);
             fx.glow(head,.55f,spark,1.3f);
@@ -468,6 +485,176 @@ struct Particles {
     }
 
     // Direct-fire emplacements have a flatter, faster shot than mortar shells.
+    // Each channel holds its shape for several ticks. The white core, violet
+    // corona and short leaders share endpoints even on steep anti-air shots.
+    void arc(Vec3 a,Vec3 b,float width,float spread,float energy,Rng& rng,int n) const {
+        const auto axis=normalize(b-a,up);
+        const auto side=normalize(cross(axis,up),{1,0,0}),normal=cross(axis,side);
+        const auto strand=[&](Vec3 p,Vec3 q,float w,float k) {
+            fx.ribbon(p,q,w*4,plasma,k*.81f,1,Sprite::Glow,{0,1},{0,1});
+            fx.ribbon(p,q,w,{.56f,.76f,1},k*3.1f,1,Sprite::Glow,{0,1},{0,1});
+        };
+        Vec3 last=a;
+        const float bow=rng.range(-1,1);
+        for(int i=1;i<=n;++i) {
+            const float f=float(i)/n, taper=4*f*(1-f);
+            const auto v=side*(bow+rng.range(-.69f,.69f))+normal*rng.range(-.74f,.74f);
+            const auto p=lerp(a,b,f)+v*(spread*taper);
+            strand(last,p,width,energy);
+            if(i%4==2 && n>=10 && i<n) {
+                const auto fork=p+v*spread+axis*1.6f;
+                strand(p,fork,width*.55f,energy*.56f);
+                strand(fork,fork+axis*2.4f+normal*rng.range(-1,1),width*.4f,energy*.25f);
+            }
+            last=p;
+        }
+    }
+    void discharge(const Effect& e,float t) const {
+        const auto dir=normalize(e.to-e.from,up);
+        const float k=fadeOut(t,.48f,1.f)*(.83f+.17f*std::cos(24*t));
+        Rng rng(hash32(int(e.age*23),int(e.to.x*31),int(e.from.z*87)));
+        flash(e.from,dir,k*.73f,1.85f,corona);
+        arc(e.from,e.to,.84f,2.5f,k,rng,19);
+        arc(e.from,e.to,.51f,3.6f,k*.73f,rng,16);
+        fx.glow(e.to,6.2f,plasma,1.68f*k);
+        fx.glow(e.to,2.4f,{.6f,.87f,1},6*k);
+    }
+    void overload(const Unit& u,int ticks) const {
+        const int remaining=u.stunnedUntil-ticks;
+        const float k=saturate(remaining/13.f)*(robotInfantry(u.role)?.55f:.84f);
+        Rng rng(hash32(u.id,remaining/5));
+        const auto center=centerOfUnit(u);
+        const float radius=unitSize(u)*modelScale(u);
+        for(int j=0;j<4;++j) {
+            const float a=j*tau/4+rng.range(-.48f,.48f);
+            const auto start=center+radial(a)*radius+up*rng.range(-.4f,.9f);
+            const auto peak=center+radial(a+.75f)*radius*.84f+up*(radius*rng.range(.67f,1.38f));
+            const auto end=center+radial(a+1.6f)*radius*1.2f;
+            arc(start,peak,.57f,radius*.48f,k,rng,4);
+            arc(peak,end,.49f,radius*.48f,k,rng,4);
+            fx.glow(start,1.65f,corona,2.2f*k);
+            if(j%2==0 && mobility(u)!=Mobility::Air)
+                arc(end,u.pos+radial(a+1.6f)*radius*1.73f,.5f,1.2f,.74f*k,rng,5);
+        }
+        fx.glow(center,radius*2,plasma,k*.66f);
+    }
+    void slag(const Effect& e,const Battle& battle,Rng& rng) const {
+        const float s=e.age, heat=fadeOut(s,1.87f,slagLifetime);
+        const float radius=slagRadius*(.24f+.76f*smoothstep(0.f,.35f,s));
+        const auto p=e.to;
+        if(s<.9f) {
+            fx.glow(p+up*2,14.f,molten,9*std::exp(-s*6));
+            sparks(p+up,s*1.2f,11,rng,32,spark);
+            debris(p,s,14.f,rng,9,.54f,soot,p.y,1.6f);
+        }
+        // Fixed channels on the ground, with cooling banks and hot seams.
+        Rng bed(hash32(int(p.x*11),int(p.z*11)));
+        const auto surface=[&](Vec3 q){return onGround(battle.ground(),q)+up*.52f;};
+        Vec3 first{},previous{};
+        for(int j=0;j<16;++j) {
+            const float angle=j*tau/16+bed.range(-.15f,.15f);
+            const auto dir=radial(angle);
+            const float reach=radius*bed.range(.76f,1.f);
+            const auto mid=surface(p+radial(angle+.24f)*(.52f*reach));
+            const auto end=surface(p+dir*reach);
+            const float live=heat*(.79f+.21f*std::sin(s*16+j*5));
+            // The liquid coalesces along the rim. Dark islands break up the
+            // interior and expose wider glowing seams as the melt cools.
+            const Vec3 lava{1,.063f,.006f};
+            if(j==0) first=end;
+            else fx.ribbon(previous,end,3.6f,lava,live*.91f,1,Sprite::Glow,{0,1},{0,1});
+            if(j==15) fx.ribbon(end,first,3.6f,lava,live*.91f,1,Sprite::Glow,{0,1},{0,1});
+            previous=end;
+            fx.ribbon(p,mid,4.7f,lava,live*.51f,1,Sprite::Glow,{0,1},{0,1});
+            fx.ribbon(mid,end,4.9f,lava,live*.89f,1,Sprite::Glow,{0,1},{0,1});
+            fx.ribbon(lerp(mid,end,.62f),end,.51f,molten,live*.85f,1);
+            fx.glow(end,3.03f,lava,live*.7f);
+            fx.billboard(Sprite::Chip,mid+up*.21f,bed.range(.85f,2.14f),{.057f,.02f,.01f},
+                         .91f*heat,.15f*live,bed.unit(),angle);
+            const float life=wrap(s*1.47f+bed.unit(),1.f);
+            const auto drop=end+dir*(life*2)+up*(16*life*(1-life));
+            fx.ribbon(drop-up*(.9f-1.8f*life),drop,.58f,spark,3*live);
+            if(j%2) {
+                const float rise=wrap(s*.65f+j*.212f,1.f);
+                const auto flame=mid+dir*1.61f;
+                const float height=(3.8f+1.79f*std::sin(s*12+j*4))*heat;
+                fx.ribbon(flame,flame+up*height+breeze*.31f,1.4f,molten,live*1.84f,2.f,
+                          Sprite::Jet,{0,1},{1,.1f},.84f,bed.unit());
+                fx.gas(mid+up*(2.3f+13*rise)+breeze*rise,3.1f+rise*5,soot,
+                       .94f*(1-rise)*smoothstep(0.f,.18f,s)*heat,.61f*live*sq(1-rise),bed.unit());
+            }
+        }
+        fx.ring(p,radius,molten,.69f*heat,1.38f,bed.unit());
+    }
+    void sonic(const Effect& e,const Battle& battle) const {
+        const auto axis=normalize(e.to-e.from,{0,0,-1});
+        const auto side=normalize(cross(axis,up),{1,0,0});
+        const auto vertical=cross(side,axis);
+        const float span=length(e.to-e.from);
+        const float front=e.sonicProgress()*span;
+        const float charge=saturate(e.age/sonicCharge);
+        const bool local=battle.allied(0,e.team);
+        const auto seen=[&](Vec3 p){ return local || battle.canSee(0,p); };
+        const float launch=charge*charge*fadeOut(e.age,sonicCharge,sonicCharge+.12f);
+        if(launch>0 && seen(e.from)) {
+            fx.glow(e.from,3.8f+launch*4,pressure,6*launch);
+            for(int i=0;i<8;++i) {
+                const float a=tau*i/8.f+charge*1.6f;
+                const auto arm=side*std::cos(a)+vertical*std::sin(a);
+                fx.ribbon(e.from+arm*2.7f,e.from+arm*(2.5f-2.15f*charge),.49f,pressure,3*launch);
+            }
+        }
+        // Three coaxial compression fronts. They separate as they travel.
+        // Each rim lies in the actual firing plane and sinks into the soil.
+        for(int wave=0;wave<3;++wave) {
+            const float distance=front-wave*(3.4f+front*.067f);
+            if(distance<=0) break;
+            const auto center=e.from+axis*distance;
+            if(!seen(center)) continue;
+            const float radius=sonicWidth(distance)*(1.f-.09f*wave);
+            const float k=saturate(distance/3.f)*(1.f-.29f*wave);
+            const auto hue=lerp(pressure,echo,.5f*wave);
+            // Use the radial glow profile across the crest. A conventional
+            // projectile ribbon would add a white core on every segment.
+            const auto rim=[&](int i) {
+                const float a=tau*i/24.f;
+                const float ripple=std::sin(5*a-e.age*35.f+wave);
+                return center+(side*std::cos(a)+vertical*(.85f*std::sin(a)))*(radius+.13f*ripple)
+                       +axis*(.24f*ripple);
+            };
+            auto last=rim(0);
+            for(int i=1;i<=24;++i) {
+                const auto p=rim(i);
+                fx.ribbon(last,p,.86f,hue,k*1.35f,1,Sprite::Glow,{0,1},{0,1});
+                if(!wave) fx.ribbon(last,p,3.8f,hue,k*.29f,1,Sprite::Glow,{0,1},{0,1});
+                if(i%3==0 && distance>6.f) {
+                    const auto tail=lerp(center,p,.84f)-axis*(4.5f+.31f*i);
+                    fx.ribbon(tail,p,.72f,hue,k*.37f,.05f,Sprite::Glow,{-1,1},{0,1});
+                }
+                last=p;
+            }
+            fx.glow(center,radius*1.32f,hue,.47f*k);
+            if(wave) continue;
+            // Dust breaks out sideways at the foot of the wave.
+            for(float sign:{-1.f,1.f}) for(int j=0;j<5;++j) {
+                const float d=distance-j*2.6f;
+                if(d<1.f) break;
+                auto p=e.from+axis*d+side*(sign*(sonicWidth(d)+j*.55f));
+                if(!seen(p)) continue;
+                p.y=groundHeight(battle.ground(),p)+.54f+j*.27f;
+                fx.gas(p,1.3f+j*.44f,waterDepth(battle.ground(),p)>.2f?steam:dust,
+                       (.42f-.075f*j)*k,0,.13f*j);
+            }
+        }
+    }
+
+    void resonance(const Effect& e,float t,Rng& rng) const {
+        const float k=sq(1-t);
+        fx.glow(e.to,6.f+5*t,pressure,1.9f*k);
+        fx.ring(e.to-up*1.2f,3.f+8.f*std::sqrt(t),echo,.85f*k,3.2f*k,.3f);
+        sparks(e.to,t,10.f,rng,8,pressure);
+    }
+
     void cannon(const Effect& e,float t,Rng& rng) const {
         const Vec3 dir=normalize(e.to-e.from,up);
         const float blast=fadeOut(t,.02f,.40f);
@@ -572,11 +759,12 @@ struct Particles {
 // fired it stays hidden, but a hit on a visible target is never silent.
 bool reveal(const Battle& battle,Effect& e) {
     if(battle.allied(0,e.team)) return true;
+    if(e.kind==Fx::Sonic) return battle.canSee(0,e.trajectory(e.sonicProgress()));
     if(!battle.canSee(0,e.to)) return false;
     if(battle.canSee(0,e.from)) return true;
     if(e.kind==Fx::Service || e.kind==Fx::CounterPing) return false;
     const bool round=e.kind==Fx::Bullet || e.kind==Fx::Laser || e.kind==Fx::Cannon ||
-                     e.kind==Fx::Rocket || e.kind==Fx::Flame;
+                     e.kind==Fx::Rocket || e.kind==Fx::Arc || e.kind==Fx::Flame;
     if(e.kind==Fx::Shell) return battle.canSee(0,e.trajectory(saturate(e.age/e.duration)));
     if(!round) return true;
     // Keep only the visible stretch ending at the target. A jammer may
@@ -622,6 +810,17 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
         case Fx::Flame:
             add(lerp(e.from,e.to,.35f+.6f*smoothstep(0.f,.4f,t))+up*2.f,27.f,{1,.46f,.14f},13.f*fadeOut(t,.55f,1.f)*flicker);
             break;
+        case Fx::Arc:
+            for(int i=0;i<4;++i)
+                add(lerp(e.from,e.to,i/3.f)+up,15.f,plasma,10*flicker*fadeOut(t,.48f,1.f));
+            break;
+        case Fx::Slag:
+            add(e.to+up*3,24.f,molten,(10+24*std::exp(-s*7))*flicker*fadeOut(s,2.f,slagLifetime));
+            break;
+        case Fx::Sonic:
+            add(e.trajectory(e.sonicProgress()),13.f,pressure,4.f*saturate(s/sonicCharge)); break;
+        case Fx::Resonance:
+            add(e.to,12.f,pressure,3.8f*sq(1-saturate(s/.36f))); break;
         case Fx::Cannon:
             add(e.from+up,21.f,{1,.66f,.34f},16.f*fadeOut(t,0.f,.45f));
             break;
@@ -659,7 +858,9 @@ void illuminate(Uniforms& scene,const Camera& camera,const Battle& battle) {
         add(e.from+up*(.5f*size),6.f+2.3f*size,{1,.42f,.12f},6.f*live*(.8f+.2f*std::sin(e.age*23.f+e.to.x)));
     }
     for(const auto& u:battle.units) if(battle.canSeeUnit(0,u)) {
-        if(u.servicing) add(centerOfUnit(u)+up,13.f,{.45f,.80f,1},6.f*(.45f+.55f*std::abs(std::sin((battle.time+.41f*u.id)*53.f))));
+        if(u.stunned(battle.ticks))
+            add(centerOfUnit(u)+up,11.f,plasma,4.7f+1.7f*std::sin(battle.time*51+u.id));
+        if(u.servicing && !u.stunned(battle.ticks)) add(centerOfUnit(u)+up,13.f,{.45f,.80f,1},6.f*(.45f+.55f*std::abs(std::sin((battle.time+.41f*u.id)*53.f))));
         if(damageWear(u)>.62f) add(centerOfUnit(u)+up*1.5f,12.f,{1,.42f,.12f},3.6f*(.8f+.2f*std::sin(battle.time*21.f+u.id)));
     }
     for(const auto& b:battle.buildings) if(b.progress>=1 && b.hp<.32f*b.maxHp &&
@@ -790,11 +991,13 @@ void drawEffects(Frame& frame,const Camera& camera,const Battle& battle,const Wo
     }
     for(const auto& u:battle.units) {
         const float wear=damageWear(u);
-        const bool busy=u.servicing || u.extraction>0;
+        const bool stunned=u.stunned(battle.ticks);
+        const bool busy=stunned || u.servicing || u.extraction>0;
         if((!busy && wear==0) || !battle.canSeeUnit(0,u) ||
            !frustum.intersects(u.pos,22.f) || camera.clipW(u.pos)<Camera::minW) continue;
         if(wear>0) air.damage(u,battle.time,wear);
-        if(busy) air.work(u,battle);
+        if(stunned) air.overload(u,battle.ticks);
+        else if(busy) air.work(u,battle);
     }
     for(const auto& a:battle.wildlife) {
         if(!a.aquatic() || !frustum.intersects(a.pos,14.f) || camera.clipW(a.pos)<Camera::minW ||
@@ -836,6 +1039,10 @@ void drawEffects(Frame& frame,const Camera& camera,const Battle& battle,const Wo
         const float t=saturate(e.age/e.duration);
         switch(e.kind) {
         case Fx::Flame: pen.flamethrower(e,t,rng); break;
+        case Fx::Arc: pen.discharge(e,t); break;
+        case Fx::Slag: if(frustum.intersects(e.to,25.f)) pen.slag(e,battle,rng); break;
+        case Fx::Sonic: pen.sonic(e,battle); break;
+        case Fx::Resonance: if(e.age<.36f) pen.resonance(e,e.age/.36f,rng); break;
         case Fx::Cannon: pen.cannon(e,t,rng); break;
         case Fx::Laser: pen.laser(e,t,rng); break;
         case Fx::Bullet: pen.bullet(e,t,rng); break;

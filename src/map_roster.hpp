@@ -5,6 +5,7 @@ namespace tc {
 // A map stores a slot on a physical pad. Resolve faction equipment after
 // the players choose their starts, leaving the authored layer reusable.
 constexpr Role mapUnit(Doctrine side,Role role) {
+    if(specialistTank(role)) return specialistTank(side);
     if(role==Role::Listener && side==Doctrine::Caravan) return Role::Surveyor;
     if(robotInfantry(role)) return specialistBot(side);
     if(role==Role::Rocketeer || role==Role::Grenadier) return heavyInfantry(side);

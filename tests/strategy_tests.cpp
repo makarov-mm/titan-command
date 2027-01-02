@@ -147,6 +147,7 @@ void factionArsenals() {
         b.settings.doctrine[0]=side;
         b.credits[0]=3000;
         check(b.techIssue(Structure::LaserTower),"laser tower needs a station");
+        check(b.techIssue(specialistTank(side)),"specialist needs faction facility");
         check(b.techIssue(Structure::CounterBattery) && b.techIssue(Role::Listener),
               "both launch detectors require Radar");
         add(b,Structure::Power);
@@ -155,6 +156,8 @@ void factionArsenals() {
               (!b.techIssue(Role::Listener))==(side!=Doctrine::Caravan),"counter-battery roster by faction");
         add(b,Structure::Tech);
         add(b,factionBuilding(side));
+        for(auto role:{Role::Resonator,Role::Crucible,Role::Tempest})
+            check((!b.techIssue(role))==(role==specialistTank(side)),"specialist faction and facility");
         add(b,Structure::Barracks);
         add(b,Structure::Helipad);
         b.credits[0]=3000;

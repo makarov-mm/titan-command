@@ -14,7 +14,7 @@ namespace tc {
 namespace {
 // The purchase sheet uses the actual articulated meshes. Render it once on
 // the CPU when constructing the atlas, before the graphics device exists.
-constexpr int tile=132, columns=Atlas::width/tile, startY=Atlas::portraitsY;
+constexpr int tile=Atlas::portraitTile, columns=Atlas::width/tile, startY=Atlas::portraitsY;
 constexpr int presets=int(Structure::Count), rigs=presets+int(Role::Custom);
 constexpr int trucks=rigs+96, decks=trucks+8, drones=decks+10, rotor=drones+6, special=rotor+6;
 // Eight silhouettes per doctrine. Show the actual mobility kit and roof

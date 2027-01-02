@@ -57,7 +57,7 @@ Look inside `saves` for manual `.tcsave` files, `autosaves` for rotating `.tcsav
 
 ## What is preserved
 
-Saves include faction facilities, vehicle parts and deployment progress. In TCS1 through TCS7 effect records, code 20 still means that an effect has no building. Codes 21 through 23 refer to the Signal station, Walker forge and Reclamation yard. Use a current build to load a match containing these additions.
+Saves include faction facilities, vehicle parts and deployment progress. In TCS1 through TCS9 effect records, code 20 still means that an effect has no building. Codes 21 through 23 refer to the Signal station, Walker forge and Reclamation yard. Use a current build to load a match containing these additions.
 
 A checkpoint includes the authored map layer, skirmish and mission rules, night state, weather, players, AI schedules, alliances, doctrines, scores, objectives, resources, fog memory, damage, queues, unit paths and orders. Passengers, garrisons, repair reservations, carriers, mines and projectiles are included. The local view records the map focus, rotation, production tab, formation, selection and numbered groups.
 
@@ -65,7 +65,11 @@ The saved game reconstructs navigation and transient caches from the restored st
 
 Replays record the initial state, local input boundaries and periodic checkpoints at most two simulated seconds apart. The game runs its ordinary simulation between checkpoints and reapplies recorded state at each boundary. Playback keeps the original player's fog of war. The starting camera comes from the recording and remains under the viewer's control. The original match is restored when the viewer leaves playback.
 
-New saves and replay frames use **TCS7**. Each production order stores its own payment. Cancellation, sale of the last producer and removal of an unavailable order on load use that amount. Moving work to another line preserves the payment. Earlier builds cannot read TCS7.
+New saves and replay frames use **TCS9**. Each unit stores the tick when its electric lockout ends. Molten pools retain their originator, age and damage multiplier so they cool on schedule. This build opens TCS1 through TCS8. Older builds cannot open TCS9.
+
+TCS8 introduced pressure waves. An active Resonator pulse stores its source, path, launch bonus, age, intended site and the IDs of contacts already hit. Reloading a battle cannot hit the same unit twice with that pulse.
+
+Since TCS7 each production order stores its own payment. Cancellation, sale of the last producer and removal of an unavailable order on load use that amount. Moving work to another line preserves the payment. Earlier builds cannot read TCS7.
 
 TCS1 through TCS6 did not record the payment. Both 90-credit and 115-credit Flankers used TCS6. The loader assigns 90 credits to each pending stock Flanker in a legacy file to avoid paying out extra credits. A 115-credit order in such a file therefore refunds 25 credits less. Other legacy orders, including Workshop designs, use the price calculated from the role and parts. New orders in a restored match record the actual price.
 

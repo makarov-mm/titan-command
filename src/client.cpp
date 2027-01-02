@@ -106,7 +106,7 @@ bool Client::prepareMapMesh() {
             loadWorld(ground);
             return true;
         }
-        pendingMesh.get(); // A newer selection superseded this build.
+        (void)pendingMesh.get(); // A newer selection superseded this build.
         pendingLayer.reset();
     }
     if(ready) return true;
@@ -444,7 +444,10 @@ void Client::tick() {
                     nextServiceSound=clock+.86f;
                 }
                 break;
-            case Fx::CounterPing: case Fx::Impact:break;
+            case Fx::Slag: record(Cue::Slag); break;
+            case Fx::Arc: record(Cue::Discharge); break;
+            case Fx::Sonic: if(known) record(Cue::Sonic); break;
+            case Fx::Resonance: case Fx::CounterPing: case Fx::Impact:break;
             case Fx::Bullet:record(Cue::Gun);break;
             case Fx::Laser:audio.play(Cue::Laser,pan,volume);break;
             case Fx::Flame:audio.play(Cue::Flame,pan,volume);break;
@@ -1766,7 +1769,8 @@ bool Client::attackCursor() const {
     const bool airborne=enemy && mobility(*enemy)==Mobility::Air;
     return std::any_of(selected.begin(),selected.end(),[&](int id) {
         const auto* u=battle.find(id);
-        return u && u->range>0 && (!airborne || canAttackAir(*u));
+        return u && u->range>0 && (!airborne || canAttackAir(*u)) &&
+            (u->role!=Role::Tempest || validArcTarget(enemy,battle.ticks));
     });
 }
 const Building* Client::rallyProducer() const {

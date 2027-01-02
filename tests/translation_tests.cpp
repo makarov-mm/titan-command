@@ -326,12 +326,15 @@ void checkText() {
         check(a.position.x==0 && a.position.y==0 && b.position.x==72 && b.position.y==72,
               "Portrait does not fill the purchase tile");
         const int x=int(a.uv.x*Atlas::width), y=int(a.uv.y*Atlas::height);
-        check(x>=0 && y>=1024 && x+130<=Atlas::width && y+130<=Atlas::height,
+        constexpr int edge=Atlas::portraitTile-2;
+        check(x>=0 && y>=Atlas::portraitsY && x+edge<=Atlas::width && y+edge<=Atlas::height &&
+              std::abs((b.uv.x-a.uv.x)*Atlas::width-edge)<.01f &&
+              std::abs((b.uv.y-a.uv.y)*Atlas::height-edge)<.01f,
               "Purchase portrait outside atlas");
         const int tile=y*Atlas::width+x;
         check(std::find(tiles.begin(),tiles.end(),tile)==tiles.end(), "Duplicate purchase tile");
         tiles.push_back(tile);
-        check((atlas.pixels[tile+65*Atlas::width+65]>>24)==255, "Missing portrait");
+        check((atlas.pixels[tile+edge/2*Atlas::width+edge/2]>>24)==255, "Missing portrait");
         vertices.clear();
     };
     for(int i=0;i<int(Structure::Count);++i) {

@@ -2,13 +2,21 @@
 
 The game loads one-shot sounds from `assets/effects` beside the executable or `Contents/Resources/assets/effects` inside a Mac app. Stage overrides before signing a Mac app. Both editions include the [Ogg Vorbis decoder](engineering.md#ogg-vorbis-decoder). Restart the game to hear changes. The shipped combat clips contain edited field recordings. All other cues can use the same override mechanism.
 
+## Crucible and Tempest
+
+The Crucible uses the heavy gun report on launch and **Slag** on land impact. A low rumble and short pops follow the initial burst. **Discharge** pairs the Tempest spark with a rapidly decaying electrical buzz. Both use the battle volume and positional mixer.
+
+## Resonator
+
+The mixer synthesizes a rising exciter, a low impulse and three damped beats. The effect represents audible vibration in the mount and hull. It follows the weapon effects volume and shares the normal spatial pan, distance attenuation and wall return.
+
 ## Replace an effect
 
 Export one channel at 24,000 Hz as signed 16-bit PCM WAV or Ogg Vorbis. Use a duration from 0.01 to 8 seconds. Keep the case of the cue name. For example, add `assets/effects/Gun.wav` for the light gun. A valid WAV takes precedence over the same Ogg file. Removing the WAV restores the supplied recording. Missing or invalid files fall back to the original procedural voice and any available machinery layers.
 
 | Bus | File stems |
 |---|---|
-| Weapons and impacts | Gun, Laser, Shell, Flame, Explosion, Rocket, Heavy, Collapse, Flyby |
+| Weapons and impacts | Gun, Laser, Shell, Flame, Explosion, Rocket, Heavy, Collapse, Flyby, Sonic, Discharge, Slag |
 | Vehicles and work | Engine, Treads, Hydraulic, Suspension, Weld, Rotor, Ore |
 | Environment | Surf, Wind, Hangar, Rain |
 | Interface and reports | Select, Order, Invalid, Queue, Ready, Captured, Victory, Defeat, Debit, Warning, Deploy |

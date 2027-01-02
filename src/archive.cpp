@@ -24,6 +24,8 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t specialistTag=0x39534354; // TCS9, thermal fields and electric lockout
+constexpr std::uint32_t sonicTag=0x38534354; // TCS8, pressure front contacts
 constexpr std::uint32_t paymentTag=0x37534354; // TCS7, purchase price for each queued order
 constexpr std::uint32_t wildlifeTag=0x36534354; // TCS6, neutral wildlife and match seed
 constexpr std::uint32_t terrainTag=0x35534354; // TCS5, authored terrain
@@ -80,12 +82,18 @@ struct Codec {
                 if(v==Role::Custom) byte=29;
                 else if(v==Role::Grenadier) byte=35;
                 else if(v==Role::Listener) byte=36;
+                else if(v==Role::Resonator) byte=37;
+                else if(v==Role::Crucible) byte=38;
+                else if(v==Role::Tempest) byte=39;
             }
             raw(&byte,1);
             if constexpr(read && std::is_same_v<U,Role>) {
                 if(byte==29) byte=std::uint8_t(Role::Custom);
                 else if(byte==35) byte=std::uint8_t(Role::Grenadier);
                 else if(byte==36) byte=std::uint8_t(Role::Listener);
+                else if(byte==37) byte=std::uint8_t(Role::Resonator);
+                else if(byte==38) byte=std::uint8_t(Role::Crucible);
+                else if(byte==39) byte=std::uint8_t(Role::Tempest);
             }
             if constexpr(std::is_same_v<U,bool>) require(byte<=1);
             if constexpr(read) v=static_cast<U>(byte);
@@ -210,7 +218,7 @@ View unpack(View data,Bytes& buffer) {
     Reader reader(data);
     unsigned tag{},size{};
     reader(tag,size);
-    if(tag>=snapshotTag && tag<=paymentTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
+    if(tag>=snapshotTag && tag<=specialistTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
     require(tag==packedTag && size<=archive::maxBytes && size<=data.size()*44);
     unsigned sum{};
     reader(sum);
@@ -247,7 +255,7 @@ void roleCheck(Role r,Design design) {
     if(r==Role::Harvester) require(!design.platform);
 }
 template<class IO,class U>
-void unitFields(IO& io,U& u, unsigned depth) {
+void unitFields(IO& io,U& u, unsigned depth,unsigned version) {
     require(depth<=2);
     auto& k=u.kit;
     io(u.id,u.team,u.role,k.drive,k.left,k.right,k.secondary,u.design,u.pos,u.velocity,
@@ -268,12 +276,16 @@ void unitFields(IO& io,U& u, unsigned depth) {
        u.onPad,u.leavingPad,u.rescueTarget,u.retiring);
     require(u.crossing>=-1 && u.crossing<citySiteCount && u.lane>=-8 && u.lane<drillCount);
     io.list(u.passengers,u.role==Role::Carrier?1:transportCapacity(u.role),
-            [&](auto& p){unitFields(io,p,depth+1);});
+            [&](auto& p){unitFields(io,p,depth+1,version);});
     io(u.boarding,u.boardingBlockedUntil,u.revealedUntil,u.sonarContacts,u.deployment,u.deploying,
        u.damageDealt,u.stars,u.stance);
     require(unsigned(u.stars)<=3 && u.stance<=Stance::Hold);
     io.list(u.orders,fieldOrderLimit,[&](auto& o){io(o.point,o.target,o.engage);checkPoint(o.point);});
     io(u.patrolStart,u.patrolEnd,u.post,u.patrolling,u.pursuing);
+    if(version>=specialistTag) {
+        io(u.stunnedUntil);
+        require(u.stunnedUntil>=0 && (!humanInfantry(u.role) || !u.stunnedUntil));
+    }
     checkPoint(u.patrolStart);checkPoint(u.patrolEnd);checkPoint(u.post);
 }
 
@@ -305,7 +317,7 @@ struct Snapshot {
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
         // Legacy snapshots replay with no wildlife, exactly as recorded.
-        const auto version=io.seal(paymentTag,wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
+        const auto version=io.seal(specialistTag,sonicTag,paymentTag,wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
         if(version>=weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
@@ -391,9 +403,9 @@ struct Snapshot {
             require(unsigned(m.team)<unsigned(s.players));checkPoint(m.pos);
         });
         io.list(b.buildings,15000,[&](auto& site){siteFields(io,site,version);});
-        io.list(b.units,32768,[&](auto& u){unitFields(io,u,0);});
+        io.list(b.units,32768,[&](auto& u){unitFields(io,u,0,version);});
         auto crew=[&](auto& members){
-            io.list(members,64,[&](auto& u){unitFields(io,u,0);});
+            io.list(members,64,[&](auto& u){unitFields(io,u,0,version);});
         };
         auto groups=io.count(b.garrisons.size(),15000);
         if constexpr(IO::reading) {
@@ -414,7 +426,13 @@ struct Snapshot {
                e.yaw,e.baseYaw,e.phase,e.extent,e.arc,e.shooter,e.shotPower);
             if constexpr(IO::reading)
                 e.structure=site==noSite?Structure::Count:Structure(site-(site>noSite));
-            require(e.kind<=Fx::CounterPing && e.role<=Role::Custom && e.structure<=Structure::Count &&
+            if(e.kind==Fx::Sonic) {
+                require(version>=sonicTag && e.role==Role::Resonator && e.duration>sonicCharge);
+                io(e.sonicHits,e.sonicSite);
+            }
+            if(e.kind==Fx::Slag) require(version>=specialistTag && e.role==Role::Crucible && e.duration==slagLifetime);
+            if(e.kind==Fx::Arc) require(version>=specialistTag && e.role==Role::Tempest);
+            require(e.kind<=Fx::Slag && e.role<=Role::Custom && e.structure<=Structure::Count &&
                     e.duration>0 && e.duration<600 && e.age>=0);
             owner(e.team);
             checkPoint(e.from);checkPoint(e.to);

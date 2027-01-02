@@ -220,6 +220,9 @@ const Blueprint& spec(Role role) {
         {"Flak boat",  175, 10, 17.f,  1100, 78, {2,0,0,0}, {0,0,4,0,0,false,1}},
         {"Rotorcraft", 310,  9, 23.f,   670, 50, {}, {0,0,0,0,0,false,2}},
         {"Listener",  160,  8, 17.f,   930,  0, {2,0,0,0}},
+        {"Resonator", 320, 18, 11.f,  1800, 68, {2,0,0,0}, {1,1,0,0,0}},
+        {"Crucible",  350, 19, 10.f,  2050, 83, {2,0,0,1}, {1,1,0,0,1}},
+        {"Tempest",   275, 14, 17.f,  1280, 57, {2,0,0,0}, {1,0,0,0,0}},
         {"Custom",     80,  6, 19.f,   820, 40, {2,0,0,0}}
     };
     static_assert(std::size(catalog)==int(Role::Custom)+1);
@@ -293,6 +296,7 @@ float unitSize(const Unit& u) {
 Vec3 centerOfUnit(const Unit& u) {
     float height = u.kit.drive==2 ? 5.84f : u.kit.drive==1 ? 8.55f : 8.86f;
     if (!isVehicle(u.role)) height = u.role==Role::Harvester ? 3.5f : 2.2f;
+    if (specialistTank(u.role)) height=4.8f;
     if (u.role==Role::FlameTank) height=5.2f;
     if (u.role==Role::Crawler) height=4.8f;
     if (u.role==Role::Tank || u.role==Role::Minelayer) height=3.35f;
@@ -553,6 +557,7 @@ bool Battle::attackFor(int owner,const std::vector<int>& ids,int target,bool app
     if(foe ? !canSeeUnit(owner,*foe) : base ? !canSee(owner,seen) : !cityContact(owner,target)) return false;
     bool ordered=false;
     for(Unit& u:units) if(selected(ids,u,owner) && u.range>0 && (!foe || !air(*foe) || canAttackAir(u))) {
+        if(u.role==Role::Tempest && !validArcTarget(foe,ticks)) continue;
         if(siegeVehicle(u.role) && (u.deploying || u.role==Role::AtlasLauncher)) {
             const float distance=base?distanceTo(u.pos,*base):range(u.pos,foe?seen:cityAim(target-cityTargetBase,u.pos));
             if(distance<(u.role==Role::AtlasLauncher?atlasMinimum:siegeMinimum) ||
@@ -770,6 +775,9 @@ const char* Battle::techIssue(Role role,int team,Design design) const {
        (design.platform==1 && role!=Role::Gunboat && !escort(role)) ||
        (design.platform==2 && role!=Role::Helicopter && role!=Role::Rotorcraft && role!=Role::Bomber))) return "Invalid order";
     if(!validDesign(design)) return "Invalid order";
+    if(role==Role::Crucible && !online(*this,team,factionBuilding(Doctrine::Union))) return "Requires walker forge";
+    if(role==Role::Tempest && !online(*this,team,Structure::SalvageYard)) return "Requires reclamation yard";
+    if(role==Role::Resonator && !online(*this,team,Structure::RelayPost)) return "Requires signal station";
     if(role==Role::Carrier && !online(*this,team,Structure::Repair)) return "Requires repair pad";
     if(counterTruck(role) && !online(*this,team,Structure::Radar)) return "Requires radar";
     if(role==Role::Strider || siegeVehicle(role)) {
@@ -1551,6 +1559,13 @@ void Battle::think(int team) {
            std::find(orders.begin(),orders.end(),Role::Listener)==orders.end() &&
            std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && counterTruck(u.role);}))
             r=Role::Listener;
+        // A single specialist complements the escort. An arc needs mechanical contacts.
+        const Role specialist=specialistTank(doctrine);
+        if(cycle==4 && r!=Role::Listener && time>=120 &&
+           (specialist==Role::Tempest?seen.armour>=2:seen.armour+seen.infantry>=5) &&
+           !canProduce(specialist,team) && std::find(orders.begin(),orders.end(),specialist)==orders.end() &&
+           std::none_of(units.begin(),units.end(),[&](const Unit& u){return u.team==team && u.role==specialist;}))
+            r=specialist;
         if(robotInfantry(r)) r=specialistBot(doctrine);
         if(r==Role::Rocketeer) r=heavyInfantry(doctrine);
         if(time>=115 && cycle==7 && !techIssue(Role::Bomber,team)) {
@@ -1572,7 +1587,7 @@ void Battle::think(int team) {
             const auto response=seen.response(r,doctrine,escorts,guns);
             if(!normal && (cycle==0 || cycle==3 || (cycle==1 && seen.aircraft>=2)) && response!=r &&
                !canProduce(response,team)) r=response;
-            const bool skim=cycle==4 && r!=Role::Listener;
+            const bool skim=cycle==4 && r!=Role::Listener && !specialistTank(r);
             if ((skim && produce(Role::Custom,team,{3,0,1,0,0})) ||
                 produce(r,team) || (techIssue(r,team) && (produce(Role::Flanker,team) ||
                 (producer(r)==Structure::Factory && produce(heavyInfantry(doctrine),team))))) ++productionCycle[team];
@@ -2097,7 +2112,7 @@ bool Battle::designated(int team,int target) const {
               city[target-cityTargetBase].owner<0 || !cityContact(team,target)) return false;
     for(const auto& u:units) {
         if(u.role!=Role::Custom || u.design.roof!=3 || !allied(team,u.team) || u.target!=target ||
-           u.hp<=0 || u.onPad || u.refitPad>=0 || !u.ready[2] || u.ready[2]<ticks) continue;
+           u.hp<=0 || u.stunned(ticks) || u.onPad || u.refitPad>=0 || !u.ready[2] || u.ready[2]<ticks) continue;
         // A gun processed before the spotter still sees the mark on its renewal tick.
         const auto at=v?centerOfUnit(*v):site?center(*site):cityAim(target-cityTargetBase,u.pos);
         if((site?distanceTo(u.pos,*site):range(u.pos,at))<=unitRange(u) &&
@@ -2179,6 +2194,12 @@ void Battle::advance(Unit& u) {
     u.recoil=std::max(0.f,u.recoil-7.f*dt);
     u.recoilRight=std::max(0.f,u.recoilRight-7.f*dt);
     u.heavyRecoil=std::max(0.f,u.heavyRecoil-2.f*dt);
+    if(u.stunned(ticks)) {
+        // A forced stop is not a traffic jam. Preserve the route on restart.
+        u.stalledAt=ticks;
+        u.velocity={};
+        return;
+    }
     if(canEntrench(u)) {
         if(updateSiege(u)) return;
         if(fieldWorkshop(u) && u.deployment>=1) fieldService(u);
@@ -2202,6 +2223,7 @@ void Battle::advance(Unit& u) {
         return canSee(u.team,p) && fireLines(u,p,id,distance,true).any();
     };
     auto spotted=[&](int id) {
+        if(u.role==Role::Tempest && !validArcTarget(find(id),ticks)) return false;
         if(id>=cityTargetBase)
             return cityContact(u.team,id);
         if(auto v=find(id)) return !allied(u.team,v->team) && (!air(*v) || canAttackAir(u)) &&
@@ -2243,13 +2265,14 @@ void Battle::advance(Unit& u) {
         const bool onTarget=raid && (u.path.empty() || distanceTo(u.pos,*raid)<=reach);
         if (!onTarget) for (const Unit& v:units) {
             if (allied(v.team,u.team) || (air(v) && !canAttackAir(u))) continue;
+            if(u.role==Role::Tempest && !validArcTarget(&v,ticks)) continue;
             const float distance=range(u.pos,v.pos);
             if (distance>=minimum && distance<nearest && canSeeUnit(u.team,v) && inSight(centerOfUnit(v),v.id,distance)) {
                 u.target=v.id;
                 nearest=distance;
             }
         }
-        if (u.target<0 && (!autoplay[u.team] || ticks>=firstRaid(u.team))) {
+        if (u.role!=Role::Tempest && u.target<0 && (!autoplay[u.team] || ticks>=firstRaid(u.team))) {
             for (const auto& b:buildings) if (!allied(b.team,u.team)) {
                 const float distance=distanceTo(u.pos,b);
                 if (distance>=minimum && distance<nearest && inSight(center(b),b.id,distance)) {
@@ -2258,7 +2281,7 @@ void Battle::advance(Unit& u) {
                 }
             }
         }
-        if(u.target<0) for(const auto& [id,crew]:garrisons) {
+        if(u.role!=Role::Tempest && u.target<0) for(const auto& [id,crew]:garrisons) {
             if(id<cityTargetBase || allied(u.team,crew.front().team)) continue;
             const auto aim=cityAim(id-cityTargetBase,u.pos);
             const float d=range(u.pos,aim);
@@ -2487,7 +2510,7 @@ void Battle::separate() {
     const auto edge=sectorLimit(settings.compact)-unitRadius;
     auto index=[](float v) { return std::clamp(int((v+titan::kLimit)/binWidth),0,bins-1); };
     auto project=[&](const Unit& u,Vec3 p) {
-        if(u.deployment>0) return false;
+        if(u.deployment>0 || u.stunned(ticks)) return false;
         return air(u) ? std::abs(p.x)<edge && std::abs(p.z)<edge : traversable(u.pos,p,mobility(u));
     };
     if(cells.empty()) cells.resize(bins*bins);
@@ -2640,7 +2663,7 @@ float Battle::dealDamage(int source,int team,int target,float amount,bool machin
 void Battle::creditDamage() {
     // All simultaneous hits share the actual loss of HP proportionally,
     // including damage from defenses which grant no unit experience.
-    for(auto& e:effects) if(e.kind==Fx::Laser && e.age==0 && e.shotPower>0) {
+    for(auto& e:effects) if((e.kind==Fx::Laser || e.kind==Fx::Resonance) && e.age==0 && e.shotPower>0) {
         const auto pool=damagePool(*this,e.shooter);
         if(pool.incoming && *pool.incoming>pool.hp && *pool.incoming>0)
             e.shotPower*=pool.hp / *pool.incoming;
@@ -2847,6 +2870,9 @@ Battle::FireLines Battle::fireLines(const Unit& u,Vec3 hit,int target,float dist
         // Follow the elevated barrel rather than projecting it into the slope.
         const auto axis=forward(yaw)*titan::syncmath::cos(pitch)+up*titan::syncmath::sin(pitch);
         switch(u.role) {
+        case Role::Crucible: test(0,origin+forward(yaw)*2.65f+up*2.65f,true); break;
+        case Role::Tempest:
+        case Role::Resonator: test(0,origin+axis*4.4f); break;
         case Role::Tank: test(0,u.pos+up*3.65f+axis*5.85f); break;
         case Role::GunnerBot:
         case Role::FlameBot:
@@ -2918,6 +2944,24 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
         dealDamage(u.id,u.team,targetId,damage*firepower(u),machineGun);
     };
     const auto tip=lines.muzzle[0];
+    if(u.role==Role::Tempest) {
+        const auto* target=find(targetId);
+        if(!validArcTarget(target,ticks) || allied(target->team,u.team)) return;
+        auto& victim=units[target-units.data()];
+        u.ready[0]=ticks+5*tickRate;
+        u.recoil=1;
+        victim.stunnedUntil=ticks+shockTicks;
+        victim.velocity={};
+        strike(65.f);
+        effects.push_back({Fx::Arc,tip,hit,u.team,0,.32f,u.role});
+        return;
+    }
+    if(u.role==Role::Crucible) {
+        u.ready[0]=ticks+5*tickRate;
+        u.recoil=1;
+        lob(u,tip,hit,targetId,shelter);
+        return;
+    }
     if(u.role==Role::Grenadier || u.role==Role::AtlasLauncher) {
         const bool atlas=u.role==Role::AtlasLauncher;
         if(atlas) u.rearmTicks=atlasReload;
@@ -2938,6 +2982,28 @@ void Battle::fire(Unit& u,Vec3 hit,int targetId,float distance,int shelter,Vec3 
         u.ready[0]=ticks+36;
         u.recoil=1;
         laserHit(*this,u.id,u.team,targetId,52.f*firepower(u),tip,hit,u.role);
+        return;
+    }
+    if(u.role==Role::Resonator) {
+        u.ready[0]=ticks+3*tickRate;
+        u.recoil=1;
+        const auto axis=normalize(flat(hit-tip),forward(u.yaw));
+        Vec3 end=hit;
+        // Continue through a mobile target until the next solid obstruction.
+        const bool mobile=find(targetId)!=nullptr;
+        if(mobile) {
+            for(float d=range(tip,hit)+2;d<=unitRange(u)-4.4f;d+=2) {
+                auto p=tip+axis*d;
+                p.y=groundHeight(ground(),p)+3.f;
+                if(!clearFire(tip,p,u.id,-1)) break;
+                end=p;
+            }
+        }
+        Effect pulse{Fx::Sonic,tip,end,u.team,0,sonicCharge+std::max(1.f,range(tip,end))/sonicSpeed,u.role};
+        pulse.shooter=u.id;
+        pulse.shotPower=firepower(u);
+        if(!mobile) pulse.sonicSite=targetId;
+        effects.push_back(pulse);
         return;
     }
     if(u.role==Role::Tank || u.role==Role::GunnerBot) {
@@ -3068,6 +3134,7 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
     shell.shooter=u.id;
     if(grenade) shell.arc=grenadeArc;
     if(atlas) shell.arc=198.f;
+    if(u.role==Role::Crucible) shell.arc=70.f;
     const bool marked=!grenade && designated(u.team,targetId);
     shell.shotPower=firepower(u)*(heavyMortar(*this,u)?1.8f:1.f)*(marked?1.15f:1.f);
     if(auto* v=find(targetId); v && !air(*v)) {
@@ -3107,8 +3174,49 @@ void Battle::lob(const Unit& u,Vec3 muzzle,Vec3 hit,int targetId,int shelter) {
 }
 
 void Battle::updateEffects() {
+    std::vector<Effect> resonances;
     for (auto& e:effects) {
         e.age+=dt;
+        if(e.kind==Fx::Sonic) {
+            if(e.age<sonicCharge) continue;
+            const float span=range(e.from,e.to);
+            const auto axis=normalize(flat(e.to-e.from),Vec3{0,0,-1});
+            const float front=e.sonicProgress()*span;
+            const float back=std::max(0.f,front-sonicSpeed*dt);
+            auto strike=[&](int id,Vec3 p,bool solid) {
+                auto& hits=e.sonicHits;
+                const auto slot=std::find(hits.begin(),hits.end(),0);
+                if(slot==hits.end() || std::find(hits.begin(),slot,id)!=slot) return;
+                const float power=sonicDamage[slot-hits.begin()]*e.shotPower;
+                const float dealt=dealDamage(e.shooter,e.team,id,solid?power*.6f:power);
+                if(dealt<=0) return;
+                *slot=id;
+                auto& impact=resonances.emplace_back(Fx::Resonance,p,p,e.team,0.f,.54f,Role::Resonator);
+                impact.shooter=id;
+                impact.shotPower=dealt;
+            };
+            // Resolve contacts in travel order even when several share a tick.
+            // A small overlap catches units moving toward the advancing front.
+            std::array<std::pair<float,const Unit*>,3> near{};
+            for(const auto& v:units) {
+                if(e.sonicHits.back()) break;
+                if(v.hp<=0 || air(v) || allied(v.team,e.team) ||
+                   std::find(e.sonicHits.begin(),e.sonicHits.end(),v.id)!=e.sonicHits.end()) continue;
+                const auto delta=flat(v.pos-e.from);
+                const float d=dot(delta,axis);
+                if(d<std::max(0.f,back-.7f) || d>front || length(delta-axis*d)>sonicWidth(d) ||
+                   !canSeeUnit(e.team,v) || !clearFire(e.from,centerOfUnit(v),e.shooter,v.id)) continue;
+                std::pair<float,const Unit*> candidate{d,&v};
+                for(auto& slot:near) if(!slot.second || candidate.first<slot.first) {
+                    std::swap(slot,candidate);
+                    if(!candidate.second) break;
+                }
+            }
+            for(const auto& contact:near) if(auto v=contact.second) strike(v->id,centerOfUnit(*v),false);
+            if(e.age>=e.duration && e.sonicSite>=0 && clearFire(e.from,e.to,e.shooter,e.sonicSite))
+                strike(e.sonicSite,e.to,true);
+            continue;
+        }
         if(e.kind==Fx::Rocket && e.structure==Structure::Missile) {
             // Only steer while the contact remains observable. Hidden subs
             // and abandoned targets cannot be hit by following a stale ID.
@@ -3126,7 +3234,12 @@ void Battle::updateEffects() {
             }
             continue;
         }
-        if (e.kind!=Fx::Shell || e.age<e.duration) continue;
+        // Six thermal pulses at half-second intervals. Use the same cover and
+        // attribution rules as the initial hit, but re-query moving targets.
+        const bool burning=e.kind==Fx::Slag;
+        if(burning) {
+            if(int(2*e.age)==int(2*(e.age-dt))) continue;
+        } else if(e.kind!=Fx::Shell || e.age<e.duration) continue;
         // Only the volume containing the detonation may be crossed by the
         // blast. The original target may have disappeared during flight.
         int origin=-1;
@@ -3136,14 +3249,15 @@ void Battle::updateEffects() {
             if(city[i].hp>0 && intersects(e.to,e.to,obstacles[i],0)) {origin=cityTargetBase+i;break;}
         const bool bomb=e.role==Role::Helicopter;
         const bool grenade=e.role==Role::Grenadier,atlas=e.role==Role::AtlasLauncher;
-        const float radius=grenade?10.f:atlas?22.f:bomb?14.f:18.f;
-        const float damage=e.shotPower*(grenade?125.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
+        const bool crucible=e.role==Role::Crucible;
+        const float radius=crucible?slagRadius:grenade?10.f:atlas?22.f:bomb?14.f:18.f;
+        const float damage=e.shotPower*(crucible?(burning?32.f:165.f):grenade?125.f:atlas?800.f:bomb?245.f:e.role==Role::Bastion?490.f:180.f);
         for (Unit& v:units) if (!allied(v.team,e.team)) {
             // Surface splash cannot reach a passing aircraft. Preserve a
             // direct airburst inside its hull for shells and bombs.
-            if(air(v) && (grenade || atlas || length(centerOfUnit(v)-e.to)>unitSize(v))) continue;
+            if(air(v) && (crucible || grenade || atlas || length(centerOfUnit(v)-e.to)>unitSize(v))) continue;
             if(v.role==Role::Submarine && !canSeeUnit(e.team,v)) continue;
-            const float dist=length(v.pos-e.to);
+            const float dist=crucible?range(v.pos,e.to):length(v.pos-e.to);
             if (dist<radius && clearFire(e.to,centerOfUnit(v),origin,v.id))
                 dealDamage(e.shooter,e.team,v.id,damage*(1-dist/radius));
         }
@@ -3163,8 +3277,16 @@ void Battle::updateEffects() {
                 dealDamage(e.shooter,e.team,animalTargetBase+i,damage*(1-d/radius));
         }
         blastCity(e.to,radius,damage,e.team,e.shooter,origin);
-        e={Fx::Explosion,e.to,e.to,e.team,0,2.1f};
+        if(burning) continue;
+        if(crucible && waterDepth(ground(),e.to)<=0) {
+            const auto bed=onGround(ground(),e.to)+up*.45f;
+            Effect pool{Fx::Slag,bed,bed,e.team,0,slagLifetime,e.role};
+            pool.shooter=e.shooter;
+            pool.shotPower=e.shotPower;
+            e=pool;
+        } else e={Fx::Explosion,e.to,e.to,e.team,0,2.1f};
     }
+    effects.insert(effects.end(),resonances.begin(),resonances.end());
     retireEffects(dt);
 }
 
@@ -3271,7 +3393,7 @@ void Battle::step() {
     for(auto& u:units) promote(u);
     for(auto& [id,crew]:garrisons) for(auto& u:crew) promote(u);
     bool captured=false;
-    for (auto& u:units) captured|=finishService(u);
+    for (auto& u:units) if(!u.stunned(ticks)) captured|=finishService(u);
     std::erase_if(units,[](const Unit& u){return u.hp<=0;});
     for(auto& site:buildings) if(site.hp<=0 && !site.queue.empty()) retireLine(site);
     const bool removed=std::erase_if(buildings,[](const Building& b){return b.hp<=0;})!=0;

@@ -1182,9 +1182,10 @@ void commandDeck(Client& c) {
             require(c.action(buttonCenter(c,Card+i))==Card+i &&
                     card.y+card.h<layout.box(Workshop).y,"card is clickable above Workshop");
             const auto portraitHeight=card.h-(tabRoles(tab).empty()?0.f:unitCaption);
-            if(!tabRoles(tab).empty()) require(card.w==portraitSize && portraitHeight==portraitSize &&
+            const float edge=tab==Tab::Vehicles?308.f/5-6:portraitSize;
+            if(!tabRoles(tab).empty()) require(card.w==edge && std::abs(portraitHeight-edge)<.001f &&
                 layout.planBox(0).w==portraitSize && layout.planBox(0).h==portraitSize,
-                "every unit and saved design uses one portrait size");
+                "fit five vehicle columns without shrinking saved plans");
             require(std::abs(card.w-portraitHeight)<4.f,"compact square purchase portraits");
         }
     }
@@ -1192,8 +1193,8 @@ void commandDeck(Client& c) {
     const LayoutUI enlarged(c);
     const auto firstCard=enlarged.box(Card);
     const auto lastCard=enlarged.box(Card+cardCount(c.tab)-1);
-    require(firstCard.w==enlarged.planBox(0).w && firstCard.h==enlarged.planBox(0).h+unitCaption &&
-            lastCard.y+lastCard.h<enlarged.box(Workshop).y,"enlarged UI keeps uniform unit and plan portraits");
+    require(firstCard.w<=enlarged.planBox(0).w && firstCard.h==firstCard.w+unitCaption &&
+            lastCard.y+lastCard.h<enlarged.box(Workshop).y,"enlarged UI keeps vehicle portraits above the Workshop");
     c.profile.prefs.uiScale=100;
     click(c,unitButton(c,Role::Strider));
     require(!busyBuilding(c) && c.notice=="Requires radar","locked unit card");

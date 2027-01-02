@@ -237,6 +237,106 @@ void weapons() {
     }
 }
 
+void sonicColumn() {
+    auto b=setup();
+    const auto p=lane(b);
+    b.units={make(Role::Resonator,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,20}),
+             make(Role::Minelayer,503,1,p-Vec3{0,0,33}),make(Role::Minelayer,504,1,p-Vec3{0,0,46}),
+             make(Role::Minelayer,505,1,p-Vec3{0,0,59}),make(Role::Minelayer,506,0,p-Vec3{0,0,11}),
+             make(Role::Helicopter,507,1,p-Vec3{0,0,28}),make(Role::Minelayer,508,1,p-Vec3{13,0,39})};
+    for(auto& u:b.units) if(u.id!=501) u.range=0;
+    b.updateSight();
+    check(b.attack({501},502),"sonic attack order");
+    run(b,10);
+    check(close(b.find(501)->damageDealt,0) && b.find(501)->ready[0]>175,"charge before first hit");
+    run(b,8);
+    check(close(b.find(501)->damageDealt,210) && close(b.find(503)->hp,b.find(503)->maxHp),"sonic travel time");
+    run(b,50);
+    for(int id=502;id<=508;++id) {
+        const auto* v=b.find(id);
+        check(v && close(v->maxHp-v->hp,id<=504?sonicDamage[id-502]:0.f),"attenuation, cap and exclusions");
+    }
+    check(close(b.find(501)->damageDealt,450),"one damage credit per sonic contact");
+    // A unit which leaves the lane after release must be able to dodge.
+    b=setup();
+    b.units={make(Role::Resonator,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,37})};
+    b.updateSight();
+    check(b.attack({501},502),"aim at mobile target");
+    run(b,10);
+    b.units[1].pos.x+=14;
+    run(b,45);
+    check(close(b.find(502)->hp,b.find(502)->maxHp),"sonic front must not home");
+    b=setup();
+    b.units={make(Role::Resonator,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,20})};
+    b.units[1].hp=50;
+    b.updateSight();
+    check(b.attack({501},502),"aim at damaged target");
+    run(b,20);
+    const auto hit=std::find_if(b.effects.begin(),b.effects.end(),[](auto& e){return e.kind==Fx::Resonance;});
+    check(hit!=b.effects.end() && hit->shooter==502 && close(hit->shotPower,50) &&
+          close(b.find(501)->damageDealt,50),"show actual sonic damage without overkill");
+}
+void specialists() {
+    auto b=setup();
+    const auto p=lane(b);
+    for(auto role:{Role::Rifleman,Role::Rocketeer,Role::Engineer,Role::Medic,Role::Grenadier}) {
+        auto v=make(role,502,1,p);
+        check(!validArcTarget(&v,b.ticks),"all human infantry are immune");
+    }
+    for(auto role:{Role::Tank,Role::GunnerBot,Role::FlameBot,Role::LaserBot,Role::Helicopter,Role::Gunboat}) {
+        b=setup();
+        b.units={make(Role::Tempest,501,0,p),make(role,502,1,p-Vec3{0,0,35}),
+                 make(Role::Rifleman,503,1,p-Vec3{0,0,15})};
+        b.units[2].range=0;
+        b.units[1].ready.fill(40);
+        b.updateSight();
+        check(!b.attack({501},503) && b.attack({501},502),"arc excludes humans, accepts machines");
+        run(b,20);
+        auto& v=b.units[1];
+        const int end=v.stunnedUntil;
+        check(v.stunned(b.ticks) && close(v.maxHp-v.hp,65) && !b.units[2].stunned(b.ticks),"arc stuns one machine");
+        const auto start=v.pos;
+        v.path={start-Vec3{0,0,11}};
+        v.waypoint=start;
+        v.yaw=3.14159265f;
+        run(b,end-b.ticks-1);
+        check(v.pos==start && close(b.units[0].hp,b.units[0].maxHp),"no driving or firing while stunned");
+        check(!b.attack({501},502),"no stacked shock");
+        b.step();
+        check(!v.stunned(b.ticks) && v.insulated(b.ticks) && !b.attack({501},502),"recovery window");
+        check(!v.insulated(end+recoveryTicks),"recovery expires");
+        if(role==Role::Tank) {
+            run(b,10);
+            check(v.pos!=start,"resume previous route");
+        }
+    }
+    b=setup();
+    b.units={make(Role::Crucible,501,0,p),make(Role::Minelayer,502,1,p-Vec3{0,0,49}),
+             make(Role::Minelayer,503,0,p-Vec3{0,0,38}),make(Role::Helicopter,504,1,p-Vec3{0,0,49})};
+    b.units.back().range=0;
+    b.updateSight();
+    check(b.attack({501},502),"crucible attack");
+    run(b,20);
+    check(close(b.units[1].hp,b.units[1].maxHp),"no damage during flight");
+    run(b,70);
+    const float hp=b.units[1].hp;
+    check(close(hp,b.units[1].maxHp-165),"crucible impact");
+    auto escaped=b;
+    escaped.units[1].pos=p-Vec3{0,0,71};
+    run(escaped,180);
+    check(close(escaped.units[1].hp,hp),"leaving the melt stops further damage");
+    run(b,180);
+    check(close(hp-b.units[1].hp,6*32.f),"six thermal pulses");
+    check(close(b.units[2].hp,b.units[2].maxHp) && close(b.units[3].hp,b.units[3].maxHp),"no allied or air burns");
+    check(std::none_of(b.effects.begin(),b.effects.end(),[](auto& e){return e.kind==Fx::Slag;}),"slag cooled");
+    b=setup();
+    Vec3 water{};
+    for(int x=-400;x<=400 && waterDepth(b.ground(),water)<=0;x+=10) water.x=float(x);
+    check(waterDepth(b.ground(),water)>0,"open water for quenching test");
+    b.effects={{Fx::Shell,water+Vec3{0,1,0},water,0,0,.01f,Role::Crucible}};
+    b.step();
+    check(!b.effects.empty() && b.effects.front().kind==Fx::Explosion,"no burning field on water");
+}
 void areaWeapons() {
     auto b=setup();
     const auto p=lane(b);
@@ -352,6 +452,8 @@ int main() {
     sharedLaserVolley();
     wildlifeLaserVolley();
     weapons();
+    sonicColumn();
+    specialists();
     areaWeapons();
     mineCredit();
     storedVeteran();

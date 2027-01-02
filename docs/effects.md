@@ -4,6 +4,12 @@
 
 ## Reading the battlefield
 
+A Crucible shell trails hot droplets on its simulated arc. On land the impact spreads into a 12 m patch with glowing seams, crust, airborne droplets and smoke drifting with the wind. Its light fades as the field cools. Water receives only the initial blast.
+
+A Tempest discharge forks between the electrodes and the point of contact. The flash lasts 0.32 seconds. Smaller arcs wrap around the target until movement resumes. The simulation tick drives both the flicker and the remaining duration. A stunned aircraft has no arcs to the ground. A hidden shooter is clipped from the visible part of the discharge.
+
+A Resonator charges for 0.14 seconds. Three expanding rings travel down the firing axis with a moving light on the leading crest. The leading edge alone applies damage at 130 m/s. The two echoes make direction and speed visible. Dust spreads outward on dry ground and spray appears on water. A brief flash and sparks mark each successful impact. Cyan numbers show effective HP lost, including the reduction for overkill. The pulse fades from enemy view outside sight.
+
 A moving crawler leaves two broken ruts. A walker marks the point where each shoe lands, including the rear legs of the Strider. Infantry leave alternating boot prints. The [contact sampler](../src/client.cpp) records these positions six simulation ticks apart. The [particle renderer](../src/effects.cpp) uses the newest contacts as emission sites. Dust lifts away in the wind for up to 1.7 seconds. It thins on pavement and damp ground, takes on the local soil color and becomes pale powder in snow. No dust appears on water.
 
 The Line tank, Minelayer and Crawler draw the tracks separately from the sprung hull. Recoil and suspension move the hull and its attachments while the tracks follow the ground. The terrain samples include height changes made in the map editor. The graphics test samples its own contacts from scratch on each pass, independent of how long the main menu has been open.

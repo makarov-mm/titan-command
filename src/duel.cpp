@@ -57,7 +57,7 @@ unsigned signature(const Battle& b) {
         add(u.id);add(u.team);add(unsigned(u.role));real(u.pos.x);real(u.pos.z);
         addDesign(u.design);real(u.deployment);add(u.deploying);add(u.rearmTicks);
         real(u.hp);real(u.maxHp);real(u.damageDealt);add(u.cargo);add(u.target);add(u.focus);add(unsigned(u.stance));
-        add(u.bombs);add(u.returnTarget);add(u.recall);add(u.attackMove);
+        add(u.stunnedUntil);add(u.bombs);add(u.returnTarget);add(u.recall);add(u.attackMove);
         for(int ready:u.ready) add(ready);
         add(u.repairId);add(u.repairPad);add(u.refitPad);add(u.refitTicks);add(u.refitPaid);
         if(u.refitPad>=0) addDesign(u.refitDesign);
@@ -78,8 +78,12 @@ unsigned signature(const Battle& b) {
         add(id);add(unsigned(crew.size()));
         for(const auto& u:crew) unit(unit,u);
     }
-    for(const auto& e:b.effects) if(e.kind==Fx::Shell || (e.kind==Fx::Rocket && e.structure==Structure::Missile)) {
+    for(const auto& e:b.effects) if(e.kind==Fx::Sonic || e.kind==Fx::Slag || e.kind==Fx::Shell || (e.kind==Fx::Rocket && e.structure==Structure::Missile)) {
         add(unsigned(e.kind));add(unsigned(e.role));add(e.team);add(e.shooter);
+        if(e.kind==Fx::Sonic) {
+            for(int id:e.sonicHits) add(id);
+            add(e.sonicSite);
+        }
         point(e.from);point(e.to);real(e.arc);real(e.age);real(e.duration);real(e.shotPower);
     }
     for(const auto& mine:b.mines) {

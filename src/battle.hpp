@@ -4,6 +4,7 @@
 #include "arena/street.hpp"
 #include "modules.hpp"
 #include "map.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -141,7 +142,15 @@ enum class Role { Brawler, Flanker, Marksman, Artillery, Rifleman, Rocketeer, En
                   Harvester, Gunboat, Helicopter, RepairTruck, FlameTank,
                   Corvette, Bomber, Strider, Carrier, APC, Dropship, LandingCraft,
                   Submarine, Bastion, Tank, Medic, GunnerBot, Minelayer, Crawler, FlameBot, LaserBot, BunkerTruck,
-                  Grenadier, AtlasLauncher, Surveyor, GatlingBoat, FlakBoat, Rotorcraft, Listener, Custom };
+                  Grenadier, AtlasLauncher, Surveyor, GatlingBoat, FlakBoat, Rotorcraft, Listener, Resonator, Crucible, Tempest, Custom };
+constexpr Role specialistTank(Doctrine d) {
+    return d==Doctrine::Union?Role::Crucible:d==Doctrine::Caravan?Role::Tempest:Role::Resonator;
+}
+constexpr bool specialistTank(Role r) {
+    return r==Role::Resonator || r==Role::Crucible || r==Role::Tempest;
+}
+inline constexpr int shockTicks=2*tickRate, recoveryTicks=2*tickRate;
+inline constexpr float slagRadius=12.f, slagLifetime=3.1f;
 constexpr Role specialistBot(Doctrine d) {
     return d==Doctrine::Union?Role::GunnerBot:d==Doctrine::Caravan?Role::FlameBot:Role::LaserBot;
 }
@@ -176,6 +185,7 @@ constexpr bool infantry(Role role) {
     return humanInfantry(role) || robotInfantry(role);
 }
 constexpr bool availableTo(Doctrine d,Role r) {
+    if(specialistTank(r)) return r==specialistTank(d);
     if(r==Role::Listener) return d!=Doctrine::Caravan;
     if(robotInfantry(r)) return r==specialistBot(d);
     if(r==Role::Rocketeer || r==Role::Grenadier) return r==heavyInfantry(d);
@@ -336,6 +346,9 @@ struct Unit {
     std::array<int,3> ready{};
     float incoming{};
     int lastKillTick{-100};
+    int stunnedUntil{};
+    bool stunned(int tick) const {return tick<stunnedUntil;}
+    bool insulated(int tick) const {return stunnedUntil>0 && tick<stunnedUntil+recoveryTicks;}
     int cargo{}, field{-1}, repairId{-1}, retry{}, extraction{};
     int leavingBay{}; // Tick at which a truck stops waiting for the lane beside the bay.
     // Last point of real progress. Traffic can hold a hull while its tracks turn.
@@ -407,9 +420,12 @@ inline bool bomber(const Unit& u) {
 inline bool canAttackAir(const Unit& u) {
     if(u.range<=0) return false;
     if(u.role==Role::Helicopter || u.role==Role::Rotorcraft) return !bomber(u);
-    if(u.role==Role::Rocketeer || escort(u.role)) return true;
+    if(u.role==Role::Tempest || u.role==Role::Rocketeer || escort(u.role)) return true;
     if(u.role==Role::Gunboat) return u.design.left==1 || u.design.left>=3;
     return isVehicle(u.role) && u.design.roof==0 && !u.kit.secondary;
+}
+inline bool validArcTarget(const Unit* v,int tick) {
+    return v && !humanInfantry(v->role) && !v->insulated(tick);
 }
 int refitCost(const Unit& u, Design target);
 bool canService(const Unit& helper,const Unit& target);
@@ -448,7 +464,10 @@ struct Relay {
     int capturing{-1};
     bool contested{};
 };
-enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact, Service, CounterPing };
+enum class Fx { Bullet, Laser, Shell, Explosion, Spawn, Rocket, Wreck, Cannon, Flame, Refit, Impact, Service, CounterPing, Sonic, Resonance, Arc, Slag };
+inline constexpr float sonicCharge=.14f, sonicSpeed=130.f;
+inline constexpr float sonicDamage[]{210.f,145.f,95.f};
+inline constexpr float sonicWidth(float distance) { return 2.4f+.095f*distance; }
 struct Effect {
     Fx kind{};
     Vec3 from{}, to{};
@@ -465,6 +484,10 @@ struct Effect {
     // Lasers store the target ID and the HP lost to the volley on its first beam.
     int shooter{-1};
     float shotPower{1.f};
+    // A pressure front crosses a moving contact just once, including across saves.
+    std::array<int,3> sonicHits{};
+    int sonicSite=-1;
+    float sonicProgress() const { return std::clamp((age-sonicCharge)/(duration-sonicCharge),0.f,1.f); }
     float laserBeamTime() const { return structure==Structure::LaserTower?.21f:.16f; }
     // The tail of a direct-fire effect is the flash after arrival. Ballistic
     // shells and guided missiles keep flying until the simulation resolves them.

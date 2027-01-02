@@ -389,6 +389,13 @@ void fieldEditing(const fs::path& folder) {
     swap.doctrine[0]=Doctrine::Caravan;
     game.reset(Arena::Pier,swap,&sensors);
     check(game.units.front().role==Role::Surveyor,"Caravan receives its dual-purpose Surveyor");
+    sensors.pieces.back().kind=int(Role::Resonator);
+    for(auto side:{Doctrine::Standard,Doctrine::Union,Doctrine::Caravan}) {
+        auto setup=swap;
+        setup.doctrine[0]=side;
+        game.reset(Arena::Pier,setup,&sensors);
+        check(game.units.front().role==specialistTank(side),"map specialist follows start doctrine");
+    }
     fs::remove(sensorPath);
     auto invalid=e.draft;
     invalid.pieces.front().kind=9999;

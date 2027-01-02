@@ -164,6 +164,11 @@ void factionOrders() {
                   peer->credits==host.credits,"synchronized faction fortifications");
             host.buildings.back().progress=peer->buildings.back().progress=1;
         }
+        stream.clear();
+        const auto specialist=specialistTank(side);
+        check(orders.produce(specialist,0,{}) && NetOrders::apply(*peer,stream) &&
+              peer->pending(specialist)==1 && host.credits==peer->credits,
+              "networked specialist production");
         if(side!=Doctrine::Caravan) {
             stream.clear();
             check(orders.produce(Role::Listener,0,{}) && NetOrders::apply(*peer,stream) &&

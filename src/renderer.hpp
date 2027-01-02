@@ -78,7 +78,7 @@ struct Particle {
 static_assert(sizeof(Particle)==64 && offsetof(Particle,color)==48);
 struct Atlas {
     static constexpr int width = 4096, height = 2560;
-    static constexpr int portraitsY = 1536;
+    static constexpr int portraitsY = 1536, portraitTile = 128;
     std::vector<uint32_t> pixels;
 };
 struct BenchmarkSample;

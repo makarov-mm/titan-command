@@ -1,5 +1,17 @@
 # Rendering and development
 
+## Measuring an eight-army battle on macOS
+
+From the repository root, run one benchmark at a time. This example uses a 960 × 540 point window. Confirm the actual pixel dimensions in the first-frame log. A 2× Retina backing surface gives 1920 × 1080.
+
+```sh
+./run.sh --metal --rt on --battle-benchmark --arena giza --ticks 7200 --weather rain --benchmark 900 --width 960 --height 540 --display-stats --benchmark-audio
+```
+
+The same eight Hard Rush armies, camera and round restarts run on both platforms. A frame budget can end before a winner or span several matches. The test skips the saved user profile. The default adaptive Metal floor is 60%. The first five frames warm up the renderer. The log shows resident memory at the start, every 900 measured frames and at the end.
+
+Use **--display-stats** or **--windowed** to keep the Metal window visible. The display line uses positive drawable presentation timestamps. Missing timestamps and late callbacks can reduce the count. The first five measured timestamps are discarded. The histogram uses 0.1 ms bins up to 2 seconds and tracks the maximum separately. OpenGL reports submissions only. With **--benchmark-audio**, AudioQueue runs the mixer and clears each buffer before submission. A nonzero active frame count verifies mixer activity. Standard smoke runs keep audio disabled.
+
 ## Measuring an eight-army battle on Windows
 
 Run one benchmark at a time from the Release binary directory. The hidden battle follows concentrations of units and effects at the normal camera scale. Four Hard Rush commanders face four more on a full-size map. A winner starts another round until the frame count is reached.
@@ -161,7 +173,7 @@ The live title scene uses the same procedural world geometry and materials as a 
 
 The [production symbols](../src/production_icons.hpp) use a 24-unit drawing grid. Draw the tab background first and pass its actual fill to the symbol for negative space. The category badge reserves the lower right corner. Check the symbol both with and without a two-digit order count. Keep control bounds and the order of the menu in [layout_ui.hpp](../src/layout_ui.hpp) so pointer and keyboard navigation agree.
 
-[Portrait generation](../src/portraits.cpp) builds an extra model library at HUD initialization. A CPU rasterizer transforms articulated meshes, clips buried building foundations and depth-tests shaded triangles at 264 × 264 pixels. A depth-based ambient shade and the filmic curve of the renderer finish each tile, which is stored at 132 × 132 in the portrait region of the atlas. Up to eight threads share the cards. The 216 tiles cover 30 structures, 36 preset units, 96 shared combat rigs, 24 specialist silhouettes, eight Harvesters, ten deck and weapon pairs and twelve aircraft configurations. Specialist cards group variants by their drive and roof. The Workshop renders the full model with the selected hull and both side weapons. Keep `portraitId` and the enumeration in `bakePortraits` consistent when changing parts. Production, selection, control groups and the Workshop share the tiles. [overlay.glsl](../shaders/overlay.glsl) desaturates locked portraits, so they need no duplicate texture, and averages the footprint of an icon drawn below its native size.
+[Portrait generation](../src/portraits.cpp) builds an extra model library at HUD initialization. A CPU rasterizer transforms articulated meshes, clips buried building foundations and depth-tests shaded triangles at 264 × 264 pixels. A depth-based ambient shade and the filmic curve of the renderer finish each tile, which is stored at 128 × 128 in the portrait region of the atlas. Up to eight threads share the cards. The 219 tiles cover 30 structures, 39 preset units, 96 shared combat rigs, 24 specialist silhouettes, eight Harvesters, ten deck and weapon pairs and twelve aircraft configurations. Specialist cards group variants by their drive and roof. The Workshop renders the full model with the selected hull and both side weapons. Keep `portraitId` and the enumeration in `bakePortraits` consistent when changing parts. Production, selection, control groups and the Workshop share the tiles. [overlay.glsl](../shaders/overlay.glsl) desaturates locked portraits, so they need no duplicate texture, and averages the footprint of an icon drawn below its native size.
 
 The [32-byte vertex](../titan/world/mesh.hpp) contains position, packed normal and ambient occlusion, UV, square-root RGB and a material index. Mesh baking and the shaded vertex stages use signed cofactors to transform normals under nonuniform scales and reflections. Local coordinates keep cladding seams, rust, wear and grime attached to their surfaces. `Paint` entries carry hull, stripe and lamp colors for each owner. The team color covers upper plates and leaves the sides in dark primer. `View` in [common.glsl](../shaders/common.glsl) is the only shader-side copy of `Uniforms` in [renderer.hpp](../src/renderer.hpp). Change both together.
 
@@ -516,7 +528,7 @@ The examples use the same fixed battlefield camera as interactive play. Set `--f
 | `--lite` | On Windows, automatic selection starts with DX11. DX11 and DX12 use a 1440 × 810 pixel budget and up to 1024² shadows. Vulkan and OpenGL keep native dimensions. Hardware modes disable MSAA and ray tracing. On macOS, the switch disables both features. The saved MSAA setting alone leaves Metal ray quality unchanged. |
 | `--adapter N` | Select a zero-based hardware DXGI index. OpenGL and WARP reject this switch. |
 | `--safe --simulate-gpu-failure --smoke 8` | Inject a failure before initializing the first candidate and exercise WARP fallback. |
-| `--benchmark N` | Warm up for five frames, then time 5–3,600 frames. On macOS keep the window visible for Metal presentation timestamps. On Windows the benchmark uses a hidden window. |
+| `--benchmark N` | Warm up for five frames, then time 5–3,600 frames. With `--battle-benchmark`, the upper limit is 3,600,000 frames. On macOS keep the window visible for Metal presentation timestamps. On Windows the benchmark uses a hidden window. |
 | `--rt on` / `--rt off` | Override the saved preference. Use `on` for ray queries on supported Vulkan, DX12 or Metal devices. Metal uses its adaptive mode. Use `off` for raster lighting. |
 | `--rt full` | macOS only. Request Metal ray tracing at full display resolution. Use `--rt on` for automatic resolution adjustment. |
 

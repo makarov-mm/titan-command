@@ -36,6 +36,7 @@ void Battle::pursue(Unit& u,float reach) {
     std::vector<std::pair<float,int>> contacts;
     for(const auto& v:units) {
         if(allied(u.team,v.team) || (mobility(v)==Mobility::Air && !canAttackAir(u))) continue;
+        if(u.role==Role::Tempest && !validArcTarget(&v,ticks)) continue;
         const float distance=distanceXZ(u.pos,v.pos);
         if(distance<=reach || distance>=reach+pursuitLimit || !canSeeUnit(u.team,v)) continue;
         contacts.emplace_back(distance,v.id);

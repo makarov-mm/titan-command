@@ -17,7 +17,85 @@ Assembly fieldTank(WorldData& world,int team,Role role) {
         b.plate(stripe,{side*3.13f,2.66f,-2.61f},{.88f,.055f,.53f});
         b.pipe(silver,{side*2.85f,2.69f,.76f},{side*2.85f,2.69f,3.87f},.12f);
     }
-    if(role==Role::Tank) {
+    if(role==Role::Crucible || role==Role::Tempest) {
+        const bool furnace=role==Role::Crucible;
+        const auto glow=tinted(Material::Neon,furnace?Vec3{1,.19f,.008f}:Vec3{.31f,.29f,1});
+        b.stack(steel,{0,2.77f,0},.68f,2.42f,2.19f,12);
+        top.plate(navy,{0,-.8f,.3f},{2.04f,.6f,1.96f},.33f);
+        for(float s:sides) {
+            const float x=s*2.08f;
+            top.plate(hull,{x,-.18f,.31f},{.58f,1.06f,1.74f},.32f);
+            top.plate(stripe,{x,.87f,.21f},{.25f,.07f,1.35f});
+            top.pipe(steel,{x,0,0},{s*2.74f,0,0},.6f);
+            top.pipe(lamp,{s*2.74f,0,0},{s*2.82f,0,0},.32f);
+            if(furnace) {
+                // Heat-shielded feed tanks and glowing slits between the jackets.
+                b.stack(copper,{s*1.12f,2.8f,3.04f},1.95f,.89f,.85f,10);
+                for(int i=0;i<3;++i)
+                    b.stack(i==1?glow:black,{s*1.12f,3.f+i*.7f,3.04f},.18f,.93f,.93f,10);
+                b.stack(steel,{s*1.12f,4.7f,3.04f},.22f,.84f,.57f,10);
+            } else {
+                // Twin high-voltage rails, stepped ceramic insulators and return leads.
+                const float a=s*1.03f;
+                mount.pipe(copper,{a,0,1.6f},{a,0,-3.6f},.3f);
+                for(int i=0;i<7;++i) {
+                    const float z=.77f-i*.61f;
+                    mount.pipe(i%2?glow:ivory,{a,0,z},{a,0,z-.27f},.62f);
+                }
+                mount.pipe(steel,{a,0,-3.56f},{s*.55f,0,-4.36f},.34f);
+                mount.pipe(glow,{s*.55f,0,-4.36f},{s*.52f,0,-4.48f},.32f);
+                b.stack(black,{a,2.84f,3.1f},1.1f,.68f,.65f);
+                for(int i=0;i<4;++i)
+                    b.stack(i==3?glow:silver,{a,3.94f+i*.32f,3.1f},.16f,.74f,.74f);
+            }
+        }
+        if(furnace) {
+            mount.pipe(black,{0,0,1.3f},{0,0,-3.74f},1.32f,12);
+            for(int i=0;i<4;++i) {
+                const float z=-i*.93f;
+                mount.pipe(i==3?steel:hull,{0,0,z},{0,0,z-.68f},1.49f,12);
+                mount.pipe(glow,{0,0,z-.68f},{0,0,z-.82f},1.36f,12);
+            }
+            mount.pipe(copper,{0,0,-3.65f},{0,0,-3.9f},1.5f,12);
+            mount.pipe(black,{0,0,-3.9f},{0,0,-3.94f},1.23f,12);
+            mount.pipe(glow,{0,0,-3.94f},{0,0,-3.97f},.91f,12);
+        } else {
+            mount.plate(hull,{0,0,1.4f},{1.58f,.87f,.54f},.18f);
+            mount.pipe(glow,{0,0,.92f},{0,0,-2.16f},.17f);
+        }
+    } else if(role==Role::Resonator) {
+        // A forked cradle supports three widening transducer rings. The
+        // copper driver and its ceramic throat are visible down the bore.
+        b.stack(black,{0,2.77f,0},.69f,2.52f,2.14f,12);
+        b.stack(stripe,{0,3.38f,0},.14f,2.14f,2.14f,12);
+        for(float side:sides) {
+            for(int i=0;i<5;++i)
+                b.plate(steel,{side*1.52f,3.01f,2.2f+.38f*i},{.87f,.11f,.12f});
+            top.plate(hull,{side*1.94f,-.41f,.59f},{.58f,1.08f,2.05f},.33f);
+            top.plate(stripe,{side*1.94f,.65f,.58f},{.3f,.08f,1.47f});
+            top.pipe(black,{side*1.15f,0,0},{side*2.67f,0,0},.69f,12);
+            top.pipe(lamp,{side*2.67f,0,0},{side*2.76f,0,0},.43f,10);
+            top.pipe(copper,{side*1.55f,.13f,1.61f},{side*.73f,.13f,2.74f},.19f);
+        }
+        top.plate(navy,{0,-.52f,1.42f},{1.63f,.82f,1.55f},.27f);
+        optics(top,{0,.45f,2.13f},.78f);
+        mount.pipe(steel,{0,0,1.46f},{0,0,-1.62f},1.26f,12);
+        mount.pipe(black,{0,0,-1.6f},{0,0,-2.14f},.92f,12);
+        mount.pipe(lamp,{0,0,-2.14f},{0,0,-2.43f},.63f,12);
+        for(int i=0;i<3;++i) {
+            const float r=1.38f+i*.54f,z=-1.24f-i*1.42f;
+            for(int j=0;j<12;++j) {
+                const auto point=[&](int k) {
+                    const float a=2*pi*k/12;
+                    return Vec3{r*std::cos(a),r*std::sin(a),z};
+                };
+                const auto p=point(j),q=point(j+1);
+                mount.pipe(i==2?hull:copper,p,q,.23f,6);
+                mount.pipe(i==2?lamp:silver,p-back*.22f,q-back*.22f,.093f,6);
+                if(j%3==0 && i) mount.pipe(navy,p,{p.x*(r-.54f)/r,p.y*(r-.54f)/r,z+1.42f},.16f);
+            }
+        }
+    } else if(role==Role::Tank) {
         for(int i=0;i<5;++i) b.plate(steel,{0,2.94f,2.45f+.33f*i},{1.56f,.08f,.11f});
         b.stack(black,{0,2.81f,-.21f},.27f,2.18f,2.18f,12);
         shell(top,hull,{{-.56f,0,1.98f,1.83f},{.22f,.06f,2.31f,2.08f},{.99f,.29f,1.73f,1.67f}});
@@ -89,7 +167,11 @@ void drawFieldTank(Frame& frame,const Unit& u,const Assembly& a,titan::Ground ar
     const auto base=chassis*T(up*(stroke+.43f*bump-.085f*u.recoil))*
         rx(.22f*stroke+.035f*u.recoil)*rz(rolling*.013f*std::sin(u.phase+u.id));
     emit(frame,a.body,base,tint);
-    if(u.role==Role::Tank) {
+    if(specialistTank(u.role)) {
+        const auto cradle=base*T(up*4.8f)*ry(u.baseYaw-u.yaw);
+        emit(frame,a.moving,cradle,tint);
+        emit(frame,a.barrel,cradle*rx(u.role==Role::Crucible?pi*.25f:u.pitch)*T(back*(u.recoil*.52f)),tint);
+    } else if(u.role==Role::Tank) {
         auto aim=base*T({0,3.65f,-.21f})*ry(u.baseYaw-u.yaw);
         emit(frame,a.moving,aim,tint);
         emit(frame,a.barrel,aim*rx(u.pitch)*T(back*(u.recoil*.73f)),tint);

@@ -1,7 +1,5 @@
 #include "launch.hpp"
-#ifdef _WIN32
 #include "benchmark.hpp"
-#endif
 #include <bit>
 #include "keys.hpp"
 #include "duel_protocol.hpp"
@@ -22,7 +20,6 @@ void invalid(std::initializer_list<const wchar_t*> args) {
     try {parse(args);} catch(const std::exception&) {return;}
     require(false,"invalid launch accepted");
 }
-#ifdef _WIN32
 void checkBenchmark() {
     const auto hidden=parse({L"game",L"--benchmark",L"5000"});
     require(hidden.benchmark==3600 && hidden.smoke==3605 && !hidden.benchmarkDisplay &&
@@ -64,7 +61,6 @@ void checkBenchmark() {
     poll(8,19,19);
     require(d.intervals.count==3 && d.intervals.sum==50 && d.disjoint==1,"delayed display timestamp");
 }
-#endif
 void rejectCustomMaps() {
     auto c=std::make_unique<Client>();
     c->audio.mute(true);
@@ -371,9 +367,7 @@ void play(bool deliberateLeave) {
 }
 }
 int main() {
-#ifdef _WIN32
     checkBenchmark();
-#endif
     auto opts=parse({L"game",L"--host",L"4040",L"--night",L"--arena",L"pier"});
     require(opts.port==4040 && opts.peer.empty() && opts.match.night && !opts.menu,"host CLI");
     require(parse({L"game",L"--join",L"127.0.0.1",L"3000"}).peer=="127.0.0.1","guest CLI");

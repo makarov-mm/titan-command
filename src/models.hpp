@@ -64,7 +64,7 @@ private:
     struct Fleet {
         art::Assembly troops[infantryCount], gunship, boat, truck, repair, burner;
         std::array<art::Assembly,6> expedition{};
-        std::array<art::Assembly,3> fieldTanks{};
+        std::array<art::Assembly,6> fieldTanks{};
         titan::MeshRange fieldTracks{};
         titan::MeshRange stabilizer, sling, mine, robotBoot, bunkerCab;
         titan::MeshRange wheels, tire, hover, jets, armor, cargo, plating, boot, scaffold, hook, scanner;

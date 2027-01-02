@@ -857,6 +857,23 @@ void Stencil::roleIcon(int role) {
     case int(Role::AtlasLauncher):
         bar(3,34,36,5);bar(16,13,10,19);
         plate({{16,11},{21,2},{26,11}});stroke({10,31},{16,23},4);stroke({32,31},{26,23},4);break;
+    case int(Role::Crucible):
+        bar(2,29,36,6);bar(6,23,27,5);
+        stroke({16,22},{31,7},10);stroke({24,5},{34,15},4);
+        for(float x:{7.f,17.f,27.f,35.f}) dot({x,37},3);
+        break;
+    case int(Role::Tempest):
+        bar(2,29,36,6);bar(6,23,27,5);bar(6,11,8,12);
+        stroke({14,15},{27,6},3);stroke({27,6},{24,16},3);stroke({24,16},{37,9},3);
+        for(float x:{7.f,17.f,27.f,35.f}) dot({x,37},3);
+        break;
+    case int(Role::Resonator):
+        bar(2,29,36,6);bar(6,23,27,5);bar(9,14,9,10);
+        for(float x:{18.f,25.f,32.f}) {
+            stroke({x,4},{x+5,12},2.6f);stroke({x+5,12},{x,20},2.6f);
+        }
+        for(float x:{7.f,17.f,27.f,35.f}) dot({x,37},3);
+        break;
     case int(Role::Listener):
         bar(2,27,38,5);bar(4,17,10,9);bar(23,8,4,19);
         for(float x:{8.f,23.f,34.f}) dot({x,36},3);

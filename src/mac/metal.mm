@@ -3,6 +3,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "rays.hpp"
 #include "batches.hpp"
+#include "benchmark.hpp"
+#include <memory>
+#include <mutex>
 #include "finish_map.hpp"
 #include <algorithm>
 #include <cmath>
@@ -27,6 +30,49 @@ void require(bool ok,const std::string& stage,NSError* error=nil) {
     if(!ok) throw std::runtime_error("Metal: "+stage+(error?": "+std::string(error.localizedDescription.UTF8String):""));
 }
 
+// Presentation callbacks can arrive out of order or outlive the renderer.
+// Retain a small sorted tail across batches and a fixed-size histogram.
+struct MetalCadence {
+    std::mutex mutex;
+    FrameTimes intervals;
+    std::array<double,64> pending{};
+    size_t count{};
+    unsigned warmup=5,over20{},late{};
+    double previous{};
+
+    void flush(size_t keep) {
+        std::sort(pending.begin(),pending.begin()+count);
+        for(size_t i=0;i<count-keep;++i) {
+            const double t=pending[i];
+            if(t<=previous) { ++late; continue; }
+            if(warmup) --warmup;
+            else if(previous) {
+                const double ms=1000.*(t-previous);
+                intervals.add(ms);
+                if(ms>20.) ++over20;
+            }
+            previous=t;
+        }
+        std::copy_n(pending.begin()+count-keep,keep,pending.begin());
+        count=keep;
+    }
+    void add(double t) {
+        std::lock_guard lock(mutex);
+        pending[count++]=t;
+        if(count==pending.size()) flush(8);
+    }
+    void report() {
+        std::lock_guard lock(mutex);
+        flush(0);
+        if(!intervals.count) {
+            gpuLog("Metal: insufficient presentation timestamps");
+            return;
+        }
+        gpuLog(std::format("Display: {} intervals, {:.2f} FPS, p95 {:.1f} ms, p99 {:.1f} ms, >20 ms: {}, max {:.2f} ms, late: {}",
+            intervals.count,intervals.fps(),intervals.percentile(95),intervals.percentile(99),over20,intervals.maximum,late));
+    }
+};
+
 struct Metal final:Backend {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
@@ -44,7 +90,7 @@ struct Metal final:Backend {
     } frames[metalFrames];
     InstanceBatches batches;
     unsigned slot{};
-    NSMutableArray<NSNumber*>* presentationTimes;
+    std::shared_ptr<MetalCadence> presentationTimes;
     Pipeline shadow,reflection,scene,sprite,hud,rayPipeline,surfacePipeline;
     Pipeline fadingScene,fadingSurface;
     Pipeline ambient,bloom,widen,finishing;
@@ -252,7 +298,7 @@ struct Metal final:Backend {
         [atlas replaceRegion:MTLRegionMake2D(0,0,Atlas::width,Atlas::height) mipmapLevel:0
                   withBytes:sheet.pixels.data() bytesPerRow:Atlas::width*4];
         shadowMap=target(shadowSize,shadowSize,depthFormat,1,true);
-        if(r.measureDisplay) presentationTimes=[NSMutableArray array];
+        if(r.measureDisplay) presentationTimes=std::make_shared<MetalCadence>();
         if(r.window) {
             NSView* view=(__bridge NSView*)r.window;
             windowView=view;
@@ -524,25 +570,7 @@ struct Metal final:Backend {
             view.layer=previousLayer;
             view.wantsLayer=previouslyLayerBacked;
         }
-        if(!presentationTimes) return;
-        // A hidden or discarded drawable reports zero. The display callback
-        // can outlive the renderer, so it only holds the array, never this.
-        NSArray<NSNumber*>* snapshot;
-        @synchronized(presentationTimes) { snapshot=[presentationTimes copy]; }
-        std::vector<double> times;
-        for(NSNumber* t in snapshot) times.push_back(t.doubleValue);
-        std::sort(times.begin(),times.end());
-        if(times.size()<7) {
-            gpuLog("Metal: insufficient presentation timestamps");
-            return;
-        }
-        std::vector<double> dt;
-        for(size_t i=6;i<times.size();++i) dt.push_back(1000.*(times[i]-times[i-1]));
-        std::sort(dt.begin(),dt.end());
-        const size_t n=dt.size();
-        gpuLog(std::format("Display: {} intervals, {:.2f} FPS, p95 {:.2f} ms, p99 {:.2f} ms, >20 ms: {}",
-            n,n/(times.back()-times[5]),dt[(95*n-1)/100],dt[(99*n-1)/100],
-            dt.end()-std::upper_bound(dt.begin(),dt.end(),20.)));
+        if(presentationTimes) presentationTimes->report();
     }
 
     DrawResult draw(const Frame& f,const std::filesystem::path& path) override {
@@ -698,9 +726,7 @@ struct Metal final:Backend {
         if(drawable) {
             if(auto times=presentationTimes) {
                 [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-                    if(shown.presentedTime>0.) {
-                        @synchronized(times) { [times addObject:@(shown.presentedTime)]; }
-                    }
+                    if(shown.presentedTime>0.) times->add(shown.presentedTime);
                 }];
             }
             if(traced && adaptive && windowView.window.screen.maximumFramesPerSecond>60)

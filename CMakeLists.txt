@@ -240,6 +240,9 @@ elseif(BUILD_TESTING)
             add_test(NAME ${api}_capture COMMAND TitanCommand --${api} --demo --ticks 120
                 --width 960 --height 540 --capture "${CMAKE_BINARY_DIR}/${api}.png")
         endforeach()
+        add_test(NAME metal_battle_benchmark COMMAND TitanCommand --metal --rt off --battle-benchmark
+            --arena giza --ticks 7200 --weather rain --benchmark 30 --width 960 --height 540)
+        set_tests_properties(metal_battle_benchmark PROPERTIES PASS_REGULAR_EXPRESSION "Battle benchmark: 1 rounds, peak [1-9]")
         foreach(mode IN ITEMS off on full)
             add_test(NAME metal_rt_${mode} COMMAND TitanCommand --metal --rt ${mode} --workshop
                 --width 960 --height 540 --capture "${CMAKE_BINARY_DIR}/metal-${mode}.png")

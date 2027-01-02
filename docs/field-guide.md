@@ -226,10 +226,10 @@ Use **Base** for structures and **Defense** for fortifications. Hover over any p
 | Required buildings | Unlocks |
 |---|---|
 | Factory | Signal station (Standard), Walker forge (Union) or Reclamation yard (Caravan). |
-| Signal station | Laser tower, Kestrel, Scout legs and Target designator. |
-| Walker forge | Rampart, Siege legs and Heavy mortar. |
-| Reclamation yard | Wayfarer, Half-tracks and Recovery crane. |
-| Radar | Technology center, Marksman, Artillery, second land laser, howitzer, heavy ship deck and aircraft laser. Standard gains the Missile battery, Corvette and naval missiles. Union gains the Rotary battery, Gatling boat and naval Gatling guns. Caravan gains the Surveyor. Standard and Union gain the Listener. All three unlock the Counter-battery station. |
+| Signal station | Resonator, Laser tower, Kestrel, Scout legs and Target designator. |
+| Walker forge | Crucible, Rampart, Siege legs and Heavy mortar. |
+| Reclamation yard | Tempest, Wayfarer, Half-tracks and Recovery crane. |
+| Radar | Technology center, Marksman, Artillery, second land laser, howitzer, heavy ship deck and aircraft laser. Standard gains the Missile battery, Corvette and naval missiles. Union gains the Crucible, Rotary battery, Gatling boat and naval Gatling guns. Caravan gains the Surveyor. Standard and Union gain the Listener. All three unlock the Counter-battery station. |
 | Radar and Technology center | Reactor, Jammer, Strider, Bomber, Bastion (Standard) and Atlas launcher (Union). Enables mobile jammers on land and at sea, heavy airframes and bomb racks on either airframe. |
 
 Each unit also needs its own production building, listed below. Keep its exit clear. A completed Factory vehicle waits in the paid queue if it cannot deploy near the gate. Only your completed, enabled buildings count. The main-menu Workshop is independent of the last match. During a battle you can still preview and save a locked design. Its entire card stays locked until you meet every requirement.
@@ -267,9 +267,9 @@ A shortage cuts unit production to **35%**. Radar bonuses, stationary jamming an
 | Technology center | 500 | −30 | 16 s | 4,600 | Requires Radar. Unlocks the Reactor, jamming equipment, Bastion (Standard), Atlas launcher (Union), Strider and advanced aircraft. |
 | Reactor | 760 | +410 | 21 s | 7,100 | Supplies slightly more than four Power plants. Protect it against sabotage to avoid a sudden power deficit. |
 | Jammer | 360 | −40 | 12 s | 3,500 | Denies enemy sensors within 126 m. Keep a patrol nearby to intercept scouts. |
-| Signal station | 290 | −15 | 10 s | 2,900 | Standard, 2 × 2. Unlocks the Laser tower, Scout legs and Target designator. The powered station sees 180 m. |
-| Walker forge | 390 | −25 | 14 s | 4,700 | Union, 2 × 2. Unlocks Siege legs and Heavy mortar. Powered forging improves anchored armor. |
-| Reclamation yard | 320 | −15 | 11 s | 3,700 | Caravan, 2 × 2. Unlocks Half-tracks and Recovery crane. Doubles the salvage fraction while powered. |
+| Signal station | 290 | −15 | 10 s | 2,900 | Standard, 2 × 2. Unlocks the Resonator, Laser tower, Scout legs and Target designator. The powered station sees 180 m. |
+| Walker forge | 390 | −25 | 14 s | 4,700 | Union, 2 × 2. Unlocks the Crucible, Siege legs and Heavy mortar. Powered forging improves anchored armor. |
+| Reclamation yard | 320 | −15 | 11 s | 3,700 | Caravan, 2 × 2. Unlocks the Tempest, Half-tracks and Recovery crane. Doubles the salvage fraction while powered. |
 
 ## Managing buildings
 
@@ -391,6 +391,9 @@ Damage per second (DPS) assumes continuous fire with no veteran bonuses or wall 
 | Brawler | Factory | 120 | 8 s | 1,500 | 8.5 m/s | 40 m | Heavy legs, twin rotary guns and rockets. Lead a push or hold a drill under fire. |
 | Flanker | Factory | 115 | 6 s | 1,000 | 15 m/s | 48 m | Tracks, left laser, right rotary gun and rockets. Intercept trucks or take an open flank. The same loadout costs 115 in the Workshop. |
 | Marksman | Factory | 140 | 9 s | 1,150 | 11 m/s | 69 m | Light legs, twin lasers and rockets. Support a slower front line from an open lane. |
+| Crucible | Factory | 350 | 19 s | 2,050 | 10 m/s | 83 m | Union only. Requires a Walker forge and Radar. Mortar every 5 s. Up to 165 damage within 12 m and six 32-damage heat pulses on land. |
+| Tempest | Factory | 275 | 14 s | 1,280 | 17 m/s | 57 m | Caravan only. Requires a Reclamation yard. Fires every 5 s. Deals 65 damage to one machine, including aircraft and infantry bots. Two seconds of paralysis followed by two seconds of immunity. |
+| Resonator | Factory | 320 | 18 s | 1,800 | 11 m/s | 68 m | Standard only. Requires a Signal station. Fires every 3 s. A widening wave deals 210, 145 and 95 damage in contact order. A targeted structure takes 60%. No anti-air fire. |
 | Flame tank | Factory | 160 | 10 s | 1,550 | 13 m/s | 30 m | Armored tracked chassis. Uses the Flame turret’s damage and firing interval. Secondary hits deal 42 to infantry and 17 to other vehicles. |
 | Artillery | Factory | 170 | 11 s | 1,000 | 15 m/s | 94 m | Tracks, twin rotary guns and a howitzer. Fire over cover at a stationary position. Side guns reach 40 m, or 48 m with Radar. |
 | Bastion | Factory | 480 | 23 s | 3,450 | 13 m/s | 64 m | Standard tracked siege vehicle. Requires Radar and Technology center. Deployed reach is 34–145 m. |

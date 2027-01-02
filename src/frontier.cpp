@@ -18,7 +18,7 @@ const char* Battle::deployIssue(int id) const {
 
 const char* Battle::deployIssueFor(int team,int id) const {
     const auto* u=find(id);
-    if(!u || u->hp<=0 || u->team!=team || deploymentType(u->role)==Structure::Count || inService(*u))
+    if(!u || u->hp<=0 || u->stunned(ticks) || u->team!=team || deploymentType(u->role)==Structure::Count || inService(*u))
         return "Invalid order";
     // Factory cost covers the site, but it still needs a clear footprint.
     return canPlace(deploymentType(u->role),u->pos,u->team,true,id);
@@ -106,7 +106,7 @@ const char* Battle::layMines(const std::vector<int>& ids) {
     const char* issue="Invalid order";
     bool placed=false;
     for(auto& u:units) {
-        if(u.team || u.role!=Role::Minelayer || u.hp<=0 || inService(u) ||
+        if(u.team || u.stunned(ticks) || u.role!=Role::Minelayer || u.hp<=0 || inService(u) ||
            std::find(ids.begin(),ids.end(),u.id)==ids.end()) continue;
         if(ticks<u.ready[0]) { issue="Reloading"; continue; }
         if(!passable(u.pos) || std::any_of(mines.begin(),mines.end(),[&](const Mine& m){
