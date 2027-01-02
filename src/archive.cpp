@@ -24,6 +24,7 @@ using View=std::span<const std::uint8_t>;
 namespace fs=std::filesystem;
 constexpr std::size_t maxFilm=256u*1024*1024;
 constexpr std::uint32_t snapshotTag=0x31534354; // TCS1
+constexpr std::uint32_t reportTag=0x41534354; // TCSA, battle reports
 constexpr std::uint32_t specialistTag=0x39534354; // TCS9, thermal fields and electric lockout
 constexpr std::uint32_t sonicTag=0x38534354; // TCS8, pressure front contacts
 constexpr std::uint32_t paymentTag=0x37534354; // TCS7, purchase price for each queued order
@@ -218,7 +219,7 @@ View unpack(View data,Bytes& buffer) {
     Reader reader(data);
     unsigned tag{},size{};
     reader(tag,size);
-    if(tag>=snapshotTag && tag<=specialistTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
+    if(tag>=snapshotTag && tag<=reportTag && (tag&0xffffff)==(snapshotTag&0xffffff)) return data;
     require(tag==packedTag && size<=archive::maxBytes && size<=data.size()*44);
     unsigned sum{};
     reader(sum);
@@ -317,7 +318,7 @@ struct Snapshot {
     static void state(IO& io,B& b,Map& map) {
         auto& s=b.settings;
         // Legacy snapshots replay with no wildlife, exactly as recorded.
-        const auto version=io.seal(specialistTag,sonicTag,paymentTag,wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
+        const auto version=io.seal(reportTag,specialistTag,sonicTag,paymentTag,wildlifeTag,terrainTag,objectsTag,weatherTag,placementTag,snapshotTag);
         if(version>=weatherTag) io(s.weatherMode);
         if(version!=snapshotTag) {
             io(s.compact,s.positions);
@@ -362,7 +363,30 @@ struct Snapshot {
         require(b.winner>=-1 && b.winner<s.players && b.nextId>=1 && b.nextId<100000000 &&
                 b.nextOrder>0 && b.nextOrder<1000000000);
         auto owner=[&](int i){require(i>=-1 && i<s.players);};
-        for(auto& score:b.stats) io(score.built,score.kills,score.lost,score.income);
+        auto scores=[&](auto& score) {
+            io(score.built,score.kills,score.lost,score.income);
+            if(version>=reportTag) {
+                io(score.harvested,score.spent);
+                require(score.harvested>=0 && score.spent>=0 && score.spent<1000000000);
+            }
+        };
+        for(auto& score:b.stats) scores(score);
+        if(version>=reportTag) {
+            io(b.sampleInterval);
+            require(b.sampleInterval>=reportInterval && b.sampleInterval<=500000000);
+            int last=-1;
+            io.list(b.history,reportLimit,[&](auto& point) {
+                io(point.tick);
+                require(point.tick>last && point.tick<=b.ticks);
+                last=point.tick;
+                for(int p=0;p<s.players;++p) {
+                    auto& row=point.byColor[s.colors[p]];
+                    scores(row.totals);
+                    io(row.credits,row.units);
+                    require(row.credits>=0 && row.units>=0);
+                }
+            });
+        }
         for(auto& f:b.works) {io(f.pos,f.claimant,f.heldTicks,f.active);owner(f.claimant);checkPoint(f.pos);}
         for(auto& r:b.relays) {
             io(r.pos,r.owner,r.progress,r.capturing,r.contested);

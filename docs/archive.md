@@ -57,7 +57,7 @@ Look inside `saves` for manual `.tcsave` files, `autosaves` for rotating `.tcsav
 
 ## What is preserved
 
-Saves include faction facilities, vehicle parts and deployment progress. In TCS1 through TCS9 effect records, code 20 still means that an effect has no building. Codes 21 through 23 refer to the Signal station, Walker forge and Reclamation yard. Use a current build to load a match containing these additions.
+Saves include faction facilities, vehicle parts and deployment progress. In TCS1 through TCSA effect records, code 20 still means that an effect has no building. Codes 21 through 23 refer to the Signal station, Walker forge and Reclamation yard. Use a current build to load a match containing these additions.
 
 A checkpoint includes the authored map layer, skirmish and mission rules, night state, weather, players, AI schedules, alliances, doctrines, scores, objectives, resources, fog memory, damage, queues, unit paths and orders. Passengers, garrisons, repair reservations, carriers, mines and projectiles are included. The local view records the map focus, rotation, production tab, formation, selection and numbered groups.
 
@@ -65,7 +65,9 @@ The saved game reconstructs navigation and transient caches from the restored st
 
 Replays record the initial state, local input boundaries and periodic checkpoints at most two simulated seconds apart. The game runs its ordinary simulation between checkpoints and reapplies recorded state at each boundary. Playback keeps the original player's fog of war. The starting camera comes from the recording and remains under the viewer's control. The original match is restored when the viewer leaves playback.
 
-New saves and replay frames use **TCS9**. Each unit stores the tick when its electric lockout ends. Molten pools retain their originator, age and damage multiplier so they cool on schedule. This build opens TCS1 through TCS8. Older builds cannot open TCS9.
+New saves and replay frames use **TCSA**. They preserve the battle report, including each player's previous samples and running totals. A new match records the starting state, samples every five seconds of game time and adds the result tick. After 360 samples the game keeps every other point and doubles the interval to bound memory use. Loading a TCS1 through TCS9 save starts the chart at the restored time. Existing income, construction, kills and losses carry over. Separate delivery and spending counters start at zero. Older builds cannot open TCSA files.
+
+Since TCS9 each unit stores the tick when its electric lockout ends. Molten pools retain their originator, age and damage multiplier so they cool on schedule.
 
 TCS8 introduced pressure waves. An active Resonator pulse stores its source, path, launch bonus, age, intended site and the IDs of contacts already hit. Reloading a battle cannot hit the same unit twice with that pulse.
 

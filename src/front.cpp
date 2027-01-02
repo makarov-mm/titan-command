@@ -354,7 +354,6 @@ void Client::drawFront() {
         hud.text((r.x+align*r.w)*s,(r.y+.5f*(r.h-size))*s,size*s,str,c,align,true,track*s);
     };
     const int hover=action(cursor);
-    const auto edge=[&](Vec2 a,Vec2 b,float thick,Ink c){hud.line(a*s,b*s,thick*s,c);};
     if(panel==Panel::Settings && quality.open()) {
         const auto button=[&](int a,const char* key) {
             const auto r=ui.box(a);
@@ -502,9 +501,7 @@ void Client::drawFront() {
                 for(int j:{OptionLeft+i,OptionRight+i}) {
                     auto k=ui.box(j);
                     control(k,chrome::button(j==hover));
-                    Vec2 p1{k.x+20,k.y+21};
-                    for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
-                        p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover || hot?white:dim);
+                    hud.arrow(ui.px(k),j>=OptionRight,j==hover || hot?white:dim);
                 }
             }
 #ifndef __APPLE__

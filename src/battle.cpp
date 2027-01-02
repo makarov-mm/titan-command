@@ -722,7 +722,7 @@ void Battle::place(Structure type,int team,Vec3 p,bool complete) {
 }
 bool Battle::build(Structure type,Vec3 p,int team) {
     if (canBuild(type,p,team)) return false;
-    credits[team]-=spec(type).cost;
+    spend(team,spec(type).cost);
     place(type,team,p,false);
     buildGraph();
     return true;
@@ -818,7 +818,7 @@ bool Battle::produce(Role role,int team,Design design,std::string planName) {
         if (!factory || b.queue.size()<factory->queue.size()) factory=&b;
     }
     const auto type=orderType(role,design);
-    credits[team]-=type.cost;
+    spend(team,type.cost);
     factory->queue.push_back({role,type.design,0,std::move(planName),nextOrder++,type.cost});
     refresh();
     return true;
@@ -827,7 +827,7 @@ bool Battle::cancel(int id) {
     if (winner>=0) return false;
     for (auto& b:buildings) if (!b.team && b.id==id && !b.queue.empty()) {
         const auto& job=b.queue.back();
-        credits[0]+=job.paid;
+        spend(0,-job.paid);
         b.queue.pop_back();
         refresh();
         return true;
@@ -1036,7 +1036,7 @@ void Battle::economy() {
         // an unfunded order pending until the next mineral delivery.
         if (b.repairing && ticks%6==0) {
             const int bill=std::min({5,credits[t],int(std::ceil((b.maxHp-b.hp)*.5f))});
-            credits[t]-=bill;
+            spend(t,bill);
             b.hp=std::min(b.maxHp,b.hp+2*bill);
             if (b.hp>=b.maxHp) b.repairing=false;
         }
@@ -3345,8 +3345,22 @@ void Battle::wreck(const Building& b) {
 
 #include "wildlife.inc"
 
+void Battle::sampleReport() {
+    // Keep the opening and halve the sampling frequency in very long games.
+    if(history.size()==reportLimit) {
+        for(int i=1;i<reportLimit/2;++i) history[i]=history[i*2];
+        history.resize(reportLimit/2);
+        sampleInterval*=2;
+    }
+    auto& point=history.emplace_back();
+    point.tick=ticks;
+    for(int p=0;p<settings.players;++p)
+        point.byColor[settings.colors[p]]={stats[p],credits[p],count(p)};
+}
+
 void Battle::step() {
     if (winner>=0) return;
+    if(history.empty()) sampleReport(); // Resuming a pre-history save.
     time=float(++ticks)*dt;
     weather=weatherAt(arena,ticks,settings.weatherMode);
     updateMines();
@@ -3416,6 +3430,7 @@ void Battle::step() {
     updateRescue();
     recordImpacts();
     updateSight();
+    if(winner>=0 || ticks-history.back().tick>=sampleInterval) sampleReport();
 }
 
 } // namespace tc

@@ -81,6 +81,7 @@ void ore(Arena arena) {
         }
         if(initial>u.cargo) check(length(u.pos-dock)<3,"cargo unloaded on marked apron");
     }
+    check(b.stats[0].harvested==220 && b.stats[0].income==220,"credit the actual refinery delivery");
     check(b.credits[0]==1620 && neighbor && !u.cargo,"full return from consecutive cells");
 }
 

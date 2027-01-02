@@ -207,6 +207,16 @@ void results(int count,bool allies) {
     require(s.a.winner==1 && s.b.winner==0 && s.a.allied(0,s.a.winner)==allies &&
             !s.host->networked && !s.guest->networked && s.host->panel==Panel::Result &&
             s.guest->panel==Panel::Result,"alliance victory");
+    require(s.host->reportSeat==0 && s.guest->reportSeat==1 && s.a.history.size()==s.b.history.size(),
+            "network report order and sampling");
+    for(int p=0;p<count;++p) {
+        const auto color=s.a.color(p);
+        const auto& local=s.a.history.back().byColor[color];
+        const auto& remote=s.b.history.back().byColor[color];
+        require(local.credits==remote.credits && local.units==remote.units &&
+                local.totals.lost==remote.totals.lost && local.totals.spent==remote.totals.spent,
+                "same report for each commander on both peers");
+    }
 }
 } // namespace
 

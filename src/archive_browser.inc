@@ -362,8 +362,12 @@ void draw(Client& c) {
         detail(522,b.film?"Duration":"Game time",elapsed(file->seconds));
     } else if(file) label({716,92,386,480},21,c.t("Unreadable file"),red,.5f);
 
-    button(prev,"<",false,page==0);
-    button(next,">",false,page+1>=pages);
+    for(bool forward:{false,true}) {
+        const auto r=forward?next:prev;
+        const bool disabled=forward?page+1>=pages:page==0;
+        button(r,{},false,disabled);
+        hud.arrow(box(r),forward,disabled?chrome::muted:white);
+    }
     label({176,596,182,44},19,std::to_string(page+1)+" / "+std::to_string(pages),chrome::hint);
     button(newSave,c.t("New save"),false,!hasMatch(c));
     button(removeItem,c.t("Delete"),false,!file);

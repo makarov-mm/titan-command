@@ -75,7 +75,7 @@ bool Battle::cancelOrder(Role role,Design d,std::string_view name) {
     }
     if(!producer) return false;
     auto& jobs=producer->queue;
-    credits[0]+=jobs[index].paid;
+    spend(0,-jobs[index].paid);
     jobs.erase(jobs.begin()+index);
     refresh();
     return true;
@@ -227,6 +227,10 @@ bool Battle::togglePower(int id) {
     return true;
 }
 
+static int resalePrice(const Building& site) {
+    return std::max(1,int(spec(site.type).cost*.5f*site.hp/site.maxHp));
+}
+
 int Battle::saleValue(int id) const {
     const auto* site=building(id);
     if(winner>=0 || !site || site->team!=0 || site->builder<0 || site->progress<1 || occupants(id)) return 0;
@@ -239,7 +243,7 @@ int Battle::saleValue(int id) const {
         std::none_of(buildings.begin(),buildings.end(),[&](const Building& other){
             return other.id!=id && !other.team && victoryTarget(other,settings.victory);
         })) return 0;
-    int amount=std::max(1,int(spec(site->type).cost*.5f*site->hp/site->maxHp));
+    int amount=resalePrice(*site);
     if(!alternateLine(*site)) for(const auto& job:site->queue)
         amount+=job.paid;
     return amount;
@@ -248,8 +252,11 @@ int Battle::saleValue(int id) const {
 bool Battle::sell(int id) {
     const int amount=saleValue(id);
     if (!amount) return false;
-    credits[0]+=amount;
     const auto* sold=building(id);
+    // Selling the structure returns capital. Only cancelled orders undo spending.
+    const int price=resalePrice(*sold);
+    credits[0]+=price;
+    spend(0,price-amount);
     const bool pad=sold->type==Structure::Repair;
     retireLine(buildings[sold-buildings.data()]);
     std::erase_if(buildings,[&](const Building& site){return site.id==id;});

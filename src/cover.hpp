@@ -97,22 +97,19 @@ inline void bakeTitle(Atlas& atlas) {
     poly(465,12,{{0,114},{0,10},{10,0},{39,0},{93,63},{93,0},{130,0},{130,100},
                  {116,114},{91,114},{37,52},{37,114}});
     // Squared, widely spaced subtitle capitals with small clipped corners.
-    int x=117;
-    for(char c:std::string_view("COMMANDER")) {
+    constexpr std::string_view subtitle="COMMAND";
+    constexpr int advance=54;
+    int x=(width-34-(int(subtitle.size())-1)*advance)/2;
+    for(char c:subtitle) {
         const auto bar=[&](int a,int b,int w,int h) {
             const float l=float(a),r=l+w,t=float(b),bottom=t+h;
             poly(x,151,{{l,t},{r,t},{r,bottom},{l,bottom}});
         };
-        if(c=='C' || c=='O' || c=='D' || c=='R') {
+        if(c=='C' || c=='O' || c=='D') {
             poly(x,151,{{0,6},{6,0},{28,0},{34,6},{34,24},{28,30},{6,30},{0,24}});
             poly(x,151,{{8,8},{10,6},{24,6},{26,8},{26,22},{24,24},{10,24},{8,22}},false);
             if(c=='C') poly(x,151,{{25,10},{34,10},{34,20},{25,20}},false);
-            if(c=='D' || c=='R') bar(0,0,8,30);
-            if(c=='R') {
-                poly(x,151,{{8,17},{34,17},{34,30},{8,30}},false);
-                bar(7,13,24,6);
-                poly(x,151,{{14,17},{24,17},{35,30},{25,30}});
-            }
+            if(c=='D') bar(0,0,8,30);
         }
         if(c=='M' || c=='N') {
             bar(0,0,8,30);bar(26,0,8,30);
@@ -123,8 +120,7 @@ inline void bakeTitle(Atlas& atlas) {
             poly(x,151,{{0,30},{11,0},{23,0},{34,30},{25,30},{17,6},{9,30}});
             bar(8,18,18,6);
         }
-        if(c=='E') {bar(0,0,8,30);bar(0,0,33,6);bar(0,12,28,6);bar(0,24,33,6);}
-        x+=44;
+        x+=advance;
     }
     std::vector<float> dist(n,32.f);
     for(int k=width+1;k<n-width-1;++k)

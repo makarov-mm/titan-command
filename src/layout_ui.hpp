@@ -149,8 +149,11 @@ enum FrontAction { FrontBattle=500, FrontWorkshop, FrontSettings, FrontHelp, Fro
                   ReturnHome, OpenSettings, OptionsBack, OptionsReset, QualityStart, QualityAccept, QualityCancel,
                   OptionLeft=600, OptionRight=632,
                   OptionKeys=664, BindingFirst=665,
+                  ReportTab=520, ReportRow=528, ReportToggle=536,
                   SkillChoice=550, StyleChoice=560, DoctrineChoice=570 };
 static_assert(OptionLeft+optionCount<=OptionRight && OptionRight+optionCount<=OptionKeys && BindingFirst+bindingCount<700);
+inline constexpr int reportMetrics=8;
+static_assert(ReportTab+reportMetrics<=ReportRow && ReportRow+maxPlayers<=ReportToggle);
 inline constexpr int frontRows=FrontResume-FrontBattle;
 inline constexpr int menuOrder[]={FrontBattle,FrontTraining,FrontCampaign,FrontWorkshop,FrontArchive,
                                   FrontSettings,FrontHelp,FrontQuit,FrontResume};
@@ -231,7 +234,7 @@ struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
     Doctrine doctrine;
-    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing,resume,editingPlan;
+    bool results,showSetup,platform,combat,paused,showSpeed,showQuality,testing,resume,editingPlan;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
@@ -239,7 +242,8 @@ struct LayoutUI {
         side(w-330),mid(side/2),ws(w-493),tab(c.tab),doctrine(c.battle.settings.doctrine[0]),
         showSetup(c.staging && !c.tool && !c.buildingMode() && !c.attackMode),platform(c.draft.design.platform!=0),
         combat(!platform && !c.draft.design.harvester) {
-        paused=c.panel==Panel::Pause || c.panel==Panel::Result;
+        results=c.panel==Panel::Result;
+        paused=c.panel==Panel::Pause || results;
         showSpeed=c.speedAvailable();
         showQuality=c.mainBackground && !c.bindingPage && !c.networked;
         testing=c.quality.running();
@@ -251,6 +255,8 @@ struct LayoutUI {
         // 1 through 9, then 0, with no gaps for unassigned groups.
         for(int i=1;i<=10;i++) if(!c.groups[i%10].empty()) groupOrder[i%10]=groupCount++;
     }
+    Rect reportPanel() const { return {w/2-636,h/2-270,854,540}; }
+    Rect reportPlot() const { return {reportPanel().x+76,h/2-102,560,270}; }
     Rect sectorBox() const {return {w/2-617,h/2-256,592,234};}
     Rect landscapeBox() const {return {w/2-333,h/2+15,308,222};}
     RadarProjection sectorProjection(const Client& c) const {
@@ -285,6 +291,21 @@ struct LayoutUI {
     float menuLeft() const {return std::clamp(w*.083f,80.f,240.f);}
     float menuTop() const {return std::max(193.f,(h-(frontRows+int(resume))*60.f)*.5f+63.f);}
     Rect box(int a) const {
+        if(results) {
+            const auto bar=reportPanel();
+            if(a==ReportToggle) return {bar.x+671,bar.y+14,161,39};
+            if(a>=ReportTab && a<ReportTab+reportMetrics)
+                return {bar.x+21+102.f*(a-ReportTab),bar.y+68,98,42};
+            if(a>=ReportRow && a<ReportRow+maxPlayers)
+                return {bar.x+658,bar.y+153+40.f*(a-ReportRow),175,37};
+            const float left=w/2+254;
+            if(a==FrontArchive) return {left,h/2+15,362,45};
+            if(a==Resume || a==Restart || a==Auto || a==Exit || a==ReturnHome || a==OpenSettings) {
+                const int row=a==Resume || a==Restart?0:a==Auto || a==Exit?1:2;
+                const bool right=a==Restart || a==Exit || a==OpenSettings;
+                return {left+(right?187.f:0.f),h/2+83+59.f*row,175,44};
+            }
+        }
         if(a>=LanRow && a<LanRow+lanRows) return {w/2-78,h/2-178+(a-LanRow)*77.f,606,70};
         if(a>=SeatPick && a<SeatPick+maxPlayers)
             return {w/2-541+(a-SeatPick)%4*105.f,h/2-3+(a-SeatPick)/4*58.f,99,52};

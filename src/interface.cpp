@@ -124,6 +124,7 @@ struct HudPaint : LayoutUI {
     }
     void accent(Rect r,bool hot) {control(r,chrome::primary(hot));}
     void button(Rect r,bool hot) {control(r,chrome::button(hot));}
+    void arrow(Rect r,bool right,Ink ink,bool page=false) {g.arrow(px(r),right,ink,page);}
     void padlock(Vec2 p,Ink ink) {drawPadlock(g,p,ink);}
     void lockedButton(Rect r,std::string_view caption) {
         control(r,chrome::disabled);
@@ -1124,7 +1125,7 @@ void controls(Client& c,HudPaint& ui,int hover) {
                 const bool enabled=id==MissionPrev?mission>1:mission<campaignCount;
                 auto button=ui.box(id);
                 ui.control(button,enabled?chrome::button(hover==id):chrome::disabled);
-                ui.fit(button,24,id==MissionPrev?"<":">",enabled?white:chrome::muted);
+                ui.arrow(button,id==MissionNext,enabled?white:chrome::muted);
             }
         }
     }
@@ -1416,7 +1417,8 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
         ui.fit({x+58,catalogTop-1,107,36},15,std::string(c.t(vehicle?"Refit":"Designs"))+"  "+std::to_string(plans.page+1)+
             " / "+std::to_string(std::max(1,(n+plansPerPage-1)/plansPerPage)),vehicle?chrome::hint:white);
         for(int a:{PrevPage,NextPage}) {
-            ui.button(ui.box(a),hover==a);ui.fit(ui.box(a),20,a==PrevPage?"<":">",ice);
+            ui.button(ui.box(a),hover==a);
+            ui.arrow(ui.box(a),a==NextPage,hover==a?white:ice);
         }
         if(!n) {
             g.roleIcon(int(Role::Custom),Vec2{x+165,513}*s,70*s,line);
@@ -1564,6 +1566,153 @@ void sidebar(Client& c,HudPaint& ui,int hover) {
     productionIcon(g,Tab::Designs,Vec2{r.x+25,r.y+r.h*.5f}*s,29*s,white,chrome::button(hover==Workshop));
     ui.fit({r.x+56,r.y,182,r.h},20,c.t("Workshop"),white,0);
     ui.keycap({r.x+249,r.y+11,39,24},"F4");
+}
+
+// The report is read-only. Samples use stable colors, rows use the original
+// lobby order, and live scores use the local commander's slot numbering.
+struct ReportMetric {
+    const char* name;
+    const char* description;
+    int (*value)(const ReportValues&);
+};
+constexpr ReportMetric reportColumns[]={
+    {"Income","Credits from deliveries, drills and salvage.",[](const ReportValues& v){return v.totals.income;}},
+    {"Harvested","Credits delivered by harvesters.",[](const ReportValues& v){return v.totals.harvested;}},
+    {"Spent","Credits spent after order refunds.",[](const ReportValues& v){return v.totals.spent;}},
+    {"Credits","Credits available.",[](const ReportValues& v){return v.credits;}},
+    {"Units","Units in service, including passengers and garrisons.",[](const ReportValues& v){return v.units;}},
+    {"Built","Buildings completed.",[](const ReportValues& v){return v.totals.built;}},
+    {"Kills","Enemy units destroyed.",[](const ReportValues& v){return v.totals.kills;}},
+    {"Lost","Own units lost.",[](const ReportValues& v){return v.totals.lost;}}
+};
+static_assert(std::size(reportColumns)==reportMetrics);
+
+std::string reportTime(int tick) {
+    const int seconds=tick/tickRate;
+    return two(seconds/60)+":"+two(seconds%60);
+}
+
+void battleReport(const Client& c,HudPaint& ui,int hover) {
+    const Battle& b=c.battle;
+    const auto& view=c.reportView;
+    const int players=b.settings.players;
+    const auto bar=ui.reportPanel();
+    const float x=bar.x,y=bar.y;
+    ui.panel(bar);
+    ui.fit({x+22,y+12,480,42},27,c.t("Battle report"),white,0);
+    ui.fit({x+520,y+14,130,39},21,reportTime(b.ticks),ice,1);
+    const auto toggle=ui.box(ReportToggle);
+    ui.button(toggle,hover==ReportToggle);
+    ui.fit({toggle.x+9,toggle.y,toggle.w-18,toggle.h},17,c.t(view.summary?"Charts":"Summary"),white);
+    auto slot=[&](int seat){return seat==0?c.reportSeat:seat==c.reportSeat?0:seat;};
+    auto color=[&](int seat){return b.color(slot(seat));};
+    auto player=[&](int seat) {
+        const int p=slot(seat);
+        return two(seat+1)+"  "+char('A'+b.settings.alliance[p]);
+    };
+    if(view.summary) {
+        ui.fit({x+24,y+80,95,36},16,c.t("Player"),dim,0);
+        for(int i=0;i<reportMetrics;++i)
+            ui.fit({x+122+i*89.f,y+80,83,36},16,c.t(reportColumns[i].name),ice);
+        for(int seat=0;seat<players;++seat) {
+            const float top=y+122+seat*48.f;
+            const int p=slot(seat);
+            const ReportValues values{b.stats[p],b.credits[p],b.count(p)};
+            ui.rect({x+20,top,814,44},p?chrome::well:active);
+            ui.rect({x+20,top,5,44},faction(color(seat)));
+            ui.fit({x+36,top,78,44},18,player(seat),faction(color(seat)),0);
+            for(int i=0;i<reportMetrics;++i)
+                ui.fit({x+122+i*89.f,top,83,44},17,std::to_string(reportColumns[i].value(values)),white);
+        }
+        return;
+    }
+    for(int i=0;i<reportMetrics;++i) {
+        const auto button=ui.box(ReportTab+i);
+        const bool selected=i==view.metric;
+        ui.control(button,selected?chrome::selected:chrome::button(hover==ReportTab+i));
+        ui.fit({button.x+6,button.y,button.w-12,button.h},16,c.t(reportColumns[i].name),selected?white:ice);
+        if(selected) ui.rect({button.x+7,button.y+button.h-4,button.w-14,2},gold);
+    }
+    const auto& metric=reportColumns[view.metric];
+    const Rect plot=ui.reportPlot();
+    const auto& samples=b.history;
+    const auto mouse=c.cursor/ui.s;
+    const int first=samples.empty()?b.ticks:samples.front().tick;
+    const int duration=std::max(1,b.ticks-first);
+    const int focus=hover>=ReportRow && hover<ReportRow+players?hover-ReportRow:-1;
+    auto visible=[&](int seat){return !(view.hidden&(1u<<seat));};
+    auto amount=[&](const ReportSample& point,int seat){return metric.value(point.byColor[color(seat)]);};
+    int peak=1;
+    for(const auto& point:samples)
+        for(int seat=0;seat<players;++seat) if(visible(seat)) peak=std::max(peak,amount(point,seat));
+    // Four intervals, with whole-number labels even for very small armies.
+    double step=1;
+    while(step*20<peak) step*=10;
+    if(step*4<peak) step*=step*8>=peak?2:5;
+    auto timeX=[&](int tick){return plot.x+plot.w*(float(tick-first)/duration);};
+    auto valueY=[&](int v){return plot.y+plot.h*(1.f-float(v/(step*4)));};
+    const bool reading=plot.contains(mouse) && !samples.empty();
+    const ReportSample* selected=samples.empty()?nullptr:&samples.back();
+    if(reading) {
+        for(const auto& point:samples)
+            if(std::abs(timeX(point.tick)-mouse.x)<std::abs(timeX(selected->tick)-mouse.x)) selected=&point;
+    }
+    ui.fit({x+22,y+116,611,31},16,c.t(metric.description),chrome::hint,0);
+    ui.fit({x+665,y+116,85,31},15,c.t("Player"),dim,0);
+    ui.fit({x+750,y+116,78,31},16,reportTime(selected?selected->tick:b.ticks),reading?gold:ice,1);
+    ui.rect({x+20,y+151,628,322},chrome::well);
+    for(int i=0;i<=4;++i) {
+        const float h=plot.y+plot.h*(1.f-.25f*i);
+        ui.stroke({plot.x,h},{plot.x+plot.w,h},1,i?line:dim);
+        ui.fit({x+23,h-11,46,22},14,std::to_string(static_cast<long long>(i*step)),dim,1);
+    }
+    const int divisions=std::clamp(duration/tickRate,1,5);
+    for(int i=0;i<=divisions;++i) {
+        const float v=plot.x+plot.w*i/divisions;
+        ui.stroke({v,plot.y},{v,plot.y+plot.h},1,line);
+        ui.fit({v-(i==0?0.f:i==divisions?68.f:34.f),plot.y+plot.h+6,68,24},14,
+               reportTime(first+int(std::int64_t(duration)*i/divisions)),dim,i==0?0.f:i==divisions?1.f:.5f);
+    }
+    if(reading) {
+        const float v=timeX(selected->tick);
+        ui.stroke({v,plot.y},{v,plot.y+plot.h},1.6f,gold);
+    }
+    for(int seat=0;seat<players;++seat) {
+        const auto row=ui.box(ReportRow+seat);
+        const bool shown=visible(seat);
+        const auto ink=shown?faction(color(seat)):chrome::muted;
+        ui.control(row,focus==seat?active:shown?steel:chrome::disabled);
+        ui.rect({row.x+8,row.y+8,4,21},ink);
+        ui.fit({row.x+20,row.y,58,row.h},16,player(seat),ink,0);
+        if(!slot(seat)) ui.diamond({row.x+82,row.y+18},4,white);
+        const auto value=selected?amount(*selected,seat):metric.value({b.stats[slot(seat)],b.credits[slot(seat)],b.count(slot(seat))});
+        ui.fit({row.x+90,row.y,75,row.h},17,std::to_string(value),shown?white:dim,1);
+    }
+    // Draw the inspected commander last so even identical curves can be read.
+    const int top=focus>=0 && visible(focus)?focus:c.reportSeat;
+    for(int pass=0;pass<=players;++pass) {
+        if(pass==top) continue;
+        const int seat=pass==players?top:pass;
+        if(!visible(seat) || !selected) continue;
+        const bool hot=seat==focus;
+        auto ink=faction(color(seat));
+        if(focus>=0 && visible(focus) && !hot) ink=alpha(ink,.3f);
+        auto position=[&](const ReportSample& point) {
+            return Vec2{timeX(point.tick),valueY(amount(point,seat))};
+        };
+        Vec2 prev=position(samples.front());
+        for(std::size_t i=1;i<samples.size();++i) {
+            const auto next=position(samples[i]);
+            ui.stroke(prev,next,hot?3.8f:seat==c.reportSeat?2.8f:2.f,ink);
+            prev=next;
+        }
+        const auto marker=position(*selected);
+        ui.diamond(marker,6,chrome::well);
+        ui.diamond(marker,4.4f,ink);
+    }
+    ui.diamond({x+31,y+502},4,white);
+    ui.fit({x+44,y+484,118,36},16,c.t("You"),ice,0);
+    ui.fit({x+149,y+484,684,36},15,c.t("Hover over the chart for values. Click a player to hide or show their line."),dim,1);
 }
 } // namespace
 
@@ -1780,10 +1929,7 @@ void Client::drawWorkshop() {
     auto stats=spec(d);
     const Rect backButton=ui.box(Back);
     ui.button(backButton,hover==Back);
-    const Vec2 tip{backButton.x+14,backButton.y+backButton.h*.5f};
-    ui.stroke(tip+Vec2{2,0},tip+Vec2{21,0},3,white);
-    for(float side:{-1.f,1.f})
-        ui.stroke(tip+Vec2{1,-side},tip+Vec2{10,8*side},3,white);
+    ui.arrow({backButton.x+10,backButton.y,30,backButton.h},false,white);
     ui.fit({backButton.x+46,backButton.y,backButton.w-58,backButton.h},17,
            t(mainBackground?"Main menu":"Back to battle"),white,0);
     // Keep the antenna and the rotors clear of the blueprint name.
@@ -1940,7 +2086,8 @@ void Client::drawLobby() {
         if(!enabled) ui.control(r,chrome::disabled);
         else if(primary) ui.accent(r,hover==id);
         else ui.button(r,hover==id);
-        ui.fit({r.x+7,r.y,r.w-14,r.h},18,caption,!enabled?dim:primary?bg:white);
+        if(id==LanPrev || id==LanNext) ui.arrow(r,id==LanNext,enabled?white:chrome::muted);
+        else ui.fit({r.x+7,r.y,r.w-14,r.h},18,caption,!enabled?dim:primary?bg:white);
     };
     button(LocalTab,"LAN   /   IP",true,!hub.enabled);
     button(InternetTab,t("Internet"),true,hub.enabled);
@@ -2006,8 +2153,8 @@ void Client::drawLobby() {
         ui.fit({x-78,y-250,257,49},22,t("Open rooms"),white,0);
         button(BrowseLan,t("Refresh"),!hub.busy());
         if(size>lanRows) {
-            button(LanPrev,"<",lanPage>0);
-            button(LanNext,">",(lanPage+1)*lanRows<size);
+            button(LanPrev,{},lanPage>0);
+            button(LanNext,{},(lanPage+1)*lanRows<size);
             ui.fit({x+231,y-244,32,38},17,std::to_string(lanPage+1),white);
         }
         if(!size) {
@@ -2043,8 +2190,8 @@ void Client::drawLobby() {
     ui.fit({x-78,y-250,257,49},22,t("LAN games"),white,0);
     button(BrowseLan,t(lan.active()?"Stop search":"Find LAN games"));
     if(games.size()>lanRows) {
-        button(LanPrev,"<",lanPage>0);
-        button(LanNext,">",(lanPage+1)*lanRows<int(games.size()));
+        button(LanPrev,{},lanPage>0);
+        button(LanNext,{},(lanPage+1)*lanRows<int(games.size()));
         ui.fit({x+231,y-244,32,38},17,std::to_string(lanPage+1),white);
     }
     if(games.empty()) {
@@ -2132,7 +2279,7 @@ void Client::drawPanel() {
             if(duel->multipleInvites()) for(int id:{InvitePrev,InviteNext}) {
                 const auto r=ui.box(id);
                 ui.button(r,hover==id);
-                ui.fit(r,24,id==InvitePrev?"<":">",ice);
+                ui.arrow(r,id==InviteNext,hover==id?white:ice);
             }
             ui.fit({x-208,y-201,416,24},15,std::string(t("Invite code"))+"   /   "+invitation->address,dim);
             ui.fit({x-208,y-178,416,38},25,invitation->code,white);
@@ -2204,9 +2351,9 @@ void Client::drawPanel() {
             const auto r=ui.box(id);
             if(editionLocked(id)) {ui.lockedButton(r,t("Map editor"));continue;}
             ui.button(r,hover==id);
-            const auto text=id==EditorOpen?t("Map editor"):id==MapLeft?"<":id==MapRight?">":id==PageBack?"<<":">>";
-            ui.fit({r.x+4,r.y,r.w-8,r.h},id==EditorOpen?18.f:id==PageBack || id==PageForward?18.f:25.f,
-                text,hover==id?white:ice);
+            const auto ink=hover==id?white:ice;
+            if(id==EditorOpen) ui.fit({r.x+4,r.y,r.w-8,r.h},18,t("Map editor"),ink);
+            else ui.arrow(r,id==MapRight || id==PageForward,ink,id==PageBack || id==PageForward);
         }
         const int first=charts.firstCard();
         const auto chart=ui.sectorBox();
@@ -2295,13 +2442,13 @@ void Client::drawPanel() {
                         ui.fit({r.x+5,r.y+2,r.w-22,16},14,caption.substr(0,split),white);
                         ui.fit({r.x+5,r.y+19,r.w-22,16},14,caption.substr(split+1),white);
                     } else ui.fit({r.x+5,r.y,r.w-22,r.h},16,caption,white);
-                    ui.fit({r.x+r.w-17,r.y,14,r.h},14,">",ice);
+                    ui.arrow({r.x+r.w-18,r.y,16,r.h},true,ice);
                 }
             } else ui.fit({x+198,top,217,38},16,"—",dim);
             for(int j=0;j<2;++j) {
                 auto r=ui.box(a+j);
                 ui.button(r,hover==a+j);
-                ui.fit(r,17,j?">":"<",ice);
+                ui.arrow(r,j!=0,hover==a+j?white:ice);
             }
             ui.fit({left.x+25,top,34,38},19,std::string(1,char('A'+setup.alliance[i])));
             for(int j=0;j<maxPlayers;++j) {
@@ -2423,27 +2570,18 @@ void Client::drawPanel() {
         }
     } else {
         bool end=panel==Panel::Result;
-        ui.panel({x-255,y-210,510,484});
-        ui.fit({x-216,y-173,432,26},18,mapTitle(),ice);
-        ui.fit({x-228,y-128,456,58},46,t(end?(battle.allied(0,battle.winner)?"Victory":"Defeat"):"Paused"),end?ui.team(battle.winner):white);
         if(end) {
-            const float bx=x-601;
-            ui.panel({bx,y-210,333,484});
-            ui.fit({bx+12,y-193,309,30},21,t("Battle report"),ice);
-            const char* labels[]={"Built","Kills","Lost","Income"};
-            for(int col=0;col<4;++col) ui.fit({bx+48+69.f*col,y-143,67,26},15,t(labels[col]),dim);
-            for(int seat=0;seat<battle.settings.players;++seat) {
-                const float row=y-105+seat*42.f;
-                const int slot=seat==0?reportSeat:seat==reportSeat?0:seat;
-                const auto& score=battle.stats[slot];
-                const int totals[]={score.built,score.kills,score.lost,score.income};
-                ui.rect({bx+10,row,313,36},slot?faint:active);
-                ui.fit({bx+11,row,35,36},17,two(seat+1),ui.team(slot));
-                for(int col=0;col<4;++col) ui.fit({bx+48+69.f*col,row,67,36},16,std::to_string(totals[col]),white);
-            }
-            ui.fit({x-215,y-44,430,33},19,std::string(t("Victory condition"))+"  /  "+
+            battleReport(*this,ui,hover);
+            x+=435;
+            ui.panel({x-201,y-270,402,540});
+            ui.fit({x-181,y-228,362,34},21,mapTitle(),ice);
+            ui.fit({x-181,y-167,362,65},46,t(battle.allied(0,battle.winner)?"Victory":"Defeat"),ui.team(battle.winner));
+            ui.fit({x-181,y-77,362,36},18,std::string(t("Victory condition"))+"  /  "+
                    std::string(t(allBases?"All buildings":"Headquarters only")),white);
         } else {
+            ui.panel({x-255,y-210,510,484});
+            ui.fit({x-216,y-173,432,26},18,mapTitle(),ice);
+            ui.fit({x-228,y-128,456,58},46,t("Paused"),white);
             ui.fit({x-215,y-(allBases?56:44),430,33},20,t(objective),white);
             if(allBases) ui.fit({x-225,y-23,450,24},15,t(objectiveHint),dim);
         }

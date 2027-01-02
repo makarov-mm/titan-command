@@ -218,6 +218,7 @@ void Battle::reset(Arena location,Skirmish options,const SectorMap* custom) {
     effects.clear();
     spawnWildlife();
     updateSight();
+    sampleReport();
 }
 
 namespace {

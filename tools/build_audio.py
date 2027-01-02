@@ -15,7 +15,7 @@ MASTERS = ROOT / "audio-source" / "radio" / "de"
 # These crew lines shipped as finished Vorbis recordings without WAV masters.
 OGG_ONLY = frozenset({
     "CrewStandBy", "CrewLocked", "CrewOpenFire", "CrewAdvanceNow", "CrewHold",
-    "CrewEngine", "CrewEnRoute", "CrewCopy", "CrewStopping", "CrewPush",
+    "CrewEnRoute", "CrewCopy", "CrewStopping", "CrewPush",
     "CrewPenetration", "CrewTurretFire", "CrewEvade",
 })
 

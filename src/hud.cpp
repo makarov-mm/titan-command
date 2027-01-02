@@ -556,6 +556,28 @@ void Hud::tri(Vec2 a, Vec2 b, Vec2 c, Ink ink) {
     vertices->insert(vertices->end(), {{a,solid,ink}, {b,solid,ink}, {c,solid,ink}});
 }
 
+// Button icons share the control's coordinate system and pressed travel.
+// A second head distinguishes page jumps from single steps.
+void Hud::arrow(Rect box,bool right,Ink ink,bool page) {
+    const float span=page?28.f:22.f;
+    const float scale=std::min({uiScale,box.w/(span+5),box.h/23.f});
+    const Vec2 middle{box.x+box.w*.5f,box.y+box.h*.5f};
+    const auto point=[&](float x,float y) {
+        return middle+Vec2{(right?x:-x)*scale,y*scale};
+    };
+    const float tip=span*.5f;
+    line(point(-tip,0),point(tip-(page?17:10),0),3.4f*scale,ink);
+    for(int i=0;i<(page?2:1);++i) {
+        const float x=tip-i*7.f;
+        const Vec2 a=point(x-10,-8),b=point(x,0),c=point(x-10,8);
+        if(page && !i) {
+            const auto inner=point(x-5,0);
+            tri(a,b,inner,ink);
+            tri(inner,b,c,ink);
+        } else tri(a,b,c,ink);
+    }
+}
+
 void Hud::line(Vec2 a, Vec2 b, float width, Ink ink) {
     const Vec2 d = b-a;
     if (width <= 0 || dot(d,d) <= .000001f) return;

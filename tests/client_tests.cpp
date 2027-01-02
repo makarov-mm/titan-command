@@ -1346,6 +1346,20 @@ void closingBlast(Client& c) {
     require(!c.showingFinalBlast() && c.action(buttonCenter(c,Restart))==Restart,"show results");
     c.update(1.f);
     require(c.battle.effects.empty(),"expire final blast");
+    for(int i=0;i<reportMetrics;++i) {
+        click(c,buttonCenter(c,ReportTab+i));
+        require(c.reportView.metric==i && c.panel==Panel::Result,"inspect each report metric");
+    }
+    c.key(VK_RIGHT,false,false);
+    require(!c.reportView.metric,"cycle report tabs");
+    click(c,buttonCenter(c,ReportRow+1));
+    require(c.reportView.hidden==2,"hide a player");
+    click(c,buttonCenter(c,ReportRow));
+    require(!c.reportView.hidden,"restore everyone instead of an empty plot");
+    click(c,buttonCenter(c,ReportToggle));
+    require(c.reportView.summary && c.action(buttonCenter(c,ReportTab))==Block,"summary replaces tabs");
+    click(c,buttonCenter(c,ReportToggle));
+    require(!c.reportView.summary && c.battle.ticks==0,"report controls keep simulation stopped");
     blast.structure=Structure::Refinery;
     c.battle.effects.push_back(blast);
     require(c.showingFinalBlast(),"play the final non-HQ base explosion");

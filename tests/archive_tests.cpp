@@ -223,6 +223,23 @@ void restoreInvariants() {
           "refund obsolete faction orders while retaining temporarily locked production");
 }
 
+void reportHistory() {
+    const auto map=stockMap(Arena::Blossom);
+    Battle game,restored;
+    SectorMap chart;
+    game.reset(map.arena,preset(8,2),&map);
+    game.autoplay.fill(true);
+    for(int tick=0;tick<reportInterval+13;++tick) game.step();
+    const auto data=archive::encode(game,map);
+    check(archive::decode(data,restored,chart) && restored.history.size()==2 &&
+          restored.history.back().tick==reportInterval && restored.history.back().byColor[0].totals.spent>0 &&
+          data==archive::encode(restored,chart),"save the report including previous samples and spending");
+    for(int tick=0;tick<reportInterval;++tick){game.step();restored.step();}
+    check(restored.history.size()==3 && archive::encode(restored,chart)==archive::encode(game,map),
+          "restored match continues the same report");
+    restored.history.back().tick=0;
+    check(archive::encode(restored,chart).empty(),"refuse unordered history");
+}
 void deploymentHistory() {
     // Older TCS1 records end after map memory. Use the same no-trailer
     // path with an edited start to check restoration from the map layer.
@@ -726,6 +743,7 @@ int main() try {
     roundTrip();
     placedRoster();
     restoreInvariants();
+    reportHistory();
     deploymentHistory();
     paidOrders();
     yard();

@@ -164,6 +164,7 @@ void Battle::gather(Unit& u) {
             const int paid=std::min(due,capacity[t]-credits[t]);
             credits[t]+=paid;
             stats[t].income+=paid;
+            stats[t].harvested+=paid;
             if(!t && settings.mission==trainingMission && missionProgress==2 && paid>0)
                 missionProgress=3; // Drill revenue must not complete the first delivery lesson.
             if(paid<due) { u.partialCredit+=paid; break; }
@@ -533,14 +534,14 @@ const char* Battle::refit(int unitId,Design d,std::string name,int pad) {
         u.refitName=std::move(name);
         u.path=std::move(path);
         u.retry=ticks;
-        credits[0]-=u.refitPaid;
+        spend(0,u.refitPaid);
         return nullptr;
     }
     return "No route";
 }
 void Battle::cancelRefit(Unit& u) {
     if(u.refitPad<0) return;
-    credits[u.team]+=u.refitPaid;
+    spend(u.team,-u.refitPaid);
     u.refitPaid=u.refitTicks=0;
     u.refitPad=-1;
     u.refitProgress=0;

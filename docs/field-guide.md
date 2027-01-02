@@ -34,6 +34,23 @@ Allies share vision and appear on your minimap even without a Radar. They help d
 
 Each commander is eliminated separately. If other teams are still fighting, your remaining units and buildings are destroyed. Your drills and service sites become neutral. Allies in the capture ring can finish taking a site you started to claim. You can watch the rest of the battle. Your team wins when all opposing commanders are out. **Restart** keeps the sector, teams, colors and AI settings.
 
+### Battle report
+
+Select a chart after victory or defeat. **Left** and **Right** cycle through the tabs. Hover over the plot to compare values at the nearest sample. The time above the player list follows the cursor. Hover over a row to highlight its line. Click a row to hide or restore the line. Hiding the last visible line restores everyone. **Summary** shows all eight final values and **Charts** returns to the plot.
+
+| Chart | What it measures |
+| --- | --- |
+| Income | Credits earned from resource deliveries, controlled drills and salvaged wrecks. Starting funds, sales and refunds are excluded. |
+| Harvested | Credits paid for delivered cargo, including the premium for rich crystals. |
+| Spent | Construction, production, repairs and refits. Cancelled orders reduce the total when their payments are refunded. Selling a building does not undo the cost of constructing it. |
+| Credits | Credits available to spend at that point. |
+| Units | Current unit count, including harvesters, transported units and garrisons. |
+| Built | Buildings completed since the start of the battle. |
+| Kills | Enemy units destroyed by this commander. |
+| Lost | This commander's unit losses. |
+
+Each row uses the commander's original player number, alliance letter and map color. A diamond marks your row.
+
 ### Factions, light and neutral buildings
 
 Select the faction cell in a slot to cycle through Standard, Union and Caravan. A Union Factory can feed **45** power into the grid while production is disabled. A stationary Caravan Repair truck within **18 m** can refit a compatible vehicle in **nine seconds**. The [faction guide](factions.md#choosing-a-faction) compares the rosters. Standard specializes in sensors and precision weapons, Union in heavy armor and artillery, Caravan in mobility and inexpensive troops. Finish a Factory and your faction's specialist building to order a Kestrel, Rampart or Wayfarer from **Vehicles**.

@@ -49,6 +49,7 @@ struct Hud {
     std::vector<OverlayVertex>* vertices{};
     void tri(Vec2 a,Vec2 b,Vec2 c,Ink ink);
     void line(Vec2 a,Vec2 b,float width,Ink ink);
+    void arrow(Rect box,bool right,Ink ink,bool page=false);
     void circle(Vec2 p,float radius,Ink ink);
     void ring(Vec2 p,float radius,float width,Ink ink,float progress=1);
     void rect(Rect r,Ink ink);

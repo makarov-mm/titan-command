@@ -28,7 +28,18 @@ enum class Tactic { Balanced, Fortress, Economy, Rush, Count };
 enum class VictoryRule { AllBases, Headquarters };
 enum class Doctrine { Standard, Union, Caravan };
 enum class WeatherMode { Dynamic, Clear, Rain, Snow, Count };
-struct Score { int built{},kills{},lost{},income{}; };
+struct Score { int built{},kills{},lost{},income{},harvested{},spent{}; };
+struct ReportValues {
+    Score totals{};
+    int credits{},units{};
+};
+struct ReportSample {
+    int tick{};
+    // Colors stay unique and follow their commanders when a network client
+    // exchanges the local slot with the host. History needs no per-turn swaps.
+    std::array<ReportValues,maxPlayers> byColor{};
+};
+inline constexpr int reportLimit=360, reportInterval=5*tickRate;
 struct ForwardSite { Vec3 pos{}; int claimant{-1},heldTicks{}; bool active{}; };
 inline constexpr int claimTicks=5*tickRate;
 inline constexpr int campaignCount=17, trainingMission=campaignCount+1;
@@ -632,6 +643,8 @@ public:
     std::array<Relay,drillCount> relays{};
     Skirmish settings{};
     std::array<Score,maxPlayers> stats{};
+    std::vector<ReportSample> history;
+    int sampleInterval=reportInterval;
     int missionProgress{};
     std::array<ForwardSite,2> works{};
     void initWorks();
@@ -760,6 +773,12 @@ private:
     friend class Exhibition;
     friend struct BattleFixture;
     friend struct Snapshot;
+    void sampleReport();
+    void spend(int team,int amount) {
+        credits[team]-=amount;
+        // A refund from an order in a legacy save can predate our counters.
+        stats[team].spent=std::max(0,stats[team].spent+amount);
+    }
     std::array<Vec3,maxPlayers> startSites{};
     // Bits for each mode at one-third build-cell intervals. Edges are checked
     // against continuous shore distances and the actual obstacle footprints.

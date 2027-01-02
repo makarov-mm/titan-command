@@ -95,7 +95,7 @@ int Battle::extendWall(int anchor,Vec3 until) {
     // anchor must be finished to extend beyond the normal construction radius.
     auto plan=wallPlan(anchor,until);
     if(plan.issue) return -1;
-    credits[0]-=plan.cost;
+    spend(0,plan.cost);
     for(int i=0;i<plan.count;++i) place(wallFor(settings.doctrine[0]),0,plan.cells[i],false);
     buildGraph();
     return buildings.back().id;

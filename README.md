@@ -99,7 +99,7 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 
 Every commander opens with a Headquarters, two Line tanks and three Riflemen. Local maps can add forces and buildings to any starting pad. Protect experienced units to earn up to three stars. Field mixed squads of soldiers and combat robots, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
-![TITAN COMMANDER title over the live battle](preview/Title.png)
+![TITAN COMMAND title over the live battle](preview/Title.png)
 
 Menu buttons and production cards light up on hover and sink into the panel while you hold the left mouse button. Release on the same button to confirm. Drag away and release to cancel without placing an order. A dark card with a padlock needs a technology or building. A red price means you need more credits.
 
@@ -134,6 +134,8 @@ The [deployment screen](preview/Setup.png) pairs a tactical map with a live 3D v
 Choose **Skirmish** on the main menu or press **F2**. Choose a map and a preset for a duel, 2v2, 1v3, four-way free-for-all or 4v4. Choose a player count up to the map limit and set teams and colors individually. Click each computer player's **Difficulty** and **Tactics** cells to change their behavior. Select **Deploy** or press **Enter**. Your army waits for your first order or **Space**. Alliance members share sight, while each commander manages their own production and supplies.
 
 **Victory.** Eliminate every opposing commander by destroying or capturing their last building. Each structure counts for its current owner, including defenses, walls, unfinished sites and powered-down buildings. Units, garrisoned houses, drills and service points cannot keep a commander in play. Training and campaign missions have their own objectives.
+
+**Battle report.** After victory or defeat, compare the commanders on eight charts. Choose a tab or press **Left** and **Right**. Hover over the chart to read all players at the same time. Hover over a player to highlight their line, or click to hide and restore it. **Summary** shows the final totals. The number is the original player slot, the letter is the alliance and the diamond marks your row.
 
 **Losing your last HQ.** Players and computer commanders need a completed HQ under their control to build. Losing it blocks new construction and pauses unfinished sites. Surviving factories can still produce units. Deploy an **HQ crawler** or capture a completed HQ with an Engineer to resume construction. On every difficulty the computer looks for an existing crawler first. If it needs one, it saves 1,050 credits, orders it at a surviving Factory and drives it to a clear site. Destroying the crawler before it deploys interrupts the recovery.
 

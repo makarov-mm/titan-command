@@ -145,6 +145,7 @@ void Client::reset(Arena arena,bool demo,Skirmish options,const SectorMap* chose
         chosen=nullptr; // Always reconstruct a built-in layout, including on restart.
     }
     reportSeat=0;
+    reportView={};
     if(archive.recording) recordFrame(true);
     mainBackground=canContinue=false;
     gameSpeed=1;
@@ -488,6 +489,7 @@ void Client::tick() {
         commandMessage(heldNow?"Drill captured":"Drill lost");
     }
     if(battle.winner>=0) {
+        reportView={};
         reportSeat=networked?duel->seat:battle.guestLayout;
         if(networked) duel->finish();
         networked=false;
@@ -1096,6 +1098,13 @@ int Client::action(Vec2 p) const {
     if(showingFinalBlast()) return Block;
     if(chatAvailable() && (!hideUI || panel==Panel::Pause) && l.box(OpenChat).contains(p)) return OpenChat;
     if(panel==Panel::Pause || panel==Panel::Result) {
+        if(panel==Panel::Result) {
+            if(l.box(ReportToggle).contains(p)) return ReportToggle;
+            if(!reportView.summary) {
+                for(int i=0;i<reportMetrics;++i) if(l.box(ReportTab+i).contains(p)) return ReportTab+i;
+                for(int i=0;i<battle.settings.players;++i) if(l.box(ReportRow+i).contains(p)) return ReportRow+i;
+            }
+        }
         if(!networked && !editorTest && l.box(FrontArchive).contains(p)) return FrontArchive;
         for(int a:{int(Resume),int(Restart),int(Exit),int(Auto),int(ReturnHome),int(OpenSettings)}) {
             if(!pauseEnabled(*this,a)) continue;
@@ -1271,6 +1280,15 @@ void Client::togglePanel(Panel target) {
     panel=target;
 }
 bool Client::activate(int a) {
+    if(panel==Panel::Result) {
+        if(a==ReportToggle) {reportView.summary=!reportView.summary;return true;}
+        if(a>=ReportTab && a<ReportTab+reportMetrics) {reportView.metric=a-ReportTab;return true;}
+        if(a>=ReportRow && a<ReportRow+battle.settings.players) {
+            reportView.hidden^=1u<<(a-ReportRow);
+            if(reportView.hidden==(1u<<battle.settings.players)-1) reportView.hidden=0;
+            return true;
+        }
+    }
     if(editionLocked(a)) return true;
     if(editorTest && a==ReturnHome) {returnToEditor();return true;}
     if(editorTest && a==FrontArchive) return false;
@@ -2376,6 +2394,11 @@ void Client::key(int k,bool ctrl,bool shift) {
     if(k==VK_ESCAPE && panel==Panel::None && refitTarget()) {
         refitting=refitPad=-1;
         noticeTime=0;
+        return;
+    }
+    if(panel==Panel::Result && (k==VK_LEFT || k==VK_RIGHT)) {
+        reportView.summary=false;
+        reportView.metric=(reportView.metric+reportMetrics+(k==VK_LEFT?-1:1))%reportMetrics;
         return;
     }
     if(k==VK_RETURN && panel==Panel::Result) {activate(Resume);return;}

@@ -282,6 +282,37 @@ void alliances() {
 void destroyBases(Battle& b,int team) {
     for(auto& x:b.buildings) if(x.team==team) x.incoming=x.hp;
 }
+void reportHistory() {
+    Battle b;
+    auto rules=preset(8,2);
+    std::swap(rules.colors[0],rules.colors[7]);
+    b.reset(Arena::Blossom,rules);
+    b.autoplay.fill(false);
+    check(b.history.size()==1 && !b.history.front().tick && b.history.front().byColor[7].units==5 &&
+          b.history.front().byColor[7].credits==1400,"record opening armies before orders");
+    b.relays[0].owner=0;
+    run(b,reportInterval);
+    const auto& row=b.history.back().byColor[7];
+    check(b.history.size()==2 && b.history.back().tick==reportInterval && row.totals.income==25 &&
+          !row.totals.harvested && row.credits==1425,"separate drill income from harvest deliveries");
+    for(int p=2;p<8;++p) destroyBases(b,p);
+    b.step();
+    check(b.winner==0 && b.history.size()==3 && b.history.back().tick==b.ticks &&
+          b.history.back().byColor[0].totals.lost==b.stats[7].lost,"record the last partial interval");
+    b.step();
+    check(b.history.size()==3,"freeze completed report");
+    b.reset(Arena::Pier,preset(2));
+    b.autoplay.fill(false);
+    check(b.history.size()==1 && !b.history.front().byColor[0].totals.income,"clear report on restart");
+    for(int i=1;i<=reportLimit;++i) {
+        b.ticks=i*reportInterval-1;
+        b.step();
+    }
+    check(b.sampleInterval==2*reportInterval && b.history.size()==reportLimit/2+1 &&
+          b.history.front().tick==0 && b.history[1].tick==2*reportInterval &&
+          b.history.back().tick==b.ticks,"bounded history retains the full time span");
+}
+
 void allBases() {
     auto b=idle(preset(2));
     b.units.clear();
@@ -651,6 +682,10 @@ void tools() {
     b.credits[0]=1000;
     run(b,120);
     check(factory.hp==factory.maxHp && !factory.repairing && b.credits[0]==902,"finish and stop billing");
+    const int repairs=b.stats[0].spent;
+    check(repairs==150,"only paid repairs enter the report");
+    check(b.produce(Role::Flanker) && b.stats[0].spent==repairs+spec(Role::Flanker).cost &&
+          b.cancel(id) && b.stats[0].spent==repairs,"order and refund are counted exactly once");
     check(b.produce(Role::Flanker) && b.togglePower(id),"suspend producer");
     run(b,60);
     check(b.demand[0]==25 && !b.buildProgress(0) && !b.produce(Role::Flanker),"unpowered queue frozen");
@@ -662,6 +697,7 @@ void tools() {
     factory.hp*=.5f;
     const int refund=120+spec(Role::Flanker).cost;
     check(!b.passable(p) && b.saleValue(id)==refund && b.sell(id),"condition based refund");
+    check(b.stats[0].spent==repairs,"queue refunds on sale do not undo other spending");
     check(b.passable(p) && !b.building(id) && b.queue[0].empty() && b.credits[0]==funds+refund &&
           !b.sell(id) && b.demand[0]==25,"sale clears path, orders and power");
 }
@@ -674,6 +710,7 @@ int main() {
     compactOpenings();
     automaticDeployment();
     alliances();
+    reportHistory();
     allBases();
     strandedShipyard();
     constructionControl();

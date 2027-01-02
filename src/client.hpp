@@ -305,6 +305,11 @@ struct Client {
     void key(int key,bool ctrl,bool shift);
     void character(wchar_t ch);
     int reportSeat{};
+    struct ReportView {
+        int metric{};
+        unsigned hidden{};
+        bool summary{};
+    } reportView;
     void loseFocus();
     void cancelDrag();
     const char* toolIssue(int id) const;
