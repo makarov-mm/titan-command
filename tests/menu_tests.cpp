@@ -1,3 +1,4 @@
+#include "control_checks.hpp"
 #include "keys.hpp"
 #include "launch.hpp"
 #include "pointer.hpp"
@@ -417,9 +418,16 @@ void play(int width,int height) {
     c.frame.overlay.clear();
     c.drawFront();
     const auto focused=main.px(main.box(FrontWorkshop));
-    int corners=0;
-    for(const auto& v:c.frame.overlay) if(v.color==chrome::selected && focused.contains(v.position)) ++corners;
-    require(corners>=6,"focused row is visible");
+    require(hasFinish(c,focused,coverArt::Lit),"focused row is visible");
+    const auto battleButton=main.px(main.box(FrontBattle));
+    c.pointer({battleButton.x+20,battleButton.y+20});
+    c.press(0,false);
+    c.compose();
+    require(c.panel==Panel::Main && hasFinish(c,battleButton,coverArt::Down),"held button sinks before navigation");
+    c.pointer({2,2});
+    c.release(0,false);
+    require(c.panel==Panel::Main,"release outside cancels menu action");
+    c.pointer({focused.x+20,focused.y+20});
     c.key(VK_RETURN,false,false);
     require(c.panel==Panel::Workshop,"Enter opens highlighted item");
     click(c,Back);

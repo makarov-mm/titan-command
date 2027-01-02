@@ -176,7 +176,7 @@ void cancelWaiting() {
     c.tick();
     require(c.battle.ticks==oldTicks && c.panel==Panel::Connection,"live game advanced in lobby");
     const auto button=LayoutUI(c).px(LayoutUI(c).box(LeaveLink));
-    c.pointer({button.x+10,button.y+10}); c.press(0,false);
+    c.pointer({button.x+10,button.y+10}); c.press(0,false); c.release(0,false);
     require(!c.networked && c.panel==Panel::Maps && c.battle.ticks==oldTicks &&
             c.battle.arena==Arena::Jungle && c.arenaChoice==Arena::Pier,"cancel replaced a local match");
     c.activate(NetworkSetup);
@@ -247,6 +247,7 @@ void play(bool deliberateLeave) {
     auto address=LayoutUI(*b).px(LayoutUI(*b).box(PeerAddress));
     b->pointer({address.x+5,address.y+5});
     b->press(0,false);
+    b->release(0,false);
     for(char ch:std::string("127.0.0.1")) b->key(ch=='.'?VK_OEM_PERIOD:ch,false,false);
     require(b->duelAddress=="127.0.0.1" && b->arenaChoice==Arena::Polar,"direct duel control");
     require(a->duel->begin(*a,"",0,&a->setup),"host");

@@ -787,6 +787,13 @@ void Client::compose() {
     harvesting=bunkering=false;
     frame.overlay.clear();
     hud.vertices=&frame.overlay;
+    hud.uiScale=scale();
+    hud.pointer=cursor;
+    hud.controls.clear();
+    hud.collectControls=panel==Panel::Editor || panel==Panel::Archive;
+    hud.contact=panel==held.panel && tab==held.tab && (held.action>=0 || clock<clickUntil)?
+        held.at:Vec2{-1,-1};
+    struct FinishControls {Hud& hud; ~FinishControls(){hud.settle();}} finish{hud};
     const bool browsing=panel==Panel::Maps;
     if(browsing) {
         const LayoutUI layout(*this);
@@ -920,7 +927,10 @@ void Client::compose() {
     }
     if(showingFinalBlast()) return;
     if(!hideUI && panel!=Panel::Connection && panel!=Panel::Maps && panel!=Panel::Network) drawHud();
-    if(panel!=Panel::None) drawPanel();
+    if(panel!=Panel::None) {
+        hud.controls.clear();
+        drawPanel();
+    }
     if(chatAvailable() && (!hideUI || panel==Panel::Pause)) drawChat();
 }
 
@@ -1978,6 +1988,23 @@ const char* Client::toolIssue(int id) const {
     return nullptr;
 }
 void Client::press(int button,bool shift,bool ctrl) {
+    held.action=-1;
+    clickUntil=0;
+    if(button==0 && !archive.playing) {
+        const int id=action(cursor);
+        // Editor gestures and the replay browser have their own hit tests.
+        // Capture their button faces only, leaving brush strokes immediate.
+        if(panel==Panel::Editor || panel==Panel::Archive) {
+            for(auto i=hud.controls.rbegin();i!=hud.controls.rend();++i)
+                if(i->contains(cursor)) {held={panel,tab,id,cursor,shift,ctrl,*i};return;}
+        } else if(id!=None && id!=Block && id!=Mini && id!=InspectSector) {
+            held={panel,tab,id,cursor,shift,ctrl,{}};
+            return;
+        }
+    }
+    dispatchPress(button,shift,ctrl);
+}
+void Client::dispatchPress(int button,bool shift,bool ctrl) {
     if(panel==Panel::Archive) {tc::archive::click(*this,button);return;}
     if(panel==Panel::Connection) {
         if(button==0) activate(action(cursor));
@@ -2168,6 +2195,18 @@ void Client::keepHarvestersSeparate() {
         std::erase_if(selected,truck);
 }
 void Client::release(int button,bool shift) {
+    if(!button && held.action>=0) {
+        const auto click=held;
+        held.action=-1;
+        if(click.panel==panel && click.tab==tab && click.action==action(cursor) &&
+           (!click.region.w || click.region.contains(cursor))) {
+            dispatchPress(0,click.shift,click.ctrl);
+            // Fast clicks can begin and end between frames. Leave the key
+            // depressed briefly on controls that stay on the same screen.
+            if(click.panel==panel && click.tab==tab) clickUntil=clock+.095f;
+        }
+        return;
+    }
     if(panel==Panel::Archive) {cancelDrag();return;}
     if(archive.playing) {cancelDrag();return;}
     if(archive.recording) archive.dirty=true;
@@ -2242,6 +2281,7 @@ void Client::release(int button,bool shift) {
 }
 void Client::loseFocus() {
     qualityInterrupted();
+    clickUntil=0;
     cancelDrag();
     closeChat();
     if(networked) return;
@@ -2250,6 +2290,9 @@ void Client::loseFocus() {
 }
 
 void Client::cancelDrag() {
+    // Win32 also reports capture loss after a successful button release.
+    // Cancel an outstanding hold, preserving any completed click animation.
+    held.action=-1;
     panning=mapping=dragging=spinning=false;
     bunkerPress=-1;
     if(!charts.terrainStroke.empty()) {

@@ -137,7 +137,7 @@ void Client::drawTraining() {
     const LayoutUI ui(*this);
     const float s=ui.s;
     const auto box=ui.box(LessonPanel),skip=ui.box(LessonSkip);
-    hud.rect(ui.px(box),chrome::panel);
+    hud.panel(ui.px(box));
     const auto lineText=[&](Rect r,float size,std::string_view text,Ink ink,float align) {
         const float width=hud.measure(size,text,true);
         if(width>r.w) size*=r.w/width;
@@ -147,7 +147,7 @@ void Client::drawTraining() {
     lineText({box.x+14,box.y+5,box.w-128,28},16,title,ice,0);
     lineText({box.x+14,box.y+37,box.w-28,32},18,t(tasks[step]),white,0);
     if(step<Assault) {
-        hud.rect(ui.px(skip),chrome::button(skip.contains(cursor/s)));
+        hud.control(ui.px(skip),chrome::button(skip.contains(cursor/s)));
         lineText({skip.x+4,skip.y,skip.w-8,skip.h},15,t("Skip"),white,.5f);
     }
     const auto focus=lessonTarget();

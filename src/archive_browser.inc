@@ -309,10 +309,10 @@ void draw(Client& c) {
     };
     const auto button=[&](Rect r,std::string_view text,bool active=false,bool disabled=false,bool modal=false) {
         const bool hot=!disabled && (modal || b.dialog==Dialog::None) && r.contains(mouse);
-        hud.rect(box(r),disabled?chrome::disabled:active?chrome::primary(hot):chrome::button(hot));
+        hud.control(box(r),disabled?chrome::disabled:active?chrome::primary(hot):chrome::button(hot));
         label({r.x+10,r.y,r.w-20,r.h},18,text,disabled?chrome::muted:active?chrome::well:white,.5f);
     };
-    hud.rect(box(frameArea),chrome::panel);
+    hud.panel(box(frameArea));
     label({26,17,892,50},29,c.t("Saves & replays"));
     button(back,c.t("Back"));
     button(saves,c.t("Saved games"),!b.film);
@@ -325,7 +325,7 @@ void draw(Client& c) {
         if(index>=int(b.files.size())) break;
         const auto& file=b.files[index];
         const bool selected=index==b.index;
-        hud.rect(box(r),selected?chrome::selected:chrome::button(b.dialog==Dialog::None && r.contains(mouse)));
+        hud.control(box(r),selected?chrome::selected:chrome::button(b.dialog==Dialog::None && r.contains(mouse)));
         label({r.x+16,r.y+4,374,30},20,file.label);
         label({r.x+16,r.y+33,374,26},17,file.map,file.valid?chrome::hint:red);
         label({r.x+400,r.y+4,223,30},16,file.date,white,1);
@@ -335,7 +335,7 @@ void draw(Client& c) {
     if(!file)
         label({26,150,639,428},22,c.t(b.film?"No replays yet":"No saved games yet"),dim,.5f);
 
-    hud.rect(box({692,86,434,492}),chrome::well);
+    hud.recess(box({692,86,434,492}));
     if(file && file->valid) {
         Camera camera=c.camera;
         camera.turn=file->turn;
@@ -373,13 +373,14 @@ void draw(Client& c) {
                "        "+std::string(c.t("Esc"))+"    /    "+std::string(c.t("Back")),dim);
     if(b.dialog==Dialog::None) return;
 
+    hud.controls.clear(); // Only modal controls can capture the pointer.
     hud.rect(box(frameArea),alpha(chrome::well,.8f));
-    hud.rect(box({310,225,532,232}),chrome::panel);
+    hud.panel(box({310,225,532,232}));
     const bool saving=b.dialog==Dialog::Save;
     const bool deleting=b.dialog==Dialog::ConfirmDelete;
     label({343,241,466,48},22,c.t(saving?"Save name":deleting?"Delete this file?":"Replace the current game?"));
     if(saving) {
-        hud.rect(box({343,297,466,54}),chrome::well);
+        hud.recess(box({343,297,466,54}));
         label({357,297,438,54},20,b.name.empty()?std::string(c.t("Quick save")):b.name+"|",b.name.empty()?dim:white);
         if(b.message) label({343,349,466,22},16,c.t(b.message),red);
     } else if(file) {

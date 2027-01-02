@@ -1,3 +1,4 @@
+#include "control_checks.hpp"
 #include "keys.hpp"
 #include "launch.hpp"
 #include <chrono>
@@ -139,10 +140,7 @@ void matchChat(Client& c,Client& host) {
         const auto bounds=layout.px(layout.box(id));
         const Vec2 center{bounds.x+bounds.w*.5f,bounds.y+bounds.h*.5f};
         check(c.action(center)==Block,"disabled pause button accepted input");
-        int corners=0;
-        for(const auto& v:c.frame.overlay)
-            if(v.color==chrome::disabled && bounds.contains(v.position)) ++corners;
-        check(corners==6,"missing rectangular disabled pause button");
+        check(hasFinish(c,bounds,coverArt::Locked),"missing locked pause control");
     }
     for(int id:{int(ReturnHome),int(OpenSettings),int(Exit)}) {
         const auto bounds=layout.px(layout.box(id));

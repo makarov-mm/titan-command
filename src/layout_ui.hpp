@@ -231,7 +231,7 @@ struct LayoutUI {
     float w,h,s,side,mid,ws;
     Tab tab;
     Doctrine doctrine;
-    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing;
+    bool showSetup,platform,combat,paused,showSpeed,showQuality,testing,resume;
     std::array<int,4> orderRow{};
     int groupCount{};
     std::array<int,10> groupOrder{};
@@ -243,6 +243,7 @@ struct LayoutUI {
         showSpeed=c.speedAvailable();
         showQuality=c.mainBackground && !c.bindingPage && !c.networked;
         testing=c.quality.running();
+        resume=c.canContinue || c.archive.savedMatch;
         int row=0;
         for(int a:{SiegeMode,Disembark,MineDrop,DeployHQ})
             if(context(c,a)) orderRow[a-Disembark]=row++;
@@ -280,9 +281,8 @@ struct LayoutUI {
         }
         return nullptr;
     }
-    static constexpr float coverWidth=452, coverHeight=320;
-    // Keep the illustration and the commands together on wide or tall displays.
-    float coverTop() const {return h*.5f-410.f;}
+    float menuLeft() const {return std::clamp(w*.083f,80.f,240.f);}
+    float menuTop() const {return std::max(193.f,(h-(frontRows+int(resume))*60.f)*.5f+63.f);}
     Rect box(int a) const {
         if(a>=LanRow && a<LanRow+lanRows) return {w/2-78,h/2-178+(a-LanRow)*77.f,606,70};
         if(a>=SeatPick && a<SeatPick+maxPlayers)
@@ -290,8 +290,8 @@ struct LayoutUI {
         if(a==FrontArchive && paused) return {w/2-214,h/2+15,428,45};
         if(a>=FrontBattle && a<=FrontResume) {
             const int pos=int(std::find(std::begin(menuOrder),std::end(menuOrder),a)-std::begin(menuOrder));
-            const float gap=(pos>=3?10.f:0.f)+(pos>=5?10.f:0.f);
-            return {28,coverTop()+(a==FrontResume?332.f:376.f+43.f*pos+gap),coverWidth-56,41};
+            const int row=a==FrontResume?0:pos+int(resume);
+            return {menuLeft(),menuTop()+60.f*row,342,54};
         }
         if(a==MissionPrev || a==MissionNext) return {mid+(a==MissionPrev?-365.f:315.f),h-246,50,48};
         if(a==LessonPanel) return {16,80,std::min(560.f,mid*2-32),76};
@@ -425,7 +425,7 @@ struct LayoutUI {
             return {w/2+5+102.f*i+(i>3?110.f:0.f),h/2-256,i==3?204.f:94.f,43};
         }
         if(a>=TeamChoice && a<TeamChoice+2*maxPlayers)
-            return {w/2+108+(a-TeamChoice)%2*42.f,h/2-151+(a-TeamChoice)/2*49.f,42,38};
+            return {w/2+108+(a-TeamChoice)%2*56.f,h/2-151+(a-TeamChoice)/2*49.f,28,38};
         if(a>=Swatch && a<Swatch+maxPlayers*maxPlayers)
             return {w/2+422+(a-Swatch)%maxPlayers*24.f,h/2-151+(a-Swatch)/maxPlayers*49.f,24,38};
         if(a>=DrillGo && a<DrillGo+drillCount)

@@ -99,7 +99,9 @@ Try [Mill Pond](docs/examples/mill-pond.tcmap), an editable Autumn Frontier exam
 
 Every commander opens with a Headquarters, two Line tanks and three Riflemen. Local maps can add forces and buildings to any starting pad. Protect experienced units to earn up to three stars. Field mixed squads of soldiers and combat robots, lay mines, build walls or send a mobile HQ to another district. [Weather](docs/weather.md) changes the light, visibility of tracks and traction on soft ground.
 
-![Titan Command main menu](preview/Title.png)
+![TITAN COMMANDER title over the live battle](preview/Title.png)
+
+Menu buttons and production cards light up on hover and sink into the panel while you hold the left mouse button. Release on the same button to confirm. Drag away and release to cancel without placing an order. A dark card with a padlock needs a technology or building. A red price means you need more credits.
 
 ## Play
 

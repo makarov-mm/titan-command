@@ -1,3 +1,4 @@
+#include "control_checks.hpp"
 #include "keys.hpp"
 #include "layout_ui.hpp"
 #include "developed.hpp"
@@ -656,6 +657,15 @@ void shopping(Client& c) {
     click(c,buttonCenter(c,Category+int(Tab::Vehicles)));
     auto buy=[&](Role role,int button=0,bool ctrl=false){click(c,unitButton(c,role),button,false,ctrl);};
     const int initial=b.credits[0];
+    c.pointer(unitButton(c,a));
+    c.press(0,false,true);
+    c.compose();
+    const LayoutUI layout(c);
+    require(hasFinish(c,layout.px(layout.box(c.action(c.cursor))),coverArt::Down) &&
+            b.pending(a)==0 && b.credits[0]==initial,"hold purchase without charging");
+    c.pointer(unitButton(c,z));
+    c.release(0,false);
+    require(b.queue[0].empty() && b.credits[0]==initial,"release on a different unit cancels purchase");
     buy(a,0,true);
     buy(z,0,true);
     buy(a);
@@ -1385,7 +1395,18 @@ void roofTest(Client& c) {
 }
 void buildingTest(Client& c) {
     c.reset(Arena::Pier);
-    click(c,buttonCenter(c,Card+3));
+    const LayoutUI layout(c);
+    const auto face=layout.px(layout.box(Card+3));
+    c.pointer({2,2});
+    c.compose();
+    require(hasFinish(c,face,coverArt::Steel),"available construction card");
+    c.pointer(buttonCenter(c,Card+3));
+    c.compose();
+    require(hasFinish(c,face,coverArt::Lit),"hovered construction card");
+    c.press(0,false);
+    c.compose();
+    require(!c.buildingMode() && hasFinish(c,face,coverArt::Down),"held construction card");
+    c.release(0,false);
     require(c.placing==Structure::Barracks,"barracks placement");
     click(c,c.camera.origin(),1);
     require(!c.buildingMode(),"cancel placement");

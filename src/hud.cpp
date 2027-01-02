@@ -1,5 +1,5 @@
 #include "hud.hpp"
-#include "cover_slot.hpp"
+#include "cover.hpp"
 #include "water.hpp"
 #include "core/random.hpp"
 
@@ -51,11 +51,13 @@ static_assert(coverArt::top+coverArt::height<=extraTop);
 static_assert(metalX+metalW<=Atlas::width && metalY>=sheetHeight && metalY+metalH<=1024);
 void makeEnamel(Atlas& atlas) {
     for(int y=0;y<metalH;++y) for(int x=0;x<metalW;++x) {
-        const auto grain=titan::hash32(x,y);
-        const int streak=int(titan::hash32((x+y%19)/34,y)%7);
-        const int v=31+int(grain%15)+streak+(grain%173==0?16:0);
-        atlas.pixels[(metalY+y)*Atlas::width+metalX+x]=rgb(uint32_t((v<<16)|((v+5)<<8)|(v+6)));
+        const float grain=coverArt::brush(x,y);
+        const float wash=std::sin((x+y*.6f)*.019f)*3.f;
+        const float stain=std::max(0.f,std::sin(x*.057f+y*.036f)+std::cos(y*.081f-x*.009f)-1.51f);
+        const float v=43+wash+grain*.69f;
+        atlas.pixels[(metalY+y)*Atlas::width+metalX+x]=coverArt::pigment(v-4+19*stain,v+1+3*stain,v+4-8*stain);
     }
+    coverArt::score(atlas,metalX,metalY,metalW,metalH,297);
 }
 
 // Sample only the texels used by the preview charts. Match the
@@ -457,11 +459,12 @@ Atlas Hud::makeAtlas() {
     }
     bakePortraits(atlas);
     makeEnamel(atlas);
+    coverArt::bake(atlas);
     atlas.pixels.front() = 0xffffffffu;
     return atlas;
 }
 
-// Hand-set TITAN mark, shared by the cover, map plate and settings.
+// Hand-set TITAN mark, shared by the map plate and settings.
 void Hud::masthead(Vec2 position,float scale,Ink ink) {
     const auto bar=[&](float x,float y,float w,float h) {
         rect({position.x+x*scale,position.y+y*scale,w*scale,h*scale},ink);
@@ -477,16 +480,75 @@ void Hud::masthead(Vec2 position,float scale,Ink ink) {
     bar(159,0,15,79);bar(189,0,15,79);slash(159,189,15);
 }
 
-void Hud::cover(Rect r) {
+void Hud::wordmark(Rect r) {
     using namespace coverArt;
-    image(r,{left+1.f,top+1.f,width-2.f,height-2.f},rgb(0xffffff));
+    image(r,{left+1.f,top+1.f,width-2.f,titleH-2.f},rgb(0xffffff));
 }
+
 void Hud::enamel(Rect r,float scale) {
     if(scale<=0 || r.w<=0 || r.h<=0) return;
-    const float pitch=(metalH-2)*scale;
-    for(float y=r.y;y<r.y+r.h;y+=pitch) {
-        const float h=std::min(pitch,r.y+r.h-y);
-        image({r.x,y,r.w,h},{metalX+1.f,metalY+1.f,metalW-2.f,h/scale},rgb(0xffffff));
+    const float pitchX=(metalW-2)*scale, pitchY=(metalH-2)*scale;
+    for(float y=r.y;y<r.y+r.h;y+=pitchY) for(float x=r.x;x<r.x+r.w;x+=pitchX) {
+        const float w=std::min(pitchX,r.x+r.w-x),h=std::min(pitchY,r.y+r.h-y);
+        image({x,y,w,h},{metalX+1.f,metalY+1.f,w/scale,h/scale},rgb(0xffffff));
+    }
+}
+void Hud::panel(Rect r) {
+    const float s=uiScale;
+    rect({r.x+2*s,r.y+4*s,r.w,r.h},rgb(0x020304,155));
+    enamel(r,s);
+    outline(r,rgb(0x0b0e10),2*s);
+    rect({r.x+2*s,r.y+2*s,r.w-4*s,s},rgb(0x869397));
+    rect({r.x+2*s,r.y+3*s,s,r.h-5*s},rgb(0x626e73));
+    rect({r.x+2*s,r.y+r.h-4*s,r.w-4*s,2*s},rgb(0x12171a));
+}
+void Hud::recess(Rect r,Ink color) {
+    const float s=uiScale;
+    enamel(r,s);
+    rect(r,alpha(color,.79f));
+    outline(r,rgb(0x0d1114),s);
+    rect({r.x+s,r.y+s,r.w-2*s,2*s},rgb(0x040608,165));
+    rect({r.x,r.y+r.h-s,r.w,s},rgb(0x738089,173));
+}
+
+// Only move complete triangles laid over this control, never adjacent
+// labels or the surrounding HUD. Vertices are shared by all graphics APIs.
+void Hud::settle() {
+    if(travel.w<=0) return;
+    for(size_t i=faceStart;i+2<vertices->size();i+=3) {
+        auto* v=vertices->data()+i;
+        if(travel.contains(v[0].position) && travel.contains(v[1].position) && travel.contains(v[2].position))
+            for(int j=0;j<3;++j) v[j].position.y+=uiScale;
+    }
+    travel={};
+}
+
+void Hud::control(Rect r,Ink finish) {
+    using namespace coverArt;
+    settle();
+    if(r.w<=0 || r.h<=0) return;
+    if(collectControls) controls.push_back(r);
+    const bool disabled=finish==chrome::disabled;
+    const bool pressed=!disabled && down(r);
+    const bool pale=finish==chrome::primary(false) || finish==chrome::primary(true);
+    const bool selected=finish==chrome::selected;
+    const bool hot=finish==chrome::button(true) || finish==chrome::primary(true) ||
+                   (selected && r.contains(pointer));
+    const auto kind=disabled?Locked:pale?(pressed?LightDown:hot?LightHot:Light):
+                    pressed?Down:hot?Lit:selected?Latched:Steel;
+    const float u=left+float(kind%2*keyW),v=top+titleH+float(kind/2*keyH);
+    // Keep milled corners and the depth of the rim independent of aspect ratio.
+    const float lip=std::min({11.f*uiScale,r.w*.24f,r.h*.20f});
+    const float x[]{r.x,r.x+lip,r.x+r.w-lip,r.x+r.w};
+    const float y[]{r.y,r.y+lip,r.y+r.h-lip,r.y+r.h};
+    const float a[]{u+.5f,u+12,u+keyW-12,u+keyW-.5f};
+    const float b[]{v+.5f,v+12,v+keyH-12,v+keyH-.5f};
+    for(int j=0;j<3;++j) for(int i=0;i<3;++i)
+        image({x[i],y[j],x[i+1]-x[i],y[j+1]-y[j]},
+              {a[i],b[j],a[i+1]-a[i],b[j+1]-b[j]},rgb(0xffffff));
+    if(pressed) {
+        faceStart=vertices->size();
+        travel={r.x-uiScale,r.y-uiScale,r.w+2*uiScale,r.h+2*uiScale};
     }
 }
 

@@ -1,3 +1,4 @@
+#include "control_checks.hpp"
 #include "keys.hpp"
 #include "edition.hpp"
 #include "launch.hpp"
@@ -65,10 +66,7 @@ void click(Client& c,int id,bool disabled=false) {
         c.frame.overlay.clear();
         if(c.panel==Panel::Main) c.drawFront();
         else c.drawPanel();
-        int corners=0;
-        for(const auto& v:c.frame.overlay)
-            if(v.color==chrome::disabled && r.contains(v.position)) ++corners;
-        if(corners<6) throw std::runtime_error("missing disabled control "+std::to_string(id));
+        if(!hasFinish(c,r,coverArt::Locked)) throw std::runtime_error("missing disabled control "+std::to_string(id));
     }
     const auto previous=c.panel;
     c.press(0,false);

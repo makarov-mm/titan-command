@@ -177,6 +177,17 @@ struct Client {
     std::uint64_t lastUnitClick{};
     Panel panel = Panel::None, previous = Panel::None;
     Vec2 cursor{-1,-1}, origin{}, last{};
+    // UI clicks commit on release. Map gestures still start on mouse-down.
+    struct Click {
+        Panel panel{};
+        Tab tab{};
+        int action=-1;
+        Vec2 at{};
+        bool shift{},ctrl{};
+        Rect region{};
+    } held;
+    float clickUntil{};
+    void dispatchPress(int button,bool shift,bool ctrl);
     float dragHeight{};
     Vec3 marker{};
     float markerAge = 2, noticeTime{}, fps{};

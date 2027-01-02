@@ -10,8 +10,7 @@ constexpr Ink rgb(uint32_t hex,int a=255) {
 }
 constexpr Ink alpha(Ink c,float a) { return (c&0xffffffu) | (uint32_t(saturate(a)*255)<<24); }
 constexpr Ink ice=rgb(0xa8d3df), red=rgb(0xf0644f), gold=rgb(0xf0b04a), white=rgb(0xf0f2f2), dim=rgb(0x9aa4aa);
-// Flat controls share the same state colors in every view. Reserve warm
-// metallic ink for mineral symbols and rank stars on the battlefield.
+// The same finish tokens drive beveled controls and their matching icon cutouts.
 namespace chrome {
 constexpr Ink panel=rgb(0x10161b,249),border=rgb(0x39464e),well=rgb(0x0b1115);
 constexpr Ink selected=rgb(0x435f70),disabled=rgb(0x1b2329),muted=rgb(0x83919a);
@@ -54,7 +53,19 @@ struct Hud {
     void ring(Vec2 p,float radius,float width,Ink ink,float progress=1);
     void rect(Rect r,Ink ink);
     void enamel(Rect r,float scale);
-    void cover(Rect r);
+    void wordmark(Rect r);
+    // Hit rectangles stay fixed while the face and its contents travel.
+    float uiScale=1;
+    Vec2 pointer{-1,-1}, contact{-1,-1};
+    bool collectControls=false;
+    std::vector<Rect> controls;
+    Rect travel{};
+    size_t faceStart{};
+    void control(Rect r,Ink finish);
+    void panel(Rect r);
+    void recess(Rect r,Ink color=chrome::well);
+    void settle();
+    bool down(Rect r) const {return r.contains(contact) && r.contains(pointer);}
     void masthead(Vec2 position,float scale,Ink ink);
     void outline(Rect r,Ink ink,float width=1);
     void image(Rect r,Rect uv,Ink ink);

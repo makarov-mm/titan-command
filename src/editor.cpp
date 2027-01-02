@@ -529,7 +529,7 @@ void Client::drawEditor() {
     const Vec2 offset=boardOrigin(*this);
     const float s=scale();
     const auto mouse=cursor/s-offset;
-    const Ink paper=rgb(0x151b1c),border=rgb(0x415159),light=rgb(0xb1bfc0),dark=rgb(0x090f10);
+    const Ink border=rgb(0x415159),light=rgb(0xb1bfc0),dark=rgb(0x090f10);
     auto xy=[&](Vec2 v){return (v+offset)*s;};
     auto px=[&](Rect r){return Rect{(r.x+offset.x)*s,(r.y+offset.y)*s,r.w*s,r.h*s};};
     auto fit=[&](Rect r,float size,std::string_view text,Ink color,float align=.5f) {
@@ -540,11 +540,12 @@ void Client::drawEditor() {
     auto button=[&](int id,std::string_view title,bool hot=false) {
         auto r=control(id);
         const bool over=r.contains(mouse);
-        hud.rect(px(r),hot?chrome::primary(over):chrome::button(over));
-        fit({r.x+10,r.y,r.w-20,r.h},19,title,hot?dark:white);
+        const bool locked=(id==Undo && e.history.empty()) || (id==Redo && e.redo.empty());
+        hud.control(px(r),locked?chrome::disabled:hot?chrome::primary(over):chrome::button(over));
+        fit({r.x+10,r.y,r.w-20,r.h},19,title,locked?chrome::muted:hot?dark:white);
     };
     hud.rect({0,0,camera.width,camera.height},rgb(0x080c0f,199));
-    hud.rect(px({0,0,1288,748}),paper);
+    hud.panel(px({0,0,1288,748}));
     hud.outline(px({0,0,1288,748}),border,s);
     hud.rect(px({710,0,1,748}),border);
     fit({30,7,450,44},22,std::string("TC  /  ")+std::string(t(maps[int(m.arena)])),ice,0);
@@ -645,7 +646,7 @@ void Client::drawEditor() {
     fit({734,59,175,32},16,t("Map name"),ice,0);
     button(Sky,t(weatherNames[int(setup.weatherMode)]));
     button(Light,t(setup.night?"Night":"Daylight"));
-    hud.rect(px(control(NameBox)),dark);
+    hud.recess(px(control(NameBox)));
     hud.outline(px(control(NameBox)),typing?chrome::hint:border,s);
     fit({750,93,490,48},21,m.name+(typing?"_":""),typing?chrome::hint:white,0);
     if(m.compact) {
@@ -661,7 +662,7 @@ void Client::drawEditor() {
         const auto r=control(ToolBase+i);
         const bool hot=e.mode==i;
         const auto ink=colors[i];
-        hud.rect(px(r),hot?chrome::selected:chrome::button(r.contains(mouse)));
+        hud.control(px(r),hot?chrome::selected:chrome::button(r.contains(mouse)));
         fit({r.x+9,r.y,40,r.h},16,"0"+std::to_string(i+1),chrome::hint);
         fit({r.x+61,r.y,400,r.h},19,t(labels[i]),hot?white:light,0);
         const auto p=xy({r.x+r.w-26,r.y+r.h*.5f});
@@ -679,7 +680,7 @@ void Client::drawEditor() {
     button(Undo,std::string(t("Undo"))+"    /    "+std::string(t("Ctrl + Z")));
     button(Redo,std::string(t("Redo"))+"    /    "+std::string(t("Ctrl + Y")));
     if(!e.writable()) {
-        hud.rect(px(control(SaveMap)),dark);
+        hud.control(px(control(SaveMap)),chrome::disabled);
         fit(control(SaveMap),16,t("Read only"),dim);
     } else button(SaveMap,t("Save changes"),true);
     button(SaveCopy,t("Save as new"),!e.writable());

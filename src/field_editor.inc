@@ -243,7 +243,7 @@ void Client::drawField() {
                  size*s,text,color,align);
     };
     auto button=[&](Rect r,std::string_view text,bool active=false,bool disabled=false) {
-        hud.rect(px(r),disabled?chrome::disabled:active?chrome::primary(r.contains(mouse)):chrome::button(r.contains(mouse)));
+        hud.control(px(r),disabled?chrome::disabled:active?chrome::primary(r.contains(mouse)):chrome::button(r.contains(mouse)));
         label(r,text,disabled?chrome::muted:active?chrome::well:white);
     };
     const auto ownerColor=faction(rules.colors[e.owner]);
@@ -391,11 +391,11 @@ void Client::drawField() {
             } else if(renderer) models.preview(frame,mapBuilding(side,Structure(v.kind)),at,valid,yaw);
         }
     }
-    hud.rect({corner.x*s,0,360*s,camera.height},chrome::panel);
+    hud.panel({corner.x*s,0,360*s,camera.height});
     label({14,4,236,48},t("Field editor"),white,23,0);
     label({250,4,96,48},std::to_string(painting?e.draft.terrain.size():e.draft.pieces.size())+" / "+
           std::to_string(painting?maxTerrainStamps:maxMapPieces),ice,16,1);
-    hud.rect(px(fieldMap),chrome::well);
+    hud.recess(px(fieldMap));
     const RadarProjection radar(cam,px(fieldMap));
     hud.radarImage(radar,b.arena,true);
     if(b.landform) hud.terrainMarks(radar.center,radar.east,radar.south,radar.extent,b.landform->stamps);
@@ -411,7 +411,8 @@ void Client::drawField() {
     label({179,238,167,32},t("Select a starting pad"),dim,15,1);
     for(int i=0;i<e.draft.capacity();++i) {
         const auto r=padButton(i);
-        hud.rect(px(r),i==e.owner?faction(rules.colors[i]):chrome::button(r.contains(mouse)));
+        hud.control(px(r),i==e.owner?chrome::selected:chrome::button(r.contains(mouse)));
+        if(i==e.owner) hud.rect(px({r.x+4,r.y+4,r.w-8,r.h-9}),faction(rules.colors[i]));
         if(e.isolated.value_or(0)&(1u<<i)) hud.outline(px(r),red,2*s);
         label(r,std::to_string(i+1),i==e.owner?chrome::well:faction(rules.colors[i]));
     }
@@ -424,7 +425,7 @@ void Client::drawField() {
         auto r=terrainButton(i);
         const bool active=e.brush==i;
         const auto ink=active?chrome::well:white;
-        hud.rect(px(r),active?chrome::primary(r.contains(mouse)):chrome::button(r.contains(mouse)));
+        hud.control(px(r),active?chrome::primary(r.contains(mouse)):chrome::button(r.contains(mouse)));
         const auto at=(corner+Vec2{r.x+21,r.y+24})*s;
         auto stroke=[&](float x,float y,float a,float z) {
             hud.line(at+Vec2{x,y}*s,at+Vec2{a,z}*s,2*s,ink);
@@ -463,11 +464,12 @@ void Client::drawField() {
     for(int i=0;i<paletteCount(e.paletteMode);++i) {
         const auto r=slotBox(i);
         if(r.contains(mouse)) shown=i;
-        hud.rect(px(r),chrome::well);
+        hud.control(px(r),i==e.brush?chrome::selected:chrome::button(r.contains(mouse)));
+        const auto inset=px({r.x+4,r.y+4,r.w-8,r.h-9});
         if(e.paletteMode==1) {
             const auto role=mapUnit(side,fieldUnits[i]);
-            hud.portrait(px(r),role==Role::Bomber?aircraftFor(side):role,spec(role).design);
-        } else hud.portrait(px(r),mapBuilding(side,fieldSites[i]));
+            hud.portrait(inset,role==Role::Bomber?aircraftFor(side):role,spec(role).design);
+        } else hud.portrait(inset,mapBuilding(side,fieldSites[i]));
         if(r.contains(mouse) || i==e.brush) hud.outline(px(r),i==e.brush?ownerColor:white,2*s);
     }
     if(landscape) {
@@ -510,6 +512,6 @@ void Client::drawField() {
     }
     const auto tip=std::string(t("WASD to pan"))+"     Q / E     Tab";
     const float tipWidth=std::max(320*s,hud.measure(16*s,tip)+32*s);
-    hud.rect({16*s,58*s,tipWidth,32*s},chrome::panel);
+    hud.panel({16*s,58*s,tipWidth,32*s});
     hud.text(16*s+tipWidth*.5f,66*s,16*s,tip,chrome::hint,.5f);
 }

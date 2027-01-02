@@ -347,6 +347,7 @@ void Client::drawFront() {
     const LayoutUI ui(*this);
     const float s=ui.s,w=ui.w,h=ui.h,x=w/2,y=h/2;
     const auto box=[&](Rect r,Ink c){hud.rect(ui.px(r),c);};
+    const auto control=[&](Rect r,Ink c){hud.control(ui.px(r),c);};
     const auto fit=[&](Rect r,float size,std::string_view str,Ink c,float align=0.f,float track=0.f) {
         const float width=hud.measure(size,str,true,track);
         if(width>r.w) size*=r.w/width;
@@ -358,11 +359,11 @@ void Client::drawFront() {
         const auto button=[&](int a,const char* key) {
             const auto r=ui.box(a);
             const bool primary=a==QualityAccept;
-            box(r,primary?chrome::primary(hover==a):chrome::button(hover==a));
+            control(r,primary?chrome::primary(hover==a):chrome::button(hover==a));
             fit({r.x+10,r.y,r.w-20,r.h},18,t(key),primary?panelColor:white,.5f);
         };
         if(quality.running()) {
-            box({x-352,14,704,75},panelColor);
+            hud.panel(ui.px({x-352,14,704,75}));
             fit({x-330,23,245,34},20,t("Graphics test"),white);
             fit({x-85,23,225,34},18,std::string(t(qualityNames[quality.pass]))+"   "+
                 std::to_string(quality.progress())+"%",ice,1);
@@ -372,7 +373,7 @@ void Client::drawFront() {
             return;
         }
         box({0,0,w,h},rgb(0x080b0d,135));
-        box({x-355,y-231,710,462},panelColor);
+        hud.panel(ui.px({x-355,y-231,710,462}));
         box({x-355,y-231,710,65},chrome::well);
         const bool applied=quality.state==QualityTest::State::Applied;
         const int chosen=quality.recommended;
@@ -413,37 +414,48 @@ void Client::drawFront() {
         return;
     }
     if(panel==Panel::Main) {
-        const float top=ui.coverTop(),width=ui.coverWidth;
-        box({0,0,width,h},panelColor);
-        hud.cover(ui.px({0,top,width,ui.coverHeight}));
-        hud.masthead(Vec2{27,top+36}*s,s,white);
-        fit({26,top+117,207,39},36,"COMMAND",ice,0,6);
+        // Leave the battle visible between the freestanding controls.
+        const float titleWidth=std::min(w*.49f,h*.69f);
+        const float top=std::min(h*.052f,64.f);
+        hud.wordmark(ui.px({x-titleWidth*.5f,top,titleWidth,titleWidth*196/620}));
         const std::string_view shortcut[]={"F2","F4","","F1","","C","T","",canContinue?t("Esc"):""};
-        for(int i=0;i<frontRows+int(canContinue || archive.savedMatch);++i) {
+        for(int i=0;i<frontRows+int(ui.resume);++i) {
             const int a=FrontBattle+i;
             const auto r=ui.box(a);
             const bool locked=editionLocked(a);
             const bool hot=!locked && i==focusMenu;
-            if(hot || locked) box(r,hot?chrome::selected:chrome::disabled);
-            const Ink ink=locked?chrome::muted:white;
-            fit({r.x+15,r.y-1,r.w-102,r.h},22,t(a==FrontResume && !canContinue?"Continue":actions[i]),ink);
-            if(locked) ui.drawPadlock(hud,{r.x+r.w-24,r.y+r.h*.5f},chrome::muted,chrome::disabled);
-            else fit({r.x+r.w-77,r.y,60,r.h},15,shortcut[i],hot?white:dim,1);
+            const Ink amber=rgb(0xffc364);
+            box({r.x+1,r.y+2,r.w,r.h},rgb(0x040505,116));
+            hud.control(ui.px(r),locked?chrome::disabled:chrome::button(hot));
+            const float cy=r.y+r.h*.5f-1;
+            const Ink text=locked?chrome::muted:hot?rgb(0xffe6af):white;
+            const auto name=t(a==FrontResume && !canContinue?"Continue":actions[i]);
+            fit({r.x+21,r.y+1,r.w-124,r.h},22,name,rgb(0x040608));
+            fit({r.x+20,r.y,r.w-124,r.h},22,name,text);
+            if(locked) ui.drawPadlock(hud,{r.x+r.w-29,cy},chrome::muted,chrome::disabled);
+            else {
+                fit({r.x+r.w-104,r.y-1,52,r.h},15,shortcut[i],hot?amber:rgb(0xb8c3c6),1);
+                const float end=r.x+r.w-26;
+                edge({end-13,cy-14},{end-13,cy+14},1,rgb(0x080a0b));
+                edge({end-12,cy-14},{end-12,cy+14},1,rgb(0x849095,141));
+                for(float dy:{-7.f,7.f}) edge({end-3,cy+dy},{end+4,cy},3,hot?amber:rgb(0xe4aa5b));
+            }
         }
-        const float footer=top+771;
+        const float footer=ui.menuTop()+60*(frontRows+int(ui.resume))+6;
         const auto edition=demoEdition?std::string(t("Demo"))+"   /   ":"";
-        fit({43,footer,muted?203.f:366.f,30},15,edition+"0.15.0   /   "+std::string(languageName(profile.language)),dim);
-        if(noticeTime>0) fit({43,top+741,366,28},16,t(notice),ice);
+        hud.outlinedText((ui.menuLeft()+5)*s,footer*s,15*s,
+            edition+"0.15.0   /   "+std::string(languageName(profile.language)),white,true,1.5f*s);
+        if(muted) hud.outlinedText((ui.menuLeft()+209)*s,footer*s,15*s,t("Audio muted"),ice,true,1.5f*s);
+        if(noticeTime>0) hud.outlinedText(ui.menuLeft()*s,(footer+23)*s,16*s,t(notice),white,true,1.5f*s);
         if((reportFPS || software) && renderer && fps>0) {
-            box({w-536,16,520,36},panelColor);
-            fit({w-524,16,492,36},17,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,1);
+            hud.panel(ui.px({w-536,h-52,520,36}));
+            fit({w-524,h-52,492,36},17,renderer->gpuName()+"    "+std::to_string(int(fps))+" FPS",white,1);
         }
-        if(muted) fit({246,footer,163,30},15,t("Audio muted"),ice,1);
     } else if(panel==Panel::Settings) {
         box({0,0,w,h},rgb(0x080b0d,135));
         const Rect panelBox{x-549,y-365,1098,730};
-        box(panelBox,panelColor);
-        box({x-549,y-365,1098,74},chrome::well);
+        hud.panel(ui.px(panelBox));
+        hud.recess(ui.px({x-549,y-365,1098,74}));
         hud.masthead(Vec2{x-514,y-346}*s,s*.45f,ice);
         fit({x-401,y-353,248,50},30,t(bindingPage?"Battle keys":"Settings"),white);
         const auto& p=profile.prefs;
@@ -467,7 +479,7 @@ void Client::drawFront() {
                 const Rect r=ui.box(BindingFirst+i);
                 const bool capture=bindingEdit==i;
                 const bool hot=focusMenu==i;
-                box(r,hot?chrome::selected:hover==BindingFirst+i?chrome::button(true):chrome::disabled);
+                control(r,hot?chrome::selected:chrome::button(hover==BindingFirst+i));
                 fit({r.x+14,r.y,390,r.h},18,t(bindingLabels[i]),white);
                 box({r.x+408,r.y,84,r.h},capture?chrome::primary(false):chrome::well);
                 fit({r.x+410,r.y,80,r.h},19,capture?"...":std::string(1,p.keys[i]),
@@ -493,12 +505,12 @@ void Client::drawFront() {
                 const bool hot=focusMenu==i;
                 const auto ink=hot?white:ice;
                 const float ox=r.x-216;
-                box({ox,r.y,492,42},hot?chrome::selected:chrome::disabled);
+                hud.recess(ui.px({ox,r.y,492,42}),hot?chrome::selected:chrome::well);
                 fit({ox+12,r.y,195,42},17,t(labels[i]),ink);
                 fit({r.x+44,r.y,188,42},18,values[i],white,.5f);
                 for(int j:{OptionLeft+i,OptionRight+i}) {
                     auto k=ui.box(j);
-                    if(j==hover) box(k,chrome::button(true));
+                    control(k,chrome::button(j==hover));
                     Vec2 p1{k.x+20,k.y+21};
                     for(float delta:{-6.f,6.f}) edge(p1+Vec2{j<OptionRight?-4.f:4.f,0},
                         p1+Vec2{j<OptionRight?3.f:-3.f,delta},2,j==hover || hot?white:dim);
@@ -513,7 +525,7 @@ void Client::drawFront() {
             if(a==QualityStart && !ui.showQuality) continue;
             Rect r=ui.box(a);
             const bool done=a==OptionsBack;
-            box(r,done?chrome::primary(hover==a):chrome::button(hover==a));
+            control(r,done?chrome::primary(hover==a):chrome::button(hover==a));
             const auto label=done?"Back":a==QualityStart?"Graphics test":a==OptionsReset?"Restore defaults":bindingPage?"Settings":"Battle keys";
             fit({r.x+8,r.y,r.w-16,r.h},18,t(label),done?panelColor:white,.5f);
         }
